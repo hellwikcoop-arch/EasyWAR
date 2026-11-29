@@ -10,7 +10,7 @@ def rep(s,a,b):
 h=rep(h,'/*__GARAGE_CSS__*/',open(S+'garage.css').read()+'\n'+open(S+'ui.css').read())
 h=rep(h,'<style>/*__FONTS__*/</style>','<style>'+open(B+'lib/fonts_inline.css').read()+'</style>')
 toggle='''<div class="hx-mode" id="hxMode"><span>EasyWAR</span><div class="seg" role="tablist">
-<button type="button" id="mAir" class="on" role="tab">Ангар <kbd>`</kbd></button><button type="button" id="mGar" role="tab">Гараж <kbd>`</kbd></button><button type="button" id="mEn" role="tab">Ворог</button></div>
+<button type="button" id="mAir" class="on" role="tab" title="Клавіша `">Ангар</button><button type="button" id="mGar" role="tab" title="Клавіша `">Гараж</button><button type="button" id="mEn" role="tab">Ворог</button></div>
 <div class="seg en-sub" id="enSub"><button type="button" id="eG">Наземна</button><button type="button" id="eA">Авіація</button><button type="button" id="eD">Дрони</button></div>
 <span id="mHint">літальні апарати ПС ЗСУ</span></div>
 <div class="fig" id="aFig">'''

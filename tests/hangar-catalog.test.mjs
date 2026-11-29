@@ -92,3 +92,14 @@ test('гараж: нові машини мають файли моделей, а
   assert.doesNotMatch(html, /н\/д/);
   assert.match(html, /onboarding-hangar\.js/);
 });
+
+test('розмірні лінії й виноски не лягають на техніку, на вкладках немає «білих квадратів»', async () => {
+  const co = await read('hangar/src/co.js');
+  const html = await read('hangar/EasyWAR_hangar.html');
+  assert.match(co, /function coMask\(/);
+  assert.match(co, /function coClear\(/);
+  assert.match(co, /function coDims\(g,pj,B,side,rear,lab,cx,cy,hc,mk\)/);
+  assert.match(html, /coClear\(items,hud\.mk,W\)/);
+  assert.match(html, /coClear\(items,gh\.mk,W\)/);
+  assert.doesNotMatch(html, /<kbd>`<\/kbd>/);
+});

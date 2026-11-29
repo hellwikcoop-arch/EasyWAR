@@ -73,3 +73,6 @@
 .ui-hov .cols{display:flex;gap:22px;align-items:flex-start}
 .ui-hov .kc{flex:0 0 300px}
 .ui-hov .cc{flex:1 1 auto;min-width:0}
+
+/* сенсорні екрани: підказки клавіатури не потрібні */
+@media (hover:none) and (pointer:coarse){.chip kbd,.hx-keys{display:none!important}}
