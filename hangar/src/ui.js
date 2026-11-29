@@ -22,8 +22,14 @@ function helpBtn(stage,fig,extra){if(stage.querySelector('.ui-help'))return;cons
   addEventListener('keydown',e=>{if(e.key==='?'||(e.code==='Slash'&&e.shiftKey)){if(fig.offsetParent)b.click();}});}
 function toolBar(stage,groups){let tb=stage.querySelector('.ui-tools');if(!tb){tb=document.createElement('div');tb.className='ui-tools';stage.append(tb);}
   groups.forEach(([name,el])=>{if(!el||el.closest('.ui-tools'))return;const g=document.createElement('div');g.className='grp';g.innerHTML=`<i>${name}</i>`;g.append(el);tb.append(g);});
-  tb.querySelectorAll('.chip').forEach(glyph);
+  tb.querySelectorAll('.chip').forEach(glyph);toolBtn(stage,tb);
   tb.querySelectorAll('.grp').forEach(g=>{const vis=[...g.querySelectorAll('.chip,.tb')].some(c=>!c.classList.contains('lock')&&!c.disabled&&getComputedStyle(c).display!=='none');g.classList.toggle('empty',!vis);});}
+// вузький екран: панелі інструментів сховані за однією кнопкою, відкриваються шторкою (закриття: кнопка, Esc, дотик поза шторкою)
+function toolBtn(stage,tb){if(stage.querySelector(':scope > .ui-tbtn'))return;const b=document.createElement('button');b.type='button';b.className='ui-tbtn';b.title='Інструменти';b.setAttribute('aria-label','Інструменти');b.setAttribute('aria-expanded','false');b.textContent='☰';stage.append(b);
+  const set=on=>{tb.classList.toggle('open',on);b.classList.toggle('on',on);b.textContent=on?'✕':'☰';b.setAttribute('aria-expanded',on?'true':'false');};
+  b.onclick=e=>{e.stopPropagation();set(!tb.classList.contains('open'));};
+  document.addEventListener('pointerdown',e=>{if(tb.classList.contains('open')&&!tb.contains(e.target)&&!b.contains(e.target))set(false);},true);
+  addEventListener('keydown',e=>{if(e.key==='Escape'&&tb.classList.contains('open')){set(false);e.stopPropagation();}},true);}
 function proxy(src,label,gl){const b=document.createElement('button');b.type='button';b.className='tb';b.dataset.tip=label;b.innerHTML=`<b class="gl">${gl}</b>`;b.onclick=()=>src.click();b._src=src;return b;}
 function hangar(){if(!$('#rowA')||!$('#rowA').children.length)return;const fig=$('#aFig'),stage=$('#stage');
   const ra=wrapRow('#rowA','ui-car','Літальні апарати ПС ЗСУ');{const tt=ra&&ra.querySelector('.ttl');const w=document.body.classList.contains('enemyD')?'Дрони ворога · БпЛА':document.body.classList.contains('enemyA')?'Авіація ворога · ПКС РФ':'Літальні апарати ПС ЗСУ';if(tt&&tt.textContent!==w)tt.textContent=w;}const rp=wrapRow('#rowP','ui-step','Фази польоту <i></i>');

@@ -329,6 +329,33 @@ body.enemy .hx-head .bar{border-color:var(--hx-y)}
 /* сенсорні екрани: підказки клавіатури не потрібні */
 @media (hover:none) and (pointer:coarse){.chip kbd,.hx-keys{display:none!important}}
 
+/* ---------- вузький екран (телефон): модель у центрі, нічого не лягає на неї й одне на одне ---------- */
+.ui-tbtn{display:none}
+@media (max-width:719px){
+  .hx-mode{flex-wrap:wrap;gap:6px 8px;letter-spacing:.06em}
+  .hx-mode>span:first-child,#mHint{display:none}
+  .hx-mode .seg{flex:1 1 auto;min-width:0}
+  .hx-mode .seg button{flex:1 1 0;min-width:0;padding:9px 6px;text-align:center;font-size:13px;letter-spacing:.06em;white-space:nowrap}
+  body.enemy .hx-mode .en-sub{margin-left:0;flex:1 1 100%}
+  .hx-head{top:8px}
+  .hx-head .bar{min-width:0!important;padding:7px 14px 10px 12px;gap:8px}
+  .hx-head b{font-size:16px}
+  .hx-head small,.hx-head .code{display:none}
+  .hx-stats{top:54px!important;left:12px;right:auto!important;transform:none!important;grid-template-columns:auto auto;gap:4px 8px;font-size:11px}
+  .hx-stats>span{text-align:left}
+  .hx-stats>:nth-child(n+5){display:none!important}
+  .hx-band .nm{font-size:15px;letter-spacing:.03em}
+  .hx-band .nm small{display:none}
+  .hx-band .nm .oflag,.hx-band .oflag{width:21px;height:14px;margin:0 6px 0 2px}
+  .ov.br{left:12px;right:12px!important;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:10px}
+  .ui-tools{display:none!important}
+  .ui-tools.open{display:flex!important;position:absolute;top:auto!important;bottom:54px;right:8px;left:8px;flex-direction:row;flex-wrap:wrap;justify-content:flex-end;align-items:flex-start;gap:6px;max-height:62%;overflow:auto;padding:8px;background:rgba(4,8,9,.94);border:1px solid #2b3b40;border-radius:4px;z-index:30!important}
+  .ui-tools.open .chips{flex-direction:row!important;flex-wrap:wrap}
+  .ui-tools.open [data-tip]:hover::after{display:none}
+  .ui-tbtn{all:unset;display:grid;place-items:center;position:absolute;right:12px;bottom:12px;width:40px;height:40px;border:1px solid #2b3b40;border-radius:3px;background:rgba(6,10,11,.85);color:#e9eef0;font:600 18px/1 var(--hx-ui);cursor:pointer;z-index:31!important}
+  .ui-tbtn.on{border-color:var(--hx-y);color:var(--hx-y)}
+}
+
 </style>
 <style>@font-face {
   font-family: 'Exo 2';
@@ -8747,8 +8774,14 @@ function helpBtn(stage,fig,extra){if(stage.querySelector('.ui-help'))return;cons
   addEventListener('keydown',e=>{if(e.key==='?'||(e.code==='Slash'&&e.shiftKey)){if(fig.offsetParent)b.click();}});}
 function toolBar(stage,groups){let tb=stage.querySelector('.ui-tools');if(!tb){tb=document.createElement('div');tb.className='ui-tools';stage.append(tb);}
   groups.forEach(([name,el])=>{if(!el||el.closest('.ui-tools'))return;const g=document.createElement('div');g.className='grp';g.innerHTML=`<i>${name}</i>`;g.append(el);tb.append(g);});
-  tb.querySelectorAll('.chip').forEach(glyph);
+  tb.querySelectorAll('.chip').forEach(glyph);toolBtn(stage,tb);
   tb.querySelectorAll('.grp').forEach(g=>{const vis=[...g.querySelectorAll('.chip,.tb')].some(c=>!c.classList.contains('lock')&&!c.disabled&&getComputedStyle(c).display!=='none');g.classList.toggle('empty',!vis);});}
+// вузький екран: панелі інструментів сховані за однією кнопкою, відкриваються шторкою (закриття: кнопка, Esc, дотик поза шторкою)
+function toolBtn(stage,tb){if(stage.querySelector(':scope > .ui-tbtn'))return;const b=document.createElement('button');b.type='button';b.className='ui-tbtn';b.title='Інструменти';b.setAttribute('aria-label','Інструменти');b.setAttribute('aria-expanded','false');b.textContent='☰';stage.append(b);
+  const set=on=>{tb.classList.toggle('open',on);b.classList.toggle('on',on);b.textContent=on?'✕':'☰';b.setAttribute('aria-expanded',on?'true':'false');};
+  b.onclick=e=>{e.stopPropagation();set(!tb.classList.contains('open'));};
+  document.addEventListener('pointerdown',e=>{if(tb.classList.contains('open')&&!tb.contains(e.target)&&!b.contains(e.target))set(false);},true);
+  addEventListener('keydown',e=>{if(e.key==='Escape'&&tb.classList.contains('open')){set(false);e.stopPropagation();}},true);}
 function proxy(src,label,gl){const b=document.createElement('button');b.type='button';b.className='tb';b.dataset.tip=label;b.innerHTML=`<b class="gl">${gl}</b>`;b.onclick=()=>src.click();b._src=src;return b;}
 function hangar(){if(!$('#rowA')||!$('#rowA').children.length)return;const fig=$('#aFig'),stage=$('#stage');
   const ra=wrapRow('#rowA','ui-car','Літальні апарати ПС ЗСУ');{const tt=ra&&ra.querySelector('.ttl');const w=document.body.classList.contains('enemyD')?'Дрони ворога · БпЛА':document.body.classList.contains('enemyA')?'Авіація ворога · ПКС РФ':'Літальні апарати ПС ЗСУ';if(tt&&tt.textContent!==w)tt.textContent=w;}const rp=wrapRow('#rowP','ui-step','Фази польоту <i></i>');
