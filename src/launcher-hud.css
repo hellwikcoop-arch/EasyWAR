@@ -169,10 +169,11 @@ body.is-booting .hud-radar { animation: hud-radar-in 1.05s var(--hud-ease) both;
 @keyframes hud-spin { to { transform: rotate(1turn); } }
 @keyframes hud-spin-rev { to { transform: rotate(-1turn); } }
 
-.hud-core { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
-.hud-core svg { width: 74px; height: 92px; filter: drop-shadow(0 0 12px rgba(251, 191, 36, .75)); }
-.hud-core b { font: 700 28px/1 var(--hud-sans); letter-spacing: .04em; }
-.hud-core span { color: var(--hud-muted); font: 500 12px/1.3 var(--hud-sans); letter-spacing: .08em; text-transform: uppercase; }
+.hud-core { position: relative; z-index: 1; display: grid; place-items: center; width: 78%; pointer-events: none; }
+.hud-logo {
+  width: 100%; height: auto; display: block;
+  filter: drop-shadow(0 0 7px rgba(255, 255, 255, .5)) drop-shadow(0 0 16px rgba(251, 191, 36, .28));
+}
 .hud-readout {
   margin: 0; padding: 6px 12px; border-radius: 999px;
   border: 1px solid var(--hud-line); background: rgba(6, 12, 22, .72);
@@ -183,7 +184,7 @@ body.is-booting .hud-radar { animation: hud-radar-in 1.05s var(--hud-ease) both;
 #view-start.hud-ready .orb-col .orb-card {
   position: relative;
   display: grid !important;
-  grid-template-columns: 40px minmax(0, 1fr);
+  grid-template-columns: 48px minmax(0, 1fr);
   grid-template-rows: auto auto auto auto !important;
   grid-template-areas: "ico title" "ico meta" "bar bar" "file file";
   justify-items: stretch !important;
@@ -239,14 +240,13 @@ body.is-booting .hud-radar { animation: hud-radar-in 1.05s var(--hud-ease) both;
   text-shadow: none !important;
 }
 .hud-ico {
-  grid-area: ico; width: 40px; height: 40px; display: grid; place-items: center;
-  border-radius: 10px; color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  grid-area: ico; width: 48px; height: 48px; display: grid; place-items: center;
+  border-radius: 50%; overflow: hidden; padding: 0;
+  background: #06101c;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
 }
-.hud-ico svg { width: 22px; height: 22px; }
-#view-start.hud-ready .orb-card[data-hud="army"]:hover .hud-rotor,
-#view-start.hud-ready .orb-card[data-hud="army"].is-locked .hud-rotor { animation: hud-spin 1.1s linear infinite; }
+.hud-ico img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.hud-lock .hud-ico { width: 52px; height: 52px; }
 .hud-meta { grid-area: meta; display: flex; gap: 8px; align-items: center; min-width: 0; }
 .hud-code {
   flex: none; padding: 2px 6px; border-radius: 999px;

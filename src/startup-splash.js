@@ -79,7 +79,11 @@ const VIDEO_URL = new URL('./splash/easywar-intro.mp4', import.meta.url).href;
   skip.type = 'button';
   skip.append('Пропустити ', el('kbd', '', 'Esc'));
 
-  root.append(video, stage, hud, skip);
+  const logo = el('img', 'ew-splash__logo');
+  logo.src = './brand-art/easywar-logo.webp';
+  logo.alt = 'easyWAR — Обери свій рід військ';
+  logo.draggable = false;
+  root.append(logo, video, stage, hud, skip);
   if (launcher) launcher.inert = true;
   skip.focus({ preventScroll: true });
 

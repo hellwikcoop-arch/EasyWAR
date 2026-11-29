@@ -13,23 +13,16 @@ import {
   readoutText,
 } from './launcher-hud-core.js';
 
-const ICONS = {
-  pvk: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3.2l2.1 5.2 5.6.5-4.3 3.4 1.4 5.5L12 15.2 7.2 17.8l1.4-5.5L4.3 8.9l5.6-.5z"/></svg>',
-  air: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M3 12h9l7-6v12l-7-6H3z"/><path d="M9 12l-2 5h4"/><path d="M9 12l-2-5h4"/></svg>',
-  army: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><g class="hud-rotor"><path d="M12 3v5M12 16v5M3 12h5M16 12h5M6.2 6.2l3.4 3.4M14.4 14.4l3.4 3.4M17.8 6.2l-3.4 3.4M9.6 14.4l-3.4 3.4"/></g><circle cx="12" cy="12" r="2.1"/></svg>',
-  artillery: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 19L19 5"/><path d="M14 5h5v5"/><circle cx="7" cy="17" r="2.2"/></svg>',
-  dshv: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 11c1.6-5 14.4-5 16 0"/><path d="M4 11c2 2 4 2 6 0M14 11c2 2 4 2 6 0"/><path d="M8 11l4 8 4-8"/><path d="M12 19v2"/></svg>',
-  rocket: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3c3 3.2 4 7 4 11l-4 3-4-3c0-4 1-7.8 4-11z"/><path d="M9 14l-3 4 4-1M15 14l3 4-4-1"/><circle cx="12" cy="10" r="1.2"/></svg>',
-  custom: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="7" height="7" rx="1.4"/><rect x="14" y="3" width="7" height="7" rx="1.4"/><rect x="3" y="14" width="7" height="7" rx="1.4"/><circle cx="17.5" cy="17.5" r="3"/></svg>',
-  sso: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3.2l2.1 5.2 5.6.5-4.3 3.4 1.4 5.5L12 15.2 7.2 17.8l1.4-5.5L4.3 8.9l5.6-.5z"/></svg>',
-};
+const LOGO_SRC = './brand-art/easywar-logo.webp';
+const emblemSrc = id => `./brand-art/emblems/${id}.webp`;
 
-const TRYZUB = `<svg viewBox="0 0 64 84" aria-hidden="true">
-  <defs><linearGradient id="hud-tryzub" x1="0" y1="0" x2="0" y2="1">
-    <stop offset="0" stop-color="#fff6d0"/><stop offset=".45" stop-color="#fbbf24"/><stop offset="1" stop-color="#b45309"/>
-  </linearGradient></defs>
-  <path fill="url(#hud-tryzub)" d="M28 6h8v34c6-8 14-12 22-12v8c-8 1-14 6-16 14h10v8H42v16h-8V58h-4v16h-8V58H12v-8h10c-2-8-8-13-16-14V16c8 0 16 4 22 12V6z"/>
-</svg>`;
+function emblemImg(id) {
+  const img = document.createElement('img');
+  img.src = emblemSrc(id);
+  img.alt = '';
+  img.draggable = false;
+  return img;
+}
 
 const MAP_SVG = `<svg viewBox="0 0 640 400" aria-hidden="true">
   <path fill="rgba(56,189,248,.045)" stroke="rgba(148,163,184,.22)" stroke-width="1.4"
@@ -102,8 +95,12 @@ if (view) {
   const radar = el('div', 'hud-radar');
   radar.innerHTML = '<div class="ring ring-outer"></div><div class="ring ring-ticks"></div><div class="ring ring-mid"></div><div class="ring ring-sweep"></div><div class="ring ring-cone" hidden></div><div class="ring ring-inner"></div>';
   const core = el('div', 'hud-core');
-  core.innerHTML = TRYZUB;
-  core.append(el('b', '', 'easyWAR'), el('span', '', 'Обери свій рід військ'));
+  const logo = document.createElement('img');
+  logo.className = 'hud-logo';
+  logo.src = LOGO_SRC;
+  logo.alt = 'easyWAR — Обери свій рід військ';
+  logo.draggable = false;
+  core.append(logo);
   radar.append(core);
   const readout = el('p', 'hud-readout', readoutText(null, 0));
   center.append(radar, readout);
@@ -121,7 +118,7 @@ if (view) {
     button.dataset.hud = card.id;
     button.style.setProperty('--accent', card.accent);
     const icon = el('span', 'hud-ico');
-    icon.innerHTML = ICONS[card.id] || '';
+    icon.append(emblemImg(card.id));
     button.prepend(icon);
     const meta = el('span', 'hud-meta');
     meta.append(el('span', 'hud-code', card.code), el('span', 'hud-state'));
@@ -314,7 +311,7 @@ if (view) {
     panel.style.setProperty('--accent', card.accent);
     panel.dataset.for = id;
     panel.setAttribute('aria-label', button.querySelector('h3')?.textContent || card.code);
-    headIcon.innerHTML = ICONS[id] || '';
+    headIcon.replaceChildren(emblemImg(id));
     headCode.textContent = card.code;
     headName.textContent = button.querySelector('h3')?.textContent || card.code;
     desc.textContent = card.description;
