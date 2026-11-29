@@ -203,3 +203,41 @@
 .ew-assistant-stop { font: inherit; font-size: 11px; padding: 6px 12px; border-radius: 8px; border: 1px solid #bac9a2; background: #fff; color: #44563a; cursor: pointer; }
 @keyframes ew-assistant-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { .ew-assistant-thinking-text { animation: none; } }
+
+/* Відеоаватар над кнопкою КОМБАТ. Коло ховає студійне тло по кутах; клік крізь ролик не перехоплюється. */
+.ew-kombat-avatar {
+  position: fixed; z-index: 900; right: 22px; bottom: 98px; width: 128px; height: 128px;
+  pointer-events: none;
+}
+.ew-kombat-avatar[hidden] { display: none; }
+.ew-kombat-avatar video,
+.ew-kombat-avatar-still {
+  width: 128px; height: 128px; border-radius: 50%; object-fit: cover; object-position: center 38%;
+  border: 2px solid #89996b; background: #2a3324; box-shadow: 0 8px 24px #18201666;
+}
+.ew-kombat-avatar-caption {
+  position: absolute; right: calc(100% + 10px); bottom: 16px; width: min(240px, 46vw); margin: 0;
+  padding: 8px 10px; border-radius: 12px 12px 4px 12px; background: #2f3b29f2; color: #f4f6ef;
+  font: 12px/1.45 "Segoe UI", Arial, sans-serif; box-shadow: 0 6px 18px #101b1840;
+}
+.ew-kombat-avatar-caption[hidden] { display: none; }
+.ew-kombat-avatar-sound {
+  position: absolute; right: 0; bottom: 0; width: 28px; height: 28px; display: grid; place-items: center;
+  padding: 0; border-radius: 50%; border: 1px solid #89996b; background: #243024; color: #f4f6ef;
+  cursor: pointer; pointer-events: auto;
+}
+.ew-kombat-avatar-sound svg { width: 16px; height: 16px; }
+.ew-kombat-avatar-sound.is-on { background: #4d6238; }
+.ew-kombat-avatar-sound:not(.is-on)::after {
+  content: ""; position: absolute; width: 16px; height: 2px; background: currentColor; transform: rotate(-40deg);
+}
+.ew-kombat-avatar-sound:focus-visible { outline: 3px solid #ed9b66; outline-offset: 2px; }
+.ew-kombat-avatar-setting { display: grid; gap: 8px; margin-top: 8px; }
+.ew-kombat-avatar-setting label { display: flex; gap: 10px; align-items: center; font-size: 13px; font-weight: 600; }
+@media (max-width: 680px) {
+  .ew-kombat-avatar { right: 15px; bottom: 88px; width: 104px; height: 104px; }
+  .ew-kombat-avatar video, .ew-kombat-avatar-still { width: 104px; height: 104px; }
+  .ew-kombat-avatar-caption { right: 0; bottom: calc(100% + 8px); width: min(220px, 72vw); }
+}
+@media (prefers-reduced-motion: reduce) { .ew-kombat-avatar video { display: none; } }
+html[data-motion="off"] .ew-kombat-avatar video { display: none; }

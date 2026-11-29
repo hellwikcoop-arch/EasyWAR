@@ -1,4 +1,5 @@
 import { outfitFor } from './assistant-outfit-core.js';
+import { createKombatAvatar } from './kombat-avatar.js';
 import './assistant-ui.css';
 import { createAssistantSession } from './assistant-session-core.js';
 import { reviewAssistantData } from './assistant-rules-core.js';
@@ -134,11 +135,13 @@ export function createAssistantUI({ getSession, getApplicationState, readContext
   function applyOutfit() {
     const branch = document.body.dataset.activeBranch;
     const next = outfitFor(branch, branch ? referenceOpen(branch) : false);
-    if (next === outfit) return;
-    outfit = next; portraitURL = outfitPortraits[next];
-    avatarImage.src = portraitURL;
-    motion.configure({ staticURL: portraitURL, clips: next === 'default' ? gestureClips : outfitClips[next] });
-    document.body.dataset.assistantOutfit = next;
+    if (next !== outfit) {
+      outfit = next; portraitURL = outfitPortraits[next];
+      avatarImage.src = portraitURL;
+      motion.configure({ staticURL: portraitURL, clips: next === 'default' ? gestureClips : outfitClips[next] });
+      document.body.dataset.assistantOutfit = next;
+    }
+    avatar.syncContext();
   }
   characterImage.addEventListener('error', () => { if (characterImage.hasAttribute('data-gesture')) motion.stop(); });
   const character = element('figure', { class: 'ew-assistant-character', 'aria-hidden': 'true' },
@@ -149,6 +152,8 @@ export function createAssistantUI({ getSession, getApplicationState, readContext
   const settings = element('section', { class: 'ew-assistant-setting', 'aria-label': 'Налаштування помічника' },
     element('label', {}, checkbox, element('span', { text: 'Увімкнути локального помічника' })),
     element('small', { text: 'Лише для поточного входу в профіль. Довідка та перевірка відкритої таблиці без інтернету. Сам нічого не записує: відкриває екрани й підставляє текст чернетки в поле лише після вашого підтвердження. Розмови не зберігає.' }));
+  const avatar = createKombatAvatar({ launcher, panel });
+  settings.append(avatar.settings);
   // Підключення необов'язкової локальної моделі. Показується, лише коли помічник увімкнено; сам по собі нічого не запускає.
   const modelBox = element('div', { class: 'ew-assistant-model', hidden: true });
   let modelBusy = false, modelMessage = '';
@@ -260,7 +265,7 @@ export function createAssistantUI({ getSession, getApplicationState, readContext
       installSection(state));
   }
   async function refreshModel() { await llm.refresh(); await loadInstallInfo(); renderModelBox(); }
-  document.body.append(launcher, panel, announcer);
+  document.body.append(launcher, panel, announcer, avatar.root);
   const explain = createExplainController({
     onExplain(descriptor) {
       if (!descriptor || !session.state().enabled) return;
@@ -280,7 +285,7 @@ export function createAssistantUI({ getSession, getApplicationState, readContext
   });
 
   function resetProposal() { if (proposal.previewUrl) URL.revokeObjectURL(proposal.previewUrl); proposal = freshProposal(); refreshProposalPreview = null; }
-  function clear() { onlineController?.abort(); onlineController = null; onlineURL = onlineToken = onlineError = onlinePartial = ''; onlineHistory = []; song.stop(); draft = freshDraft(); explain.stop(); explainResult = null; explainBranch = ''; explainNote = ''; resetProposal(); motion.stop(); request++; history = []; pendingInput = ''; review = null; status = ''; navigationStatus = ''; busy = false; thinking = false; if (usedModel) { usedModel = false; void llm.stop(); } if (install.phase === 'running') void llm.cancelInstall(); installRun++; install = { info: null, phase: 'idle', progress: null, message: '', confirming: false }; installBar = installText = null; checkbox.checked = false; modelBox.hidden = true; modelBox.replaceChildren(); panel.hidden = true; launcher.hidden = true; launcher.setAttribute('aria-expanded', 'false'); panel.replaceChildren(); announcer.textContent = ''; }
+  function clear() { onlineController?.abort(); onlineController = null; onlineURL = onlineToken = onlineError = onlinePartial = ''; onlineHistory = []; song.stop(); draft = freshDraft(); explain.stop(); explainResult = null; explainBranch = ''; explainNote = ''; resetProposal(); motion.stop(); avatar.reset(); request++; history = []; pendingInput = ''; review = null; status = ''; navigationStatus = ''; busy = false; thinking = false; if (usedModel) { usedModel = false; void llm.stop(); } if (install.phase === 'running') void llm.cancelInstall(); installRun++; install = { info: null, phase: 'idle', progress: null, message: '', confirming: false }; installBar = installText = null; checkbox.checked = false; modelBox.hidden = true; modelBox.replaceChildren(); panel.hidden = true; launcher.hidden = true; launcher.setAttribute('aria-expanded', 'false'); panel.replaceChildren(); announcer.textContent = ''; }
   function updateSession(id) {
     const previous = session.state();
     const next = session.setProfile(id);
@@ -770,7 +775,7 @@ export function createAssistantUI({ getSession, getApplicationState, readContext
   applyOutfit();
   // Вкладка довідника змінюється всередині модуля, тож стан перевіряємо раз на секунду (дешевий запит до DOM).
   const outfitTimer = setInterval(applyOutfit, 1000);
-  window.addEventListener('pagehide', () => { clearInterval(outfitTimer); song.dispose(); explain.stop(); session.reset(); clear(); motion.dispose(); unsubscribeUpdate(); });
+  window.addEventListener('pagehide', () => { clearInterval(outfitTimer); song.dispose(); explain.stop(); session.reset(); clear(); avatar.dispose(); motion.dispose(); unsubscribeUpdate(); });
   panel.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (explain.isActive()) explain.stop('escape'); else close(); } });
   return { settings, updateSession, disable: () => { session.reset(); clear(); checkbox.disabled = true; } };
 }

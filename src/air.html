@@ -3072,6 +3072,14 @@ async function addSelected(fromAuto, explicit) {
     if (!explicit) { $('#paste').value = ''; S.parsed = []; }
     const n = res.nums.length, range = n === 1 ? '№' + res.nums[0] : '№' + res.nums[0] + '–' + res.nums[n - 1];
     toast((fromAuto ? 'Додано автоматично: ' : 'Додано: ') + n + ' ' + plural(n, ['запис', 'записи', 'записів']) + ', ' + range + (S.handle && !S.dirty ? ' · файл збережено' : ''), 'ok');
+    // Гачок відеоаватара: окремої події «виліт внесено» раніше не було. Лише успішний запис ПС або АА.
+    try {
+      const host = typeof parent !== 'undefined' && parent && parent !== window ? parent : null;
+      const branch = typeof window !== 'undefined' && window.__EASYWAR_MODULE__ === 'army' ? 'army' : 'air';
+      if (host && n > 0 && typeof host.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+        host.dispatchEvent(new CustomEvent('ew:sortie-added', { detail: { branch, count: n } }));
+      }
+    } catch (ignoreSortie) { /* аватар лише підказка; рядок уже дописано */ }
   } catch (e) { showError(explainWriteError(e)); }
   finally { S.busy = false; renderAll(); if (!explicit) $('#paste').focus(); }
 }
