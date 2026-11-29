@@ -222,10 +222,9 @@
   тестова фікстура міграцій у Rust; розбити функції понад 200 рядків. (I4)
 - [ ] **P3-10** Тести шару команд (сесія профілю), `signal-settings.js`,
   `local-profiles.js`, `artillery-app.js`. (I5)
-- [ ] **P3-11** Живий iframe `dimap.live` у `src/air.html` (перевірити й копію в
-  `rocket.html`): `sandbox="allow-scripts allow-same-origin allow-popups allow-forms"`,
-  згода в `store('aviahub.dimap')`. З'ясувати, чи потрібні `allow-same-origin` і
-  `allow-popups`; `frame-src` у майбутній CSP (P2-1) має обмежити лише цей хост. (L13)
+- [x] **P3-11** Живий iframe `dimap.live` прибрано з `air.html`, `rocket.html` і
+  `map.html`. Шар «Шар DIMAP» питає службу командою `dimap_poll` і малює цілі на
+  тій самій карті дашборда. CSP (`frame-src`) не змінювався. (L13)
 - [ ] **P3-12** Ручний пакет моделі КОМБАТА: SHA-256 звіряється з `manifest.json` з тієї
   самої теки, тож це цілісність, не автентичність, а `runner` з пакета запускається як
   нативна програма (для ручного рушія `finalize_package` сам записує маніфест — довіра

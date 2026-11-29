@@ -84,17 +84,33 @@ test('пауза після помилки збігається з кроком 
   assert.equal(core.rotation(-90), 270);
 });
 
-test('обидві карти дашборда підключають шар і не тягнуть службу з webview', async () => {
+test('широка карта не відкидає ціль правіше старої рамки 930×500', () => {
+  const wide = core.viewSize('0 0 1400 800');
+  assert.equal(wide.w, 1400);
+  assert.equal(wide.h, 800);
+  assert.equal(core.insideMap(1200, 600, wide), true);
+  assert.equal(core.insideMap(1200, 600, core.viewSize('0 0 900 470')), false);
+  const fallback = core.viewSize('', 0, 0);
+  assert.equal(fallback.w, 900);
+  assert.equal(fallback.h, 470);
+  assert.equal(core.noticeFor('профіль не відкрито'), 'Відкрийте профіль, щоб увімкнути шар DIMAP.');
+  assert.equal(core.noticeFor('мережеві виклики дозволені лише головному вікну'), 'Шар DIMAP запитує службу лише з вікна дашборда.');
+});
+
+test('обидві карти дашборда підключають шар і не відкривають сайт окремим вікном', async () => {
   for (const name of ['air', 'rocket']) {
     const html = await read(`../src/${name}.html`);
     assert.match(html, /<script src="\.\/dimap-layer-core\.js"><\/script>/);
     assert.match(html, /<script src="\.\/dimap-layer\.js"><\/script>/);
     assert.match(html, /EWDimap\.mount\(/);
     assert.match(html, /EWDimap\.paint\(/);
-    assert.doesNotMatch(html, /api\.dimap\.live/);
+    assert.doesNotMatch(html, /api\.dimap\.live|dimap\.live|openDimap|dialog\.dimap|target:\s*'_blank'/);
   }
   const ui = await read('../src/public/dimap-layer.js');
   assert.match(ui, /invoke\('dimap_poll'\)/);
   assert.match(ui, /dimap\.state/);
-  assert.doesNotMatch(ui, /\bfetch\s*\(/);
+  assert.match(ui, /invoke\.bind\(internals\)/);
+  assert.match(ui, /core\.insideMap\(m\.x, m\.y, box\)/);
+  assert.match(ui, /core\.viewSize\(svg\.getAttribute\('viewBox'\)/);
+  assert.doesNotMatch(ui, /\bfetch\s*\(|\bXMLHttpRequest\b|> 930|> 500/);
 });
