@@ -143,24 +143,24 @@ API: `listDefinitions({ rustTemplates, catalogs, catalogUsage })`, `requirements
 | `legacy:udshv-kpi-kia` | 200 | kpi | dshv | dshv: kpi:kia | event-date, unit, report-metric (Втрати о/с\|200) | Сума «200». |
 | `legacy:udshv-kpi-wia` | 300 | kpi | dshv | dshv: kpi:wia | event-date, unit, report-metric (Втрати о/с\|300) | Сума «300». |
 | `legacy:udshv-kpi-personnel` | Втрати о/с разом | kpi | dshv | dshv: kpi:personnel | event-date, unit, report-metric (Втрати о/с\|*) | Сума групи «Втрати о/с». |
-| `legacy:udshv-kpi-destroyed` | ОВТ знищено | kpi | dshv | dshv: kpi:destroyed | event-date, unit, report-metric (ЗНИЩЕНО\|*) | Сума групи «ЗНИЩЕНО». |
-| `legacy:udshv-kpi-damaged` | ОВТ пошкоджено | kpi | dshv | dshv: kpi:damaged | event-date, unit, report-metric (ПОШКОДЖЕНО\|*) | Сума групи «ПОШКОДЖЕНО». |
-| `legacy:udshv-kpi-suppressed` | ОВТ подавлено | kpi | dshv | dshv: kpi:suppressed | event-date, unit, report-metric (ПОДАВЛЕНО\|*) | Сума групи «ПОДАВЛЕНО». |
+| `legacy:udshv-kpi-destroyed` | Знищено об’єктів противника | kpi | dshv | dshv: kpi:destroyed | event-date, unit, report-metric (ЗНИЩЕНО\|*) | Сума групи «ЗНИЩЕНО». |
+| `legacy:udshv-kpi-damaged` | Пошкоджено об’єктів противника | kpi | dshv | dshv: kpi:damaged | event-date, unit, report-metric (ПОШКОДЖЕНО\|*) | Сума групи «ПОШКОДЖЕНО». |
+| `legacy:udshv-kpi-suppressed` | Подавлено об’єктів противника | kpi | dshv | dshv: kpi:suppressed | event-date, unit, report-metric (ПОДАВЛЕНО\|*) | Сума групи «ПОДАВЛЕНО». |
 | `legacy:udshv-kpi-ammo` | Витрата БК | kpi | dshv | dshv: kpi:ammo | event-date, unit, report-metric (Витрата боєприпасів\|ВСЬОГО) | Підсумок «ВСЬОГО» витрати БК. |
 | `legacy:udshv-kpi-vgz` | ВгЗ | kpi | dshv | dshv: kpi:vgz | event-date, unit, report-metric (Вогневі засоби\|ВгЗ) | Сума вогневих завдань. |
 | `legacy:udshv-kpi-kbb` | КББ | kpi | dshv | dshv: kpi:kbb | event-date, unit, report-metric (Вогневі засоби\|КББ) | Сума контрбатарейної боротьби. |
 | `legacy:udshv-personnel-series` | Втрати о/с противника | stacked-columns | dshv | dshv: Втрати о/с противника | event-date, unit, report-metric (Втрати о/с\|*) | 200 і 300 за днями, тижнями чи місяцями; клік відкриває період. |
-| `legacy:udshv-ovt-series` | ОВТ: знищено / пошкоджено / подавлено | stacked-columns | dshv | dshv: ОВТ: знищено / пошкоджено / подавлено | event-date, unit, report-metric (ЗНИЩЕНО\|*, ПОШКОДЖЕНО\|*, ПОДАВЛЕНО\|*) | Три групи ОВТ за днями, тижнями чи місяцями. |
+| `legacy:udshv-ovt-series` | Об’єкти противника: знищено / пошкоджено / подавлено | stacked-columns | dshv | dshv: Об’єкти противника: знищено / пошкоджено / подавлено | event-date, unit, report-metric (ЗНИЩЕНО\|*, ПОШКОДЖЕНО\|*, ПОДАВЛЕНО\|*) | Три групи об’єктів противника за днями, тижнями чи місяцями. |
 | `legacy:udshv-units-personnel` | Підрозділи за втратами о/с | bars | dshv | dshv: Підрозділи за втратами о/с | unit, report-metric (Втрати о/с\|*) | Сума втрат о/с за підрозділом, перші 13. |
-| `legacy:udshv-destroyed-top` | Знищено ОВТ — топ | bars | dshv | dshv: Знищено ОВТ — топ | report-metric (ЗНИЩЕНО\|*) | Перші 10 типів ОВТ за кількістю знищених. |
+| `legacy:udshv-destroyed-top` | Знищено об’єктів противника — топ | bars | dshv | dshv: Знищено об’єктів противника — топ | report-metric (ЗНИЩЕНО\|*) | Перші 10 типів об’єктів противника за кількістю знищених. |
 | `legacy:udshv-categories` | Втрати за категоріями | bars | dshv | dshv: Втрати за категоріями | report-metric (Втрати противника за категоріями\|*) | Перші 10 (на сторінці БК — 20) категорій втрат противника. |
-| `legacy:udshv-units-table` | Підрозділи (УДШВ) | table | dshv | dshv: Підрозділи | unit, event-date, report-metric | Таблиця підрозділів: о/с, 200, 300, ОВТ, БК, ВгЗ, КББ, дні; сортування й фільтр. |
+| `legacy:udshv-units-table` | Підрозділи (УДШВ) | table | dshv | dshv: Підрозділи | unit, event-date, report-metric | Таблиця підрозділів: о/с, 200, 300, об’єкти противника, БК, ВгЗ, КББ, дні; сортування й фільтр. |
 | `legacy:udshv-personnel-dynamics` | Динаміка 200 / 300 | stacked-columns | dshv | dshv: Динаміка 200 / 300 | event-date, report-metric (Втрати о/с\|200, Втрати о/с\|300) | 200 і 300 за періодами; середнє на добу з даними. |
 | `legacy:udshv-units-200-300` | Підрозділи: 200 і 300 | bars | dshv | dshv: Підрозділи: 200 і 300 | unit, report-metric (Втрати о/с\|200, Втрати о/с\|300) | Смуги 200 і 300 за підрозділом. |
 | `legacy:udshv-weekday` | За днями тижня | columns | dshv | dshv: За днями тижня | event-date, report-metric (Втрати о/с\|*) | Втрати о/с разом за днем тижня. |
-| `legacy:udshv-ovt-types` | Група ОВТ: типи | bars | dshv | dshv: : типи ОВТ | report-metric (ЗНИЩЕНО\|*, ПОШКОДЖЕНО\|*, ПОДАВЛЕНО\|*) | Типи ОВТ обраної групи за період і за весь час. |
-| `legacy:udshv-ovt-dynamics` | Динаміка групи ОВТ | stacked-columns | dshv | dshv: Динаміка | event-date, report-metric (ЗНИЩЕНО\|*, ПОШКОДЖЕНО\|*, ПОДАВЛЕНО\|*) | Обрана група ОВТ за періодами. |
-| `legacy:udshv-ovt-heatmap` | Група ОВТ: підрозділ × тип | heatmap | dshv | dshv: : підрозділ × тип | unit, report-metric (ЗНИЩЕНО\|*, ПОШКОДЖЕНО\|*, ПОДАВЛЕНО\|*) | Матриця підрозділ × тип ОВТ для обраної групи. |
+| `legacy:udshv-ovt-types` | Група об’єктів противника: типи | bars | dshv | dshv: : типи об’єктів противника | report-metric (ЗНИЩЕНО\|*, ПОШКОДЖЕНО\|*, ПОДАВЛЕНО\|*) | Типи об’єктів противника обраної групи за період і за весь час. |
+| `legacy:udshv-ovt-dynamics` | Динаміка групи об’єктів противника | stacked-columns | dshv | dshv: Динаміка | event-date, report-metric (ЗНИЩЕНО\|*, ПОШКОДЖЕНО\|*, ПОДАВЛЕНО\|*) | Обрана група об’єктів противника за періодами. |
+| `legacy:udshv-ovt-heatmap` | Група об’єктів противника: підрозділ × тип | heatmap | dshv | dshv: : підрозділ × тип | unit, report-metric (ЗНИЩЕНО\|*, ПОШКОДЖЕНО\|*, ПОДАВЛЕНО\|*) | Матриця підрозділ × тип об’єктів противника для обраної групи. |
 | `legacy:udshv-ammo-types` | Витрата за типами боєприпасів | bars | dshv | dshv: Витрата за типами боєприпасів | report-metric (Витрата боєприпасів\|*) | Перші 20 типів БК за витратою, без «ВСЬОГО». |
 | `legacy:udshv-ammo-heatmap` | Витрата БК: підрозділ × тип | heatmap | dshv | dshv: Витрата БК: підрозділ × тип | unit, report-metric (Витрата боєприпасів\|*) | Матриця підрозділ × тип БК. |
 | `legacy:udshv-pivot` | Зведена таблиця за період (УДШВ) | table | dshv | dshv: Зведена таблиця за період | event-date, unit, report-metric | Суми показників за групами за період і підрозділами, CSV. |
