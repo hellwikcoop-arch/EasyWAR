@@ -1,4 +1,4 @@
-// Ролик біля кнопки КОМБАТ. Звук вимкнено, доки користувач сам його не ввімкне.
+// Відеоаватар = кнопка КОМБАТ. Звук вимкнено, доки користувач сам його не ввімкне.
 // Автозапуск зі звуком, якщо його блокує вебв’ю, відкочується до німого кадру з підписом.
 import { moduleWindow } from '../air-bridge.js';
 import {
@@ -42,6 +42,7 @@ export function createKombatAvatar({
   if (!launcher || !panel) throw new TypeError('Потрібні кнопка й панель помічника');
 
   let soundOn = false;
+  let collapsed = false;
   let playback = 0;
   let moduleObserved = null;
 
@@ -50,17 +51,41 @@ export function createKombatAvatar({
   video.playsInline = true;
   video.disablePictureInPicture = true;
   const still = el('img', { class: 'ew-kombat-avatar-still', alt: '', hidden: true, draggable: 'false', decoding: 'async' });
+  const media = el('span', { class: 'ew-kombat-avatar-media', 'aria-hidden': 'true', hidden: true }, video, still);
   const caption = el('p', { class: 'ew-kombat-avatar-caption', hidden: true });
-  const sound = el('button', { type: 'button', class: 'ew-kombat-avatar-sound', 'aria-pressed': 'false', 'aria-label': 'Увімкнути звук аватара' });
+  const sound = el('button', { type: 'button', class: 'ew-kombat-avatar-sound', 'aria-pressed': 'false', 'aria-label': 'Увімкнути звук аватара', hidden: true });
   sound.append(speakerIcon());
-  const root = el('div', { class: 'ew-kombat-avatar', hidden: true, 'data-mode': 'off' }, video, still, caption, sound);
+  const collapse = el('button', {
+    type: 'button', class: 'ew-kombat-avatar-collapse', 'aria-pressed': 'false',
+    'aria-label': 'Згорнути аватар', text: '▾', hidden: true,
+  });
+
+  const copy = launcher.querySelector(':scope > span:not(.ew-assistant-avatar)');
+  if (copy) copy.classList.add('ew-assistant-copy');
+  launcher.append(media, caption, sound, collapse);
 
   const showBox = el('input', { type: 'checkbox', id: 'ew-kombat-avatar-show', checked: true });
   const soundBox = el('input', { type: 'checkbox', id: 'ew-kombat-avatar-sound' });
   const settings = el('div', { class: 'ew-kombat-avatar-setting' },
     el('label', {}, showBox, el('span', { text: 'Показувати відеоаватар' })),
     el('label', {}, soundBox, el('span', { text: 'Звук аватара' })),
-    el('small', { text: 'Ролик над кнопкою КОМБАТ, лише на цьому пристрої. Звук вимкнено, доки ви самі його не ввімкнете: підпис репліки видно й без звуку. «Зменшити рух» і перемикач «Анімації» лишають нерухомий кадр. Показ і звук діють до виходу з профілю.' }));
+    el('small', { text: 'Круглий ролик і є кнопкою КОМБАТ, лише на цьому пристрої. Звук вимкнено, доки ви самі його не ввімкнете: підпис репліки видно й без звуку. «Зменшити рух» і перемикач «Анімації» лишають нерухомий кадр. Показ і звук діють до виходу з профілю.' }));
+
+  function narrowDefaultCollapse() {
+    try { return window.matchMedia('(max-width: 680px)').matches; } catch { return false; }
+  }
+
+  function syncCollapseButton() {
+    collapse.setAttribute('aria-pressed', String(collapsed));
+    collapse.setAttribute('aria-label', collapsed ? 'Розгорнути аватар' : 'Згорнути аватар');
+    collapse.textContent = collapsed ? '▸' : '▾';
+    launcher.classList.toggle('is-collapsed', collapsed);
+  }
+
+  function setCollapsed(next) {
+    collapsed = Boolean(next);
+    syncCollapseButton();
+  }
 
   function readMotion() {
     let reduced = false;
@@ -78,19 +103,22 @@ export function createKombatAvatar({
 
   function apply(state) {
     const token = ++playback;
-    root.dataset.mode = state.mode;
-    root.dataset.persona = state.persona;
-    root.dataset.clip = state.clip || '';
-    if (!state.visible || !state.clip) {
-      root.hidden = true;
+    launcher.dataset.mode = state.mode;
+    launcher.dataset.persona = state.persona;
+    launcher.dataset.clip = state.clip || '';
+    const showVideo = state.visible && state.clip && showBox.checked;
+    launcher.classList.toggle('ew-assistant-launcher--video', showVideo);
+    media.hidden = !showVideo;
+    sound.hidden = !showVideo || collapsed;
+    collapse.hidden = !showVideo;
+    if (!showVideo) {
       video.pause();
       caption.hidden = true;
       return;
     }
-    root.hidden = false;
     const meta = AVATAR_CLIPS[state.clip];
     const poster = clipURL(meta.poster);
-    caption.hidden = !state.caption;
+    caption.hidden = !state.caption || collapsed;
     caption.textContent = state.caption || '';
     if (state.still) {
       video.pause();
@@ -138,7 +166,13 @@ export function createKombatAvatar({
     if (started && typeof started.catch === 'function') started.catch(() => { video.muted = true; });
   }
 
-  sound.addEventListener('click', event => { event.stopPropagation(); setSound(!soundOn); });
+  sound.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); setSound(!soundOn); });
+  collapse.addEventListener('click', event => {
+    event.preventDefault();
+    event.stopPropagation();
+    setCollapsed(!collapsed);
+    render();
+  });
   soundBox.addEventListener('change', () => setSound(soundBox.checked));
   showBox.addEventListener('change', () => { director.setHidden(!showBox.checked); render(); });
 
@@ -178,16 +212,27 @@ export function createKombatAvatar({
   rootObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion'] });
 
   let mediaQuery = null;
+  let narrowQuery = null;
   const onPreference = () => { director.setMotionOff(readMotion()); render(); };
+  const onNarrow = () => {
+    if (narrowDefaultCollapse() && !collapsed) setCollapsed(true);
+    render();
+  };
   try {
     mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     mediaQuery.addEventListener?.('change', onPreference);
   } catch { mediaQuery = null; }
+  try {
+    narrowQuery = window.matchMedia('(max-width: 680px)');
+    narrowQuery.addEventListener?.('change', onNarrow);
+  } catch { narrowQuery = null; }
 
   const onSortie = event => { const next = director.onSortie(event?.detail); if (next) render(); };
   window.addEventListener(SORTIE_EVENT, onSortie);
   const timer = setInterval(() => { const next = director.tick(Date.now()); if (next) render(); }, 1000);
 
+  if (narrowDefaultCollapse()) setCollapsed(true);
+  syncCollapseButton();
   director.setMotionOff(readMotion());
   director.setPanelOpen(!panel.hidden);
   director.setAssistant(!launcher.hidden);
@@ -197,6 +242,7 @@ export function createKombatAvatar({
     soundOn = false;
     soundBox.checked = false;
     showBox.checked = true;
+    setCollapsed(narrowDefaultCollapse());
     syncSoundButton();
     director.reset();
     director.setMotionOff(readMotion());
@@ -210,10 +256,19 @@ export function createKombatAvatar({
     rootObserver.disconnect();
     moduleObserver.disconnect();
     mediaQuery?.removeEventListener?.('change', onPreference);
+    narrowQuery?.removeEventListener?.('change', onNarrow);
     window.removeEventListener(SORTIE_EVENT, onSortie);
     video.pause();
-    root.remove();
+    media.remove();
+    caption.remove();
+    sound.remove();
+    collapse.remove();
+    launcher.classList.remove('ew-assistant-launcher--video', 'is-collapsed');
+    delete launcher.dataset.mode;
+    delete launcher.dataset.persona;
+    delete launcher.dataset.clip;
   }
 
-  return { root, settings, syncContext, reset, dispose };
+  // Сумісність із попереднім API: root більше не окремий вузол.
+  return { root: media, settings, syncContext, reset, dispose };
 }

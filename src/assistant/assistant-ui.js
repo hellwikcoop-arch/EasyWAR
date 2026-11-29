@@ -265,7 +265,7 @@ export function createAssistantUI({ getSession, getApplicationState, readContext
       installSection(state));
   }
   async function refreshModel() { await llm.refresh(); await loadInstallInfo(); renderModelBox(); }
-  document.body.append(launcher, panel, announcer, avatar.root);
+  document.body.append(launcher, panel, announcer);
   const explain = createExplainController({
     onExplain(descriptor) {
       if (!descriptor || !session.state().enabled) return;
