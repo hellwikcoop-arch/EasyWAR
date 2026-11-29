@@ -7,6 +7,7 @@
 <meta content="dark" name="color-scheme"/>
 <link href="./startup-splash.css" rel="stylesheet"/>
 <link href="./start-tech.css" rel="stylesheet"/>
+<link href="./launcher-hud.css" rel="stylesheet"/>
 <title>easyWAR — Рід військ</title>
 <style>
 :root {
@@ -1079,7 +1080,10 @@ html[data-motion="off"] #view-start .branch-cards .branch-card .bc-icon {
 
   document.querySelectorAll('.branch-card[data-branch]').forEach(btn => {
     btn.type='button';
-    btn.addEventListener('click', () => openBranch(btn.dataset.branch));
+    btn.addEventListener('click', () => {
+      if (window.EW_HUD && typeof window.EW_HUD.onBranchCard === 'function') window.EW_HUD.onBranchCard(btn);
+      else openBranch(btn.dataset.branch);
+    });
   });
   document.querySelectorAll('.command-tile [data-act="open"]').forEach(btn => {
     btn.addEventListener('click', () => openBranch(btn.closest('.command-tile').dataset.command));
@@ -1104,7 +1108,8 @@ html[data-motion="off"] #view-start .branch-cards .branch-card .bc-icon {
     if (!box || start.style.display === 'none') return;
     box.style.zoom = '';
     const cs = getComputedStyle(start);
-    const avail = start.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    let avail = start.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    for (const bar of start.querySelectorAll(':scope > .hud-top, :scope > .hud-dock')) avail -= bar.offsetHeight + 12;
     const need = box.offsetHeight;
     box.style.zoom = need > avail && avail > 0 ? String(Math.max(0.55, avail / need)) : '';
     alignBackground(start);
