@@ -238,7 +238,7 @@ renderer.setClearColor(0x0a1519);
 stage.prepend(renderer.domElement);
 const scene=new T.Scene();
 scene.fog=new T.Fog(0x111214,55,110);
-const camera=new T.PerspectiveCamera(30,1,0.1,400);
+const camera=new T.PerspectiveCamera(30,1,0.1,400);window.__SC=()=>({scene,camera});
 const hemi=new T.HemisphereLight(0xa9b8cc,0x0c0c0d,0.6);scene.add(hemi);
 const key=new T.DirectionalLight(0xffffff,0.85); key.position.set(12,22,10); scene.add(key);
 const rim=new T.DirectionalLight(0x8899aa,0.45); rim.position.set(-14,8,-12); scene.add(rim);
@@ -625,7 +625,7 @@ function applyView(){
     sd.nav.position.set(...L.nav);sd.finTip.position.set(...L.fin);sd.door.position.set(...L.door);sd.door.scale.set(...L.doorS);
     sd.st0.position.set(...L.st0);sd.st1.position.set(...L.st1);sd.st2.position.set(...L.st2);
     sd.eng.position.set(...L.eng);sd.eng.scale.x=L.engS;sd.engHit.position.copy(sd.eng.position);sd.engHit.scale.x=L.engS;sd.tank.position.set(...L.tank);});
-  const t=document.getElementById('ttl');if(t)t.textContent=st?ST_DEF[AIR.cur].name+(ST_DEF[AIR.cur].en?' · ПКС РФ':' · ПС ЗСУ'):m2?'Mirage 2000-5F · ПС ЗСУ':s24?'Су-24М · ПС ЗСУ':il?'Іл-76МД · ПС ЗСУ':hm?(AIR.cur==='mi24'?'Мі-24П · ЗСУ':AIR.cur==='ka52'?'Ка-52 · ПС ЗС РФ':'Мі-8 · ЗСУ'):f?'F-16 · ПС ЗСУ':su?'Су-27П1М · борт 39':m?'МіГ-29МУ1 · борт 05':'МіГ-29 · схема';
+  const t=document.getElementById('ttl');if(t)t.textContent=st?ST_DEF[AIR.cur].name+(ST_DEF[AIR.cur].sub?' · '+ST_DEF[AIR.cur].sub:ST_DEF[AIR.cur].en?' · ПКС РФ':' · ПС ЗСУ'):m2?'Mirage 2000-5F · ПС ЗСУ':s24?'Су-24М · ПС ЗСУ':il?'Іл-76МД · ПС ЗСУ':hm?(AIR.cur==='mi24'?'Мі-24П · ЗСУ':AIR.cur==='ka52'?'Ка-52 · ПКС РФ':'Мі-8 · ЗСУ'):f?'F-16 · ПС ЗСУ':su?'Су-27П1М · борт 39':m?'МіГ-29МУ1 · борт 05':'МіГ-29 · схема';
   if(typeof buildLabels==='function'){buildLabels();updateChips();}
 }
 function dequant(geo){const a=geo.attributes.position;if(!a)return;const src=a.isInterleavedBufferAttribute?a.data.array:a.array;if(src instanceof Float32Array)return;
@@ -1032,6 +1032,24 @@ const EN_ST=(()=>{const A=(file,name,len,H,nose,o)=>Object.assign({file:'aircraf
   emi28:A('a_mi28b','Мі-28Н',21.2,4.7,'+z',{heli:1,cock:[5.5,2.2],top:[-2,3.8]}),
   emi8:A('a_mi8','Мі-8АМТШ',25.24,5.65,'+z',{heli:1,cock:[6.5,2.4],top:[-2.5,4.6]}),
   emi35:A('a_mi35','Мі-35М',21.35,6.5,'-z',{heli:1,cock:[5.5,2.2],top:[-2,4.2]})};})();
+/* ---------- «Ворог» · дрони (ударні, розвідувальні, імітатори): моделі на демонстраційних стійках ---------- */
+const EN_DRS=(()=>{const A=(file,name,len,H,nose,vs,sub,o)=>Object.assign({file:'aircraft-3d/'+file+'.glb',name,len,H,nose,cock:[len*.3,H*.5],top:[-len*.12,H*.62],en:1,dr:1,stand:.95,vs,sub},o||{});
+ return {
+  dsh131:A('a_dsh136','Shahed-131',2.6,.47,'-z',2.6,'КВІР Ірану'),
+  dger1:A('a_dger2','Герань-1',2.6,.47,'-z',2.6,'ЗС РФ'),
+  dsh136:A('a_dsh136','Shahed-136',3.5,.63,'-z',3.5,'КВІР Ірану'),
+  dger2:A('a_dger2','Герань-2',3.5,.63,'-z',3.5,'ЗС РФ'),
+  dger2s:A('a_dger2s','Герань-2 · Starlink',3.5,.7,'-z',3.5,'ЗС РФ'),
+  dger2m:A('a_dger2m','Герань-2 · ПЗРК',3.5,.87,'-z',3.5,'ЗС РФ'),
+  dsh238:A('a_dsh238','Shahed-238',3.5,.54,'-z',3.5,'КВІР Ірану'),
+  dger3:A('a_dger3','Герань-3',3.5,.54,'-z',3.5,'ЗС РФ'),
+  dgerb:A('a_dgerb','Гербера',1.9,.42,'-z',2,'ЗС РФ'),
+  dmoln:A('a_dmoln','Молнія',1.2,.25,'+z',2,'ЗС РФ'),
+  dlanc:A('a_dlanc','Ланцет-3',1.65,.5,'-z',1.7,'ЗС РФ'),
+  dorl:A('a_dorl','Орлан-10',1.83,.5,'+z',3.1,'ЗС РФ'),
+  dzala:A('a_dzala','ZALA 421-16Е2',1.73,.23,'-x',2.8,'ЗС РФ'),
+  dmoh:A('a_dmoh','Mohajer-6',5.7,2.0,'+z',6.4,'КВІР Ірану · ЗС РФ',{stand:0})};})();
+Object.assign(EN_ST,EN_DRS);
 Object.assign(ST_DEF,EN_ST);
 Object.keys(EN_ST).forEach(k=>{MODELS[k]={root:null,canopy:null,mats:[],pick:[],ready:false,loading:false};LAY[k]=LAY.su;RIG[k]=[];});
 
@@ -1125,6 +1143,22 @@ function stSurf(k,O,D,F){O.pv.updateMatrixWorld(true);const inv=new T.Matrix4().
   const lg=new T.ConeGeometry(.9,7,20,1,true);lg.rotateZ(PI/2);lg.translate(3.5,0,0);O.L.beam=M(lg,beamMat());
   O.L.beam.position.set(hx*.55,H*.2,0);O.L.beam.rotation.z=-.13;O.pv.add(O.L.beam);
   if(D.surf){try{stSurf(k,O,D,F);}catch(e){console.warn('surf',k,e);}}
+  if(D.dr&&D.stand){const st=D.stand,L=D.len,g=new T.Group();g.name='stand';g.userData.nobox=1;   // демонстраційна стійка дрона
+    // справжній низ фюзеляжу над стійкою: найнижча вершина в межах опорної плити (глобальний min.y — кілі/законцівки, а не черево)
+    let y0=0;{O.pv.updateMatrixWorld(true);const cx=Math.max(.18,L*.09)/2+.04,cz=Math.max(.12,L*.05)/2+.04,inv=new T.Matrix4().copy(O.pv.matrixWorld).invert(),M=new T.Matrix4(),v=new T.Vector3();let mn=Infinity;
+      O.m.traverse(o=>{if(!o.isMesh||!o.visible)return;const a=o.geometry.attributes.position,r=a.array,k=!a.normalized?1:r instanceof Int16Array?32767:r instanceof Int8Array?127:r instanceof Uint16Array?65535:r instanceof Uint8Array?255:1;M.multiplyMatrices(inv,o.matrixWorld);
+        for(let i=0;i<a.count;i++){v.set(a.getX(i)/k,a.getY(i)/k,a.getZ(i)/k).applyMatrix4(M);if(Math.abs(v.x)<cx&&Math.abs(v.z)<cz&&v.y<mn)mn=v.y;}});
+      if(isFinite(mn))y0=Math.max(0,mn);}
+    O.standGap=y0;
+    const mt=new T.MeshStandardMaterial({color:0x2b2f33,metalness:.65,roughness:.42}),ac=new T.MeshStandardMaterial({color:0xb3261e,metalness:.3,roughness:.5});[mt,ac].forEach(m=>{m.userData.op=1;m.userData.tr=false;m.userData.dw=true;F.mats.push(m);});
+    const R=Math.min(.75,Math.max(.32,L*.17)),pr=Math.max(.035,L*.014);
+    const base=new T.Mesh(new T.CylinderGeometry(R,R*1.06,.06,40),mt);base.position.y=.03;g.add(base);
+    const ring=new T.Mesh(new T.TorusGeometry(R*.82,.012,8,48),ac);ring.rotation.x=PI/2;ring.position.y=.062;g.add(ring);
+    const post=new T.Mesh(new T.CylinderGeometry(pr,pr*1.25,st-.08,20),mt);post.position.y=.06+(st-.08)/2;g.add(post);
+    const head=new T.Mesh(new T.CylinderGeometry(pr*1.6,pr*1.2,.05,20),mt);head.position.y=st-.045;g.add(head);
+    const cr=new T.Mesh(new T.BoxGeometry(Math.max(.18,L*.09),.025,Math.max(.12,L*.05)),mt);cr.position.y=st-.012;g.add(cr);
+    O.m.position.y+=st-y0;O.pv.add(g);}
+  if(D.en&&D.len>26){O.pv.scale.setScalar(26/D.len);sc.traverse(o=>{if(o.isMesh)(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{if(m.metalness!=null){m.metalness=Math.min(m.metalness,.25);m.roughness=Math.max(m.roughness,.55);if(m.metalnessMap){m.metalnessMap=null;}m.needsUpdate=true;}});});}   // великі літаки ворога — масштаб вітрини, щоб вмістились в ангар
   O.ready=true;}
 function loadSt(k,cb){const F=MODELS[k],D=ST_DEF[k];if(F.ready){cb();return;}if(F.loading)return;F.loading=true;
   const el=document.getElementById('load');el.hidden=false;el.textContent='Завантаження '+D.name;
@@ -2253,7 +2287,7 @@ $('#hkL').onclick=()=>goRel(-1);$('#hkR').onclick=()=>goRel(1);
 // габарити видимого літака в осях world (без факелів, променів, частинок)
 function aircraftBox(){const B=hud.bb.makeEmpty();hud.inv.copy(world.matrixWorld).invert();
   liftG.updateMatrixWorld(true);
-  (function walk(o){if(!o.visible)return;if(o.isMesh&&o.geometry&&!o.isInstancedMesh){const m=o.material,mm=Array.isArray(m)?m[0]:m;
+  (function walk(o){if(!o.visible||o.userData.nobox)return;if(o.isMesh&&o.geometry&&!o.isInstancedMesh){const m=o.material,mm=Array.isArray(m)?m[0]:m;
       if(mm&&!mm.isShaderMaterial&&mm.blending!==T.AdditiveBlending&&!(mm.isMeshBasicMaterial&&mm.transparent)){
         if(!o.geometry.boundingBox){o.geometry.computeBoundingBox();const pa=o.geometry.attributes.position;if(pa&&pa.normalized){const a=pa.array,dv=a instanceof Int16Array?32767:a instanceof Uint16Array?65535:a instanceof Int8Array?127:a instanceof Uint8Array?255:1;o.geometry.boundingBox.min.divideScalar(dv);o.geometry.boundingBox.max.divideScalar(dv);}}hud.m4.multiplyMatrices(hud.inv,o.matrixWorld);hud.tmp.copy(o.geometry.boundingBox).applyMatrix4(hud.m4);if(isFinite(hud.tmp.min.x))B.union(hud.tmp);}}
     for(const c of o.children)walk(c);})(liftG);
@@ -2341,15 +2375,37 @@ Object.assign(SPEC,{
  emi35:{origin:'RU',n:'Мі-35М',L:'18,57',R:'17,2',H:'3,9',vMax:'300',eng:'2 × ВК-2500',arm:'ГШ-23В 23 мм · ПТКР «Атака» · НАР С-8',r:[.5,4,.24,.86,.46],ic:'heli',en:1,cls:'Бойовий вертоліт'}});
 const AIR_ENEMY={};EN_AIR.forEach(k=>AIR_ENEMY[k]={enemy:1});
 // моделі, де червоні зірки вже є в текстурі
-['esu25','ea50'].forEach(k=>Object.assign(AIR_ENEMY[k],{w:0,f:0,fin:0}));
+['esu25','ea50'].forEach(k=>Object.assign(AIR_ENEMY[k],{w:0,f:0,fin:0}));Object.assign(AIR_ENEMY.eil76,{fu:.76});
+
+/* ---------- «Ворог» · дрони: ТТХ (округлені відкриті дані; невідоме не показуємо) ---------- */
+ICON.uav='M48 8 L52 8 L54 38 L95 42 L95 49 L54 51 L53 78 L68 83 L68 89 L53 88 L50 93 L47 88 L32 89 L32 83 L47 78 L46 51 L5 49 L5 42 L46 38 Z';
+ICON.xw='M48 4 L52 4 L53 22 L80 12 L82 17 L53 32 L53 64 L78 56 L80 61 L53 74 L52 92 L48 92 L47 74 L20 61 L22 56 L47 64 L47 32 L18 17 L20 12 L47 22 Z';
+const EN_DR=['dsh131','dger1','dsh136','dger2','dger2s','dger2m','dsh238','dger3','dgerb','dmoln','dlanc','dorl','dzala','dmoh'];
+const SH136={L:'3,5',S:'2,5',vMax:'185',eng:'Поршневий MD-550 (≈ 50 к.с.)',ic:'delta',en:1,cls:'Дрон-камікадзе'};
+Object.assign(SPEC,{
+ dsh131:{origin:'IR',n:'Shahed-131',L:'2,6',S:'2,2',vMax:'180',eng:'Роторний ДВЗ Shahed-783',arm:'Осколково-фугасна БЧ ≈ 15 кг',note:'Дальність до 900 км',r:[0,2,.2,.1,.2],ic:'delta',en:1,cls:'Дрон-камікадзе'},
+ dger1:{origin:'RU',n:'Герань-1',L:'2,6',S:'2,2',vMax:'180',eng:'Роторний ДВЗ',arm:'Осколково-фугасна БЧ ≈ 15 кг',note:'Російська назва Shahed-131 · дальність до 900 км',r:[0,2,.2,.1,.2],ic:'delta',en:1,cls:'Дрон-камікадзе'},
+ dsh136:Object.assign({},SH136,{origin:'IR',n:'Shahed-136',arm:'Осколково-фугасна БЧ 40–50 кг',note:'Дальність до 2 000 км',r:[0,3,.22,.1,.2]}),
+ dger2:Object.assign({},SH136,{origin:'RU',n:'Герань-2',arm:'БЧ до 90 кг: осколково-фугасна, термобарична, касетна',note:'Антена CRPA «Комета-М» на спині · дальність до 2 000 км',r:[0,3.5,.22,.1,.2]}),
+ dger2s:Object.assign({},SH136,{origin:'RU',n:'Герань-2 · Starlink',arm:'БЧ до 90 кг · термінал Starlink Mini на спині',note:'Керування й відео в реальному часі через супутниковий зв’язок',r:[0,4,.22,.1,.3]}),
+ dger2m:Object.assign({},SH136,{origin:'RU',n:'Герань-2 · ПЗРК',arm:'ПЗРК («Верба» / «Ігла») на спинному кронштейні над фюзеляжем',note:'Полювання на гелікоптери й літаки · пуск оператором через камеру й радіомодем',r:[2,3,.22,.1,.3],cls:'Дрон-камікадзе з ПЗРК'}),
+ dsh238:{origin:'IR',n:'Shahed-238',vMax:'≈ 550',eng:'Турбореактивний Toloue-10 / -13',arm:'БЧ ≈ 50 кг',note:'Реактивна версія Shahed-136',r:[0,3.5,.55,.1,.3],ic:'delta',en:1,cls:'Реактивний дрон-камікадзе'},
+ dger3:{origin:'RU',n:'Герань-3',vMax:'≈ 550',eng:'Турбореактивний (китайський Telefly)',arm:'БЧ ≈ 50 кг',note:'Російська реактивна версія · чорне забарвлення',r:[0,3.5,.55,.1,.3],ic:'delta',en:1,cls:'Реактивний дрон-камікадзе'},
+ dgerb:{origin:'RU',n:'Гербера',eng:'Поршневий ДВЗ',arm:'Без БЧ або з малою БЧ; частина — з камерою й модемом',note:'Пінопласт і фанера · виснажує ППО як приманка',r:[0,1,.2,.05,.2],ic:'delta',en:1,cls:'Дрон-імітатор'},
+ dmoln:{origin:'RU',n:'Молнія',eng:'Електродвигун',arm:'Таранна або скидна БЧ до ≈ 5 кг (постріли РПГ, міни)',note:'Модифікації «Молнія-1» і «Молнія-2» · дешевий планер з FPV-керуванням · дальність ≈ 40 км',r:[0,2,.12,.05,.4],ic:'uav',en:1,cls:'Ударний FPV-літак'},
+ dlanc:{origin:'RU',n:'Ланцет-3',L:'1,65',S:'1,0',vMax:'110',eng:'Електродвигун (штовхальний гвинт)',arm:'Кумулятивна або осколкова БЧ ≈ 3 кг',note:'ZALA Aero · дальність до 40 км',r:[0,3.5,.14,.05,.5],ic:'xw',en:1,cls:'Баражуючий боєприпас'},
+ dorl:{origin:'RU',n:'Орлан-10',L:'1,8',S:'3,1',vMax:'150',ceil:'5 000',eng:'Поршневий ДВЗ',arm:'Розвідка · коригування вогню · РЕБ «Леер-3»',note:'Тривалість польоту до 16 год',r:[0,1,.17,.1,.3],ic:'uav',en:1,cls:'Розвідувальний БпЛА'},
+ dzala:{origin:'RU',n:'ZALA 421-16Е2',S:'2,8',eng:'Електродвигун',arm:'Розвідка · денна / тепловізійна камера',note:'«Літаюче крило» ZALA Aero · запуск з катапульти',r:[0,.5,.12,.05,.3],ic:'delta',en:1,cls:'Розвідувальний БпЛА'},
+ dmoh:{origin:'IR',n:'Mohajer-6',L:'5,7',S:'10',vMax:'200',ceil:'5 500',eng:'Поршневий Rotax 912',arm:'До 4 керованих бомб / ракет Qaem-5, Almas',note:'Тривалість польоту до 12 год · застосовувався ЗС РФ у 2022 р.',r:[0,3,.25,.2,.3],ic:'uav',en:1,cls:'Ударно-розвідувальний БпЛА'}});
+EN_DR.forEach(k=>AIR_ENEMY[k]={enemy:1,w:0,f:0,fin:0});
 window.__AIRSIDE='ua';
 (function enChips(){const row=$('#rowA');if(!row)return;
-  EN_AIR.forEach(k=>{const P=SPEC[k];const b=document.createElement('button');b.type='button';b.className='chip';b.dataset.side='en';b.dataset.card=1;
+  [...EN_AIR,...EN_DR].forEach(k=>{const P=SPEC[k];const b=document.createElement('button');b.type='button';b.className='chip';b.dataset.side=EN_DR.includes(k)?'dr':'en';b.dataset.card=1;
     b.innerHTML=`<svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet"><path d="${ICON[P.ic]}" fill="#9fb4ba" fill-opacity=".85" stroke="#dfe9ec" stroke-width=".8" fill-rule="evenodd"/></svg><span>${P.n}</span><small></small><div class="meta">${P.cls}</div>`;
     b.onclick=()=>setAircraft(k);row.append(b);chipsA[k]=b;});})();
-window.HSIDE=function(sd){window.__AIRSIDE=sd;const en=sd==='en';ORDER.length=0;ORDER.push(...(en?EN_AIR:UA_AORDER));document.body.classList.toggle('enemyA',en);
-  const t=$('#rowA').closest('.row').querySelector('.ttl');if(t)t.textContent=en?'Авіація ворога · ПКС РФ':'Літальні апарати ПС ЗСУ';
-  const c=document.querySelector('.hx-head .code');if(c)c.textContent=en?'ПКС-РФ · ВОРОГ':'ПС-ЗСУ · 05';
+window.HSIDE=function(sd){window.__AIRSIDE=sd;const en=sd==='en',dr=sd==='dr';ORDER.length=0;ORDER.push(...(dr?EN_DR:en?EN_AIR:UA_AORDER));document.body.classList.toggle('enemyA',en);document.body.classList.toggle('enemyD',dr);
+  const t=$('#rowA').closest('.row').querySelector('.ttl');if(t)t.textContent=dr?'Дрони ворога · БпЛА':en?'Авіація ворога · ПКС РФ':'Літальні апарати ПС ЗСУ';
+  const c=document.querySelector('.hx-head .code');if(c)c.textContent=dr?'БпЛА · ВОРОГ':en?'ПКС-РФ · ВОРОГ':'ПС-ЗСУ · 05';
   if(!ORDER.includes(AIR.cur))setAircraft(ORDER[0]);else{hud.cur=null;}};
 window.__setAircraft=setAircraft;window.__AIR=AIR;
 
@@ -2596,8 +2652,8 @@ function frame(now){
   // ---- camera
   if(!drag){yaw+=yawV;yawV*=.92;}
   world.rotation.y=yaw;
-  const aspectK=Math.max(1,1.35/camera.aspect);const _sd=ST_DEF[AIR.cur],_k=_sd&&_sd.en?Math.max(1,_sd.len/18):1;const dist=(IM?50:SM?47:MM?40:XM?36:44)*zoom*Math.pow(aspectK,.85)*_k;
-  const ty=(HM?3.0:IM?3.4:SM?1.9:XM?1.6:1.4)*(_k>1?Math.pow(_k,1.1):1)+C.lift*.55;
+  const aspectK=Math.max(1,1.35/camera.aspect);const _sd=ST_DEF[AIR.cur],_k=_sd&&_sd.en?(_sd.dr?Math.max(.2,_sd.vs/7.5):Math.max(1,Math.min(_sd.len,26)/18)):1;const _d0=(IM?50:SM?47:MM?40:XM?36:44)*zoom*Math.pow(aspectK,.85)*_k,_hz=Math.cos(el)*_d0,_f=_hz>32?32/_hz:1,dist=_d0*_f;{const fv=_f<1?2*Math.atan(Math.tan(15*D2R)/_f)/D2R:30;if(Math.abs(camera.fov-fv)>.01){camera.fov=fv;camera.updateProjectionMatrix();}}
+  const ty=(_sd&&_sd.dr)?(_sd.stand+_sd.H*.55+C.lift*.55):(HM?3.0:IM?3.4:SM?1.9:XM?1.6:1.4)*(_k>1?Math.pow(_k,1.1):1)+C.lift*.55;
   const sk=shake;shake*=Math.exp(-4*dt);camera.position.set(rnd(-sk,sk),Math.max(.6,ty*.55+Math.sin(el)*dist)+rnd(-sk,sk),Math.cos(el)*dist);camera.lookAt(0,ty,0);
 
   // ---- status

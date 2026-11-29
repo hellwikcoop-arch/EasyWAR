@@ -24,6 +24,8 @@ function h(tag, props, ...kids) {
 const N0 = n => Number(n).toLocaleString('uk-UA');
 const dmy = iso => (/^(\d{4})-(\d\d)-(\d\d)/.exec(iso || '') || []).slice(1).reverse().join('.');
 // Групи, для яких таблиця вильотів нічого не каже: наземні машини, ворожа й чужа техніка (підсумок «У вашій базі» й блок носіїв не будуються).
+// Найменша ширина, на яку розраховано HUD ангара й гаража (hangar/EasyWAR_hangar.html).
+export const HANGAR_MIN_W = 1180;
 const NO_TABLE = new Set(['ground', 'support', 'enemy', 'other']);
 const VIEW_BUTTONS = [['three-quarter', '3/4'], ['side', 'Збоку'], ['front', 'Спереду'], ['top', 'Зверху'], ['rear', 'Ззаду']];
 const RESULTS = [['hit', 'Уражено', 'var(--hit)'], ['part', 'Пошкоджено', 'var(--part)'], ['miss', 'Не уражено', 'var(--miss)'], ['unk', 'Не відомо', 'var(--unk)']];
@@ -281,6 +283,7 @@ export function mount(host, options = {}) {
   // ---------- літаки: сторінка переглядача в кадрі ----------
   // Кожна стаття літака отримує свіжий кадр: сторінка сама завантажує потрібну модель, а попередній кадр разом зі сценою звільняється.
   let aircraftFrame = null;
+  let hangarOff = null;
   function aircraftBox(entry) {
     const frame = h('iframe', { class: 'rw-air-frame', src: './aircraft-viewer.html?embed=1&a=' + encodeURIComponent(viewerOf(entry)),
       title: entry.name + ': інтерактивна тривимірна модель', allowfullscreen: true });
@@ -299,14 +302,61 @@ export function mount(host, options = {}) {
   }
 
   // Стаття, зіставлена з ангаром: кадр відкриває ту саму офлайн-сторінку, що й easyWIKI.
+  // Ангар розкладено під ширину від HANGAR_MIN_W px: у вузькій колонці статті його HUD налазив сам на себе.
+  // Тому кадр отримує віртуальну ширину не менше HANGAR_MIN_W і зменшується трансформацією цілком,
+  // пропорції сцени й підписів зберігаються. Кнопка розгортає кадр на все вікно.
   function hangarBox(entry) {
+    if (hangarOff) hangarOff();
     const target = hangarTarget(entry.id);
     const frame = h('iframe', { class: 'rw-hangar-frame', src: hangarHref(target),
       title: entry.name + ': ангар і гараж' });
     aircraftFrame = frame;
+    const view = h('div', { class: 'rw-hangar-view' }, frame);
+    const full = h('button', { type: 'button', class: 'rw-hangar-full', 'aria-pressed': 'false', text: 'На весь екран' });
+    const box = h('div', { class: 'rw-hangar' }, h('div', { class: 'rw-hangar-bar' }, full), view);
+    const fit = () => {
+      const w = view.clientWidth;
+      if (!w) return;
+      const scale = Math.min(1, w / HANGAR_MIN_W);
+      const visibleH = box.classList.contains('is-full')
+        ? Math.max(320, view.getBoundingClientRect().height || window.innerHeight - 48)
+        : Math.min(window.innerHeight * 0.78, 820);
+      frame.style.width = (w / scale) + 'px';
+      frame.style.height = (visibleH / scale) + 'px';
+      frame.style.transform = scale < 1 ? `scale(${scale})` : '';
+      if (!box.classList.contains('is-full')) view.style.height = visibleH + 'px';
+      else view.style.height = '';
+    };
+    const setFull = (on) => {
+      box.classList.toggle('is-full', on);
+      document.documentElement.classList.toggle('rw-hangar-lock', on);
+      // Липка шапка дашборду малювалась поверх розгорнутого кадру, тож на цей час ховаємо все, що поза ним.
+      for (const el of document.body.children) {
+        if (el.contains(box)) continue;
+        if (on) { if (!el.hasAttribute('data-rw-hidden')) { el.setAttribute('data-rw-hidden', el.style.visibility || ''); el.style.visibility = 'hidden'; } }
+        else if (el.hasAttribute('data-rw-hidden')) { el.style.visibility = el.getAttribute('data-rw-hidden'); el.removeAttribute('data-rw-hidden'); }
+      }
+      full.textContent = on ? 'Згорнути' : 'На весь екран';
+      full.setAttribute('aria-pressed', on ? 'true' : 'false');
+      requestAnimationFrame(fit);
+    };
+    full.addEventListener('click', () => setFull(!box.classList.contains('is-full')));
+    const onKey = (event) => { if (event.key === 'Escape' && box.classList.contains('is-full')) setFull(false); };
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('resize', fit);
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
+    if (ro) ro.observe(view);
+    hangarOff = () => {
+      if (ro) ro.disconnect();
+      window.removeEventListener('resize', fit);
+      document.removeEventListener('keydown', onKey);
+      if (box.classList.contains('is-full')) setFull(false);
+      hangarOff = null;
+    };
+    requestAnimationFrame(fit);
     const note = target.note ? ' ' + target.note : '';
-    return h('div', { class: 'rw-hangar' }, frame,
-      h('p', { class: 'rw-fine', text: 'Модель відкрито в ангарі або гаражі. Назва статті, пошук і розділ «У вашій базі» лишаються тут.' + note }));
+    box.append(h('p', { class: 'rw-fine', text: 'Модель відкрито в ангарі або гаражі. Назва статті, пошук і розділ «У вашій базі» лишаються тут.' + note }));
+    return box;
   }
 
   // ---------- стаття ----------
@@ -521,6 +571,7 @@ export function mount(host, options = {}) {
     state.id = entry.id;
     const mine = ++token;
     if (aircraftFrame) { aircraftFrame.src = 'about:blank'; aircraftFrame = null; }
+    if (hangarOff) hangarOff();
     renderNav();
     renderArticle(entry);
     state.weakFor = '';
@@ -542,7 +593,7 @@ export function mount(host, options = {}) {
     select: id => select(id, false),
     refresh: () => { const e = entryById(state.id); if (e && !illustrationOnly) { renderUsage(e); renderExtra(e); } },
     get id() { return state.id; },
-    dispose: () => { token++; if (viewer) viewer.dispose(); viewer = null; if (aircraftFrame) aircraftFrame.src = 'about:blank'; aircraftFrame = null; },
+    dispose: () => { token++; if (viewer) viewer.dispose(); viewer = null; if (aircraftFrame) aircraftFrame.src = 'about:blank'; aircraftFrame = null; if (hangarOff) hangarOff(); },
   };
 }
 

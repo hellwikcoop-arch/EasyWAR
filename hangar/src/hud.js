@@ -59,7 +59,7 @@ $('#hkL').onclick=()=>goRel(-1);$('#hkR').onclick=()=>goRel(1);
 // габарити видимого літака в осях world (без факелів, променів, частинок)
 function aircraftBox(){const B=hud.bb.makeEmpty();hud.inv.copy(world.matrixWorld).invert();
   liftG.updateMatrixWorld(true);
-  (function walk(o){if(!o.visible)return;if(o.isMesh&&o.geometry&&!o.isInstancedMesh){const m=o.material,mm=Array.isArray(m)?m[0]:m;
+  (function walk(o){if(!o.visible||o.userData.nobox)return;if(o.isMesh&&o.geometry&&!o.isInstancedMesh){const m=o.material,mm=Array.isArray(m)?m[0]:m;
       if(mm&&!mm.isShaderMaterial&&mm.blending!==T.AdditiveBlending&&!(mm.isMeshBasicMaterial&&mm.transparent)){
         if(!o.geometry.boundingBox){o.geometry.computeBoundingBox();const pa=o.geometry.attributes.position;if(pa&&pa.normalized){const a=pa.array,dv=a instanceof Int16Array?32767:a instanceof Uint16Array?65535:a instanceof Int8Array?127:a instanceof Uint8Array?255:1;o.geometry.boundingBox.min.divideScalar(dv);o.geometry.boundingBox.max.divideScalar(dv);}}hud.m4.multiplyMatrices(hud.inv,o.matrixWorld);hud.tmp.copy(o.geometry.boundingBox).applyMatrix4(hud.m4);if(isFinite(hud.tmp.min.x))B.union(hud.tmp);}}
     for(const c of o.children)walk(c);})(liftG);

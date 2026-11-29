@@ -26,7 +26,7 @@ function toolBar(stage,groups){let tb=stage.querySelector('.ui-tools');if(!tb){t
   tb.querySelectorAll('.grp').forEach(g=>{const vis=[...g.querySelectorAll('.chip,.tb')].some(c=>!c.classList.contains('lock')&&!c.disabled&&getComputedStyle(c).display!=='none');g.classList.toggle('empty',!vis);});}
 function proxy(src,label,gl){const b=document.createElement('button');b.type='button';b.className='tb';b.dataset.tip=label;b.innerHTML=`<b class="gl">${gl}</b>`;b.onclick=()=>src.click();b._src=src;return b;}
 function hangar(){if(!$('#rowA')||!$('#rowA').children.length)return;const fig=$('#aFig'),stage=$('#stage');
-  const ra=wrapRow('#rowA','ui-car','Літальні апарати ПС ЗСУ');{const tt=ra&&ra.querySelector('.ttl');const w=document.body.classList.contains('enemyA')?'Авіація ворога · ПКС РФ':'Літальні апарати ПС ЗСУ';if(tt&&tt.textContent!==w)tt.textContent=w;}const rp=wrapRow('#rowP','ui-step','Фази польоту <i></i>');
+  const ra=wrapRow('#rowA','ui-car','Літальні апарати ПС ЗСУ');{const tt=ra&&ra.querySelector('.ttl');const w=document.body.classList.contains('enemyD')?'Дрони ворога · БпЛА':document.body.classList.contains('enemyA')?'Авіація ворога · ПКС РФ':'Літальні апарати ПС ЗСУ';if(tt&&tt.textContent!==w)tt.textContent=w;}const rp=wrapRow('#rowP','ui-step','Фази польоту <i></i>');
   if(ra&&rp&&rp.nextElementSibling!==ra)ra.before(rp);
   const IC=(window.__HUD||{}).ICON||{},SP=(window.__HUD||{}).SPEC||{};
   [...$('#rowA').children].forEach(c=>{const k=(c.querySelector('kbd')||{}).textContent;const m=AIRT[k];if(!m)return;card(c,IC[(SP[m[0]]||{}).ic]||'',`0 0 100 100`,m[1]);});

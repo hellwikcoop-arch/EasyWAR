@@ -1,0 +1,3 @@
+import {NodeIO} from '@gltf-transform/core';import {ALL_EXTENSIONS} from '@gltf-transform/extensions';import {MeshoptDecoder} from 'meshoptimizer';import {getBounds} from '@gltf-transform/functions';
+await MeshoptDecoder.ready;const io=new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({'meshopt.decoder':MeshoptDecoder});
+const doc=await io.read(process.argv[2]);for(const n of doc.getRoot().listNodes()){const m=n.getMesh();if(!m)continue;const b=getBounds(n);console.log(n.getName(),m.listPrimitives().map(p=>p.getMaterial()?.getName()).join(','),b.min.map(v=>v.toFixed(1)).join(','),'|',b.max.map(v=>v.toFixed(1)).join(','));}
