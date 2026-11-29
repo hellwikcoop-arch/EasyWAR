@@ -42,6 +42,7 @@ Each module isolates its `localStorage` keys and IndexedDB names by prefix
 | `src/assistant/assistant-draft.js` | DOM-обв'язка чернетки: читання стану `#paste`/`#autoToggle` і підстановка тексту у вкладці «Внесення доповідей» лише після підтвердження; кнопок модуля не натискає |
 | `src/assistant/assistant-llm.js` | Клієнт семи Tauri-команд локальної моделі (`Channel`, скасування); без DOM і сховищ, `invoke` підміняється в тестах |
 | `src/assistant/assistant-ui.js`, `assistant-ui.css` | Панель, вкладки довідки, «Онлайн», навігації й перевірки (кнопки модулів, блок «Чернетка доповіді»), тимчасова розмова на `runDialogueTurn` (кнопки дій, підказки, «КОМБАТ думає…» із зупинкою), блок «Локальна мовна модель» у налаштуванні помічника, очищення при вимкненні та завершенні сесії профілю |
+| `src/assistant/kombat-avatar-core.js`, `kombat-avatar.js`, `assets/avatar/` | Відеоаватар над кнопкою КОМБАТ: образ за модулем, репліки на появу й на виліт, пасхалка, німий старт, «зменшити рух» |
 | `src/assistant/kombat-persona.json`, `assistant-persona-prompt-core.js` | Характер Комбата (конфігурація без коду), системні інструкції для локальної моделі й онлайн-проксі, детермінована відповідь «хто ти / яка технологія» |
 | `src/assistant/assistant-cloud.js` | Клієнт вкладки «Онлайн»: перевірка адреси (HTTPS або точний локальний `127.0.0.1:8765` у Tauri на macOS), SSE, коди помилок; токен тримає `assistant-ui.js` лише в пам'яті входу. Серверна частина — `server/kombat/` |
 | `src/assistant/knowledge/index.json` | Детермінований індекс, вбудований у збірку |

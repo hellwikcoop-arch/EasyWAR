@@ -55,4 +55,7 @@ export const ONBOARDING_CSS = `
 .ew-demo-board li{padding:6px 0;border-top:1px solid rgba(255,255,255,.08)}
 @media (max-width:720px){.ew-onb-roles{flex-direction:column}.ew-demo-kpis{flex-direction:column}}
 @media (prefers-reduced-motion: reduce){.ew-onb-ring,.ew-onb-tip,.ew-onb-modal,.ew-onb-resume{transition:none}}
+/* WIP: «Ознайомлення» не накладається на круглий КОМБАТ у правому нижньому куті. */
+body:has(.ew-assistant-launcher.ew-assistant-launcher--video:not([hidden])) .ew-onb-help{right:auto;left:16px;bottom:16px}
+body:has(.ew-assistant-launcher.ew-assistant-launcher--video:not([hidden])) .ew-check{left:16px;bottom:64px}
 `;

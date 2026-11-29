@@ -18,6 +18,26 @@
 .ew-assistant-avatar { position: relative; display: block; width: 48px; height: 48px; flex: none; overflow: hidden; border-radius: 50%; background: #5a6745; }
 .ew-assistant-avatar img { position: absolute; width: 150px; max-width: none; height: auto; left: -51px; top: -3px; }
 .ew-assistant-launcher[hidden], .ew-assistant-panel[hidden] { display: none; }
+/* WIP: відеоаватар = кнопка КОМБАТ (без дубля фото). */
+.ew-assistant-launcher.ew-assistant-launcher--video {
+  width: 120px; height: 120px; padding: 0; gap: 0; border-radius: 50%;
+  align-items: stretch; justify-content: center; overflow: visible;
+  background: transparent; border-color: transparent; box-shadow: none;
+}
+.ew-assistant-launcher.ew-assistant-launcher--video > .ew-assistant-copy { display: none; }
+.ew-assistant-launcher.ew-assistant-launcher--video > .ew-assistant-avatar { display: none; }
+.ew-assistant-launcher.ew-assistant-launcher--video.is-collapsed {
+  width: 52px; height: 52px;
+}
+.ew-assistant-launcher.ew-assistant-launcher--video.is-collapsed .ew-kombat-avatar-media,
+.ew-assistant-launcher.ew-assistant-launcher--video.is-collapsed .ew-kombat-avatar-caption,
+.ew-assistant-launcher.ew-assistant-launcher--video.is-collapsed .ew-kombat-avatar-sound { display: none; }
+body:has(.ew-assistant-launcher.ew-assistant-launcher--video:not([hidden])) .ew-onb-help {
+  right: auto; left: 16px; bottom: 16px;
+}
+body:has(.ew-assistant-launcher.ew-assistant-launcher--video:not([hidden])) .ew-check {
+  left: 16px; bottom: 64px;
+}
 .ew-assistant-panel {
   position: fixed; z-index: 901; right: 22px; bottom: 22px;
   display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 10px;
@@ -149,7 +169,6 @@
   .ew-assistant-head { border-radius: 20px 20px 0 0; padding: 15px 18px 13px; }
   .ew-assistant-content { padding: 18px; }
   .ew-assistant-compose { border-radius: 0 0 20px 20px; padding: 13px 17px 15px; }
-  .ew-assistant-launcher { right: 15px; bottom: 15px; }
 }
 @media (max-height: 580px) and (max-width: 680px) {
   .ew-assistant-panel { grid-template-rows: 88px minmax(0, 1fr); }
@@ -203,3 +222,53 @@
 .ew-assistant-stop { font: inherit; font-size: 11px; padding: 6px 12px; border-radius: 8px; border: 1px solid #bac9a2; background: #fff; color: #44563a; cursor: pointer; }
 @keyframes ew-assistant-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { .ew-assistant-thinking-text { animation: none; } }
+
+/* Відеоаватар у кнопці КОМБАТ. Коло ховає студійне тло; звук/згортання — окремі кнопки. */
+.ew-kombat-avatar-media {
+  position: absolute; inset: 0; border-radius: 50%; overflow: hidden;
+  border: 2px solid #89996b; background: #2a3324; box-shadow: 0 8px 24px #18201666;
+  pointer-events: none;
+}
+.ew-kombat-avatar-media[hidden] { display: none; }
+.ew-kombat-avatar-media video,
+.ew-kombat-avatar-still {
+  width: 100%; height: 100%; object-fit: cover; object-position: center 38%; display: block;
+}
+.ew-kombat-avatar-caption {
+  position: absolute; left: 50%; bottom: calc(100% + 10px); transform: translateX(-50%);
+  width: min(220px, 56vw); margin: 0; z-index: 1;
+  padding: 8px 10px; border-radius: 12px; background: #2f3b29f2; color: #f4f6ef;
+  font: 12px/1.45 "Segoe UI", Arial, sans-serif; box-shadow: 0 6px 18px #101b1840;
+  pointer-events: none; text-align: center;
+}
+.ew-kombat-avatar-caption[hidden] { display: none; }
+.ew-kombat-avatar-sound,
+.ew-kombat-avatar-collapse {
+  position: absolute; width: 28px; height: 28px; display: grid; place-items: center;
+  padding: 0; border-radius: 50%; border: 1px solid #89996b; background: #243024; color: #f4f6ef;
+  cursor: pointer; z-index: 2;
+}
+.ew-kombat-avatar-sound { right: -2px; bottom: -2px; }
+.ew-kombat-avatar-collapse { left: -2px; bottom: -2px; font-size: 14px; line-height: 1; }
+.ew-kombat-avatar-sound svg { width: 16px; height: 16px; }
+.ew-kombat-avatar-sound.is-on { background: #4d6238; }
+.ew-kombat-avatar-sound:not(.is-on)::after {
+  content: ""; position: absolute; width: 16px; height: 2px; background: currentColor; transform: rotate(-40deg);
+}
+.ew-kombat-avatar-sound:focus-visible,
+.ew-kombat-avatar-collapse:focus-visible { outline: 3px solid #ed9b66; outline-offset: 2px; }
+.ew-kombat-avatar-setting { display: grid; gap: 8px; margin-top: 8px; }
+.ew-kombat-avatar-setting label { display: flex; gap: 10px; align-items: center; font-size: 13px; font-weight: 600; }
+@media (max-width: 1100px) {
+  .ew-assistant-launcher.ew-assistant-launcher--video { width: 96px; height: 96px; right: 16px; bottom: 16px; }
+}
+@media (max-width: 680px) {
+  .ew-assistant-launcher { right: 15px; bottom: 15px; }
+  .ew-assistant-launcher.ew-assistant-launcher--video { width: 72px; height: 72px; right: 12px; bottom: 12px; }
+  .ew-kombat-avatar-caption { width: min(200px, 70vw); }
+  .ew-assistant-launcher.ew-assistant-launcher--video:not(.is-collapsed) { /* на вузьких — згорнутий за замовчуванням задає JS */ }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ew-assistant-launcher--video .ew-kombat-avatar-media video { display: none; }
+}
+html[data-motion="off"] .ew-assistant-launcher--video .ew-kombat-avatar-media video { display: none; }
