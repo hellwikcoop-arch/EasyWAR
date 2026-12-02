@@ -146,6 +146,7 @@ function initialize() {
   // `cancelEdit` — скасування рядка, що редагується: Escape скасовує правку, а не закриває вікно разом із набраним рядком.
   // `tableViews` — пошук і група колонок сторінки кожного модуля: після збереження рядка сторінка перебудовується, а вибір лишається.
   const state = { branch, catalog: [], modules: [], data: new Map(), busy: false, profileMissing: false, cancelEdit: null, tableViews: new Map(), leaveReview: null, layout: null, schema: null, registry: null, syncing: null };
+  let detailedCustomView = false;
   const openButton = el('button', {
     type: 'button',
     class: 'btn quiet ewmc-open',
@@ -476,7 +477,21 @@ function initialize() {
   }
 
   function renderHost() {
+    const custom = state.branch === 'custom';
+    const viewButton = custom && state.modules.length && !state.profileMissing
+      ? el('button', {
+        type: 'button', class: 'btn quiet', 'data-action': 'toggle-custom-view',
+        text: detailedCustomView ? 'Компактні плитки' : 'Детальний вигляд',
+        onclick: () => {
+          detailedCustomView = !detailedCustomView;
+          renderHost();
+          host.querySelector('[data-action="toggle-custom-view"]')?.focus();
+        },
+      }) : null;
     host.replaceChildren(
+      custom ? el('header', { class: 'ewmc-host-head' },
+        el('h2', { id: 'ewmc-host-title', text: 'Мій дашборд' }), viewButton)
+        :
       el('header', { class: 'ewmc-host-head' },
         el('div', {},
           el('p', { class: 'ewmc-eyebrow', text: 'Користувацькі модулі' }),
@@ -490,6 +505,24 @@ function initialize() {
     }
     if (!state.modules.length) {
       host.append(el('p', { class: 'ewmc-empty', text: 'Модулів ще немає. Відкрийте каталог і виберіть потрібну візуалізацію.' }));
+      return;
+    }
+    // «Власний модуль»: швидкий огляд рахує записи за весь час; фільтри й розкладка лишаються в детальному вигляді.
+    if (custom && !detailedCustomView) {
+      const tiles = el('div', { class: 'cm-tiles' });
+      for (const module of state.modules) {
+        const payload = state.data.get(module.id);
+        const { state: readState, rows } = cardReadState(payload);
+        const count = payload?.truncated ? Math.max(module.rowCount, rows.length) : rows.length;
+        const value = readState === 'failed' ? 'Не прочитано' : rowCountLabel(count);
+        tiles.append(el('button', {
+          type: 'button', class: 'btn cm-tile', title: module.title,
+          'data-action': 'open-page', 'data-module-id': module.id, 'data-read-state': readState,
+          onclick: () => showModulePage(module),
+        }, el('span', { class: 'cm-tile-title', text: module.title }),
+        el('span', { class: 'cm-tile-value', text: readState === 'failed' ? value : `${value} · усі дати` })));
+      }
+      host.append(tiles);
       return;
     }
     const grid = el('div', { class: 'ewmc-dashboard-grid' });
