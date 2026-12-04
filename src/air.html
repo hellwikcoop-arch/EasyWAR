@@ -3931,9 +3931,16 @@ function flipCard() {
 }
 function buildSide() {
   el.navBtns = NAV.map(([id, label, ic]) => h('button', { type: 'button', class: 'snav-b', 'data-t': id, onclick: () => openView(VIEW_BY_ID[id]) }, icon(ic), h('span', { text: label }), h('span', { class: 'nb', hidden: true })));
+  // Бічне меню можна згорнути до смужки з піктограмами (власник: «зроби щоб це меню ховалось»); стан запам'ятовуємо.
+  let sideCollapsed = false; try { sideCollapsed = localStorage.getItem('side.collapsed') === '1'; } catch (e) {}
+  const applySide = () => { document.documentElement.dataset.sideCollapsed = sideCollapsed ? '1' : '0'; el.sideToggle.setAttribute('aria-expanded', sideCollapsed ? 'false' : 'true'); el.sideToggle.title = sideCollapsed ? 'Розгорнути меню' : 'Згорнути меню'; el.sideToggle.querySelector('span').textContent = sideCollapsed ? 'Розгорнути' : 'Згорнути'; navInd(); };
+  el.sideToggle = h('button', { type: 'button', class: 'side-toggle', onclick: () => { sideCollapsed = !sideCollapsed; try { localStorage.setItem('side.collapsed', sideCollapsed ? '1' : '0'); } catch (e) {} applySide(); } },
+    h('i', { class: 'side-toggle-ic', 'aria-hidden': 'true' }), h('span', { text: 'Згорнути' }));
   el.side = h('aside', { class: 'side', 'aria-label': 'Розділи дашборда', hidden: true },
+    el.sideToggle,
     h('nav', { class: 'snav' }, el.navBtns),
     h('div', { class: 'side-foot' }, CARD ? flipCard() : null));
+  applySide();
   let raf = 0;
   window.addEventListener('scroll', () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; markNav(); }); }, { passive: true });
 }

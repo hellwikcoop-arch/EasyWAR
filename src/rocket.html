@@ -3057,6 +3057,8 @@ html[data-theme="light"] .kh{background:#151a0f!important}
 .fb-v { text-align: right; font-variant-numeric: tabular-nums; }
 .fb-s { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 .fb-sum { grid-column: 1 / -1; margin: 0; }
+.fb-r.fb-zero { opacity: .45; }
+.fb-none { margin: 0; line-height: 1.4; }
 </style>
 <link rel="stylesheet" href="./ui-kit.css">
 <script src="./ui-kit.js" defer></script>
@@ -6537,8 +6539,8 @@ function renderFirePanel(A) {
     return h('div', attrs,
       h('header', { class: 'fb-h' }, h('b', { class: 'fb-t', text: none ? 'Бригаду не вказано' : g.key }), h('small', { text: none ? 'записи без вогневої бригади' : 'вогнева бригада' })),
       h('div', { class: 'fb-tot' }, h('b', { class: 'fb-big', text: N0(g.mun) }), h('span', { text: plural(g.mun, ['боєприпас', 'боєприпаси', 'боєприпасів']) + ' · ' + N0(g.n) + ' ' + plural(g.n, ['операція', 'операції', 'операцій']) })),
-      crews.map((name, i) => crewRow(name, g.by[i], 'fb-c' + i, Math.max(30, 100 - i * 18))),
-      g.other.n ? crewRow('Інші', g.other, 'fb-other', null) : null);
+      g.by.some(c => c.n) ? crews.map((name, i) => crewRow(name, g.by[i], 'fb-c' + i + (g.by[i].n ? '' : ' fb-zero'), Math.max(30, 100 - i * 18))) : h('p', { class: 'fb-none small muted', text: 'У записах цієї бригади не вказано підрозділ (від кого машина): рядки за ' + crews.join(', ') + ' порожні.' }),
+      g.other.n && g.by.some(c => c.n) ? crewRow('Інші', g.other, 'fb-other', null) : null);
   };
   for (const g of list) box.append(card(g));
   const sum = i => list.reduce((s, g) => s + g.by[i].mun, 0);

@@ -240,10 +240,15 @@ html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kc:is(#p-kpis, *) .kc-tv { font-si
 html .pl-h { padding: 10px 16px !important; }
 html .pl-h h3 { font-size: 18px !important; }
 html .pl-h .ah-i { width: 22px; height: 22px; font-size: 12px; }
-html .pl-row { min-height: 60px !important; margin: 0 10px !important; padding: 4px 4px 4px 6px !important; gap: 4px 8px !important; }
-html .pl-row .pl-photo { max-height: 52px !important; }
-html .pl-row .pl-photo.none .acimg { width: 50%; }
-html .pl-row .pl-sil { max-height: 40px !important; }
+/* Однакові колонки в кожному рядку: шеврон · фото фіксованої ширини · назва · силует фіксованої ширини (власник: «криве все»). */
+html .pl-row { grid-template-columns: 18px 128px minmax(0, 1fr) 64px !important; min-height: 60px !important; margin: 0 10px !important; padding: 4px 4px 4px 6px !important; gap: 4px 10px !important; }
+html .pl-row .pl-photo { width: 128px !important; height: 50px !important; max-height: 50px !important; margin: 0 !important; object-fit: contain !important; object-position: center !important; }
+html .pl-row .pl-photo.none { display: grid !important; place-items: center !important; opacity: .8 !important; }
+html .pl-row .pl-photo.none .acimg { width: auto !important; height: 34px !important; }
+html .pl-row .pl-sil { width: 64px !important; height: 40px !important; max-height: 40px !important; object-fit: contain !important; }
+html .pl-row .pl-sil.none { display: block; }
+html .pl-row .pl-name { min-width: 0; }
+html .pl-row .pl-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 html .pl-row .pl-name b { font-size: 17px !important; } html .pl-row .pl-name small { font-size: 11.5px !important; }
 html .pl-row .pl-chev { width: 16px; height: 20px; }
 html .rocket-ref24 .pl-row.rocket-platform:is(#p-plat, *) { min-height: 60px !important; padding: 4px 5px 4px 6px !important; }
@@ -252,9 +257,12 @@ html .rocket-ref24 .pl-row.rocket-platform:is(#p-plat, *) .pl-name b { font-size
 html .mn2 { padding: 10px 14px 6px !important; }
 html .mn2 .mn-h { margin-bottom: 4px !important; } html .mn2 .mn-h h3 { font-size: 15px !important; }
 html .mn2 .mn-pill { padding: 4px 2px; font-size: 12px; }
-html .mn2 .mn-row { min-height: 54px !important; padding: 4px 0 !important; gap: 0 10px !important; }
-html .mn2 .mn-img { max-height: 42px !important; } html .mn2 .mn-img.th .munimg { max-height: 34px; }
-html .mn2 .mn-name { padding-top: 2px; font-size: 14px !important; }
+/* Один стиль рядків: назва ліворуч, зображення у фіксованому полі 120×44 по центру, далі кількість, смуга, частка. */
+html .mn2 .mn-row { grid-template-columns: minmax(0, 44%) 3.6em minmax(0, 1fr) 3.2em !important; min-height: 54px !important; padding: 4px 0 !important; gap: 0 10px !important; }
+html .mn2 .mn-id { align-items: center !important; justify-content: space-between !important; gap: 10px !important; }
+html .mn2 .mn-img { flex: none !important; width: 120px !important; height: 44px !important; max-height: 44px !important; max-width: 120px !important; object-fit: contain !important; object-position: center !important; }
+html .mn2 .mn-img.th { display: grid !important; place-items: center !important; } html .mn2 .mn-img.th .munimg { max-height: 34px; max-width: 110px; }
+html .mn2 .mn-name { padding-top: 0 !important; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 14px !important; }
 html .mn2 .mn-v { font-size: 16px !important; } html .mn2 .mn-p { font-size: 13px !important; }
 html .mn2 .mn-bar { height: 8px; }
 html .a2-head { padding: 10px 16px 8px !important; gap: 10px !important; }
@@ -294,3 +302,27 @@ html .a2-q p { font-size: 13px !important; }
 :root .ud-hero-actions .ud-btn { flex: 0 0 auto !important; }
 html:not([data-theme="light"]) .pvk-hero { background-size: min(40%, 420px) 100%, auto, auto, auto, auto; }
 html:not([data-theme="light"]) :is(.ud-hero, .pvk-hero)::after { left: 16px; right: 16px; }
+
+/* Бічна панель ПС: власник — «зливається колір шрифту і фон». Напівпрозора темна підкладка з розмиттям над постером і світліший текст. */
+@media (min-width: 900px) {
+  html[data-ew-module="air"] #view-dash.shell > .side { background: color-mix(in srgb, var(--bg) 82%, transparent) !important; backdrop-filter: blur(12px) saturate(1.1); -webkit-backdrop-filter: blur(12px) saturate(1.1); border-right: 1px solid color-mix(in srgb, var(--line) 80%, transparent) !important; }
+  html[data-ew-module="air"] .snav-b { color: var(--ink) !important; text-shadow: 0 1px 2px rgba(0, 0, 0, .55); }
+  html[data-ew-module="air"] .snav-b:hover { background: color-mix(in srgb, var(--surface-2) 75%, transparent) !important; }
+  html[data-theme="light"][data-ew-module="air"] #view-dash.shell > .side { background: color-mix(in srgb, var(--surface) 90%, transparent) !important; }
+  html[data-theme="light"][data-ew-module="air"] .snav-b { text-shadow: none; }
+}
+
+/* Згортання бічного меню ПС: кнопка «Згорнути» зверху; згорнуте меню — смужка 56px лише з піктограмами, підписи й нижній блок сховані. */
+.side-toggle { display: none; }
+@media (min-width: 900px) {
+  html[data-ew-module="air"] .side-toggle { display: flex; align-items: center; gap: 8px; width: 100%; margin: 0 0 6px; padding: 6px 10px; min-height: 32px; font-family: inherit; font-weight: 600; font-size: 12px; line-height: 1; color: var(--muted); background: transparent; border: 1px solid transparent; border-radius: 9px; cursor: pointer; }
+  html[data-ew-module="air"] .side-toggle:hover { color: var(--ink); background: color-mix(in srgb, var(--surface-2) 75%, transparent); }
+  html[data-ew-module="air"] .side-toggle-ic { flex: none; width: 18px; height: 18px; border: 1.6px solid currentColor; border-radius: 4px; box-sizing: border-box; position: relative; }
+  html[data-ew-module="air"] .side-toggle-ic::before { content: ""; position: absolute; top: 2px; bottom: 2px; left: 2px; width: 4px; border-radius: 1px; background: currentColor; }
+  html[data-side-collapsed="1"][data-ew-module="air"] { --sw: 56px; }
+  html[data-side-collapsed="1"][data-ew-module="air"] #view-dash.shell > .side { padding-left: 6px !important; padding-right: 6px !important; }
+  html[data-side-collapsed="1"][data-ew-module="air"] .side-toggle { justify-content: center; padding: 6px 0; }
+  html[data-side-collapsed="1"][data-ew-module="air"] .side-toggle > span, html[data-side-collapsed="1"][data-ew-module="air"] .snav-b > span, html[data-side-collapsed="1"][data-ew-module="air"] .side-foot, html[data-side-collapsed="1"][data-ew-module="air"] .snav-ind { display: none !important; }
+  html[data-side-collapsed="1"][data-ew-module="air"] .snav-b { justify-content: center; padding: 8px 0 !important; gap: 0 !important; }
+  html[data-side-collapsed="1"][data-ew-module="air"] .snav-b.on { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent) !important; }
+}
