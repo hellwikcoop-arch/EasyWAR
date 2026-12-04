@@ -148,6 +148,9 @@ const COMMANDS: &[&str] = &[
     "profile_data_list",
     "profile_data_backup_create",
     "profile_data_backup_restore",
+    "get_easywiki_status",
+    "install_easywiki_package",
+    "remove_easywiki_package",
 ];
 
 fn main() {

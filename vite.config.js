@@ -54,8 +54,13 @@ self.addEventListener("fetch", (event) => {
 
 const HANGAR_DIR = fileURLToPath(new URL("./hangar", import.meta.url));
 
-// Ангар не проходить через бандлер: сторінка й ліниві models/g_*.js (~330 МБ) копіюються в dist/hangar
-// і в режимі розробки віддаються як є. У вікні Tauri це ті самі файли фронтенду, без другої копії в resources.
+// Ангар не проходить через бандлер і в інсталятор не входить: сторінка й ліниві models/g_*.js (~330 МБ)
+// постачаються окремим пакетом easyWIKI (script/build_easywiki.mjs), який користувач встановлює сам
+// (src-tauri/src/easywiki.rs). У режимі розробки файли hangar/ віддаються як є. Для браузерної
+// перевірки збірки (vite preview, скіл run-easywar) EASYWAR_EMBED_EASYWIKI=1 копіює їх у dist/hangar,
+// як було до 2.3.2.
+const EMBED_EASYWIKI = process.env.EASYWAR_EMBED_EASYWIKI === "1";
+
 function hangarStatic() {
   const send = (req, res, next) => {
     const pathOnly = decodeURIComponent((req.url || "").split("?")[0]);
@@ -69,6 +74,7 @@ function hangarStatic() {
     name: "easywar-hangar-static",
     configureServer(server) { server.middlewares.use(send); },
     closeBundle() {
+      if (!EMBED_EASYWIKI) return;
       const dest = fileURLToPath(new URL("./dist/hangar", import.meta.url));
       mkdirSync(join(dest, "models"), { recursive: true });
       cpSync(join(HANGAR_DIR, "EasyWAR_hangar.html"), join(dest, "EasyWAR_hangar.html"));

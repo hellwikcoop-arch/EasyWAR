@@ -29,7 +29,7 @@ python3 .claude/skills/run-easywar/fixtures.py
 ## Build
 
 ```bash
-npm run build
+EASYWAR_EMBED_EASYWIKI=1 npm run build   # the flag copies hangar/ (ангар і гараж, ≈330 MB) into dist/hangar; the installer ships it as a separate package instead
 ```
 
 This writes the frontend to `dist/`. For the desktop path, also build the debug binary (about 1 min with a warm cargo cache):
