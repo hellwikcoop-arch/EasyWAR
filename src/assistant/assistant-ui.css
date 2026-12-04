@@ -18,6 +18,12 @@
 .ew-assistant-avatar { position: relative; display: block; width: 48px; height: 48px; flex: none; overflow: hidden; border-radius: 50%; background: #5a6745; }
 .ew-assistant-avatar img { position: absolute; width: 150px; max-width: none; height: auto; left: -51px; top: -3px; }
 .ew-assistant-launcher[hidden], .ew-assistant-panel[hidden] { display: none; }
+/* Згорнута кнопка: лише аватар у куті, щоб не закривати блоки дашборда; підпис з'являється при наведенні або фокусі. */
+.ew-assistant-launcher { right: 14px; bottom: 14px; padding: 3px; gap: 0; }
+.ew-assistant-launcher > span:not(.ew-assistant-avatar) { display: none; padding: 0 12px 0 10px; }
+.ew-assistant-launcher:hover > span, .ew-assistant-launcher:focus-visible > span { display: block; }
+.ew-assistant-avatar { width: 40px; height: 40px; }
+.ew-assistant-avatar img { width: 125px; left: -42px; top: -2px; }
 .ew-assistant-panel {
   position: fixed; z-index: 901; right: 22px; bottom: 22px;
   display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 10px;

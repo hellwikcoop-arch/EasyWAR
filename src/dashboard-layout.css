@@ -196,6 +196,86 @@ html .kpipanel .kc .kc-t { padding: 6px 8px 5px; }
 html .kpipanel .kc .kc-tv { font-size: 15px; }
 html .kpipanel .kc-art.kc-art-mid { top: 70px; height: 90px; }
 @container (max-width: 620px) { html .kpipanel .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } }
+/* Картки ПС v2 (кільце, стовпчики, велике число): у вужчому вікні правила air.html «розтягували» 5 карток на 2 і 3 колонки
+   й лишали ≈140px порожнечі над кільцем. Кожна картка займає одну комірку; графік і кільце йдуть одразу за числом. */
+html .kpipanel .kpi-grid > .kc { grid-column: auto !important; }
+html .kpipanel .kc .kc-vr { margin: 2px 0 6px !important; gap: 10px !important; }
+html .kpipanel .kc .kc-vr .kc-dl { padding-left: 10px !important; }
+html .kpipanel .kc .kc-sub { font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html .kpipanel .kc .k-l { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html .kpipanel .kc .kc-vr .kc-dt { font-size: 11px !important; line-height: 1.15 !important; }
+html .kpipanel .kc .kc-t { grid-template-columns: 16px minmax(0, 1fr) !important; column-gap: 5px !important; }
+html .kpipanel .kc .kc-ti { width: 16px !important; height: 16px !important; }
+html .kpipanel .kc .kc-tv { font-size: 14px !important; } html .kpipanel .kc .kc-tl { font-size: 9.5px !important; }
+html .kpipanel .kc .kc-go { width: 22px; height: 22px; margin-top: 0; }
+html .kpipanel .kc .kc-bars { margin: 4px 0 6px !important; padding-top: 10px !important; }
+html .kpipanel .kc .kc-bsvg { max-height: 120px; }
+html .kpipanel .kc .kc-wide { padding: 6px 10px !important; gap: 8px !important; }
+html .kpipanel .kc .kc-wide .kc-ti { width: 22px !important; height: 22px !important; }
+html .kpipanel .kc .kc-wide span { font-size: 11px !important; } html .kpipanel .kc .kc-wide b { font-size: 13px !important; }
+html .kpipanel .kc .kc-ringrow { margin-top: 10px !important; padding-top: 6px !important; gap: 10px !important; }
+html .kpipanel .kc .kc-ring { width: 64px !important; height: 64px !important; }
+html .kpipanel .kc .kc-ring b { font-size: 17px !important; }
+html .kpipanel .kc .kc-rl { font-size: 12px !important; line-height: 1.3 !important; }
+html .kpipanel .kc .kc-cap { margin-top: 6px !important; font-size: 11px !important; }
+html .kpipanel .kc-art.kc-art-mid { top: 48px; height: 80px; }
+/* Скін РВ (.rocket-ref24) задає карткам результатів постерні розміри правилами з #p-kpis і !important
+   (min-height 318px, число 58px, плитки 72px). Три :is(#p-kpis, *) дають вагу трьох ідентифікаторів:
+   картки РВ стають такими ж кубиками, як у ПС. */
+html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kpi-grid:is(#p-kpis, *) { grid-template-columns: repeat(auto-fill, minmax(172px, 1fr)) !important; }
+html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kc:is(#p-kpis, *) { min-height: 0 !important; padding: 10px 12px 10px !important; border-width: 1px !important; }
+html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kc:is(#p-kpis, *) .kc-top { display: flex !important; width: auto !important; max-width: none !important; min-height: 0 !important; margin: 0 0 4px !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; background: none !important; backdrop-filter: none; }
+html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kc:is(#p-kpis, *) .kc-top .k-ic { width: 24px !important; height: 24px !important; }
+html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kc:is(#p-kpis, *) .kc-top .k-l { font-size: 12.5px !important; line-height: 1.1 !important; }
+html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kc:is(#p-kpis, *) .k-v { margin: 0 0 4px !important; font-size: clamp(24px, 1.9vw, 32px) !important; line-height: 1 !important; }
+html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kc:is(#p-kpis, *) .kc-dl { min-height: 0 !important; margin: 0 0 4px !important; }
+html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kc:is(#p-kpis, *) .kc-d { font-size: 13.5px !important; } html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kc:is(#p-kpis, *) .kc-dt { font-size: 11px !important; }
+html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kc:is(#p-kpis, *) .kc-tiles { gap: 6px !important; }
+html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kc:is(#p-kpis, *) .kc-t { min-height: 0 !important; padding: 6px 8px 5px !important; grid-template-columns: 16px minmax(0, 1fr) !important; column-gap: 5px !important; row-gap: 2px !important; }
+html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kc:is(#p-kpis, *) .kc-ti { width: 16px !important; height: 16px !important; }
+html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kc:is(#p-kpis, *) .kc-tv { font-size: 14px !important; } html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kc:is(#p-kpis, *) .kc-tl { font-size: 9.5px !important; }
+
+/* ---------- Компактні блоки дашборда ПС (UI-02): «Тип ЛА», «Використання боєприпасів», «Активність»
+   без постерних висот: ряд техніки ≈60px, шапка графіка без фото й гасла, менші показники. ---------- */
+html .pl-h { padding: 10px 16px !important; }
+html .pl-h h3 { font-size: 18px !important; }
+html .pl-h .ah-i { width: 22px; height: 22px; font-size: 12px; }
+html .pl-row { min-height: 60px !important; margin: 0 10px !important; padding: 4px 4px 4px 6px !important; gap: 4px 8px !important; }
+html .pl-row .pl-photo { max-height: 52px !important; }
+html .pl-row .pl-photo.none .acimg { width: 50%; }
+html .pl-row .pl-sil { max-height: 40px !important; }
+html .pl-row .pl-name b { font-size: 17px !important; } html .pl-row .pl-name small { font-size: 11.5px !important; }
+html .pl-row .pl-chev { width: 16px; height: 20px; }
+html .rocket-ref24 .pl-row.rocket-platform:is(#p-plat, *) { min-height: 60px !important; padding: 4px 5px 4px 6px !important; }
+html .rocket-ref24 .pl-row.rocket-platform:is(#p-plat, *) .pl-photo { height: 48px !important; }
+html .rocket-ref24 .pl-row.rocket-platform:is(#p-plat, *) .pl-name b { font-size: 17px !important; }
+html .mn2 { padding: 10px 14px 6px !important; }
+html .mn2 .mn-h { margin-bottom: 4px !important; } html .mn2 .mn-h h3 { font-size: 15px !important; }
+html .mn2 .mn-pill { padding: 4px 2px; font-size: 12px; }
+html .mn2 .mn-row { min-height: 54px !important; padding: 4px 0 !important; gap: 0 10px !important; }
+html .mn2 .mn-img { max-height: 42px !important; } html .mn2 .mn-img.th .munimg { max-height: 34px; }
+html .mn2 .mn-name { padding-top: 2px; font-size: 14px !important; }
+html .mn2 .mn-v { font-size: 16px !important; } html .mn2 .mn-p { font-size: 13px !important; }
+html .mn2 .mn-bar { height: 8px; }
+html .a2-head { padding: 10px 16px 8px !important; gap: 10px !important; }
+html .a2-head .a2-t1 h3 { font-size: 17px !important; letter-spacing: .06em !important; }
+html .a2-head .a2-t1 p { margin: 2px 0 0 !important; font-size: 12.5px !important; }
+html .a2-head .a2-hc, html .a2-head .a2-hr { display: none !important; }
+html .a2-kpis { gap: 8px !important; padding: 0 12px !important; }
+html .a2-k, html .a2-pbtn, html .a2-s { min-height: 0 !important; padding: 8px 12px !important; gap: 10px !important; }
+html .a2-k > .k-ic, html .a2-s > .k-ic, html .a2-s > .ic { width: 28px !important; height: 28px !important; }
+html .a2-pbtn .ic { width: 24px !important; height: 24px !important; }
+html .a2-kv b { font-size: 24px !important; } html .a2-kv span { font-size: 11px !important; }
+html .a2-kd { margin-left: 4px; } html .a2-kd small { font-size: 11px !important; }
+html .a2-pv b { font-size: 14px !important; }
+html .a2-cp { margin: 0 12px !important; padding: 8px 12px 4px !important; }
+html .a2-leg { gap: 16px !important; font-size: 13px !important; }
+html .a2-seg button { min-height: 30px !important; padding: 0 12px !important; font-size: 13px !important; }
+html .a2-bot { gap: 8px !important; padding: 0 12px !important; }
+html .a2-sl span { font-size: 12px !important; } html .a2-sn b { font-size: 20px !important; }
+html .a2-q { padding: 6px 10px !important; gap: 10px !important; }
+html .a2-q img { width: 36% !important; max-width: 160px !important; }
+html .a2-q p { font-size: 13px !important; }
 
 /* ---------- Компактні шапки ПВК та УДШВ (UI-01): назва дашборда вже є в шапці сторінки, тому
    банер стискається до одного рядка з емблемою, заголовком і діями. ---------- */
