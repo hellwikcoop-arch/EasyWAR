@@ -133,15 +133,19 @@ module script before `</body>`. `script/import_unified_html.mjs` rewrites
 
 ## Ознайомлення
 
-Перший вхід після реєстрації може показати коротке вікно і тури модулів.
-Логіка без DOM — `src/onboarding-core.js` (тест `tests/onboarding.test.mjs`):
-вітання, чекліст із п’яти кроків, кроки турів, демо-записи і заборона віддавати
-їх в експорт. Інтерфейс — `src/onboarding-shell.js` і `src/onboarding-style.js`;
-сторінки Vite підключають `src/onboarding.js`. Ангар не проходить через бандлер
-HTML, тому `hangar/EasyWAR_hangar.html` вантажить сталий `onboarding-hangar.js`
-з кореня збірки. Демо-картка не пишеться в таблицю модуля. Кнопка easyWIKI має
-`data-ew-tour="wiki"` і віддає `window.EW_GUIDES.open`, щоб тур міг відкрити
-ангар у тій самій накладці.
+Допомога — за запитом. `src/onboarding-shell.js` (тест `tests/onboarding-help.test.mjs`)
+додає в шапку кожної сторінки круглу кнопку `.ew-help-trigger` («?»: у `.ew-start-tools`
+лаунчера, в `.appbar-right` дашбордів, у `.appbar`, `.ws-topbar-home`, `.hx-mode` чи `header`
+інших сторінок; у `.appbar` без `.appbar-right` її притискає праворуч `margin-inline-start: auto`)
+і бічну панель `<dialog id="ew-help-dialog">` з кроками для цього модуля. Пропозиція
+«Почати» / «Не зараз» показується лише на лаунчері й запам'ятовується ключем
+`easywar.help.intro.v1:<profileId>` (у веб-збірці — `:browser`); прапорець `dismissed`
+старого туру (`src/onboarding-core.js`, ключ `easywar.onboarding.v1`) теж вимикає її.
+Сторінки Vite підключають `src/onboarding.js`; ангар не проходить через бандлер HTML, тому
+`hangar/EasyWAR_hangar.html` вантажить сталий `onboarding-hangar.js` з кореня збірки
+(`mountGalleryChrome` переносить підписи `.hx-band` під сцену, щоб вони не лягали на
+вкладки й вигляд; тест `tests/gallery-chrome.test.mjs`). Кнопка easyWIKI має
+`data-ew-tour="wiki"` і віддає `window.EW_GUIDES.open`.
 
 ## Технологічний шар стартового екрана
 
@@ -559,6 +563,15 @@ by hand with narrow anchored patches (see `AGENTS.md`), then run
 перебивати підсвітку. У вбудованій карті (`src/map.css`) на вікнах ≤640 і ≤420 px панель шарів піднято над
 підписами джерел.
 
+Компактні шапки (2.3.2). Кінець `src/dashboard-layout.css` (підключений у `air.html` і `rocket.html`) тримає
+спільні правила з `!important`, бо вбудовані стилі сторінок стоять пізніше: `.appbar:has(> .tabs)` — один ряд
+із меншими відступами, від 1240 px і вужче дії `.appbar-right` переносяться окремим рядком праворуч (вкладки не
+займають власного рядка); `html .kpipanel .kh` — заголовок, підзаголовок і «Ефективність» в один рядок, декоративні
+`.kh-c`, `.kh-slogan`, `.kh-tr` приховано; `html .kpipanel .kpi-grid` і `.kc` — єдина сітка плиток
+`repeat(auto-fill, minmax(172px, 1fr))`, однакові відступи, іконка 24 px, число `clamp(24px, 1.9vw, 32px)`
+(для РВ вага правила піднята через `:is(#p-kpis, *)`, бо skin `.rocket-ref24` задає розмір через `#p-kpis`);
+`.pvk-hero`, `.pvk-base-hero`, `.ud-hero` — один рядок з емблемою 44 px, заголовком 20 px і діями.
+
 ### Стартовий екран (лаунчер)
 
 `src/index.html` має `<style id="easywar-start-shared-look">`: картки командувань і родів військ — скляні, з кадрами
@@ -568,6 +581,14 @@ by hand with narrow anchored patches (see `AGENTS.md`), then run
 малюються псевдоелементами `.branch-cards::before/::after`), картки командувань горизонтальні, ряд родів військ —
 ПС, РВ, Артилерія, Армійська авіація. Розмітка, обробники й дані лаунчера не змінюються, тому картки командувань
 і далі розкриваються за кліком, а РВ й Артилерія лишаються окремими картками. Світлої теми лаунчер не має.
+
+Кнопки над відкритим модулем. Лаунчер показує модулі в iframe того самого походження, тому `adoptControls()`
+у `src/index.html` після `openBranch()` і події `load` фрейма вставляє в шапку сторінки (`.appbar-right`, інакше
+`header.appbar`/`.appbar`) кнопку `#ew-launcher-home` «← Рід військ», а для сторінок без власного `#themeBtn`
+(артилерія, власний модуль) ще й `#ew-launcher-theme`; стилі — рядок `ADOPT_CSS`, вставлений у `<style id="ew-launcher-style">`
+сторінки. Коли це вдалося, `body[data-controls-adopted="1"]` ховає плаваючі `#branch-controls` і `#module-label`;
+сторінки без шапки (3D-карта, ангар) лишаються з плаваючими кнопками. `syncThemeButton()` оновлює гліф обох
+перемикачів теми.
 
 ### Довідник: силует і контур літаків
 

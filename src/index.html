@@ -579,6 +579,10 @@ body[data-active-branch="rocket"] #branch-home,body[data-active-branch="dshv"] #
 .branch-card-soon .bc-soon{padding:6px 10px;border:1px solid currentColor;border-radius:999px;color:#9ab0c5;font:700 11px/1 var(--display);letter-spacing:.14em;text-transform:uppercase;white-space:nowrap}
 @media(max-width:640px){#view-start .branch-card.branch-card-soon{grid-template-columns:auto minmax(0,1fr);row-gap:8px!important}#view-start .branch-card.branch-card-soon .bc-icon{grid-row:span 2}.branch-card-soon .bc-soon{grid-column:2}}
 </style>
+<style id="easywar-adopted-controls">
+/* Кнопки «← Рід військ» і теми перенесено у шапку відкритої сторінки: плаваючі дублікати приховано. */
+body[data-controls-adopted="1"] #branch-controls,body[data-controls-adopted="1"] #module-label{display:none!important}
+</style>
 <style id="easywar-desktop-air-controls">
 /* Desktop shell: align the Air Force module controls with the first toolbar row. */
 body[data-active-branch="air"] #branch-controls,body[data-active-branch="pvk"] #branch-controls{top:13px!important}
@@ -997,6 +1001,7 @@ html[data-motion="off"] #view-start .branch-cards .branch-card .bc-icon {
 
   function syncThemeButton(){
     const t = frameTheme(activeBranch);
+    try { const d = frameOf(activeBranch)?.contentDocument; if (d) adoptedThemeGlyph(d); } catch(e) {}
     theme.dataset.theme = t;
     const glyph = theme.querySelector('.theme-glyph');
     if (t === 'light') {
@@ -1008,6 +1013,51 @@ html[data-motion="off"] #view-start .branch-cards .branch-card .bc-icon {
       theme.title = 'Світлий режим';
       theme.setAttribute('aria-label','Увімкнути світлий режим');
     }
+  }
+
+  // Переносимо «← Рід військ» (і перемикач теми, якщо сторінка не має свого) у шапку
+  // відкритої сторінки, щоб плаваючі кнопки не перекривали її команди.
+  const ADOPT_CSS = '#ew-launcher-home,#ew-launcher-theme{appearance:none;flex:0 0 auto;order:99;height:36px;min-width:36px;padding:0 12px;'
+    + 'border:1px solid rgba(128,128,128,.4);border-radius:10px;background:transparent;color:inherit;font-family:inherit;'
+    + 'font-size:13px;font-weight:650;line-height:1;white-space:nowrap;cursor:pointer}'
+    + '#ew-launcher-theme{padding:0;font-size:18px}'
+    + '#ew-launcher-home:hover,#ew-launcher-theme:hover{border-color:currentColor}'
+    + '.appbar>#ew-launcher-theme{margin-inline-start:auto}'
+    + '.appbar>.ew-help-trigger{order:100;margin-inline-start:0!important}';
+  function adoptedThemeGlyph(doc){
+    const b = doc.getElementById('ew-launcher-theme');
+    if (!b) return;
+    const light = doc.documentElement.dataset.theme === 'light';
+    b.textContent = light ? '☾' : '☼';
+    b.title = light ? 'Темний режим' : 'Світлий режим';
+    b.setAttribute('aria-label', light ? 'Увімкнути темний режим' : 'Увімкнути світлий режим');
+  }
+  function adoptControls(branch){
+    if (!branch || branch !== activeBranch) return false;
+    try {
+      const f = frameOf(branch), d = f && f.contentDocument;
+      if (!d || !d.body) return false;
+      const host = d.querySelector('.appbar-right') || d.querySelector('header.appbar, .appbar');
+      if (!host) { delete document.body.dataset.controlsAdopted; return false; }
+      if (!d.getElementById('ew-launcher-style')) {
+        const st = d.createElement('style'); st.id = 'ew-launcher-style'; st.textContent = ADOPT_CSS;
+        d.head.appendChild(st);
+      }
+      if (!d.getElementById('themeBtn') && !d.getElementById('ew-launcher-theme')) {
+        const tb = d.createElement('button'); tb.type = 'button'; tb.id = 'ew-launcher-theme';
+        tb.addEventListener('click', toggleTheme);
+        host.appendChild(tb);
+      }
+      adoptedThemeGlyph(d);
+      if (!d.getElementById('ew-launcher-home')) {
+        const hb = d.createElement('button'); hb.type = 'button'; hb.id = 'ew-launcher-home';
+        hb.textContent = '← Рід військ'; hb.title = 'Повернутися до вибору роду військ';
+        hb.addEventListener('click', showBranches);
+        host.appendChild(hb);
+      }
+      document.body.dataset.controlsAdopted = '1';
+      return true;
+    } catch(e) { delete document.body.dataset.controlsAdopted; return false; }
   }
 
   function observeFrameTheme(branch){
@@ -1024,7 +1074,7 @@ html[data-motion="off"] #view-start .branch-cards .branch-card .bc-icon {
     const frame = frameOf(branch);
     frame.addEventListener('load', () => {
       observeFrameTheme(branch);
-      if (activeBranch === branch) setTimeout(syncThemeButton, 20);
+      if (activeBranch === branch) { adoptControls(branch); setTimeout(syncThemeButton, 20); }
     }, {once:true});
     frame.src = MODULE_SRC[branch];
     loaded[branch] = true;
@@ -1061,13 +1111,16 @@ html[data-motion="off"] #view-start .branch-cards .branch-card .bc-icon {
     label.style.display='block';
     label.textContent = BRANCH_TITLE[branch][0];
     document.title = BRANCH_TITLE[branch][1];
-    setTimeout(() => { observeFrameTheme(branch); syncThemeButton(); }, 80);
+    delete document.body.dataset.controlsAdopted;
+    adoptControls(branch);
+    setTimeout(() => { observeFrameTheme(branch); adoptControls(branch); syncThemeButton(); }, 80);
     window.dispatchEvent(new CustomEvent('ew:branch-open', { detail: { branch } }));
   }
 
   function showBranches() {
     activeBranch = null;
     delete document.body.dataset.activeBranch;
+    delete document.body.dataset.controlsAdopted;
     stage.style.display='none';
     document.querySelectorAll('.module-frame').forEach(f => f.style.display='none');
     start.style.display='grid';
