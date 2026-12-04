@@ -5060,9 +5060,11 @@ function renderMunPanel(A) {
   const rows = ent.slice(0, 2).map(([k, v]) => ({ name: k, v })), rest = ent.slice(2);
   if (rest.length) rows.push({ name: 'Інші', v: rest.reduce((a, e) => a + e[1], 0), other: true, title: rest.map(e => e[0] + ' — ' + N0(e[1])).join(', ') });
   rows.forEach((r, i) => {
-    const k = munKey(r.name), img = r.other ? IMG2.moth : k === '39' ? IMG2.m39 : k === '62' ? IMG2.m62 : null, th = !img ? munThumb(r.name) : null, pct = total ? r.v / total * 100 : 0;
+    // Контур із src/ref-art у тому самому стилі, що й «Тип ЛА» (власник: «і озброєння так само»); фото — лише коли контуру немає.
+    const k = munKey(r.name), ART = window.__EW_REF_ART || {}, ak = r.other ? 'mun-other' : k ? ({ '39': 'gbu39', '62': 'gbu62', '53': 'gbu53' }[k] || k) : '', art = ak && ART['./ref-art/' + ak + '-lin.webp'] || null;
+    const img = art || (r.other ? IMG2.moth : k === '39' ? IMG2.m39 : k === '62' ? IMG2.m62 : null), th = !img ? munThumb(r.name) : null, pct = total ? r.v / total * 100 : 0;
     box.append(h('div', Object.assign({ class: 'mn-row', title: r.title || (N0(r.v) + ' шт. · ' + N1(pct) + '% від використаних БП. Натисніть, щоб відкрити подробиці') }, rowKey(() => openView('mun', null, r.other ? null : r.name))),
-      h('div', { class: 'mn-id' }, h('b', { class: 'mn-name', text: r.name }), img ? h('img', { class: 'mn-img', src: img, alt: '', draggable: 'false' }) : (th ? h('span', { class: 'mn-img th' }, th) : null)),
+      h('div', { class: 'mn-id' }, h('b', { class: 'mn-name', text: r.name }), img ? h('img', { class: 'mn-img' + (art ? ' art' : ''), src: img, alt: '', draggable: 'false' }) : (th ? h('span', { class: 'mn-img th' }, th) : null)),
       h('b', { class: 'mn-v', text: N0(r.v) }), h('div', { class: 'mn-bar' }, h('i', { style: 'width:' + (pct > 0 ? Math.max(1.5, pct) : 0).toFixed(1) + '%;opacity:' + (1 - i * 0.18).toFixed(2) })), h('span', { class: 'mn-p', text: pctTxt(r.v, total) })));
   });
 }

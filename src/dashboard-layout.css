@@ -265,6 +265,9 @@ html .mn2 .mn-row { grid-template-columns: minmax(0, 44%) 3.6em minmax(0, 1fr) 3
 html .mn2 .mn-id { align-items: center !important; justify-content: space-between !important; gap: 10px !important; }
 html .mn2 .mn-img { flex: none !important; width: 120px !important; height: 44px !important; max-height: 44px !important; max-width: 120px !important; object-fit: contain !important; object-position: center !important; }
 html .mn2 .mn-img.th { display: grid !important; place-items: center !important; } html .mn2 .mn-img.th .munimg { max-height: 34px; max-width: 110px; }
+/* Контури боєприпасів (ref-art, чорне на прозорому) — у темній темі інвертуємо, як .pl-photo.art. */
+html:not([data-theme="light"]) .mn2 .mn-img.art { filter: invert(1) brightness(.92) !important; }
+html .mn2 .mn-img.art { padding: 2px 4px; box-sizing: border-box; opacity: .92; }
 html .mn2 .mn-name { padding-top: 0 !important; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 14px !important; }
 html .mn2 .mn-v { font-size: 16px !important; } html .mn2 .mn-p { font-size: 13px !important; }
 html .mn2 .mn-bar { height: 8px; }
