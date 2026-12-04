@@ -2,7 +2,7 @@
 // profile-schema-core.js; тут лише обмін із Rust. `invoke` передає викликач (у тестах — підміна).
 
 import { emptySchema, parseSchema, serializeSchema } from './profile-schema-core.js';
-import { forgetModuleSource, syncModuleSources } from './profile-schema-modules-core.js';
+import { autoEventDate, forgetModuleSource, syncModuleSources } from './profile-schema-modules-core.js';
 
 /** Фрагмент повідомлення Rust про застарілу ревізію (`ProfileSchemaError::Stale`). */
 export const STALE_MARK = 'змінено в іншому місці';
@@ -78,3 +78,16 @@ export const syncProfileSchemaModules = (invoke, modules) => updateProfileSchema
 
 /** Прибирає з схеми профілю джерело видаленого модуля разом із його зіставленнями. */
 export const forgetProfileSchemaModule = (invoke, moduleId) => updateProfileSchema(invoke, schema => forgetModuleSource(schema, moduleId));
+
+/**
+ * Нові модулі: спершу джерела схеми приводяться до списку модулів (щоб джерело нового модуля вже було),
+ * потім кожен новий модуль з однією колонкою дати отримує роль «Дата події» (`autoEventDate`). Один запис.
+ */
+export const confirmNewModuleDates = (invoke, modules, moduleIds, at = '') => updateProfileSchema(invoke, schema => {
+  let step = syncModuleSources(schema, modules);
+  for (const moduleId of moduleIds) {
+    if (!step.ok) return step;
+    step = autoEventDate(step.schema, moduleId, at);
+  }
+  return step;
+});

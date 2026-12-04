@@ -3,7 +3,7 @@
 // з шаблону — стовпці джерела. Синхронізація лише додає й оновлює: порядок, підписи та підтверджені
 // зіставлення користувача зберігає `updateSourceColumns`; нове поле шаблону стає в кінець.
 
-import { addSource, removeSource, renameSource, updateSourceColumns } from './profile-schema-core.js';
+import { addSource, confirmBinding, removeSource, renameSource, updateSourceColumns } from './profile-schema-core.js';
 
 export const MODULE_SOURCE_PREFIX = 'module:';
 
@@ -51,4 +51,25 @@ export function syncModuleSources(schema, modules) {
 /** Схема без джерела видаленого модуля (і без його зіставлень). */
 export function forgetModuleSource(schema, moduleId) {
   return removeSource(schema, moduleSourceId(moduleId));
+}
+
+/** Роль, за якою працює період карток «Мого дашборда». */
+export const EVENT_DATE_ROLE = 'event-date';
+
+/**
+ * Щойно створений модуль з однією-єдиною колонкою дати одразу отримує роль «Дата події»: інакше
+ * період на картці не діє, доки користувач сам не підтвердить роль у «Ролях стовпців». Роль не
+ * ставиться, якщо колонок дати дві й більше (вибір за користувачем), якщо в джерелі роль уже
+ * підтверджено, або якщо користувач колись відхилив її для будь-якого стовпця цього джерела.
+ * Без змін повертає ту саму схему. Знімається роль, як і раніше, кнопкою «Зняти».
+ */
+export function autoEventDate(schema, moduleId, at = '') {
+  const sourceId = moduleSourceId(moduleId);
+  const source = (schema?.sources ?? []).find(item => item.id === sourceId);
+  if (!source) return { ok: true, schema };
+  const dates = source.columns.filter(column => column.type === 'date');
+  if (dates.length !== 1) return { ok: true, schema };
+  const decided = (schema.bindings ?? []).some(binding => binding.sourceId === sourceId && binding.role === EVENT_DATE_ROLE);
+  if (decided) return { ok: true, schema };
+  return confirmBinding(schema, { sourceId, columnKey: dates[0].key, role: EVENT_DATE_ROLE, at });
 }
