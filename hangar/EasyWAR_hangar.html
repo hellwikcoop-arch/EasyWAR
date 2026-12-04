@@ -348,6 +348,10 @@ body.enemy .hx-head .bar{border-color:var(--hx-y)}
 .ui2 .ui-car .chip svg path{fill:rgba(223,233,236,.06);stroke:#dfe9ec;stroke-width:1.5;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke;filter:drop-shadow(0 1px 1px rgba(0,0,0,.6))}
 .ui2 .ui-car .chip.on svg path{stroke:var(--hx-y);fill:rgba(242,194,48,.08)}
 body.enemy .ui2 .ui-car .chip.on svg path,body.enemyA .ui2 .ui-car .chip.on svg path{stroke:#ff6b6b;fill:rgba(227,38,47,.08)}
+.ui2 .ui-car .chip img.cimg{display:block;width:100%;height:50px;object-fit:contain;object-position:center;filter:invert(1) brightness(.95) drop-shadow(0 1px 1px rgba(0,0,0,.7));opacity:.92}
+.ui2 .ui-car .chip.on img.cimg{filter:invert(1) sepia(1) saturate(4) hue-rotate(5deg) brightness(1.05) drop-shadow(0 1px 1px rgba(0,0,0,.7));opacity:1}
+body.enemy .ui2 .ui-car .chip.on img.cimg,body.enemyA .ui2 .ui-car .chip.on img.cimg{filter:invert(1) sepia(1) saturate(6) hue-rotate(-40deg) brightness(.95) drop-shadow(0 1px 1px rgba(0,0,0,.7))}
+.ui2 .ui-car .chip:has(img.cimg) svg{display:none}
 .ui-hov .cols{display:flex;gap:22px;align-items:flex-start}
 .ui-hov .kc{flex:0 0 300px}
 .ui-hov .cc{flex:1 1 auto;min-width:0}
@@ -8505,8 +8509,9 @@ const lab=c=>(c.querySelector('span')||c).textContent.trim();
 function glyph(c){const l=lab(c);if(c.querySelector('.gl'))return;const g=document.createElement('b');g.className='gl';const k=Object.keys(GLY).find(k=>l.startsWith(k));
   if(k)g.textContent=GLY[k];else{g.textContent=l.replace(/\s.*/,'').slice(0,6);g.classList.add('t');}c.prepend(g);c.dataset.tip=l+((c.querySelector('kbd')||{}).textContent?' · '+c.querySelector('kbd').textContent:'');}
 function wrapRow(idEl,cls,title){const ch=$(idEl);if(!ch)return null;const row=ch.closest('.row');if(row.classList.contains(cls))return row;row.classList.add(cls);const t=document.createElement('div');t.className='ttl';t.innerHTML=title;row.prepend(t);return row;}
-function card(c,icon,vb,meta){if(c.dataset.card)return;c.dataset.card=1;const sv=`<svg viewBox="${vb}" preserveAspectRatio="xMidYMid meet"><defs><linearGradient id="cg${Math.random().toString(36).slice(2,7)}"></linearGradient></defs><path d="${icon}" fill="#9fb4ba" fill-opacity=".85" stroke="#dfe9ec" stroke-width=".8" fill-rule="evenodd"/></svg>`;
-  c.insertAdjacentHTML('afterbegin',sv);c.insertAdjacentHTML('beforeend',`<div class="meta">${meta}</div>`);}
+function card(c,icon,vb,meta,img){if(c.dataset.card)return;c.dataset.card=1;const sv=`<svg viewBox="${vb}" preserveAspectRatio="xMidYMid meet"><defs><linearGradient id="cg${Math.random().toString(36).slice(2,7)}"></linearGradient></defs><path d="${icon}" fill="#9fb4ba" fill-opacity=".85" stroke="#dfe9ec" stroke-width=".8" fill-rule="evenodd"/></svg>`;
+  // Контур конкретної моделі (cards/<id>.webp, знятий із 3D-моделі); якщо файлу немає — лишається схема за класом.
+  c.insertAdjacentHTML('afterbegin',(img?`<img class="cimg" src="cards/${img}.webp" alt="" draggable="false" onerror="this.remove()">`:'')+sv);c.insertAdjacentHTML('beforeend',`<div class="meta">${meta}</div>`);}
 function stepProg(row){const cs=[...row.querySelectorAll('.chip')].filter(c=>!c.classList.contains('lock')&&!c.disabled);const i=cs.findIndex(c=>c.classList.contains('on'));
   cs.forEach((c,j)=>c.classList.toggle('done',i>=0&&j<i));const ch=row.querySelector('.chips');ch.style.setProperty('--prog',cs.length>1&&i>=0?i/(cs.length-1):0);
   const t=row.querySelector('.ttl i');if(t)t.textContent=i>=0?lab(cs[i]):'—';}
@@ -8526,7 +8531,7 @@ function hangar(){if(!$('#rowA')||!$('#rowA').children.length)return;const fig=$
   const ra=wrapRow('#rowA','ui-car','Літальні апарати ПС ЗСУ');{const tt=ra&&ra.querySelector('.ttl');const w=document.body.classList.contains('enemyA')?'Авіація ворога · ПКС РФ':'Літальні апарати ПС ЗСУ';if(tt&&tt.textContent!==w)tt.textContent=w;}const rp=wrapRow('#rowP','ui-step','Фази польоту <i></i>');
   if(ra&&rp&&rp.nextElementSibling!==ra)ra.before(rp);
   const IC=(window.__HUD||{}).ICON||{},SP=(window.__HUD||{}).SPEC||{};
-  [...$('#rowA').children].forEach(c=>{const k=(c.querySelector('kbd')||{}).textContent;const m=AIRT[k];if(!m)return;card(c,IC[(SP[m[0]]||{}).ic]||'',`0 0 100 100`,m[1]);});
+  [...$('#rowA').children].forEach(c=>{const k=(c.querySelector('kbd')||{}).textContent;const m=AIRT[k];if(!m)return;card(c,IC[(SP[m[0]]||{}).ic]||'',`0 0 100 100`,m[1],'a-'+m[0]);});
   const view=document.createElement('div');view.className='chips';if(!$('#uiViewA')){view.id='uiViewA';
     view.append(proxy($('#hkHolo'),'ТТХ · .','ⓘ'),proxy($('#hkIns'),'Огляд · I','⌕'),proxy($('#hkEsc'),'Закрити картку · Esc','✕'));}
   toolBar(stage,[['Вид',$('#uiViewA')?null:view],['Системи',$('#rowS')],['Вогні',$('#rowL')],['Зброя',$('#rowW')]]);
@@ -8535,7 +8540,7 @@ function hangar(){if(!$('#rowA')||!$('#rowA').children.length)return;const fig=$
 function garage(){if(!$('#gRowV')||!$('#gRowV').children.length)return;const fig=$('#gFig'),stage=$('#gStage');
   const rv=wrapRow('#gRowV','ui-car','Техніка ЗСУ · парк');{const tt=rv&&rv.querySelector('.ttl');const w=document.body.classList.contains('enemy')?'Техніка ворога · ЗС РФ':'Техніка ЗСУ · парк';if(tt&&tt.textContent!==w)tt.textContent=w;}const rm=wrapRow('#gRowM','ui-step','Режим <i></i>');if(rv&&rm&&rm.nextElementSibling!==rv)rv.before(rm);
   const byName={};try{GV_ORDER.forEach(id=>byName[GV[id].n]=id);}catch(e){}
-  [...$('#gRowV').children].forEach(c=>{const id=byName[lab(c)];if(!id)return;const D=GV[id];card(c,GV_ICON[D.ic],'0 0 100 60',D.cls.split('·')[0].trim()+' · '+D.org);});
+  [...$('#gRowV').children].forEach(c=>{const id=byName[lab(c)];if(!id)return;const D=GV[id];card(c,GV_ICON[D.ic],'0 0 100 60',D.cls.split('·')[0].trim()+' · '+D.org,'v-'+id);});
   if(!$('#uiViewG')){const v=document.createElement('div');v.className='chips';v.id='uiViewG';v.append(proxy($('#gkHolo'),'ТТХ · .','ⓘ'),proxy($('#gkLamp'),'Фари · L','☼'));toolBar(stage,[['Вид',v]]);}
   $('#uiViewG').querySelectorAll('.tb').forEach(b=>b.classList.toggle('on',b._src.classList.contains('on')));
   stepProg(rm);helpBtn(stage,fig,[['← →','Попередня / наступна'],['Q … ]','Вибір техніки'],['1 – 6','Режими'],['ЛКМ','Обертати камеру'],['Колесо','Масштаб'],['.','ТТХ'],['L','Фари'],['`','Ангар / гараж'],['?','Ця довідка']]);}

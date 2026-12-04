@@ -54,15 +54,15 @@ self.addEventListener("fetch", (event) => {
 
 const HANGAR_DIR = fileURLToPath(new URL("./hangar", import.meta.url));
 
-// Ангар не проходить через бандлер: сторінка й ліниві models/g_*.js (~330 МБ) копіюються в dist/hangar
+// Ангар не проходить через бандлер: сторінка, ліниві models/g_*.js (~330 МБ) і контури cards/*.webp копіюються в dist/hangar
 // і в режимі розробки віддаються як є. У вікні Tauri це ті самі файли фронтенду, без другої копії в resources.
 function hangarStatic() {
   const send = (req, res, next) => {
     const pathOnly = decodeURIComponent((req.url || "").split("?")[0]);
-    if (pathOnly !== "/hangar/EasyWAR_hangar.html" && !/^\/hangar\/models\/g_[\w.-]+\.js$/.test(pathOnly)) return next();
+    if (pathOnly !== "/hangar/EasyWAR_hangar.html" && !/^\/hangar\/models\/g_[\w.-]+\.js$/.test(pathOnly) && !/^\/hangar\/cards\/[\w-]+\.webp$/.test(pathOnly)) return next();
     const file = join(HANGAR_DIR, pathOnly.slice("/hangar/".length));
     if (!file.startsWith(HANGAR_DIR) || !existsSync(file)) return next();
-    res.setHeader("Content-Type", pathOnly.endsWith(".html") ? "text/html; charset=utf-8" : "text/javascript; charset=utf-8");
+    res.setHeader("Content-Type", pathOnly.endsWith(".html") ? "text/html; charset=utf-8" : pathOnly.endsWith(".webp") ? "image/webp" : "text/javascript; charset=utf-8");
     createReadStream(file).pipe(res);
   };
   return {
@@ -73,6 +73,8 @@ function hangarStatic() {
       mkdirSync(join(dest, "models"), { recursive: true });
       cpSync(join(HANGAR_DIR, "EasyWAR_hangar.html"), join(dest, "EasyWAR_hangar.html"));
       cpSync(join(HANGAR_DIR, "models"), join(dest, "models"), { recursive: true });
+      // контури моделей для карток вибору (hangar/cards/*.webp)
+      if (existsSync(join(HANGAR_DIR, "cards"))) cpSync(join(HANGAR_DIR, "cards"), join(dest, "cards"), { recursive: true });
     },
   };
 }
