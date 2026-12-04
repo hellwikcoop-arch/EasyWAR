@@ -939,35 +939,7 @@ html[data-motion="off"] .front img { transform: none; }
 .carrier.light { background: #f1f4f8; } .carrier.light img { mix-blend-mode: multiply; }
 .carrier:has(.carrier-none) { background: #f1f4f8; }
 
-/* --- вікно «Карта тривог · DIMAP.LIVE» --- */
 .ph-r { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
-dialog.dimap { width: min(1560px, calc(100vw - 24px)); height: min(960px, calc(100vh - 24px)); max-width: none; max-height: none; padding: 0; margin: auto; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface); color: var(--ink); box-shadow: 0 24px 80px rgba(0, 0, 0, .55); overflow: hidden; }
-dialog.dimap[open] { display: flex; flex-direction: column; animation: dlgIn .7s var(--spring) both; }
-dialog.dimap[open]::backdrop { background: rgba(3, 8, 16, .7); backdrop-filter: blur(4px); animation: bdIn .5s var(--ease-out) both; }
-dialog.dimap.closing { animation: dlgOut .28s var(--ease-io) both !important; } dialog.dimap.closing::backdrop { animation: bdOut .28s var(--ease-io) both !important; }
-dialog.dimap:focus, dialog.dimap:focus-visible { outline: none; }
-.dm-head { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--surface-2); }
-.dm-t { font-size: 15px; margin-right: auto; }
-.dm-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.dm-x { width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; font: inherit; transition: background-color .25s, transform .45s var(--spring); }
-.dm-x:hover { background: var(--surface); transform: rotate(90deg); }
-.dm-body { position: relative; flex: 1; min-height: 0; background: #06101f; }
-.dm-body iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #06101f; }
-.dm-load { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; color: #9fb2cc; pointer-events: none; transition: opacity .5s var(--ease-out); }
-.dm-load.done { opacity: 0; } .dm-load.slow span:last-child::after { content: " — довго; можливо, сайт не дозволяє вбудовування (див. «Нова вкладка»)"; }
-.dm-spin { width: 34px; height: 34px; border-radius: 50%; border: 3px solid rgba(159, 178, 204, .25); border-top-color: var(--accent); animation: dmSpin 1s linear infinite; }
-@keyframes dmSpin { to { transform: rotate(360deg); } }
-.dm-gate { position: absolute; inset: 0; display: grid; place-items: center; padding: 18px; overflow: auto; }
-.dm-card { max-width: 560px; display: grid; gap: 12px; padding: 22px 24px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); animation: rowIn .7s var(--ease-out) both; }
-.dm-card h3 { margin: 0; font-size: 18px; } .dm-card p { margin: 0; line-height: 1.5; }
-.dm-warn { color: var(--part); }
-.dm-act { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
-.dm-act a.btn { text-decoration: none; display: inline-flex; align-items: center; }
-.dm-foot { padding: 7px 14px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); background: var(--surface-2); }
-@media (max-width: 760px) { dialog.dimap { width: 100vw; height: 100dvh; border-radius: 0; border-width: 0; } .dm-t { flex-basis: 100%; } }
-@media print { dialog.dimap { display: none !important; } }
-.dm-tools select { font: inherit; font-size: 13.5px; color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 8px; padding: 5px 8px; min-height: 36px; }
-.dm-tools select:disabled { opacity: .5; }
 
 /* --- 3D-голова на картці --- */
 .front img { transform: none; will-change: auto; }
@@ -4237,7 +4209,7 @@ function showUdshv(wb, u8, name, handle) {
 /* Кожен вигляд дашборда відкривається лише у своєму місці: «Ракетні Війська» — таблиця з аркушем «Зведена»,
    вікно Командування ДШВ (?command=dshv) — лише таблиця УДШВ. kind: 'std' | 'udshv'. Порожній рядок означає «підходить». */
 function wrongKindMessage(command, kind) {
-  if (command === 'dshv') return kind === 'udshv' ? '' : 'Це не таблиця УДШВ: у вікні Командування ДШВ відкриваються лише таблиці «Втрати о/с та ОВТ противника за угруповання ДШВ».';
+  if (command === 'dshv') return kind === 'udshv' ? '' : 'Це не таблиця УДШВ: у вікні Командування ДШВ відкриваються лише таблиці «Втрати о/с та об’єктів противника за угруповання ДШВ».';
   return kind === 'udshv' ? 'Це таблиця УДШВ: її відкриває плитка «Командування ДШВ» на стартовому екрані. У модулі РВ відкриваються таблиці з аркушем «Зведена».' : '';
 }
 
@@ -5629,7 +5601,7 @@ function buildMapPanel() {
     points: () => M.pts.map((p, i) => ({ id: i, lon: ORG.lon + p.x / ORG.kx, lat: ORG.lat - p.y / ORG.ky, k: p.row.kind })),
     onPick: i => { const p = M.pts[i]; if (!p) return; M.sel = i; showSel(); openPassport(p.row); },
     onMode: on => { for (const n of [el.tileBar, el.baseBtn, el.geoBtn, el.mapLayers]) if (n) n.hidden = on; if (window.EWDimap) EWDimap.onMode(on); if (!on && el.mapWrap.isConnected) { sizeMap(); fitMap(); drawMap(); } } });
-  el.mapPanel = h('section', { class: 'dpanel' }, h('div', { class: 'ph' }, h('h2', { text: 'Карта операцій' }), h('div', { class: 'ph-r' }, el.m3.toggle, h('button', { class: 'btn', type: 'button', title: 'Карта повітряних тривог dimap.live у вікні (за вашою згодою)', onclick: openDimap }, 'Тривоги · DIMAP'), el.mapSelect)), el.mapWrap,
+  el.mapPanel = h('section', { class: 'dpanel' }, h('div', { class: 'ph' }, h('h2', { text: 'Карта операцій' }), h('div', { class: 'ph-r' }, el.m3.toggle, el.mapSelect)), el.mapWrap,
     h('div', { class: 'map-foot' }, el.mapInfo, h('div', { class: 'layers' }, el.mapLayers, el.baseBtn, el.geoBtn)), el.tileBar, el.tileAsk, el.planetBox, el.baseForm, el.lbzForm, el.zrForm);
   el.m3.init();
   if (window.EWDimap) EWDimap.mount({ wrap: el.mapWrap, head: el.mapPanel && el.mapPanel.querySelector('.ph-r'), visible: () => { const v = document.getElementById('view-dash'); return !!(v && !v.hidden && document.visibilityState !== 'hidden'); }, post: m => { if (el.m3 && el.m3.post) el.m3.post(m); }, redraw: () => { try { if (AV.S && AV.S.wb && AV.S.wb.kind !== 'pvk') drawMap(); } catch (err) {} } });
@@ -7547,56 +7519,7 @@ function flipAfter(host, sel, before) {
 
 function tiltCard(btn) { /* картка: постер Ракетних військ, зворот — Signal QR */ }
 
-/* ---- карта тривог DIMAP.LIVE: вбудований перегляд у вікні; підключення лише після явної згоди ---- */
-const DM = {
-  regions: [['', 'Уся Україна'], ['dnipro', 'Дніпропетровська'], ['zaporizka', 'Запорізька'], ['donetska', 'Донецька'], ['kharkivska', 'Харківська'], ['khersonska', 'Херсонська'], ['mykolaivska', 'Миколаївська'], ['luhanska', 'Луганська'], ['sumska', 'Сумська'], ['poltavska', 'Полтавська'], ['kyiv', 'Київ'], ['kyivska', 'Київська'], ['odeska', 'Одеська'], ['lvivska', 'Львівська']],
-  modes: [['/', 'Карта тривог'], ['/shahed', 'Карта шахедів'], ['/now', 'Тривога зараз']],
-  st: Object.assign({ ok: false, r: '', m: '/' }, (() => { try { return JSON.parse(store('aviahub.dimap') || '{}'); } catch (e) { return {}; } })())
-};
-const dmSave = () => store('aviahub.dimap', JSON.stringify(DM.st));
-const dmUrl = () => 'https://dimap.live' + (DM.modes.some(m => m[0] === DM.st.m) ? DM.st.m : '/') + (DM.st.m === '/' && DM.st.r && DM.regions.some(r => r[0] === DM.st.r) ? '?r=' + encodeURIComponent(DM.st.r) : '');
-function dmClose() {
-  const d = el.dmDlg; if (!d || !d.open) return;
-  const done = () => { d.classList.remove('closing'); d.close(); };
-  if (!MOTION.on) done(); else { d.classList.add('closing'); setTimeout(done, 270); }
-}
-function dmRender() {
-  const body = el.dmBody; body.textContent = ''; el.dmLoad = null; if (el.dmOpenA) el.dmOpenA.href = dmUrl();
-  const on = DM.st.ok; el.dmTools.hidden = !on; el.dmReg.disabled = DM.st.m !== '/';
-  if (!on) {
-    body.append(h('div', { class: 'dm-gate' }, h('div', { class: 'dm-card' }, h('h3', { text: 'Підключення до dimap.live' }),
-      h('p', { text: 'Карта тривог — стороння вебслужба. Після дозволу ваш браузер підключиться до dimap.live: сайт побачить вашу IP-адресу і зможе зберігати свої дані у вашому браузері. Дашборд їм нічого не передає.' }),
-      h('p', { class: 'dm-warn', text: 'Геолокацію у цьому вікні вимкнено. Не вмикайте на сайті GPS-режим поблизу ЛБЗ — це може розкрити ваші координати.' }),
-      h('div', { class: 'dm-act' }, h('button', { class: 'btn primary', type: 'button', onclick: () => { DM.st.ok = true; dmSave(); dmRender(); } }, 'Дозволити й завантажити'),
-        h('a', { class: 'btn', href: dmUrl(), target: '_blank', rel: 'noopener noreferrer' }, 'Відкрити на сайті'), h('button', { class: 'btn quiet', type: 'button', onclick: dmClose }, 'Скасувати')))));
-    return;
-  }
-  const fr = h('iframe', { src: dmUrl(), title: 'Карта тривог DIMAP.LIVE', referrerpolicy: 'no-referrer', allow: 'fullscreen', allowfullscreen: 'true', sandbox: 'allow-scripts allow-same-origin allow-popups allow-forms' });
-  const ld = h('div', { class: 'dm-load', role: 'status' }, h('span', { class: 'dm-spin', 'aria-hidden': 'true' }), h('span', { text: 'Завантаження карти…' }));
-  el.dmLoad = ld; el.dmFrame = fr; let tm = setTimeout(() => { if (el.dmLoad === ld) ld.classList.add('slow'); }, 12000);
-  fr.addEventListener('load', () => { clearTimeout(tm); ld.classList.add('done'); setTimeout(() => ld.remove(), 500); });
-  body.append(fr, ld);
-}
-function openDimap() {
-  if (!el.dmDlg) {
-    const mode = h('select', { 'aria-label': 'Розділ DIMAP', onchange: e => { DM.st.m = e.target.value; dmSave(); dmRender(); } }, DM.modes.map(m => h('option', { value: m[0] }, m[1])));
-    el.dmReg = h('select', { 'aria-label': 'Область або місто', onchange: e => { DM.st.r = e.target.value; dmSave(); dmRender(); } }, DM.regions.map(r => h('option', { value: r[0] }, r[1])));
-    el.dmMode = mode; el.dmBody = h('div', { class: 'dm-body' });
-    el.dmOpenA = h('a', { class: 'btn', target: '_blank', rel: 'noopener noreferrer', title: 'Відкрити dimap.live в новій вкладці' }, 'Нова вкладка ↗');
-    el.dmTools = h('div', { class: 'dm-tools' }, mode, el.dmReg,
-      h('button', { class: 'btn', type: 'button', title: 'Перезавантажити карту', onclick: () => dmRender() }, 'Оновити'), el.dmOpenA,
-      h('button', { class: 'btn quiet', type: 'button', title: 'Розірвати зв’язок із сайтом: карта вивантажується, згоду буде скасовано', onclick: () => { DM.st.ok = false; dmSave(); dmRender(); } }, 'Відключити'));
-    const dlg = h('dialog', { class: 'dimap', 'aria-label': 'Карта тривог DIMAP.LIVE' },
-      h('div', { class: 'dm-head' }, h('strong', { class: 'dm-t', text: 'Карта тривог · DIMAP.LIVE' }), el.dmTools, h('button', { class: 'dm-x', type: 'button', 'aria-label': 'Закрити', onclick: dmClose }, '✕')),
-      el.dmBody, h('div', { class: 'dm-foot', text: 'Сторонній сайт відкрито у вікні. Якщо всередині порожньо або помилка — сайт не дозволяє вбудовування: скористайтеся «Нова вкладка».' }));
-    dlg.addEventListener('cancel', e => { e.preventDefault(); dmClose(); });
-    dlg.addEventListener('close', () => { el.dmBody.textContent = ''; });
-    dlg.addEventListener('click', e => { if (e.target === dlg) dmClose(); });
-    document.body.append(dlg); el.dmDlg = dlg;
-  }
-  el.dmMode.value = DM.st.m; el.dmReg.value = DM.st.r; el.dmOpenA.href = dmUrl();
-  if (!el.dmDlg.open) el.dmDlg.showModal(); dmRender();
-}
+/* Шар DIMAP живе на цій самій карті (public/dimap-layer.js): перемикач «Шар DIMAP» пише dimap.state і малює знімок команди dimap_poll. Окремого вікна й сайту немає. */
 
 function init() {
   skeleton(); applyMotion();
