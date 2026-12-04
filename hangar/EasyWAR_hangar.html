@@ -158,6 +158,19 @@ body{padding:10px 12px}
 .hc-eng .box b{display:block;font:600 22px/1.05 var(--hx-ui);letter-spacing:.02em}
 .hc-eng .arm{margin-top:5px;padding:5px 10px;border:1px solid rgba(255,122,42,.85);background:rgba(40,14,2,.45);font:600 12px/1.25 var(--hx-ui);color:#ffb27a;letter-spacing:.03em;max-width:300px;white-space:normal}
 .hc-eng .arm .k{color:var(--hx-or);display:block;margin-bottom:2px}
+/* ТТХ: кнопка в шапці HUD (виноски приховані, доки її не натиснуть); менший шрифт і підкладка для цифр */
+.hx-head .bar .hx-tth{pointer-events:auto;margin:6px 0 0 auto;padding:6px 12px;border:1px solid var(--hx-teal);border-radius:4px;background:rgba(8,12,14,.7);color:var(--hx-w);font:600 11px/1 var(--hx-ui);letter-spacing:.14em;cursor:pointer}
+.hx-head .bar .hx-tth:hover{border-color:#fff}
+.hx-head .bar .hx-tth.on{background:var(--hx-teal);color:#06181c}
+.hc-dim{background:rgba(5,18,22,.74);padding:6px 10px}
+.hc-dim b{font-size:15px}
+.hc-mach b{font-size:40px}.hc-mach b i.u{font-size:14px}
+.hc-spd .t{font-size:12px}.hc-spd b{font-size:32px}
+.hc-ceil{font-size:22px}
+.hc-eng .box b{font-size:17px}
+.hc-mass b{font-size:40px}.hc-rng{font-size:22px}
+.hc-mach,.hc-spd,.hc-ceil,.hc-rng,.hc-mass{padding:6px 10px;background:rgba(5,18,22,.74);border-left:2px solid rgba(95,211,224,.8)}
+#holo .codim text,.gholo .codim text{font-size:11px;stroke:rgba(5,18,22,.92);stroke-width:6px;stroke-linejoin:round}
 /* bottom controls restyle */
 .rows{background:linear-gradient(180deg,#0a0f11,#070a0b);border:1px solid #142024;border-radius:2px;padding:10px 12px}
 .row>b{font-family:var(--hx-ui);font-weight:600;color:var(--hx-y2);letter-spacing:.16em}
@@ -398,7 +411,7 @@ body.enemy .hx-head .bar{border-color:var(--hx-y)}
 <span id="mHint">літальні апарати ПС ЗСУ</span></div>
 <div class="fig" id="aFig">
   <div class="stage" id="stage">
-    <div class="hx-head"><div class="bar"><b>Вибір літака</b><small>PLANE SELECT</small><span class="code">ПС-ЗСУ · 05</span></div>
+    <div class="hx-head"><div class="bar"><b>Вибір літака</b><small>PLANE SELECT</small><span class="code">ПС-ЗСУ · 05</span><button type="button" class="hx-tth" id="hxTth" title="Показати або приховати ТТХ (клавіша .)">ТТХ</button></div>
       <div class="hx-leg"><span class="n" id="hxNew"><i>!</i>Новий</span><span class="r" id="hxRec"><i>✓</i>Рекомендовано</span></div></div>
     <div class="hx-stats">
       <span>Повітря – повітря</span><div class="hx-stars" id="hxA2A"></div>
@@ -415,7 +428,7 @@ body.enemy .hx-head .bar{border-color:var(--hx-y)}
       <span class="hx-nb l" id="hxPrev"></span><button type="button" class="hx-arr l" id="hxL" aria-label="Попередній літак"></button>
       <div class="hx-frame"><svg id="hxIcon" viewBox="0 0 100 100"></svg></div>
       <button type="button" class="hx-arr r" id="hxR" aria-label="Наступний літак"></button><span class="hx-nb r" id="hxNext"></span></div>
-    <div class="ov bl hx-keys"><span id="hkEsc"><kbd>Esc</kbd>Закрити</span><span id="hkL"><kbd>←</kbd>Попередній</span><span id="hkR"><kbd>→</kbd>Наступний</span><span><kbd>ЛКМ</kbd>Камера</span><span><kbd>Колесо</kbd>Масштаб</span><span id="hkHolo" class="on"><kbd>.</kbd>ТТХ</span><span id="hkIns"><kbd>I</kbd>Огляд</span></div>
+    <div class="ov bl hx-keys"><span id="hkEsc"><kbd>Esc</kbd>Закрити</span><span id="hkL"><kbd>←</kbd>Попередній</span><span id="hkR"><kbd>→</kbd>Наступний</span><span><kbd>ЛКМ</kbd>Камера</span><span><kbd>Колесо</kbd>Масштаб</span><span id="hkHolo"><kbd>.</kbd>ТТХ</span><span id="hkIns"><kbd>I</kbd>Огляд</span></div>
     <div class="ov br" id="status">Стоянка</div>
     <div class="card" id="card" hidden>
       <h3 id="cardT"></h3><p id="cardD"></p><div class="spec" id="cardS"></div>
@@ -434,7 +447,7 @@ body.enemy .hx-head .bar{border-color:var(--hx-y)}
 </div>
 <div class="fig" id="gFig" hidden>
   <div class="stage gstage" id="gStage">
-    <div class="hx-head"><div class="bar"><b>Вибір техніки</b><small>VEHICLE SELECT</small><span class="code">ПАРК · БОКС 3</span></div>
+    <div class="hx-head"><div class="bar"><b>Вибір техніки</b><small>VEHICLE SELECT</small><span class="code">ПАРК · БОКС 3</span><button type="button" class="hx-tth" id="gxTth" title="Показати або приховати ТТХ (клавіша .)">ТТХ</button></div>
       <div class="hx-leg"><span class="c" id="gCls"><i>▸</i>РСЗВ</span><span class="o" id="gOrg"><i>✓</i>США</span></div></div>
     <div class="hx-stats">
       <span>Вогнева міць</span><div class="hx-stars" id="gFire"></div>
@@ -451,7 +464,7 @@ body.enemy .hx-head .bar{border-color:var(--hx-y)}
       <span class="hx-nb l" id="gPrev"></span><button type="button" class="hx-arr l" id="gL" aria-label="Попередня машина"></button>
       <div class="hx-frame"><svg id="gIcon" viewBox="0 0 100 60"></svg></div>
       <button type="button" class="hx-arr r" id="gR" aria-label="Наступна машина"></button><span class="hx-nb r" id="gNext"></span></div>
-    <div class="ov bl hx-keys"><span id="gkL"><kbd>←</kbd>Попередня</span><span id="gkR"><kbd>→</kbd>Наступна</span><span><kbd>ЛКМ</kbd>Камера</span><span><kbd>Колесо</kbd>Масштаб</span><span id="gkHolo" class="on"><kbd>.</kbd>ТТХ</span><span id="gkLamp"><kbd>L</kbd>Фари</span></div>
+    <div class="ov bl hx-keys"><span id="gkL"><kbd>←</kbd>Попередня</span><span id="gkR"><kbd>→</kbd>Наступна</span><span><kbd>ЛКМ</kbd>Камера</span><span><kbd>Колесо</kbd>Масштаб</span><span id="gkHolo"><kbd>.</kbd>ТТХ</span><span id="gkLamp"><kbd>L</kbd>Фари</span></div>
     <div class="ov br" id="gStatus">Стоянка</div>
     <div class="load" id="gLoad" hidden>Завантаження</div>
   </div>
@@ -6450,7 +6463,7 @@ const ICON={
  heli:'M47 18 L53 18 L56 30 L56 54 L52 62 L51 92 L58 92 L58 96 L42 96 L42 92 L49 92 L48 62 L44 54 L44 30 Z M50 40 m-44 -8 l88 16 l-1 3 l-88 -16 Z M50 40 m44 -8 l-88 16 l1 3 l88 -16 Z'};
 window.__HUD={ICON,SPEC,ORDER};
 const stg=$('#stage');
-const hud={cur:null,holo:true,box:new T.Box3(),bb:new T.Box3(),tmp:new T.Box3(),m4:new T.Matrix4(),inv:new T.Matrix4(),bt:0,anch:{},el:{}};
+const hud={cur:null,holo:false,box:new T.Box3(),bb:new T.Box3(),tmp:new T.Box3(),m4:new T.Matrix4(),inv:new T.Matrix4(),bt:0,anch:{},el:{}};
 const holo=$('#holo'),svgNS='http://www.w3.org/2000/svg',hsvg=holo.querySelector('svg');
 ['dim','mach','spd','eng','arm','ceil'].forEach(k=>{const d=document.createElement('div');d.className='hc hc-'+(k==='arm'?'eng hc-arm':k);holo.append(d);
   const pl=document.createElementNS(svgNS,'polyline');const c=document.createElementNS(svgNS,'circle');c.setAttribute('r','3');hsvg.append(pl,c);hud.el[k]={d,pl,c,x:null,y:null};});hud.dimG=coDimG(hsvg);window.__HUD.h=hud;
@@ -6476,8 +6489,8 @@ function hudSet(a){const P=SPEC[a];if(!P)return;hud.cur=a;
 function goRel(d){const i=ORDER.indexOf(AIR.cur);setAircraft(ORDER[(i+d+ORDER.length)%ORDER.length]);}
 $('#hxL').onclick=()=>goRel(-1);$('#hxR').onclick=()=>goRel(1);$('#hxPrev').onclick=()=>goRel(-1);$('#hxNext').onclick=()=>goRel(1);
 CODES.ArrowLeft=()=>goRel(-1);CODES.ArrowRight=()=>goRel(1);
-const toggleHolo=()=>{hud.holo=!hud.holo;$('#hkHolo').classList.toggle('on',hud.holo);toast(hud.holo?'ТТХ: показано':'ТТХ: приховано');};
-CODES.Period=toggleHolo;$('#hkHolo').onclick=toggleHolo;
+const toggleHolo=()=>{hud.holo=!hud.holo;$('#hkHolo').classList.toggle('on',hud.holo);$('#hxTth').classList.toggle('on',hud.holo);toast(hud.holo?'ТТХ: показано':'ТТХ: приховано');};
+CODES.Period=toggleHolo;$('#hkHolo').onclick=toggleHolo;$('#hxTth').onclick=toggleHolo;
 $('#hkEsc').onclick=()=>select(null);$('#hkIns').onclick=()=>doSys('insp');
 $('#hkL').onclick=()=>goRel(-1);$('#hkR').onclick=()=>goRel(1);
 // габарити видимого літака в осях world (без факелів, променів, частинок)
@@ -7264,7 +7277,7 @@ const EN_ORDER=['rt62m','rt72b3','rt72b3m','rt80bvm','rt90m','rbmpt','rbmp1','rb
 const T=THREE,PI=Math.PI,$=s=>document.querySelector(s);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),ease=(c,t,k,dt)=>c+(t-c)*(1-Math.exp(-k*dt)),rnd=(a,b)=>a+Math.random()*(b-a);
 const stage=$('#gStage');
-const G={built:false,on:false,cur:null,models:{},mode:'park',lamps:false,holo:true,t:0,yaw:-.78,el:.07,zoom:1,yawV:0,drag:false,
+const G={built:false,on:false,cur:null,models:{},mode:'park',lamps:false,holo:false,t:0,yaw:-.78,el:.07,zoom:1,yawV:0,drag:false,
   drive:{x:0,v:0,phase:0,t:0},eng:0,engOn:false,combat:0,combatWant:0,reload:null};
 window.GAR=G;
 let renderer,scene,camera,W=1,H=1;
@@ -8383,9 +8396,9 @@ function input(){const cvs=renderer.domElement;let px=0,py=0;
   cvs.addEventListener('wheel',e=>{e.preventDefault();G.zoom=clamp(G.zoom*(1+Math.sign(e.deltaY)*.08),.55,1.6);},{passive:false});
   const rel=d=>{const L=gvList(),i=L.indexOf(G.cur),n=L.length;if(!n)return;setVehicle(L[(i<0?(d>0?-1:0):i+d+n)%n]);};
   $('#gL').onclick=$('#gPrev').onclick=$('#gkL').onclick=()=>rel(-1);$('#gR').onclick=$('#gNext').onclick=$('#gkR').onclick=()=>rel(1);
-  const holo=()=>{G.holo=!G.holo;$('#gkHolo').classList.toggle('on',G.holo);toast(G.holo?'ТТХ: показано':'ТТХ: приховано');};
+  const holo=()=>{G.holo=!G.holo;$('#gkHolo').classList.toggle('on',G.holo);$('#gxTth').classList.toggle('on',G.holo);toast(G.holo?'ТТХ: показано':'ТТХ: приховано');};
   const lamp=()=>{G.lamps=!G.lamps;$('#gkLamp').classList.toggle('on',G.lamps);toast(G.lamps?'Фари: увімкнено':'Фари: вимкнено');};
-  $('#gkHolo').onclick=holo;$('#gkLamp').onclick=lamp;
+  $('#gkHolo').onclick=holo;$('#gxTth').onclick=holo;$('#gkLamp').onclick=lamp;
   addEventListener('keydown',e=>{if(!G.on||e.ctrlKey||e.metaKey||e.altKey||/INPUT|TEXTAREA/.test(document.activeElement&&document.activeElement.tagName))return;
     const vi=VCODES.indexOf(e.code);if(vi>=0&&GV_ORDER[vi]){setVehicle(GV_ORDER[vi]);e.preventDefault();return;}
     const mi=/^Digit([1-6])$/.exec(e.code);if(mi){setMode(MODES[+mi[1]-1][0]);e.preventDefault();return;}
