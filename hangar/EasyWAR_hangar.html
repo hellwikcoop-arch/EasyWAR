@@ -333,6 +333,17 @@ body.enemy .hx-head .bar{border-color:var(--hx-y)}
 .ui2 .ui-car .chips{max-width:100%;min-width:0}
 .ui2 #aFig,.ui2 #gFig{min-width:0;max-width:100%;grid-template-columns:minmax(0,1fr)}
 .ui-hov{max-width:min(900px,calc(100% - 40px))}
+/* Один екран без прокрутки (власник): сцена не вища за вікно мінус панель режимів, «Фази польоту» й картки вибору. */
+.ui2 #aFig,.ui2 #gFig{grid-template-rows:minmax(300px,1fr) auto auto;height:calc(100vh - 66px)}
+.ui2 #stage,.ui2 #gStage{aspect-ratio:auto;height:auto;min-height:0;align-self:stretch}
+@media (max-width:640px){.ui2 #aFig,.ui2 #gFig{grid-template-rows:none;height:auto}.ui2 #stage,.ui2 #gStage{aspect-ratio:4/5}}
+/* HUD і панелі не виділяються мишею (сині прямокутники на тексті). */
+.ui2 .hx-mode,.ui2 .hx-head,.ui2 .hx-stats,.ui2 .hx-band,.ui2 .ov,.ui2 .ui-step,.ui2 .ui-car,.ui2 .ui-tools,.ui2 .hx-sel,.ui2 .gx-sel{user-select:none;-webkit-user-select:none}
+/* Рядок стану — внизу зліва, поряд із «?», щоб не ховався під панеллю «Системи». */
+.ui2 .ov.br{top:auto;bottom:22px;left:58px;right:auto;text-align:left;max-width:calc(100% - 340px)}
+/* Панель інструментів компактніша, щоб уміщатися в нижчу сцену. */
+.ui2 .ui-tools{gap:5px}.ui2 .ui-tools .grp{gap:3px;padding:4px}.ui2 .ui-tools .chip,.ui2 .ui-tools .tb{width:32px;height:28px}
+.ui2 .ui-tools .chips{display:grid!important;grid-template-columns:repeat(2,max-content);gap:3px!important;justify-content:center}
 .ui-hov .cols{display:flex;gap:22px;align-items:flex-start}
 .ui-hov .kc{flex:0 0 300px}
 .ui-hov .cc{flex:1 1 auto;min-width:0}
