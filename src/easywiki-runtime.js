@@ -87,7 +87,8 @@ export function renderPackagePanel(container, status, { onChange } = {}) {
   }
   if (status?.installed && !status.baseUrl) {
     const note = doc.createElement('p');
-    note.textContent = 'Пакет встановлено. Відкриття сцени у вікні застосунку з’явиться в наступній збірці.';
+    note.className = 'ew-pkg-msg';
+    note.textContent = 'Застосунок не віддає адресу сторінки пакета: перевстановіть EasyWAR.';
     box.append(note);
   }
   if (status?.message) {

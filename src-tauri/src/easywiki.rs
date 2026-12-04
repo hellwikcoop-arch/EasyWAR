@@ -326,6 +326,47 @@ pub fn status(root: &Path, app_version: &str) -> Status {
     status
 }
 
+/// Назва власної схеми, з якої головне вікно відкриває сторінку встановленого пакета.
+pub const SCHEME: &str = "easywiki";
+
+/// Адреса кореня пакета у вікні: WebView2 (Windows) показує власні схеми як
+/// `http://<схема>.localhost/`, WebKit (macOS) і WebKitGTK — як `<схема>://localhost/`.
+pub fn base_url() -> String {
+    if cfg!(windows) {
+        format!("http://{SCHEME}.localhost/")
+    } else {
+        format!("{SCHEME}://localhost/")
+    }
+}
+
+/// Файл пакета за шляхом запиту схеми: лише файли, дозволені маніфестом, без `..`, `%`-кодування
+/// й запитів поза папкою пакета. Маніфест сам не віддається.
+pub fn resolve_request(root: &Path, request_path: &str) -> Option<PathBuf> {
+    let relative = request_path.trim_start_matches('/');
+    if relative.contains('%') || relative == MANIFEST_FILE || !allowed_path(relative) {
+        return None;
+    }
+    let file = package_dir(root).join(relative);
+    file.is_file().then_some(file)
+}
+
+pub fn content_type(path: &str) -> &'static str {
+    if path.ends_with(".html") {
+        "text/html; charset=utf-8"
+    } else if path.ends_with(".js") {
+        "text/javascript; charset=utf-8"
+    } else if path.ends_with(".md") {
+        "text/markdown; charset=utf-8"
+    } else {
+        "application/octet-stream"
+    }
+}
+
+/// CSP сторінки ангара: вбудовані скрипти й blob-URL моделей потрібні самій сторінці;
+/// мережа, кадри й об'єкти заборонені. Застосунок цей заголовок не змінює.
+pub const PAGE_CSP: &str = "default-src 'self' 'unsafe-inline' blob: data:; img-src 'self' data: blob:; \
+     connect-src 'self' blob: data:; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'";
+
 pub fn remove(root: &Path) -> Result<(), Error> {
     for name in [DIR_NAME, PARTIAL_DIR_NAME] {
         let dir = root.join(name);
@@ -520,6 +561,39 @@ mod tests {
             Err(Error::Manifest(_))
         ));
         assert!(!root.join(DIR_NAME).exists());
+    }
+
+    #[test]
+    fn serves_only_package_files_from_the_scheme() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let dir = package_dir(root);
+        fs::create_dir_all(dir.join("hangar/models")).unwrap();
+        fs::write(dir.join(PAGE), PAGE_BODY).unwrap();
+        fs::write(dir.join("hangar/models/g_test.js"), MODEL_BODY).unwrap();
+        fs::write(dir.join(MANIFEST_FILE), b"{}").unwrap();
+        fs::write(dir.join("hangar/secret.txt"), b"x").unwrap();
+
+        assert_eq!(
+            resolve_request(root, &format!("/{PAGE}")),
+            Some(dir.join(PAGE))
+        );
+        assert!(resolve_request(root, "/hangar/models/g_test.js").is_some());
+        for bad in [
+            "/hangar/models/g_missing.js",
+            "/hangar/secret.txt",
+            &format!("/{MANIFEST_FILE}"),
+            "/../easywiki/hangar/EasyWAR_hangar.html",
+            "/hangar/%2e%2e/EasyWAR_hangar.html",
+            "/",
+            "",
+        ] {
+            assert!(resolve_request(root, bad).is_none(), "{bad}");
+        }
+        assert_eq!(content_type(PAGE), "text/html; charset=utf-8");
+        assert_eq!(content_type(ONBOARDING), "text/javascript; charset=utf-8");
+        assert!(base_url().ends_with("localhost/"));
+        assert!(PAGE_CSP.contains("frame-src 'none'") && !PAGE_CSP.contains("https:"));
     }
 
     trait ReplaceName {

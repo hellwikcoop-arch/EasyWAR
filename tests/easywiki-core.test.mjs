@@ -117,6 +117,15 @@ test('збірка й застосунок: hangar/ не копіюється в
   assert.match(hub, /renderPackagePanel/);
   assert.match(await read('src/guides/index.html'), /id="package"/);
   assert.match(await read('src/ref-wiki.js'), /canOpenHangar\(status\)/);
+  // Сторінка пакета відкривається у вікні через власну схему (рішення власника 04.12.2026):
+  // кадр дозволений у CSP обох конфігурацій, а Rust віддає файли лише з папки пакета.
+  const conf = JSON.parse(await read('src-tauri/tauri.conf.json'));
+  for (const key of ['csp', 'devCsp']) {
+    assert.match(conf.app.security[key], /frame-src 'self' https:\/\/dimap\.live easywiki: http:\/\/easywiki\.localhost;/, key);
+  }
+  assert.match(libRs, /register_uri_scheme_protocol\(easywiki::SCHEME/);
+  assert.match(await read('src-tauri/src/easywiki.rs'), /pub fn resolve_request/);
+  assert.match(await read('src-tauri/src/desktop_shell.rs'), /"easywiki\.localhost"/);
   const workflow = await read('.github/workflows/desktop-build.yml');
   assert.match(workflow, /npm run build:easywiki/);
   assert.match(workflow, /dist-easywiki\/\*\.zip/);

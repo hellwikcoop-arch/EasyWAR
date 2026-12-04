@@ -1078,10 +1078,43 @@ fn easywiki_root(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
         .map_err(|error| error.to_string())
 }
 
-/// Адреса, з якої вікно відкриває сторінку встановленого пакета. Поки спосіб відкриття
-/// не вибрано власником, застосунок її не віддає, і хаб показує лише стан пакета.
+/// Адреса, з якої вікно відкриває сторінку встановленого пакета (власна схема `easywiki`,
+/// рішення власника 04.12.2026): файли віддає `easywiki_protocol`, а не файлова система.
 fn easywiki_base_url() -> Option<String> {
-    None
+    Some(easywiki::base_url())
+}
+
+/// Відповідь схеми `easywiki://localhost/<шлях>`: лише файли встановленого пакета зі своїм
+/// CSP; усе інше — 404. Запит без установленого пакета теж повертає 404.
+fn easywiki_protocol(
+    app: &tauri::AppHandle,
+    request: tauri::http::Request<Vec<u8>>,
+) -> tauri::http::Response<Vec<u8>> {
+    use tauri::http::{header, Response, StatusCode};
+    let not_found = || {
+        Response::builder()
+            .status(StatusCode::NOT_FOUND)
+            .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+            .body(Vec::new())
+            .unwrap_or_default()
+    };
+    let Ok(root) = easywiki_root(app) else {
+        return not_found();
+    };
+    let path = request.uri().path().to_owned();
+    let Some(file) = easywiki::resolve_request(&root, &path) else {
+        return not_found();
+    };
+    match std::fs::read(&file) {
+        Ok(bytes) => Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, easywiki::content_type(&path))
+            .header(header::CONTENT_SECURITY_POLICY, easywiki::PAGE_CSP)
+            .header(header::CACHE_CONTROL, "no-store")
+            .body(bytes)
+            .unwrap_or_else(|_| not_found()),
+        Err(_) => not_found(),
+    }
 }
 
 fn easywiki_status_now(app: &tauri::AppHandle) -> Result<easywiki::Status, String> {
@@ -5129,6 +5162,9 @@ pub fn run() {
     let setup_database_file = database_file.clone();
 
     tauri::Builder::default()
+        .register_uri_scheme_protocol(easywiki::SCHEME, |ctx, request| {
+            easywiki_protocol(ctx.app_handle(), request)
+        })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(

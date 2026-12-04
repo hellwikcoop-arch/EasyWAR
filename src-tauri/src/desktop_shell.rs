@@ -36,10 +36,17 @@ struct EditorClosed {
 pub fn is_app_url(url: &Url) -> bool {
     match url.scheme() {
         "tauri" | "asset" | "ipc" | "about" | "data" | "blob" => true,
+        // Сторінка встановленого пакета easyWIKI (власна схема; WebView2 показує її як http://easywiki.localhost).
+        scheme if scheme == crate::easywiki::SCHEME => true,
         "http" | "https" => matches!(
             url.host_str(),
             Some(
-                "tauri.localhost" | "ipc.localhost" | "asset.localhost" | "localhost" | "127.0.0.1"
+                "tauri.localhost"
+                    | "ipc.localhost"
+                    | "asset.localhost"
+                    | "easywiki.localhost"
+                    | "localhost"
+                    | "127.0.0.1"
             )
         ),
         _ => false,
@@ -412,6 +419,8 @@ mod tests {
             "about:blank",
             "blob:tauri://localhost/5f0c",
             "ipc://localhost/get_database_status",
+            "easywiki://localhost/hangar/EasyWAR_hangar.html?v=mig#hangar",
+            "http://easywiki.localhost/hangar/models/g_t72.js",
         ] {
             assert!(is_app_url(&url(value)), "{value}");
             assert!(!is_external_link(&url(value)), "{value}");

@@ -193,7 +193,9 @@ test('вікно редактора без мережі, webview без HTTP/she
 
 // Хости, яким CSP дозволяє віддавати зображення (плитки карт) і фрейми — рівно перелік ADR, розділ 5.
 const CSP_IMG_HOSTS = ['https://tile.openstreetmap.org', 'https://server.arcgisonline.com', 'https://clarity.maptiles.arcgis.com', 'https://tiles.planet.com'];
-const CSP_FRAME_HOSTS = ['https://dimap.live'];
+// Схема easywiki:// (на Windows WebView2 — http://easywiki.localhost) віддає лише файли встановленого
+// пакета easyWIKI з локального диска (src-tauri/src/easywiki.rs); рішення власника 2026-12-04.
+const CSP_FRAME_HOSTS = ['https://dimap.live', 'easywiki:', 'http://easywiki.localhost'];
 
 function cspDirectives(text) {
   const out = new Map();
@@ -213,7 +215,7 @@ test('CSP головного вікна задано за ADR §5 (T-0018, JE-21
   assert.deepEqual(csp.get('object-src'), ["'none'"]);
   assert.deepEqual(csp.get('base-uri'), ["'self'"]);
   assert.deepEqual(csp.get('form-action'), ["'self'"]);
-  assert.deepEqual(csp.get('frame-src'), ["'self'", ...CSP_FRAME_HOSTS], 'iframe лише власні сторінки й dimap');
+  assert.deepEqual(csp.get('frame-src'), ["'self'", ...CSP_FRAME_HOSTS], 'iframe лише власні сторінки, dimap і локальний пакет easyWIKI');
   assert.deepEqual(csp.get('img-src'), ["'self'", 'data:', 'blob:', ...CSP_IMG_HOSTS], 'плитки лише з переліку ADR');
   assert.deepEqual(csp.get('connect-src'), ["'self'", 'blob:', 'data:', 'ipc:', 'http://ipc.localhost'], 'fetch лише власні ресурси, blob (текстури .glb), IPC Tauri');
   assert.deepEqual(csp.get('worker-src'), ["'self'", 'blob:'], 'worker карти з Blob');
