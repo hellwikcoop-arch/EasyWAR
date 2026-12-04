@@ -1,0 +1,738 @@
+//! Внесення даних у власні Excel/Word-файли користувача через форми EasyWAR.
+//!
+//! Файли лишаються в теці користувача (вкладка «Таблиці» в «Робочому середовищі»).
+//! EasyWAR розпізнає паперову форму (шапку, розділи, записи), показує «було → стане»
+//! і записує лише змінені клітинки записів. Перед кожним записом — копія файла в
+//! `<назва>.easywar-history/`; файл, відкритий в Excel, змінена структура або
+//! запис, що «поїхав», — відмова без запису.
+
+pub mod commands;
+pub mod docx;
+pub mod files;
+pub mod layout;
+pub mod plan;
+pub mod store;
+pub mod workbook;
+pub mod xlsx_patch;
+
+#[cfg(test)]
+pub(crate) mod synthetic;
+
+use chrono::NaiveDate;
+use serde::Serialize;
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+
+pub use layout::{FieldKind, FormField, FormKind, FormLayout, FormRecord};
+pub use plan::{FieldChange, PlannedCell};
+
+#[derive(Debug, thiserror::Error, PartialEq)]
+pub enum ExcelFormError {
+    #[error("файл не читається як книга Excel: {0}")]
+    InvalidWorkbook(String),
+    #[error("аркуш «{0}» не знайдено")]
+    SheetNotFound(String),
+    #[error("файл відкрито в Excel. Закрийте його й повторіть")]
+    FileOpenInExcel,
+    #[error("файл лише для читання")]
+    ReadOnlyFile,
+    #[error("файл уже записується в іншому вікні EasyWAR")]
+    Busy,
+    #[error("файл змінився після того, як його прочитали. Перечитайте форму й перевірте значення")]
+    FileChanged,
+    #[error("структура таблиці змінилася (шапка, графи або аркуш). Перечитайте форму")]
+    StructureChanged,
+    #[error("запис «{0}» не знайдено")]
+    RecordNotFound(String),
+    #[error(
+        "у рядку тепер інший запис: очікували «{expected}», знайшли «{found}». Перечитайте форму"
+    )]
+    RecordMoved { expected: String, found: String },
+    #[error("клітинка {0} містить формулу — EasyWAR її не змінює")]
+    FormulaCell(String),
+    #[error("сюди писати не можна: {0}")]
+    ProtectedCell(String),
+    #[error("некоректне значення: {0}")]
+    InvalidValue(String),
+    #[error("нічого не змінено")]
+    NothingToWrite,
+    #[error("{0}")]
+    ReadOnlyFormat(String),
+    #[error("після запису значення не збіглися — файл відновлено з копії: {0}")]
+    VerificationFailed(String),
+    #[error("недопустима назва файла")]
+    InvalidFileName,
+    #[error("файл уже існує: {0}")]
+    AlreadyExists(String),
+    #[error("помилка файлу: {0}")]
+    Io(String),
+}
+
+/// Формат файла в репозиторії таблиць.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RepoFormat {
+    Xlsx,
+    Xls,
+    Docx,
+    Doc,
+}
+
+const XLS_HINT: &str = "Файл у форматі Excel 97–2003 (.xls): EasyWAR може лише показати його. Щоб вносити дані, відкрийте його в Excel і збережіть як «Книга Excel (.xlsx)» у цій самій теці.";
+const DOC_HINT: &str = "Документ Word 97–2003 (.doc): EasyWAR його не читає. Відкрийте його в Word і збережіть як «Документ Word (.docx)» у цій самій теці.";
+
+impl RepoFormat {
+    pub fn from_name(name: &str) -> Option<Self> {
+        let lower = name.to_lowercase();
+        let extension = lower.rsplit('.').next()?;
+        match extension {
+            "xlsx" | "xlsm" => Some(RepoFormat::Xlsx),
+            "xls" => Some(RepoFormat::Xls),
+            "docx" => Some(RepoFormat::Docx),
+            "doc" => Some(RepoFormat::Doc),
+            _ => None,
+        }
+    }
+
+    pub fn read_only_reason(self) -> Option<&'static str> {
+        match self {
+            RepoFormat::Xls => Some(XLS_HINT),
+            RepoFormat::Doc => Some(DOC_HINT),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoFile {
+    pub name: String,
+    pub size: u64,
+    pub modified: Option<String>,
+    pub format: RepoFormat,
+    pub writable: bool,
+    pub read_only_reason: Option<String>,
+}
+
+/// Файли Excel/Word у теці (без вкладених тек, тимчасових `~$` і тек історії).
+pub fn scan_folder(dir: &Path) -> Result<Vec<RepoFile>, ExcelFormError> {
+    let entries = fs::read_dir(dir).map_err(|error| ExcelFormError::Io(error.to_string()))?;
+    let mut files: Vec<RepoFile> = entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with("~$") || name.starts_with('.') {
+                return None;
+            }
+            let metadata = entry.metadata().ok()?;
+            if !metadata.is_file() {
+                return None;
+            }
+            let format = RepoFormat::from_name(&name)?;
+            let modified = metadata.modified().ok().map(|time| {
+                chrono::DateTime::<chrono::Local>::from(time)
+                    .to_rfc3339_opts(chrono::SecondsFormat::Secs, false)
+            });
+            Some(RepoFile {
+                name,
+                size: metadata.len(),
+                modified,
+                format,
+                writable: format.read_only_reason().is_none() && !metadata.permissions().readonly(),
+                read_only_reason: format.read_only_reason().map(str::to_owned),
+            })
+        })
+        .collect();
+    files.sort_by_key(|file| file.name.to_lowercase());
+    Ok(files)
+}
+
+/// Шлях до файла в теці репозиторію; назва не може виходити за межі теки.
+pub fn resolve_file(dir: &Path, name: &str) -> Result<PathBuf, ExcelFormError> {
+    let candidate = Path::new(name);
+    let mut components = candidate.components();
+    let valid =
+        matches!(components.next(), Some(Component::Normal(_))) && components.next().is_none();
+    if !valid
+        || name.contains(['/', '\\'])
+        || name.starts_with("~$")
+        || RepoFormat::from_name(name).is_none()
+    {
+        return Err(ExcelFormError::InvalidFileName);
+    }
+    Ok(dir.join(candidate))
+}
+
+fn read_bytes(path: &Path) -> Result<Vec<u8>, ExcelFormError> {
+    fs::read(path).map_err(|error| ExcelFormError::Io(error.to_string()))
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SheetSummary {
+    pub name: String,
+    pub kind: FormKind,
+    pub kind_label: String,
+    pub records: usize,
+    pub vacant: usize,
+    pub editable_fields: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BookSummary {
+    pub file_name: String,
+    pub format: RepoFormat,
+    pub digest: String,
+    pub writable: bool,
+    pub read_only_reason: Option<String>,
+    pub sheets: Vec<SheetSummary>,
+}
+
+fn print_limit(bytes: &[u8], format: RepoFormat, sheet: &str) -> Option<u32> {
+    (format == RepoFormat::Xlsx)
+        .then(|| xlsx_patch::print_area_last_row(bytes, sheet))
+        .flatten()
+}
+
+fn detect_sheet(
+    bytes: &[u8],
+    format: RepoFormat,
+    sheet: &str,
+) -> Result<(workbook::SheetGrid, FormLayout), ExcelFormError> {
+    let grid = workbook::read_sheet(bytes, sheet)?;
+    let layout = layout::detect(&grid, print_limit(bytes, format, sheet));
+    Ok((grid, layout))
+}
+
+/// Огляд книги: аркуші й розпізнані форми.
+pub fn inspect_book(path: &Path) -> Result<BookSummary, ExcelFormError> {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let format = RepoFormat::from_name(&name).ok_or(ExcelFormError::InvalidFileName)?;
+    if matches!(format, RepoFormat::Docx | RepoFormat::Doc) {
+        return Err(ExcelFormError::ReadOnlyFormat(
+            "це документ Word, а не книга Excel".to_owned(),
+        ));
+    }
+    let bytes = read_bytes(path)?;
+    let mut sheets = Vec::new();
+    for sheet in workbook::sheet_names(&bytes)? {
+        let (_, layout) = detect_sheet(&bytes, format, &sheet)?;
+        sheets.push(SheetSummary {
+            name: sheet,
+            kind: layout.kind,
+            kind_label: layout.kind_label.clone(),
+            records: layout
+                .records
+                .iter()
+                .filter(|record| !record.vacant)
+                .count(),
+            vacant: layout.records.iter().filter(|record| record.vacant).count(),
+            editable_fields: layout.fields.iter().filter(|field| field.editable).count(),
+        });
+    }
+    Ok(BookSummary {
+        file_name: name,
+        format,
+        digest: files::sha256_hex(&bytes),
+        writable: format == RepoFormat::Xlsx,
+        read_only_reason: format.read_only_reason().map(str::to_owned),
+        sheets,
+    })
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FormView {
+    pub file_name: String,
+    pub digest: String,
+    pub writable: bool,
+    pub read_only_reason: Option<String>,
+    pub layout: FormLayout,
+}
+
+/// Форма одного аркуша з записами.
+pub fn read_form(path: &Path, sheet: &str) -> Result<FormView, ExcelFormError> {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let format = RepoFormat::from_name(&name).ok_or(ExcelFormError::InvalidFileName)?;
+    if matches!(format, RepoFormat::Docx | RepoFormat::Doc) {
+        return Err(ExcelFormError::ReadOnlyFormat(
+            "це документ Word, а не книга Excel".to_owned(),
+        ));
+    }
+    let bytes = read_bytes(path)?;
+    let (_, layout) = detect_sheet(&bytes, format, sheet)?;
+    Ok(FormView {
+        file_name: name,
+        digest: files::sha256_hex(&bytes),
+        writable: format == RepoFormat::Xlsx && layout.kind != FormKind::Unknown,
+        read_only_reason: format.read_only_reason().map(str::to_owned),
+        layout,
+    })
+}
+
+/// Запит на запис у один запис форми.
+#[derive(Clone, Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WriteRequest {
+    pub sheet: String,
+    pub row: u32,
+    pub record_key: String,
+    pub expected_digest: String,
+    pub expected_fingerprint: String,
+    pub changes: Vec<FieldChange>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WritePreview {
+    pub cells: Vec<PlannedCell>,
+}
+
+struct Prepared {
+    bytes: Vec<u8>,
+    planned: Vec<PlannedCell>,
+    edits: Vec<xlsx_patch::CellEdit>,
+    layout: FormLayout,
+}
+
+fn prepare(path: &Path, request: &WriteRequest) -> Result<Prepared, ExcelFormError> {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let format = RepoFormat::from_name(&name).ok_or(ExcelFormError::InvalidFileName)?;
+    if let Some(reason) = format.read_only_reason() {
+        return Err(ExcelFormError::ReadOnlyFormat(reason.to_owned()));
+    }
+    if format != RepoFormat::Xlsx {
+        return Err(ExcelFormError::ReadOnlyFormat(
+            "це не книга Excel".to_owned(),
+        ));
+    }
+    let bytes = read_bytes(path)?;
+    if files::sha256_hex(&bytes) != request.expected_digest {
+        return Err(ExcelFormError::FileChanged);
+    }
+    let (grid, layout) = detect_sheet(&bytes, format, &request.sheet)?;
+    if layout.kind == FormKind::Unknown || layout.fingerprint != request.expected_fingerprint {
+        return Err(ExcelFormError::StructureChanged);
+    }
+    let raw = xlsx_patch::sheet_raw_cells(&bytes, &request.sheet)?;
+    let (planned, edits) = plan::plan_changes(
+        &layout,
+        &grid,
+        &raw,
+        request.row,
+        &request.record_key,
+        &request.changes,
+    )?;
+    Ok(Prepared {
+        bytes,
+        planned,
+        edits,
+        layout,
+    })
+}
+
+/// «Було → стане» без запису.
+pub fn preview_write(path: &Path, request: &WriteRequest) -> Result<WritePreview, ExcelFormError> {
+    let prepared = prepare(path, request)?;
+    Ok(WritePreview {
+        cells: prepared.planned,
+    })
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WriteOutcome {
+    pub cells: Vec<PlannedCell>,
+    pub digest_before: String,
+    pub digest_after: String,
+    pub history_copy: String,
+}
+
+fn verify_written(
+    bytes: &[u8],
+    request: &WriteRequest,
+    prepared: &Prepared,
+) -> Result<(), ExcelFormError> {
+    let grid = workbook::read_sheet(bytes, &request.sheet)?;
+    let layout = layout::detect(
+        &grid,
+        xlsx_patch::print_area_last_row(bytes, &request.sheet),
+    );
+    if layout.fingerprint != prepared.layout.fingerprint
+        || layout.records.len() != prepared.layout.records.len()
+    {
+        return Err(ExcelFormError::VerificationFailed(
+            "змінилася шапка або кількість записів".to_owned(),
+        ));
+    }
+    for cell in &prepared.planned {
+        let (row, col) = xlsx_patch::parse_reference(&cell.reference)
+            .ok_or_else(|| ExcelFormError::VerificationFailed(cell.reference.clone()))?;
+        if grid.text(row, col).trim() != cell.after {
+            return Err(ExcelFormError::VerificationFailed(format!(
+                "{}: прочитано «{}», очікували «{}»",
+                cell.reference,
+                grid.text(row, col),
+                cell.after
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Записує зміни у файл: перевірки, копія в історію, атомарний запис, перечитування.
+pub fn write_form(path: &Path, request: &WriteRequest) -> Result<WriteOutcome, ExcelFormError> {
+    files::ensure_not_open(path)?;
+    let _lock = files::lock_for_write(path)?;
+    let prepared = prepare(path, request)?;
+    if prepared.edits.is_empty() {
+        return Err(ExcelFormError::NothingToWrite);
+    }
+    let new_bytes = xlsx_patch::patch_xlsx(&prepared.bytes, &request.sheet, &prepared.edits)?;
+    verify_written(&new_bytes, request, &prepared)?;
+    let digest_before = files::sha256_hex(&prepared.bytes);
+    let digest_after = files::sha256_hex(&new_bytes);
+    let note = serde_json::json!({
+        "sheet": request.sheet,
+        "row": request.row,
+        "record": request.record_key,
+        "cells": prepared.planned.iter().map(|cell| cell.reference.clone()).collect::<Vec<_>>(),
+        "digestBefore": digest_before,
+        "digestAfter": digest_after,
+    });
+    let copy = files::save_history_copy(path, &prepared.bytes, &note)?;
+    files::ensure_not_open(path)?;
+    files::atomic_write(path, &new_bytes)?;
+    let on_disk = read_bytes(path)?;
+    if files::sha256_hex(&on_disk) != digest_after {
+        let _ = files::atomic_write(path, &prepared.bytes);
+        return Err(ExcelFormError::VerificationFailed(
+            "файл на диску не збігся із записаним".to_owned(),
+        ));
+    }
+    Ok(WriteOutcome {
+        cells: prepared.planned,
+        digest_before,
+        digest_after,
+        history_copy: copy
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+    })
+}
+
+/// Копія файла за дату (щоденне донесення): нова назва з датою, вміст — як у джерелі.
+pub fn copy_for_date(path: &Path, date: NaiveDate) -> Result<String, ExcelFormError> {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let format = RepoFormat::from_name(&name).ok_or(ExcelFormError::InvalidFileName)?;
+    if format != RepoFormat::Xlsx {
+        return Err(ExcelFormError::ReadOnlyFormat(
+            format
+                .read_only_reason()
+                .unwrap_or("копію за дату EasyWAR робить лише для .xlsx")
+                .to_owned(),
+        ));
+    }
+    let target_name = files::dated_file_name(&name, date);
+    let parent = path.parent().ok_or(ExcelFormError::InvalidFileName)?;
+    let target = parent.join(&target_name);
+    if target.exists() {
+        return Err(ExcelFormError::AlreadyExists(target_name));
+    }
+    let bytes = read_bytes(path)?;
+    workbook::sheet_names(&bytes)?;
+    files::atomic_write(&target, &bytes)?;
+    Ok(target_name)
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DocView {
+    pub file_name: String,
+    pub digest: String,
+    pub table: docx::DocTable,
+}
+
+pub fn read_document(path: &Path) -> Result<DocView, ExcelFormError> {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    match RepoFormat::from_name(&name) {
+        Some(RepoFormat::Docx) => {}
+        Some(RepoFormat::Doc) => return Err(ExcelFormError::ReadOnlyFormat(DOC_HINT.to_owned())),
+        _ => return Err(ExcelFormError::InvalidFileName),
+    }
+    let bytes = read_bytes(path)?;
+    Ok(DocView {
+        file_name: name,
+        digest: files::sha256_hex(&bytes),
+        table: docx::read_table(&bytes)?,
+    })
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DocSnapshotOutcome {
+    pub file_name: String,
+    pub date_replaced: bool,
+}
+
+/// Знімок документа за дату: новий файл поруч із шаблоном, шаблон не змінюється.
+pub fn document_snapshot(
+    path: &Path,
+    date: NaiveDate,
+    edits: &[docx::DocCellEdit],
+) -> Result<DocSnapshotOutcome, ExcelFormError> {
+    let view = read_document(path)?;
+    let bytes = read_bytes(path)?;
+    let (out, date_replaced) = docx::snapshot(&bytes, Some(date), edits)?;
+    let target_name = files::dated_file_name(&view.file_name, date);
+    let target = path
+        .parent()
+        .ok_or(ExcelFormError::InvalidFileName)?
+        .join(&target_name);
+    if target.exists() {
+        return Err(ExcelFormError::AlreadyExists(target_name));
+    }
+    files::atomic_write(&target, &out)?;
+    Ok(DocSnapshotOutcome {
+        file_name: target_name,
+        date_replaced,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request(
+        layout: &FormLayout,
+        digest: &str,
+        row: u32,
+        key: &str,
+        changes: &[(&str, &str)],
+    ) -> WriteRequest {
+        WriteRequest {
+            sheet: layout.sheet.clone(),
+            row,
+            record_key: key.into(),
+            expected_digest: digest.into(),
+            expected_fingerprint: layout.fingerprint.clone(),
+            changes: changes
+                .iter()
+                .map(|(id, value)| FieldChange {
+                    field_id: (*id).into(),
+                    value: (*value).into(),
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn end_to_end_write_with_history_and_guards() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("БР помічників.xlsx");
+        fs::write(&path, synthetic::roster_workbook()).unwrap();
+        fs::write(dir.path().join("Рівень.xls"), b"\xD0\xCF\x11\xE0").unwrap();
+        fs::write(dir.path().join("~$Інший.xlsx"), b"").unwrap();
+        fs::write(dir.path().join("нотатки.txt"), b"").unwrap();
+
+        let listed = scan_folder(dir.path()).unwrap();
+        assert_eq!(
+            listed.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
+            vec!["БР помічників.xlsx", "Рівень.xls"]
+        );
+        assert!(listed[0].writable && !listed[1].writable);
+        assert!(listed[1]
+            .read_only_reason
+            .as_deref()
+            .unwrap()
+            .contains(".xlsx"));
+
+        let book = inspect_book(&path).unwrap();
+        assert_eq!(book.sheets[0].kind, FormKind::Roster);
+        assert_eq!(book.sheets[0].records, 3);
+        assert_eq!(book.sheets[0].vacant, 1);
+        assert_eq!(book.sheets[1].kind, FormKind::Unknown);
+
+        let view = read_form(&path, "БР").unwrap();
+        let ok = request(
+            &view.layout,
+            &view.digest,
+            8,
+            "Тестенко Іван Іванович",
+            &[("G", "50"), ("K", "+")],
+        );
+        let preview = preview_write(&path, &ok).unwrap();
+        assert_eq!(preview.cells.len(), 2);
+        assert_eq!(
+            files::sha256_hex(&fs::read(&path).unwrap()),
+            view.digest,
+            "попередній перегляд не пише"
+        );
+
+        let outcome = write_form(&path, &ok).unwrap();
+        assert_eq!(outcome.digest_before, view.digest);
+        let after = read_form(&path, "БР").unwrap();
+        assert_eq!(after.digest, outcome.digest_after);
+        assert_eq!(after.layout.records[0].values["G"], "50");
+        assert_eq!(after.layout.records[0].values["K"], "+");
+        let history = files::list_history(&path).unwrap();
+        assert_eq!(history.len(), 1);
+        let copy = fs::read(
+            files::history_dir(&path)
+                .unwrap()
+                .join(&history[0].file_name),
+        )
+        .unwrap();
+        assert_eq!(
+            files::sha256_hex(&copy),
+            view.digest,
+            "в історії — файл до запису"
+        );
+
+        // Старий відбиток файла: відмова.
+        assert_eq!(write_form(&path, &ok), Err(ExcelFormError::FileChanged));
+        // Те саме значення ще раз — нічого записувати.
+        let same = request(
+            &after.layout,
+            &after.digest,
+            8,
+            "Тестенко Іван Іванович",
+            &[("G", "50")],
+        );
+        assert_eq!(
+            write_form(&path, &same),
+            Err(ExcelFormError::NothingToWrite)
+        );
+        // Файл відкрито в Excel.
+        fs::write(dir.path().join("~$БР помічників.xlsx"), b"").unwrap();
+        let fresh = request(
+            &after.layout,
+            &after.digest,
+            8,
+            "Тестенко Іван Іванович",
+            &[("G", "51")],
+        );
+        assert_eq!(
+            write_form(&path, &fresh),
+            Err(ExcelFormError::FileOpenInExcel)
+        );
+        fs::remove_file(dir.path().join("~$БР помічників.xlsx")).unwrap();
+        // Інший відбиток шапки.
+        let mut wrong = fresh.clone();
+        wrong.expected_fingerprint = "0".repeat(64);
+        assert_eq!(
+            write_form(&path, &wrong),
+            Err(ExcelFormError::StructureChanged)
+        );
+        // Ключ з тим самим ПІБ в іншому рядку пишеться лише за своїм рядком.
+        let second = request(
+            &after.layout,
+            &after.digest,
+            15,
+            "Тестенко Іван Іванович",
+            &[("G", "13")],
+        );
+        write_form(&path, &second).unwrap();
+        let last = read_form(&path, "БР").unwrap();
+        assert_eq!(last.layout.records[0].values["G"], "50");
+        assert_eq!(last.layout.records[3].values["G"], "13");
+    }
+
+    #[test]
+    fn copy_for_date_and_read_only_formats() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Додаток ПММ 04.12.2026.xlsx");
+        fs::write(&path, synthetic::fuel_workbook()).unwrap();
+        let name = copy_for_date(&path, NaiveDate::from_ymd_opt(2026, 12, 5).unwrap()).unwrap();
+        assert_eq!(name, "Додаток ПММ 05.12.2026.xlsx");
+        assert_eq!(
+            fs::read(dir.path().join(&name)).unwrap(),
+            fs::read(&path).unwrap()
+        );
+        assert!(matches!(
+            copy_for_date(&path, NaiveDate::from_ymd_opt(2026, 12, 5).unwrap()),
+            Err(ExcelFormError::AlreadyExists(_))
+        ));
+        let xls = dir.path().join("Рівень.xls");
+        fs::write(&xls, b"\xD0\xCF\x11\xE0").unwrap();
+        let request = WriteRequest {
+            sheet: "x".into(),
+            row: 1,
+            record_key: "x".into(),
+            expected_digest: String::new(),
+            expected_fingerprint: String::new(),
+            changes: vec![],
+        };
+        assert!(matches!(
+            write_form(&xls, &request),
+            Err(ExcelFormError::ReadOnlyFormat(_))
+        ));
+        assert!(matches!(
+            read_document(&dir.path().join("Комісування.doc")),
+            Err(ExcelFormError::ReadOnlyFormat(_))
+        ));
+    }
+
+    #[test]
+    fn document_snapshot_writes_new_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Комісування.docx");
+        fs::write(&path, docx::synthetic_docx()).unwrap();
+        let outcome = document_snapshot(
+            &path,
+            NaiveDate::from_ymd_opt(2026, 12, 5).unwrap(),
+            &[docx::DocCellEdit {
+                row: 2,
+                cell: 2,
+                text: "КрП: 05.12.2026".into(),
+            }],
+        )
+        .unwrap();
+        assert_eq!(outcome.file_name, "Комісування 05.12.2026.docx");
+        assert!(outcome.date_replaced);
+        let view = read_document(&dir.path().join(&outcome.file_name)).unwrap();
+        assert_eq!(view.table.rows[2][2], "КрП: 05.12.2026");
+        assert_eq!(
+            read_document(&path).unwrap().table.rows[2][2],
+            "",
+            "шаблон не змінено"
+        );
+    }
+
+    #[test]
+    fn file_names_cannot_escape_folder() {
+        let dir = Path::new("/synthetic");
+        assert!(resolve_file(dir, "Форма.xlsx").is_ok());
+        for bad in [
+            "../Форма.xlsx",
+            "sub/Форма.xlsx",
+            "..\\Форма.xlsx",
+            "~$Форма.xlsx",
+            "Форма.exe",
+            "/etc/passwd.xlsx",
+            "",
+        ] {
+            assert_eq!(
+                resolve_file(dir, bad),
+                Err(ExcelFormError::InvalidFileName),
+                "{bad}"
+            );
+        }
+    }
+}

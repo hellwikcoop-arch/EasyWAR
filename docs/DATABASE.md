@@ -112,6 +112,15 @@ empty means every member, owner decision 2026-10-30). The owner's node signs it 
 оновлення»; received tables keep the owner's bytes so any member can relay them. The
 `EWSYNC1.` update package (journal, table records, envelopes, encrypted with the epoch key)
 is never stored; only what passes verification on import is written.
+Migration `0024_table_repository.sql` (tab «Таблиці» in «Робоче середовище», 2026-12-04)
+adds `table_repository_folders` (one row per folder the user linked: `id`, `profile_id`,
+absolute `path`, `label`, `created_at`; unique per profile and path) and
+`table_repository_writes` (journal of writes made through EasyWAR forms: folder, file name,
+sheet, record key, JSON array of changed cell references, SHA-256 of the file before and
+after, name of the backup copy, `written_at`). Both cascade with the profile, the journal
+also with the folder. The user's files are **not** copied into the database or encrypted:
+they stay in their folder and are patched in place, with a backup copy in
+`<name>.easywar-history/` next to the file. Cell values are not stored in the journal.
 Migration
 `0012_dashboard_module_style.sql` adds `dashboard_modules.style` — the look chosen
 when the module was created: `standard` (default for existing modules), `branch`

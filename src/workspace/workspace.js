@@ -12,6 +12,9 @@
 // профілю в теці на диску (команди workspace_files_*). З 2026-12-04 кнопку вкладки сховано
 // (`hidden` в index.html, рішення власника): сховище й «Таблиці дашбордів» працюють далі через
 // «Профілі», а код вкладки лишається, щоб повернути її або замінити на «Таблиці».
+// Вкладка «Таблиці» (лише в головному вікні) — tables.js, окремий чанк: репозиторій таблиць
+// користувача (теки на диску без копіювання, команди table_repo_* / excel_form_* / doc_table_*):
+// внесення даних у форми .xlsx з «було → стане» й резервною копією, .xls — перегляд, .docx — знімок.
 // У вікні редактора смуга підказує, як відкрити документ, що чекає з бібліотеки (EasyDoc, EasySlide).
 import {
   CLOSE_MESSAGE,
@@ -53,6 +56,7 @@ const tabs = document.getElementById('ws-tabs');
 const libraryPanel = document.getElementById('ws-library');
 const libraryBadge = document.getElementById('ws-library-badge');
 const filesPanel = document.getElementById('ws-files');
+const tablesPanel = document.getElementById('ws-tables');
 const notice = document.getElementById('ws-notice');
 
 const invoke = findInvoke(window);
@@ -63,6 +67,7 @@ let pendingConfirm = null; // resolve смуги підтвердження
 let pendingClose = null;   // проміс, який чекає на відповідь
 let library = null;        // проміс { activate } вкладки «Бібліотека» після першого відкриття
 let files = null;          // проміс { activate } вкладки «Файли» після першого відкриття
+let tables = null;         // проміс { activate } вкладки «Таблиці» після першого відкриття
 
 const element = (tag, className, text) => make(document, tag, className, text);
 
@@ -125,7 +130,7 @@ function renderSections() {
   }
 }
 
-// Вкладки «Розділи» і «Бібліотека» (шаблон WAI-ARIA tabs: стрілки, Home, End); схована кнопка
+// Вкладки «Розділи», «Бібліотека» і «Таблиці» (шаблон WAI-ARIA tabs: стрілки, Home, End); схована кнопка
 // («Файли») до переліку не входить, тож стрілки й Home/End її минають.
 const tabButtons = () => [...tabs.querySelectorAll('[role="tab"]')].filter(tab => !tab.hidden);
 
@@ -139,8 +144,10 @@ function selectTab(id, focus = false) {
   sections.hidden = id !== 'office';
   libraryPanel.hidden = id !== 'library';
   filesPanel.hidden = id !== 'files';
+  tablesPanel.hidden = id !== 'tables';
   if (id === 'library') openLibrary();
   if (id === 'files') openFiles();
+  if (id === 'tables') openTables();
 }
 
 function setLibraryBadge(count) {
@@ -174,6 +181,19 @@ function openFiles() {
     console.error(error);
     files = null;
     filesPanel.replaceChildren(element('p', 'ws-lib-note', 'Не вдалося відкрити сховище файлів. Закрийте «Робоче середовище» й відкрийте його знову.'));
+  });
+}
+
+function openTables() {
+  if (shell.mode !== 'desktop') {
+    if (!tablesPanel.childElementCount) tablesPanel.append(element('p', 'ws-lib-note', 'Репозиторій таблиць доступний лише в застосунку EasyWAR.'));
+    return;
+  }
+  if (!tables) tables = import('./tables.js').then(module => module.mountTables(tablesPanel, { invoke }));
+  tables.then(mounted => mounted.activate()).catch(error => {
+    console.error(error);
+    tables = null;
+    tablesPanel.replaceChildren(element('p', 'ws-lib-note', 'Не вдалося відкрити репозиторій таблиць. Закрийте «Робоче середовище» й відкрийте його знову.'));
   });
 }
 
