@@ -57,7 +57,7 @@ export function periodVerdict({ model, names, config, title }) {
   }
   if (kia && affected) {
     const part = (k, label) => (k.previous != null ? `${label} — ${formatNumber(k.total)} проти ${formatNumber(k.previous)}` : `${label} — ${formatNumber(k.total)}`);
-    items.push({ text: `${part(kia, names.kia)}; ${part(affected, 'уражено цілей (ОВТ + об’єкти)')}.` });
+    items.push({ text: `${part(kia, names.kia)}; ${part(affected, 'уражено цілей (об’єкти противника + об’єкти)')}.` });
   }
   if (eff && eff.total != null && ammo) {
     items.push({ text: `${names.ammoPerTarget}: ${formatNumber(eff.total)}${eff.previous != null ? ` проти ${formatNumber(eff.previous)}` : ''}; витрата БК — ${formatNumber(ammo.total)}${ammo.previous != null ? ` проти ${formatNumber(ammo.previous)}` : ''}.` });
