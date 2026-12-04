@@ -6,6 +6,7 @@
 //! `<назва>.easywar-history/`; файл, відкритий в Excel, змінена структура або
 //! запис, що «поїхав», — відмова без запису.
 
+pub mod commands;
 pub mod docx;
 pub mod files;
 pub mod layout;

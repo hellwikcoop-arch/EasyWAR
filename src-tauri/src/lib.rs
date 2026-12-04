@@ -5112,6 +5112,7 @@ pub fn run() {
             app.manage(DashboardLayoutStore::new(pool.clone()));
             app.manage(module_source_selection::SourceSelections::default());
             app.manage(office_files::OfficeFileHandles::default());
+            app.manage(excel_forms::store::TableRepositoryStore::new(pool.clone()));
             let collective_keys_dir = startup_recovery::or_exit(
                 &dialogs,
                 app.path().app_local_data_dir(),
@@ -5308,6 +5309,18 @@ pub fn run() {
             profile_data_list,
             profile_data_backup_create,
             profile_data_backup_restore,
+            excel_forms::commands::table_repo_list_folders,
+            excel_forms::commands::table_repo_add_folder,
+            excel_forms::commands::table_repo_remove_folder,
+            excel_forms::commands::table_repo_scan,
+            excel_forms::commands::excel_form_inspect,
+            excel_forms::commands::excel_form_read,
+            excel_forms::commands::excel_form_preview,
+            excel_forms::commands::excel_form_write,
+            excel_forms::commands::excel_form_copy_for_date,
+            excel_forms::commands::excel_form_history,
+            excel_forms::commands::doc_table_read,
+            excel_forms::commands::doc_table_snapshot,
             workspace_files_add,
             workspace_files_delete,
             workspace_files_export,

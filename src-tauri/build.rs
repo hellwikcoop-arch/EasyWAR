@@ -148,6 +148,18 @@ const COMMANDS: &[&str] = &[
     "profile_data_list",
     "profile_data_backup_create",
     "profile_data_backup_restore",
+    "table_repo_list_folders",
+    "table_repo_add_folder",
+    "table_repo_remove_folder",
+    "table_repo_scan",
+    "excel_form_inspect",
+    "excel_form_read",
+    "excel_form_preview",
+    "excel_form_write",
+    "excel_form_copy_for_date",
+    "excel_form_history",
+    "doc_table_read",
+    "doc_table_snapshot",
 ];
 
 fn main() {
