@@ -36,7 +36,7 @@ for (const link of HUB_LINKS) {
 
 const uav = el('a', 'card');
 uav.href = './uav/index.html';
-uav.append(thumb('uav'));
+// Без мініатюри: знімок довідника БпАК стилістично відрізняється від ангара (власник, 2026-12-05).
 uav.append(el('h2', '', 'БпАК'), el('p', 'count', 'Окремий довідник'), el('p', 'note', 'Bayraktar TB2, tailsitter-дрони й SH-60B. У ангарі цих моделей немає.'));
 cards.append(uav);
 
