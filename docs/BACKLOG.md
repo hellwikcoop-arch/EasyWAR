@@ -201,9 +201,9 @@
   і доля NC-моделей. Технічне сміття: `hangar/tools/package-lock.json` (другий npm-проєкт поза
   `npm audit` CI) і `hangar/PROGRESS.md` (журнал агента) — прибрати або перенести в `docs/`.
   Аудит 04.12.2026, H1/H2/M6.
-- [ ] **P2-23** Тести для `src/onboarding-shell.js`, `src/onboarding-style.js` і
-  `src/collective-workspace-core.js` — модулі злиті без тестів у `tests/` (аудит 04.12.2026, M3).
-  Після рішення щодо #284 (довідка «?» замість турів) писати тести на той варіант, що лишається.
+- [x] **P2-23** 2026-12-04 — `tests/collective-workspace-core.test.mjs` (12 тестів: ролі, 6-значні коди,
+  вступ, файли й версії, права writers, журнал, злиття станів); `onboarding-shell.js` покритий
+  `tests/onboarding-help.test.mjs` з #284; невикористаний `src/onboarding-style.js` видалено.
 - [ ] **P2-24** Правила репозиторію: в `AGENTS.md` немає запису рішення власника щодо шару DIMAP
   (`dimap_poll`, `Purpose::DimapLive`, один HTTPS GET на `api.dimap.live` після явної згоди) —
   запис додає власник (аудит 04.12.2026, M1; пропонований текст у потоці аудиту).
