@@ -182,7 +182,8 @@
   відхилена власником 2026-11-02.
 - [x] **P2-20** 2026-12-04 — `cargo audit` червоний з 23.11.2026 (RUSTSEC-2026-0594 `cookie`,
   -0592 `url`, -0620 `curve25519-dalek`): `cookie` 0.18.3, `url` 2.5.9, `form_urlencoded` 1.2.3,
-  `rustix` 1.1.6 (RUSTSEC-2026-0486) оновлено лише в `Cargo.lock`. `curve25519-dalek` 4.1.3
+  `rustix` 1.1.6 (RUSTSEC-2026-0486) оновлено лише в `Cargo.lock`; `calamine` 0.38 → 0.39.0
+  (RUSTSEC-2026-0628, DoS на підроблених .xls/.xlsb/.ods; контракт XLSX перевірено). `curve25519-dalek` 4.1.3
   прийнято в `.cargo/audit.toml`: помилка лише в AVX-512-бекенді, який у 4.1.3 компілюється
   тільки на nightly (`#[cfg(all(curve25519_dalek_backend = "simd", nightly))]`); перехід на
   5.x можливий лише разом із `ed25519-dalek` 3, `x25519-dalek` 3 і `spake2` ≥ 0.5 (поки лише
