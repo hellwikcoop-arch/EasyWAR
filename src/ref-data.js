@@ -83,16 +83,57 @@ const CREDIT_USW = {
   url: 'https://sketchfab.com/3d-models/us-weapon-pack-c0783151b0024554a97d8ed6e5082745',
   license: 'CC BY 4.0',
   licenseUrl: 'http://creativecommons.org/licenses/by/4.0/',
+  note: 'Підвіски Storm Shadow прибрано, крило й шасі відокремлено у вузли, масштаб ×2,45; бомби й пілони — власної роботи.',
 };
 
-const CREDIT_COLLECTION = {
-  title: 'Missile & Bomb Collection - Fighter Jets - Free',
-  author: 'bohmerang',
-  authorUrl: 'https://sketchfab.com/bohmerang',
-  url: 'https://sketchfab.com/3d-models/missile-bomb-collection-fighter-jets-free-d203b678424a43568703bf85ba680f47',
-  license: 'CC BY-NC-SA 4.0',
-  licenseUrl: 'http://creativecommons.org/licenses/by-nc-sa/4.0/',
-  note: 'Ліцензія CC BY-NC-SA дозволяє лише некомерційне використання, а змінений файл (тут — один боєприпас із збірки, стиснутий для застосунку) поширюється на тих самих умовах.',
+const CREDIT_JDAM = {
+  title: 'GBU-31 JDAM Bomb - Low Poly, Textured',
+  author: 'xFORTUNAx',
+  authorUrl: 'https://sketchfab.com/xFORTUNAx',
+  url: 'https://sketchfab.com/3d-models/8dedf70020a540558b75e21eb78870dd',
+  license: 'CC BY 4.0',
+  licenseUrl: 'http://creativecommons.org/licenses/by/4.0/',
+  note: 'Відцентровано, ніс уздовж −z, текстури WebP, стиснуто для застосунку.',
+};
+
+const CREDIT_R27 = {
+  title: 'R-27 missile',
+  author: 'nitfright',
+  authorUrl: 'https://sketchfab.com/nitfright',
+  url: 'https://sketchfab.com/3d-models/591da8c5de134ebab061cf98dcb4f077',
+  license: 'CC BY 4.0',
+  licenseUrl: 'http://creativecommons.org/licenses/by/4.0/',
+  note: 'Відцентровано, ніс уздовж −z, стиснуто для застосунку.',
+};
+
+const CREDIT_R77 = {
+  title: 'Game Ready Low Poly R-77',
+  author: 'MustafaGarip',
+  authorUrl: 'https://sketchfab.com/MustafaGarip',
+  url: 'https://sketchfab.com/3d-models/0da27c5b53f24542843a4a423c59b96a',
+  license: 'CC BY 4.0',
+  licenseUrl: 'http://creativecommons.org/licenses/by/4.0/',
+  note: 'Відцентровано, ніс уздовж −z, текстури WebP, стиснуто для застосунку.',
+};
+
+const CREDIT_KH29 = {
+  title: 'Kh-29T Air-to-Surface Missile — Low Poly',
+  author: 'xFORTUNAx',
+  authorUrl: 'https://sketchfab.com/xFORTUNAx',
+  url: 'https://sketchfab.com/3d-models/d13c7039142d46b5b61baef9db11fa80',
+  license: 'CC BY 4.0',
+  licenseUrl: 'http://creativecommons.org/licenses/by/4.0/',
+  note: 'Відцентровано, ніс уздовж −z, текстури WebP, стиснуто для застосунку.',
+};
+
+const CREDIT_KAB500L = {
+  title: 'KAB-500L Laser-Guided Bomb - Low Poly, Textured',
+  author: 'xFORTUNAx',
+  authorUrl: 'https://sketchfab.com/xFORTUNAx',
+  url: 'https://sketchfab.com/3d-models/1c62622133414296887802cc43e03f14',
+  license: 'CC BY 4.0',
+  licenseUrl: 'http://creativecommons.org/licenses/by/4.0/',
+  note: 'Відцентровано, ніс уздовж −z, текстури WebP, стиснуто для застосунку.',
 };
 
 const CREDIT_MIG29MU1 = {
@@ -125,16 +166,6 @@ const CREDIT_IL76 = {
   note: 'Кабіну й салон прибрано, масштаб ×0,5, шасі відокремлено й прибирається вперед у обтічники.',
 };
 
-const CREDIT_SU24M = {
-  title: 'Su-24M (Ukraine)',
-  author: '42manako',
-  authorUrl: 'https://sketchfab.com/42manako',
-  url: 'https://sketchfab.com/3d-models/su-24m-ukraine-f51d49fa06d940f581728131a766884f',
-  license: 'CC BY-NC 4.0',
-  licenseUrl: 'http://creativecommons.org/licenses/by-nc/4.0/',
-  note: 'Фюзеляж і крила. Ліцензія CC BY-NC дозволяє лише некомерційне використання. Підвіски оригіналу прибрано, крило й шасі відокремлено; шасі — з окремої моделі нижче.',
-};
-
 const CREDIT_LANDSCAPE = {
   title: '75 Acres Land w Creek',
   author: 'mrwrightphoto',
@@ -145,7 +176,7 @@ const CREDIT_LANDSCAPE = {
 };
 
 // Боєприпаси, які переглядач вішає на винищувачі (AIM-120 — на F-16, Р-27 — на МіГ-29 і Су-27, JDAM — на всі три).
-const VIEWER_WEAPONS = [CREDIT_USW, CREDIT_COLLECTION];
+const VIEWER_WEAPONS = [CREDIT_USW, CREDIT_JDAM, CREDIT_R27];
 
 const CREDIT_KA52 = {
   title: 'Russian Ka-52 Alligator',
@@ -314,7 +345,7 @@ export const ENTRIES = [
     id: 'su24', short: 'Су-24', group: 'aircraft', name: 'Су-24', alias: 'Су-24М, за кодифікацією НАТО — Fencer',
     role: 'Фронтовий бомбардувальник', origin: 'СРСР', tags: ['su24', 'су24', 'fencer', 'су-24м', 'сухой', 'сухого', 'storm shadow'],
     model: { wrapper: 'aircraft-3d/su24.js', global: 'SU24_GLB', nose: '+x', glass: 'glass' },
-    viewer: 'su24', credits: [CREDIT_SU24M, CREDIT_SU24, CREDIT_LANDSCAPE],
+    viewer: 'su24', credits: [CREDIT_SU24, CREDIT_LANDSCAPE],
     summary: 'Двомісний фронтовий бомбардувальник із крилом змінної стрілоподібності (ОКБ Сухого), розрахований на польоти на малих висотах. Найвідоміший як носій ракет Storm Shadow / SCALP-EG. Модель показано з двома такими ракетами під фюзеляжем.',
     facts: [
       ['Екіпаж', '2 особи'], ['Довжина', '≈ 22,6 м'], ['Розмах крила', '≈ 10,4 м зі стрілою 68° і ≈ 17,6 м із розправленим'], ['Висота', '≈ 5,0 м'],
@@ -1251,7 +1282,7 @@ export const ENTRIES = [
   {
     id: 'r27', short: 'Р-27', group: 'munition', name: 'Р-27', alias: 'R-27, за кодифікацією НАТО — AA-10 Alamo',
     role: 'Ракета «повітря — повітря» середньої дальності', origin: 'СРСР', tags: ['r27', 'р27', 'р-27', 'alamo', 'aa10', 'вимпел', 'р-27р', 'р-27т'],
-    model: { file: 'r-27', nose: '-z', length: 4 }, credit: CREDIT_COLLECTION,
+    model: { file: 'r-27', nose: '-z', length: 4 }, credit: CREDIT_R27,
     summary: 'Радянська ракета повітряного бою (КБ «Вимпел»), основна ракета середньої дальності літаків МіГ-29 та Су-27. Існує із радіолокаційною (напівактивною) і з тепловою ГСН, а також у варіантах збільшеної дальності.',
     facts: [
       ['Виробник', 'КБ «Вимпел»'], ['Довжина', '≈ 4,1 м (Р-27Р), ≈ 4,8 м (Р-27ЕР)'], ['Діаметр корпусу', '≈ 230 мм'], ['Маса', '≈ 253 кг (Р-27Р)'],
@@ -1271,7 +1302,7 @@ export const ENTRIES = [
   {
     id: 'r77', short: 'Р-77', group: 'munition', name: 'Р-77', alias: 'R-77, РВВ-АЕ, за кодифікацією НАТО — AA-12 Adder',
     role: 'Ракета «повітря — повітря» середньої дальності', origin: 'СРСР / Росія', tags: ['r77', 'р77', 'р-77', 'рвв-ае', 'adder', 'aa12', 'вимпел'],
-    model: { file: 'r-77', nose: '-z', length: 4 }, credit: CREDIT_COLLECTION,
+    model: { file: 'r-77', nose: '-z', length: 4 }, credit: CREDIT_R77,
     summary: 'Ракета з активною радіолокаційною ГСН (КБ «Вимпел»), розроблена як відповідь на AIM-120. Має решітчасті аеродинамічні керма в хвостовій частині.',
     facts: [
       ['Виробник', 'КБ «Вимпел»'], ['Довжина', '≈ 3,6 м'], ['Діаметр корпусу', '≈ 200 мм'], ['Маса', '≈ 175 кг'],
@@ -1290,7 +1321,7 @@ export const ENTRIES = [
   {
     id: 'kh29', short: 'Х-29', group: 'munition', name: 'Х-29', alias: 'Kh-29, Х-29Л / Х-29Т, за кодифікацією НАТО — AS-14 Kedge',
     role: 'Керована ракета «повітря — поверхня»', origin: 'СРСР', tags: ['kh29', 'х29', 'х-29', 'x29', 'kedge', 'as14', 'х-29л', 'х-29т', 'райдуга'],
-    model: { file: 'kh-29', nose: '-z', length: 4 }, credit: CREDIT_COLLECTION,
+    model: { file: 'kh-29', nose: '-z', length: 4 }, credit: CREDIT_KH29,
     summary: 'Важка радянська ракета для ураження укріплених і броньованих цілей, мостів і складів (МКБ «Райдуга»). Варіанти відрізняються ГСН: напівактивна лазерна (Л) чи телевізійна (Т).',
     facts: [
       ['Виробник', 'МКБ «Райдуга»'], ['Довжина', '≈ 3,9 м'], ['Діаметр корпусу', '≈ 380 мм'], ['Маса', '≈ 660–690 кг залежно від модифікації'],
@@ -1309,7 +1340,7 @@ export const ENTRIES = [
   {
     id: 'kab500', short: 'КАБ-500Л', group: 'munition', name: 'КАБ-500Л', alias: 'KAB-500L, корректируемая авиабомба',
     role: 'Керована авіабомба', origin: 'СРСР', tags: ['kab500', 'каб500', 'каб-500', 'каб-500л', 'kab-500l', 'kab-500', 'лазерна бомба'],
-    model: { file: 'kab-500l', nose: '-z', length: 4 }, credit: CREDIT_COLLECTION,
+    model: { file: 'kab-500l', nose: '-z', length: 4 }, credit: CREDIT_KAB500L,
     summary: 'Радянська авіабомба калібру 500 кг із напівактивною лазерною ГСН: підсвітка цілі лазерним променем виводить бомбу в точку. Після скидання вона не має власного двигуна й планує до цілі.',
     facts: [
       ['Калібр', '500 кг'], ['Довжина', '≈ 3,1 м'], ['Діаметр корпусу', '≈ 400 мм'], ['Маса', '≈ 530 кг'],

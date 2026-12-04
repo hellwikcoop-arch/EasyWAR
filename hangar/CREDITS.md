@@ -10,14 +10,14 @@
 - `mi8.js` — «helicopter mi-8», mamont nikita (<https://sketchfab.com/mamontnikita62>), <https://sketchfab.com/3d-models/helicopter-mi-8-aaa58674609e40feafe816909de65ff9>, CC BY 4.0. Текстуру перефарбовано, гвинти виділено з моделі.
 - `mi24.js` — «Ukrainian Mil Mi-24P», 42manako, <https://sketchfab.com/3d-models/ukrainian-mil-mi-24p-2d8a8f13daae4757be0ff95195a6d6f3>, CC BY 4.0. Гвинти й стійки шасі виділено з моделі, блоки Б-8В20 — власної роботи.
 - `il76.js` — «Ukrainian Il-76MD», 42manako, <https://sketchfab.com/3d-models/ukrainian-il-76md-1acd000e27764cddb7b9b1255de86e0c>, CC BY 4.0. Кабіну й салон прибрано, масштаб ×0,5, шасі відокремлено.
-- `su24.js` — фюзеляж і крила: «Su-24M (Ukraine)», 42manako, <https://sketchfab.com/3d-models/su-24m-ukraine-f51d49fa06d940f581728131a766884f>, **CC BY-NC 4.0 (лише некомерційне використання)**; шасі: «Ukrainian Su-24 with Storm Shadow AGMs», 42manako, <https://sketchfab.com/3d-models/ukrainian-su-24-with-storm-shadow-agms-277154c4744c4313baab1d4011e3b872>, CC BY 4.0. Підвіски оригіналу прибрано, крило й шасі відокремлено.
+- `su24.js` — «Ukrainian Su-24 with Storm Shadow AGMs», 42manako, <https://sketchfab.com/3d-models/ukrainian-su-24-with-storm-shadow-agms-277154c4744c4313baab1d4011e3b872>, CC BY 4.0. Підвіски Storm Shadow прибрано, крило й шасі відокремлено у вузли, масштаб ×2,45; бомби й пілони — власної роботи.
 - `m2k.js` — «Ukrainian Mirage 2000-5F», 42manako, <https://sketchfab.com/3d-models/ukrainian-mirage-2000-5f-808fc97e2cc640ea90b8401348e82c5e>, CC BY 4.0. Текстуру стиснуто, шасі відокремлено.
 - `landscape.js` — «75 Acres Land w Creek», mrwrightphoto (<https://sketchfab.com/mrwrightphoto>), CC BY 4.0. Обрізано й спрощено.
-- Усередині `aircraft-viewer.html` (base64): AIM-120 — «US Weapon Pack», Rhine_Lab_Muelsyse, CC BY 4.0; JDAM і Р-27 — «Missile & Bomb Collection - Fighter Jets - Free», bohmerang, **CC BY-NC-SA 4.0** (лише некомерційне використання, зміни поширюються на тих самих умовах).
+- Усередині `aircraft-viewer.html` (base64): AIM-120 — «US Weapon Pack», Rhine_Lab_Muelsyse, CC BY 4.0; JDAM — «GBU-31 JDAM Bomb - Low Poly, Textured», xFORTUNAx (<https://sketchfab.com/xFORTUNAx>), <https://sketchfab.com/3d-models/8dedf70020a540558b75e21eb78870dd>, CC BY 4.0; Р-27 — «R-27 missile», nitfright (<https://sketchfab.com/nitfright>), <https://sketchfab.com/3d-models/591da8c5de134ebab061cf98dcb4f077>, CC BY 4.0. Обидва відцентровано, ніс уздовж −z, стиснуто.
 - `su25` — «Ukrainian Su-25M (pixel)», 42manako, <https://sketchfab.com/3d-models/ukrainian-su-25m-pixel-c96f73960f124ab7a22184008c33ea7c>, CC BY 4.0. Матеріали переведено в metallic-roughness, текстуру стиснуто до 2048 px; шасі, ППД і рухомі рулі (розрізання мешу по лініях шарнірів) додано процедурно.
 - `gripen` — «Ukrainian JAS 39 Gripen», 42manako, <https://sketchfab.com/3d-models/ukrainian-jas-39-gripen-f2e45df51c4043f99c41403959e589f3>, CC BY 4.0. Шасі, ППД і рухомі рулі додано процедурно.
 
-Ліцензії CC BY-NC і CC BY-NC-SA (Су-24М, JDAM, Р-27) не дозволяють комерційного використання.
+Усі моделі ангара — CC BY 4.0 (Су-24М, JDAM і Р-27 замінено 2026-12-04; попередні моделі з ліцензіями CC BY-NC(-SA) більше не входять до застосунку).
 
 ## Наземна техніка (гараж)
 
@@ -67,22 +67,22 @@
 ### Артилерія та РСЗВ (група 3)
 - 2С1 «Гвоздика» — «2S1 Gvozdika (Armored Warfare)», KojfDiscord, <https://sketchfab.com/3d-models/2s1-gvozdika-armored-warfare-dd887247f50c47a3b4d612131e9ef70a>, CC BY 4.0 (модель із гри Armored Warfare).
 - 2С3 «Акація» — «2S3 Akatsiya», 42manako, <https://sketchfab.com/3d-models/2s3-akatsiya-cbfb72a9b15b4d7ca3f7350a040641b7>, CC BY 4.0 (модель із гри Call to Arms).
-- 2С7 «Піон» — «2S7M Malka | Broken Arrow», xlisov, <https://sketchfab.com/3d-models/2s7m-malka-broken-arrow-07ceabb71f3b459bb628ef9205cb9901>, CC BY-NC 4.0 (модель із гри Broken Arrow; некомерційна ліцензія).
+- 2С7 «Піон» — «2S7M MALKA (WARNO)», KojfDiscord, <https://sketchfab.com/3d-models/9c6566fa00f64e7daef177e74303c022>, CC BY 4.0 (модель із гри WARNO).
 - 2С19 «Мста-С» — «2S19 MSTA-S Self-Propelled Artillery», Muhamad Mirza Arrafi, <https://sketchfab.com/3d-models/2s19-msta-s-self-propelled-artillery-c12432ada9a84859bc74c3d5ef7046f8>, CC BY 4.0.
 - 2С22 «Богдана» — «2S22 Bogdana SPG», 42manako, <https://sketchfab.com/3d-models/2s22-bogdana-spg-52a19b0d288448d0a8c5c44621b02e2f>, CC BY 4.0 (автор зазначає «not my original model»).
 - PzH 2000 — «PANZERHAUBITZE 2000 ARTILLERY (PzH-2000)», Muhamad Mirza Arrafi, <https://sketchfab.com/3d-models/panzerhaubitze-2000-artillery-pzh-2000-da078be6bc66461e87034f29600a4982>, CC BY 4.0.
 - CAESAR — «CAESAR SPG», 42manako, <https://sketchfab.com/3d-models/caesar-spg-35e840605e9c41f581e920c2eeaee6ca>, CC BY 4.0 (автор зазначає «not my original model»).
-- AHS Krab — «AHS Krab | MWT: Tank Battles», xlisov, <https://sketchfab.com/3d-models/ahs-krab-mwt-tank-battles-fa1fff76fd474c2ba55dcba52f0b0aef>, CC BY-NC 4.0 (модель із гри MWT: Tank Battles; некомерційна ліцензія).
+- AHS Krab — корпус і шасі: «K9 THUNDER ARTILLERY», MirzaArrafiERV_45 (<https://sketchfab.com/MirzaArrafiERV_45>), <https://sketchfab.com/3d-models/dda88d1dc5b34f1e95507ae848642d8a>, CC BY 4.0 (башту K9 вирізано); башта — з моделі AS-90 (див. нижче), CC BY 4.0. Складено в EasyWAR.
 - M109A3 — «M109A3 Paladin», 42manako, <https://sketchfab.com/3d-models/m109a3-paladin-5747d6fbd28242e29b2cd8c9e668a516>, CC BY 4.0 (модель із гри Call to Arms).
 - AS-90 — «AS90 (Armored Warfare)», KojfDiscord, <https://sketchfab.com/3d-models/as90-armored-warfare-e054cb5a518a4bf3a50b1d936e9e9e97>, CC BY 4.0 (модель із гри Armored Warfare).
-- Archer — «FH77 BW L52 Archer | MWT: Tank Battles», xlisov, <https://sketchfab.com/3d-models/fh77-bw-l52-archer-mwt-tank-battles-51992179f93648a8aee7755be951a21e>, CC BY-NC 4.0 (модель із гри MWT: Tank Battles; некомерційна ліцензія).
-- ShKH vz.77 «Дана» — «ShKH vz.77 | MWT: Tank Battles», xlisov, <https://sketchfab.com/3d-models/shkh-vz77-mwt-tank-battles-1f6709f8dd4c4d71bf0a4d2d06992614>, CC BY-NC 4.0 (модель із гри MWT: Tank Battles; некомерційна ліцензія).
+- Archer — процедурна модель EasyWAR (шасі 6×6 з кабіною, гармата 155 мм на кормі); сторонніх моделей немає.
+- ShKH vz.77 «Дана» — «Dana (WARNO)», KojfDiscord, <https://sketchfab.com/3d-models/fd75e12deece4f2090307a4e2f8ffc73>, CC BY 4.0 (модель із гри WARNO; гармата моделі дивиться назад).
 - M777 — «M777 howitzer», Milo Schnack, <https://sketchfab.com/3d-models/m777-howitzer-2a2c381888ef4e4790ed883cddda0aca>, CC BY 4.0 (без текстур — колір задано в EasyWAR).
 - Д-30 — «D-30 howitzer», 42manako, <https://sketchfab.com/3d-models/d-30-howitzer-0f37641766054d9c9ff0666158b26426>, CC BY 4.0 (модель BUTTHE4D).
 - БМ-21 «Град» — «БМ-21 "Град" ( BM-21 Grad )», Basic Hsu, <https://sketchfab.com/3d-models/21-bm-21-grad-c90559a30e6a414d993a0d3bdf6c5ff8>, CC BY 4.0.
 - БМ-27 «Ураган» — «Ukrainian BM-27 Uragan», 42manako, <https://sketchfab.com/3d-models/ukrainian-bm-27-uragan-e1fb1bc150aa4697b513d8f3a33ff554>, CC BY 4.0 (ретекстур моделі з DCS World, знаки ЗСУ).
 - БМ-30 «Смерч» — «Low poly Bm 30 Smerch», SIpriv, <https://sketchfab.com/3d-models/low-poly-bm-30-smerch-dac1ee1eeae04770a3d4cdff83351d6c>, CC BY 4.0.
-- RM-70 — «RM-70 (Czechoslovakia)», 42manako, <https://sketchfab.com/3d-models/rm-70-czechoslovakia-7ed117b8c32e44b29472ef9de5e3cdd0>, CC BY-NC 4.0 (модель із гри Wargame: Red Dragon; некомерційна ліцензія).
+- RM-70 — «RM70/85 (WARNO)», KojfDiscord, <https://sketchfab.com/3d-models/99c5800af23a4de2ae55f820b132bd02>, CC BY 4.0 (модель із гри WARNO).
 - Для артилерії/РСЗВ: WebP ≤1024 px, meshopt, SpecularGlossiness → metal/rough (2С1, AS-90, БМ-21), масштаб за публічними ТТХ, тонування кольору в EasyWAR, знаки ЗСУ — декалі EasyWAR.
 
 ## Оточення
@@ -101,19 +101,19 @@
 - AN/TWQ-1 Avenger — «AN/TWQ-1A1 Avenger», Late Nite Game Studios, <https://sketchfab.com/3d-models/antwq-1a1-avenger-5069a439f0c1460b95ccbf6b775de240>, CC BY 4.0; модель без текстур — кольори матеріалів задано під час конвертації, сітку спрощено.
 - SAMP/T — «samp-t air defense system», Chenzoss, <https://sketchfab.com/3d-models/samp-t-air-defense-system-e5873e4c96a24c14a9ae6ac40d7d8696>, CC BY 4.0; підтоновано під оливковий.
 - MIM-23 Hawk — «Mim-23 Hawk SAM air defence system (game-ready)», Dominik Biały, <https://sketchfab.com/3d-models/mim-23-hawk-sam-air-defence-system-game-ready-8728909b6ce24ef8baeffabbf5bae8f4>, CC BY 4.0; підтоновано.
-- Crotale — «Cactus SAM (South Africa)», 42manako, <https://sketchfab.com/3d-models/cactus-sam-south-africa-2ad33f454af74996bcf3d0800d4f98cb>, CC BY-NC 4.0 (некомерційна ліцензія); модель Cactus — експортний варіант Crotale; підтоновано.
-- ЗУ-23-2 на пікапі — «Pickup (ZU-23-2)», 42manako, <https://sketchfab.com/3d-models/pickup-zu-23-2-ca471547478740b0b604ab2af546e335>, CC BY-NC 4.0 (некомерційна ліцензія).
+- Crotale — процедурна базова модель EasyWAR (шасі 4×4 і поворотна пускова з контейнерами); сторонніх моделей немає, деталі — kbCrotale (див. нижче).
+- ЗУ-23-2 на пікапі — «PICKUP(LOW POLY)», lm9241221 (<https://sketchfab.com/lm9241221>), <https://sketchfab.com/3d-models/10cdac286a64409a9ffac882c3b9d3d5>, CC BY 4.0 (пікап із ЗУ-23-2 у кузові; тент і кабіну не змінювали).
 - Skynex — власна процедурна модель (kbSkynex у garage_kb.js): гармата Oerlikon Revolver Gun Mk3 35 мм на платформі з виносними опорами; за відкритими фото та даними Rheinmetall. Базова сітка не використовується.
 
 ### Власні збірки (група 3b)
-- Zuzana 2 — корпус і шасі з моделі Dana (див. вище; башту, кулемет і тент приховано) + власна процедурна башта з гарматою 155 мм L52 (kbZuzana).
+- Zuzana 2 — корпус і шасі з моделі Dana (див. вище; башту вирізано під час конвертації, файл `g_zuzana.js`) + власна процедурна башта з гарматою 155 мм L52 (kbZuzana).
 - Д-20 — повністю процедурна модель (kbD20): розсувні станини, щит, ствол L/34 із дульним гальмом, колеса. Базова сітка Д-30 не відображається.
 
 ### Вантажні та інженерні (група 5)
 - КрАЗ-6322 — «KrAZ-6322 (HP)», degyuser, <https://sketchfab.com/3d-models/kraz-6322-hp-65841e7227f146ea8f24abbe7293b380>, CC BY 4.0; прибрано сферу неба та площину підлоги, сітку спрощено.
 - Урал-4320 — «URAL-4320 (soviet-army truck)», zhe_kan, <https://sketchfab.com/3d-models/ural-4320-soviet-army-truck-e3aadc206ef2413c90f350a3f4e8a5cd>, CC BY 4.0.
 - M1150 ABV — «M1150 ABV», Kalibrovshik, <https://sketchfab.com/3d-models/m1150-abv-26eaeb6a7dbf498db16e02b1c232de33>, CC BY 4.0; кольори нетекстурованих гусениць/коліс задано під час конвертації, сітку спрощено.
-- УР-77 «Метеорит» — «UR-77 Meteorit», Late Nite Game Studios, <https://sketchfab.com/3d-models/ur-77-meteorit-a737a25fa4b34feda9bf5b575909836e>, CC BY-NC 4.0 (некомерційна ліцензія); модель без текстур — кольори задано по вузлах під час конвертації.
+- УР-77 «Метеорит» — база: «2S1 Gvozdika (Armored Warfare)», KojfDiscord (див. вище), CC BY 4.0; башту прибрано, пускова установка зарядів розмінування — процедурна (EasyWAR).
 - ІМР-2, БРЕМ-1, МТУ-72 — власні процедурні надбудови (kbImr2 / kbBrem1 / kbMtu72) на корпусі Т-72АВ (модель Т-72АВ, див. «Танки»; башту приховано).
 - Pionierpanzer 2 Dachs, Biber — власні процедурні надбудови (kbDachs / kbBiber) на корпусі Leopard 1 (той самий корпус, що й Bergepanzer 2).
 
@@ -133,19 +133,19 @@
 - БМП-3 — «BMP-3», Lampi, <https://sketchfab.com/3d-models/bmp-3-a45b0e7355634b8c8b7e30af416ace73>, CC BY 4.0.
 - БМД-2М — «Russian BMD-2M», 42manako, <https://sketchfab.com/3d-models/russian-bmd-2m-16c4113b6592474baa897902e8fbc637>, CC BY 4.0.
 - БМД-4М — «Russian BMD-4M», 42manako, <https://sketchfab.com/3d-models/russian-bmd-4m-5934dbda24724e7996960189457db212>, CC BY 4.0.
-- БТР-82А — «BTR-82A», 42manako, <https://sketchfab.com/3d-models/btr-82a-5c10df6da4154042a481fe89fd688fdb>, CC BY-NC 4.0 (некомерційна).
+- БТР-82А — «Syrian BTR-82A», 42manako, <https://sketchfab.com/3d-models/f8643495950446e69ce9ef62e0b2b256>, CC BY 4.0.
 - «Тайфун-К» — «KamAZ Typhoon-K», 42manako, <https://sketchfab.com/3d-models/kamaz-typhoon-k-be101615c0e24fb287a3667475fd2bdb>, CC BY 4.0.
 - 2С43 «Мальва» — «2S43 Malva», SanderWolf, <https://sketchfab.com/3d-models/2s43-malva-72d61e53cf864f25baf81c38dc564223>, CC BY 4.0.
 - 2С35 «Коаліція-СВ» — «2S35 Koalitsiya-SV», Muhamad Mirza Arrafi, <https://sketchfab.com/3d-models/2s35-koalitsiya-sv-3eca311886834cccb5235865bc46291f>, CC BY 4.0.
-- ТОС-1А — «TOS-1A | MWT: Tank Battles», xlisov, <https://sketchfab.com/3d-models/tos-1a-mwt-tank-battles-7e62f46a1caa44eb84c4eee9d5428649>, CC BY-NC 4.0 (некомерційна).
+- ТОС-1А — «TOS-1A Buratino», L_elo (<https://sketchfab.com/L_elo>), <https://sketchfab.com/3d-models/dd62d981117a4d20a8355deb5b0a19f0>, CC BY 4.0 (модель без текстур; колір задано тонуванням у EasyWAR).
 - 9К720 «Іскандер-М» — «iskander», berber.04gm, <https://sketchfab.com/3d-models/iskander-815ed11feec14ceeae540d01324d07b6>, CC BY 4.0.
 - С-400 — «S-400 Triumf missile launcher truck», Chenzoss, <https://sketchfab.com/3d-models/s-400-triumf-missile-launcher-truck-c2631f0da36b49cda7d7f849b373283f>, CC BY 4.0.
 - Тор-М2 — «Tor‑M2 (SAM‑15)», Chenzoss, <https://sketchfab.com/3d-models/torm2-sam15-f7df8c790fd14a3cba9e8b863715abcf>, CC BY 4.0.
 - Панцир-С1 — «Russian Pantsir-S1», 42manako, <https://sketchfab.com/3d-models/russian-pantsir-s1-6a32352b302848508774583a58659211>, CC BY 4.0.
 - 2К22 «Тунгуска» — «2S6 "Tunguska" (War Thunder)», KojfDiscord, <https://sketchfab.com/3d-models/2s6-tunguska-war-thunder-dd5c6c0b5497401daf222c57a22f6c23>, CC BY 4.0.
-- «Гибка-С» (Тигр-М) — «Tigr Gibka: all modifications | Broken Arrow», xlisov, <https://sketchfab.com/3d-models/tigr-gibka-all-modifications-broken-arrow-f4e3d957809b41c28ece2d70ef9b14d7>, CC BY-NC 4.0 (некомерційна).
+- «Гибка-С» (Тигр-М) — «TIGR-M (low poly)», Mortavex (<https://sketchfab.com/Mortavex>), <https://sketchfab.com/3d-models/e05e6e607a7144cfbb6eb3c2c6188298>, CC BY 4.0.
 - Інші ворожі позиції (БМП-1, БТР-80, МТ-ЛБ, БРДМ-2, Гвоздика, Акація, Мста-С, Малка, Д-30, Град, Смерч, С-300, Бук, Оса, Стріла-10, Урал, УР-77; КамАЗ — модель зі спільної бібліотеки проєкту) — ті самі моделі, що й у вкладці ЗСУ (див. вище), з російськими розпізнавальними знаками Z/V/O.
-- Примітка: моделі з ліцензією NC використано лише в некомерційному офлайн-застосунку.
+- Примітка: від 2026-12-04 у гаражі немає моделей із некомерційними ліцензіями: усі сторонні моделі — CC BY 4.0, решта — процедурні (EasyWAR).
 
 ### Вкладка «Ворог» · авіація — 3D-моделі Sketchfab
 - Су-25СМ3 — «Russian Su-25», 42manako, <https://sketchfab.com/3d-models/russian-su-25-947ef770b49742c3aa439177daabcf51>, CC BY 4.0.
