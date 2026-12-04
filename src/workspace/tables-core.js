@@ -1,0 +1,165 @@
+// Репозиторій таблиць «Робочого середовища» (вкладка «Таблиці»): чиста логіка без DOM і Tauri.
+// Тека користувача лишається на своєму місці: EasyWAR читає її файли й вносить дані у форми
+// (.xlsx) точково, з резервною копією перед кожним записом (src-tauri/src/excel_forms). Тут —
+// виклики команд з точними назвами й ключами, підписи стану файлів, групування записів за
+// розділами, побудова змін «було → стане» й текст помилок. Перевірка — tests/workspace-tables.test.mjs.
+
+/** Виклики команд репозиторію: назви й ключі — контракт з `src-tauri/src/excel_forms/commands.rs`. */
+export function tablesApi(invoke) {
+  return Object.freeze({
+    folders: () => invoke('table_repo_list_folders'),
+    addFolder: () => invoke('table_repo_add_folder'),
+    removeFolder: folderId => invoke('table_repo_remove_folder', { folderId }),
+    scan: folderId => invoke('table_repo_scan', { folderId }),
+    inspect: (folderId, fileName) => invoke('excel_form_inspect', { folderId, fileName }),
+    read: (folderId, fileName, sheet) => invoke('excel_form_read', { folderId, fileName, sheet }),
+    preview: (folderId, fileName, request) => invoke('excel_form_preview', { folderId, fileName, request }),
+    write: (folderId, fileName, request) => invoke('excel_form_write', { folderId, fileName, request }),
+    copyForDate: (folderId, fileName, date) => invoke('excel_form_copy_for_date', { folderId, fileName, date }),
+    history: (folderId, fileName) => invoke('excel_form_history', { folderId, fileName }),
+    readDocument: (folderId, fileName) => invoke('doc_table_read', { folderId, fileName }),
+    documentSnapshot: (folderId, fileName, date, edits) => invoke('doc_table_snapshot', { folderId, fileName, date, edits }),
+  });
+}
+
+const FORMAT_LABELS = new Map([
+  ['xlsx', 'Excel'],
+  ['xls', 'Excel 97–2003'],
+  ['docx', 'Word'],
+  ['doc', 'Word 97–2003'],
+]);
+
+/** Позначка стану файла на плитці: { label, tone } ; tone 'ok' | 'view' | 'blocked'. */
+export function fileChip(file) {
+  if (file?.writable) return { label: 'Внесення даних', tone: 'ok' };
+  if (file?.format === 'docx') return { label: 'Знімок за датою', tone: 'ok' };
+  if (file?.format === 'xls') return { label: 'Лише перегляд', tone: 'view' };
+  return { label: 'Потрібне збереження у новому форматі', tone: 'blocked' };
+}
+
+export function formatLabel(format) {
+  return FORMAT_LABELS.get(format) ?? String(format ?? '');
+}
+
+/** Чи можна відкрити файл у вкладці (Word 97–2003 EasyWAR не читає). */
+export function canOpen(file) {
+  return file?.format === 'xlsx' || file?.format === 'xls' || file?.format === 'docx';
+}
+
+const collator = new Intl.Collator('uk', { sensitivity: 'base', numeric: true });
+
+/** Файли за назвою; спершу ті, у які можна вносити дані. */
+export function sortRepoFiles(files) {
+  return [...(files ?? [])].sort((a, b) => Number(Boolean(b.writable)) - Number(Boolean(a.writable)) || collator.compare(a.name, b.name));
+}
+
+/** Записи форми групами за розділом (як у паперовій формі): [{ title, records }]. */
+export function groupRecords(layout) {
+  const groups = [];
+  for (const record of layout?.records ?? []) {
+    const title = (record.section ?? []).join(' · ') || 'Без розділу';
+    let group = groups[groups.length - 1];
+    if (!group || group.title !== title) {
+      group = { title, records: [] };
+      groups.push(group);
+    }
+    group.records.push(record);
+  }
+  return groups;
+}
+
+/** Фільтр записів за ПІБ / ключем. */
+export function filterRecords(records, query) {
+  const needle = String(query ?? '').trim().toLocaleLowerCase('uk');
+  if (!needle) return records ?? [];
+  return (records ?? []).filter(record => String(record.key ?? '').toLocaleLowerCase('uk').includes(needle));
+}
+
+/** Поля, які показує форма запису: ключові спершу (лише читання), далі редаговані. */
+export function formFields(layout) {
+  const fields = layout?.fields ?? [];
+  return [...fields.filter(field => field.key), ...fields.filter(field => !field.key && field.editable)];
+}
+
+const normalize = value => String(value ?? '').trim();
+
+/**
+ * Зміни для запису з чернетки форми: лише редаговані поля, значення яких відрізняється від
+ * поточного. `draft` — { [fieldId]: текст }. → [{ fieldId, value }].
+ */
+export function buildChanges(layout, record, draft) {
+  const editable = new Set((layout?.fields ?? []).filter(field => field.editable && !field.key).map(field => field.id));
+  const changes = [];
+  for (const [fieldId, value] of Object.entries(draft ?? {})) {
+    if (!editable.has(fieldId)) continue;
+    if (normalize(value) === normalize(record?.values?.[fieldId])) continue;
+    changes.push({ fieldId, value: normalize(value) });
+  }
+  return changes;
+}
+
+/** Запит на запис: відбитки файла й шапки, щоб Rust відмовив, якщо файл змінили після читання. */
+export function buildWriteRequest(view, record, changes) {
+  return {
+    sheet: view.layout.sheet,
+    row: record.row,
+    recordKey: record.key,
+    expectedDigest: view.digest,
+    expectedFingerprint: view.layout.fingerprint,
+    changes,
+  };
+}
+
+const WRITTEN_AS = new Map([
+  ['number', 'число'],
+  ['date', 'дата'],
+  ['text', 'текст'],
+  ['empty', 'порожньо'],
+]);
+
+/** Рядки «було → стане» для підтвердження. */
+export function previewLines(preview) {
+  return (preview?.cells ?? []).map(cell => ({
+    reference: cell.reference,
+    label: cell.label,
+    before: cell.before === '' ? '—' : cell.before,
+    after: cell.after === '' ? '—' : cell.after,
+    kind: WRITTEN_AS.get(cell.writtenAs) ?? cell.writtenAs,
+    warning: cell.warning ?? '',
+  }));
+}
+
+/** Сьогоднішня дата як «дд.мм.рррр» (для копії за датою й знімка). */
+export function todayText(date = new Date()) {
+  const pad = value => String(value).padStart(2, '0');
+  return `${pad(date.getDate())}.${pad(date.getMonth() + 1)}.${date.getFullYear()}`;
+}
+
+/** Чи схожий текст на дату «дд.мм.рррр» або «дд.мм.рр». */
+export function isDateText(text) {
+  return /^\s*\d{1,2}\.\d{1,2}\.(\d{2}|\d{4})\s*$/.test(String(text ?? ''));
+}
+
+/** Чи відмовив Tauri через відсутній дозвіл на команду (capabilities). */
+export function isPermissionError(error) {
+  return /not allowed|denied|ACL/i.test(String(error?.message ?? error ?? ''));
+}
+
+export function errorText(error) {
+  if (isPermissionError(error)) return 'Команди репозиторію таблиць ще не дозволені в цій збірці EasyWAR.';
+  const text = String(error?.message ?? error ?? '').trim();
+  return text || 'Невідома помилка.';
+}
+
+/** Підпис рядка журналу записів. */
+export function journalLine(entry) {
+  let cells = [];
+  try {
+    cells = JSON.parse(entry.cells ?? '[]');
+  } catch {
+    cells = [];
+  }
+  const when = String(entry.writtenAt ?? '').replace('T', ' ').slice(0, 16);
+  const where = cells.length ? `клітинки ${cells.join(', ')}` : 'без змін клітинок';
+  return `${when} · ${entry.recordKey} · ${where}`;
+}

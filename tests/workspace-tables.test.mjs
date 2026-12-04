@@ -1,0 +1,145 @@
+// Вкладка «Таблиці» «Робочого середовища»: чиста логіка (tables-core.js) і текстові контракти
+// з командами Rust (excel_forms/commands.rs, build.rs, реєстрація в lib.rs). Лише синтетичні дані.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import {
+  buildChanges, buildWriteRequest, canOpen, errorText, fileChip, filterRecords, formFields, groupRecords,
+  isDateText, isPermissionError, journalLine, previewLines, sortRepoFiles, tablesApi, todayText,
+} from '../src/workspace/tables-core.js';
+
+const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
+
+const COMMANDS = [
+  'table_repo_list_folders', 'table_repo_add_folder', 'table_repo_remove_folder', 'table_repo_scan',
+  'excel_form_inspect', 'excel_form_read', 'excel_form_preview', 'excel_form_write',
+  'excel_form_copy_for_date', 'excel_form_history', 'doc_table_read', 'doc_table_snapshot',
+];
+
+const layout = {
+  sheet: 'БР',
+  fingerprint: 'f'.repeat(64),
+  fields: [
+    { id: 'C', label: 'П.І.Б.', key: true, editable: false, kind: 'text', columnLetter: 'C', rowOffset: 0 },
+    { id: 'E', label: 'Наліт', key: false, editable: true, kind: 'number', columnLetter: 'E', rowOffset: 0 },
+    { id: 'G+1', label: 'Дата ВЛК', key: false, editable: true, kind: 'date', columnLetter: 'G', rowOffset: 1 },
+    { id: 'H', label: 'Разом', key: false, editable: false, kind: 'number', columnLetter: 'H', rowOffset: 0 },
+  ],
+  records: [
+    { row: 8, rows: 2, key: 'Тестенко Іван Іванович', section: ['1 АЕ', 'Ланка 1'], vacant: false, values: { C: 'Тестенко Іван Іванович', E: '12.5', 'G+1': '01.02.2026' } },
+    { row: 10, rows: 2, key: 'Прикладенко Петро', section: ['1 АЕ', 'Ланка 1'], vacant: false, values: { E: '3' } },
+    { row: 14, rows: 2, key: '', section: ['2 АЕ'], vacant: true, values: {} },
+  ],
+};
+
+test('tablesApi викликає команди з точними назвами й ключами camelCase', async () => {
+  const calls = [];
+  const api = tablesApi(async (name, args) => { calls.push([name, args]); return null; });
+  await api.folders();
+  await api.addFolder();
+  await api.removeFolder('folder-1');
+  await api.scan('folder-1');
+  await api.inspect('folder-1', 'Форма.xlsx');
+  await api.read('folder-1', 'Форма.xlsx', 'БР');
+  await api.preview('folder-1', 'Форма.xlsx', { sheet: 'БР' });
+  await api.write('folder-1', 'Форма.xlsx', { sheet: 'БР' });
+  await api.copyForDate('folder-1', 'Форма.xlsx', '04.12.2026');
+  await api.history('folder-1', 'Форма.xlsx');
+  await api.readDocument('folder-1', 'Довідка.docx');
+  await api.documentSnapshot('folder-1', 'Довідка.docx', '04.12.2026', []);
+  assert.deepEqual(calls.map(([name]) => name), COMMANDS);
+  assert.deepEqual(calls[2][1], { folderId: 'folder-1' });
+  assert.deepEqual(calls[5][1], { folderId: 'folder-1', fileName: 'Форма.xlsx', sheet: 'БР' });
+  assert.deepEqual(calls[8][1], { folderId: 'folder-1', fileName: 'Форма.xlsx', date: '04.12.2026' });
+  assert.deepEqual(calls[11][1], { folderId: 'folder-1', fileName: 'Довідка.docx', date: '04.12.2026', edits: [] });
+});
+
+test('кожна команда вкладки є в Rust: функція, build.rs і реєстрація в lib.rs', async () => {
+  const commands = await read('src-tauri/src/excel_forms/commands.rs');
+  const build = await read('src-tauri/build.rs');
+  const lib = await read('src-tauri/src/lib.rs');
+  for (const name of COMMANDS) {
+    assert.match(commands, new RegExp(`#\\[tauri::command\\]\\npub\\(crate\\) async fn ${name}\\(`), name);
+    assert.ok(build.includes(`"${name}",`), `build.rs: ${name}`);
+    assert.match(lib, new RegExp(`\\n {12}${name},\\n`), `lib.rs: ${name}`);
+  }
+  // Лише головне вікно: кожна команда перевіряє мітку вікна.
+  const bodies = commands.split('#[tauri::command]').slice(1);
+  assert.equal(bodies.length, COMMANDS.length);
+  for (const body of bodies) assert.match(body, /main_window\(&window\)\?;/);
+});
+
+test('позначка стану файла й можливість відкрити', () => {
+  assert.deepEqual(fileChip({ format: 'xlsx', writable: true }), { label: 'Внесення даних', tone: 'ok' });
+  assert.equal(fileChip({ format: 'docx', writable: false }).label, 'Знімок за датою');
+  assert.equal(fileChip({ format: 'xls', writable: false }).tone, 'view');
+  assert.equal(fileChip({ format: 'doc', writable: false }).tone, 'blocked');
+  assert.equal(canOpen({ format: 'doc' }), false);
+  assert.equal(canOpen({ format: 'xls' }), true);
+});
+
+test('файли: спершу ті, у які можна вносити дані, далі за назвою', () => {
+  const sorted = sortRepoFiles([
+    { name: 'Б.xls', writable: false },
+    { name: 'В.xlsx', writable: true },
+    { name: 'А.xlsx', writable: true },
+  ]);
+  assert.deepEqual(sorted.map(file => file.name), ['А.xlsx', 'В.xlsx', 'Б.xls']);
+});
+
+test('записи групуються за розділами й шукаються за ПІБ', () => {
+  const groups = groupRecords(layout);
+  assert.deepEqual(groups.map(group => [group.title, group.records.length]), [['1 АЕ · Ланка 1', 2], ['2 АЕ', 1]]);
+  assert.deepEqual(filterRecords(layout.records, 'прикладенко').map(record => record.row), [10]);
+  assert.equal(filterRecords(layout.records, '  ').length, 3);
+});
+
+test('форма: ключові поля спершу, підсумкові без редагування не показуються', () => {
+  assert.deepEqual(formFields(layout).map(field => field.id), ['C', 'E', 'G+1']);
+});
+
+test('зміни: лише редаговані поля, що відрізняються від файла', () => {
+  const record = layout.records[0];
+  const changes = buildChanges(layout, record, { C: 'Інше прізвище', E: ' 12.5 ', 'G+1': '04.12.2026', H: '99' });
+  assert.deepEqual(changes, [{ fieldId: 'G+1', value: '04.12.2026' }]);
+  const request = buildWriteRequest({ digest: 'd'.repeat(64), layout }, record, changes);
+  assert.deepEqual(request, {
+    sheet: 'БР', row: 8, recordKey: 'Тестенко Іван Іванович',
+    expectedDigest: 'd'.repeat(64), expectedFingerprint: 'f'.repeat(64), changes,
+  });
+});
+
+test('«було → стане» з підписами типу запису', () => {
+  const lines = previewLines({ cells: [
+    { reference: 'G9', fieldId: 'G+1', label: 'Дата ВЛК', before: '01.02.2026', after: '04.12.2026', writtenAs: 'date', warning: null },
+    { reference: 'E8', fieldId: 'E', label: 'Наліт', before: '', after: '14', writtenAs: 'number', warning: 'Стовпець змішаний' },
+  ] });
+  assert.deepEqual(lines[0], { reference: 'G9', label: 'Дата ВЛК', before: '01.02.2026', after: '04.12.2026', kind: 'дата', warning: '' });
+  assert.equal(lines[1].before, '—');
+  assert.equal(lines[1].kind, 'число');
+  assert.equal(lines[1].warning, 'Стовпець змішаний');
+});
+
+test('дата, журнал і помилки', () => {
+  assert.equal(todayText(new Date(2026, 11, 4)), '04.12.2026');
+  assert.ok(isDateText('04.12.2026'));
+  assert.ok(isDateText('4.12.26'));
+  assert.ok(!isDateText('2026-12-04'));
+  assert.equal(
+    journalLine({ writtenAt: '2026-12-04T21:30:00Z', recordKey: 'Тестенко І.', cells: '["E8","G9"]' }),
+    '2026-12-04 21:30 · Тестенко І. · клітинки E8, G9',
+  );
+  assert.ok(isPermissionError('Command excel_form_read not allowed by ACL'));
+  assert.match(errorText(new Error('Command table_repo_scan not allowed by ACL')), /не дозволені/);
+  assert.equal(errorText('файл відкрито в Excel'), 'файл відкрито в Excel');
+});
+
+test('вкладка «Таблиці» в оболонці: кнопка, панель і окремий чанк', async () => {
+  const html = await read('src/workspace/index.html');
+  const shell = await read('src/workspace/workspace.js');
+  assert.match(html, /id="ws-tab-tables" role="tab" data-tab="tables" aria-controls="ws-tables"/);
+  assert.match(html, /id="ws-tables" role="tabpanel" aria-labelledby="ws-tab-tables" hidden/);
+  assert.match(shell, /import\('\.\/tables\.js'\)\.then\(module => module\.mountTables\(tablesPanel, \{ invoke \}\)\)/);
+  const ui = await read('src/workspace/tables.js');
+  assert.ok(!/innerHTML/.test(ui), 'DOM лише через createElement і textContent');
+});
