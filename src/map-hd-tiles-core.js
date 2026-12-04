@@ -30,31 +30,6 @@ export const HD_SOURCES = {
       return `https://clarity.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
     },
   },
-  google: {
-    id: 'google',
-    name: 'Google Maps Satellite (Map Tiles API)',
-    note: 'Потрібен власний Google Cloud API-ключ · до z19',
-    attr: '© Google (Map Tiles API)',
-    minZoom: 11,
-    maxZoom: 19,
-    needsKey: true,
-    sessionUrl(apiKey) {
-      return `https://tile.googleapis.com/v1/createSession?key=${encodeURIComponent(String(apiKey || '').trim())}`;
-    },
-    sessionBody() {
-      return {
-        mapType: 'satellite',
-        language: 'uk-UA',
-        region: 'UA',
-        scale: 'scaleFactor2x',
-        highDpi: true,
-      };
-    },
-    tileUrl(z, x, y, ctx) {
-      if (!ctx || !ctx.session || !ctx.apiKey) return '';
-      return `https://tile.googleapis.com/v1/2dtiles/${z}/${x}/${y}?session=${encodeURIComponent(ctx.session)}&key=${encodeURIComponent(ctx.apiKey)}`;
-    },
-  },
 };
 
 export function lonLatToTile(lon, lat, z) {
