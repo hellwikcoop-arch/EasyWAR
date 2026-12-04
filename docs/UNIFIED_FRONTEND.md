@@ -133,15 +133,14 @@ module script before `</body>`. `script/import_unified_html.mjs` rewrites
 
 ## Ознайомлення
 
-Перший вхід після реєстрації може показати коротке вікно і тури модулів.
-Логіка без DOM — `src/onboarding-core.js` (тест `tests/onboarding.test.mjs`):
-вітання, чекліст із п’яти кроків, кроки турів, демо-записи і заборона віддавати
-їх в експорт. Інтерфейс — `src/onboarding-shell.js` і `src/onboarding-style.js`;
-сторінки Vite підключають `src/onboarding.js`. Ангар не проходить через бандлер
-HTML, тому `hangar/EasyWAR_hangar.html` вантажить сталий `onboarding-hangar.js`
-з кореня збірки. Демо-картка не пишеться в таблицю модуля. Кнопка easyWIKI має
-`data-ew-tour="wiki"` і віддає `window.EW_GUIDES.open`, щоб тур міг відкрити
-ангар у тій самій накладці.
+Після PR #284 (04.12.2026) турів немає: кругла кнопка «?» відкриває довідку поточного
+екрана за запитом (`src/onboarding-shell.js`, стилі вбудовані в той самий файл; тест
+`tests/onboarding-help.test.mjs`). Логіка без DOM — `src/onboarding-core.js` (тест
+`tests/onboarding.test.mjs`): визначення модуля, стан у `localStorage`, демо-записи і
+заборона віддавати їх в експорт. Сторінки Vite підключають `src/onboarding.js`. Ангар не
+проходить через бандлер HTML, тому `hangar/EasyWAR_hangar.html` вантажить сталий
+`onboarding-hangar.js` з кореня збірки. Демо-картка не пишеться в таблицю модуля.
+Файл `src/onboarding-style.js` (стилі турів) видалено 04.12.2026 як невикористаний.
 
 ## Технологічний шар стартового екрана
 

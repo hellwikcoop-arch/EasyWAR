@@ -41,29 +41,26 @@ test('visibleTileSpecs: формує кільце тайлів від центр
   assert.equal(outside.length, 0);
 });
 
-test('HD_SOURCES: Esri працює без ключа, Google Maps Map Tiles API вимагає ключ і сесію', () => {
+test('HD_SOURCES: лише Esri-джерела без API-ключа; Google Map Tiles API (ключ у localStorage) прибрано', () => {
+  assert.deepEqual(Object.keys(HD_SOURCES).sort(), ['esri', 'esri_clarity']);
   assert.equal(HD_SOURCES.esri.needsKey, false);
   assert.match(HD_SOURCES.esri.tileUrl(15, 19160, 10984), /^https:\/\/server\.arcgisonline\.com\/.*\/15\/10984\/19160$/);
   assert.equal(HD_SOURCES.esri_clarity.needsKey, false);
   assert.match(HD_SOURCES.esri_clarity.tileUrl(15, 19160, 10984), /^https:\/\/clarity\.maptiles\.arcgis\.com\/.*\/15\/10984\/19160$/);
+  for (const src of Object.values(HD_SOURCES)) {
+    assert.equal(src.needsKey, false, `${src.id}: джерела з ключем заборонені (секрети не зберігаються у localStorage)`);
+    assert.doesNotMatch(src.tileUrl(12, 1, 1), /googleapis|key=/);
+  }
+});
 
-  assert.equal(HD_SOURCES.google.needsKey, true);
-  assert.equal(HD_SOURCES.google.tileUrl(15, 19160, 10984, {}), '');
-  assert.match(
-    HD_SOURCES.google.sessionUrl('TEST_KEY'),
-    /^https:\/\/tile\.googleapis\.com\/v1\/createSession\?key=TEST_KEY$/,
-  );
-  assert.deepEqual(HD_SOURCES.google.sessionBody(), {
-    mapType: 'satellite',
-    language: 'uk-UA',
-    region: 'UA',
-    scale: 'scaleFactor2x',
-    highDpi: true,
-  });
-  assert.match(
-    HD_SOURCES.google.tileUrl(16, 38320, 21968, { session: 'S123', apiKey: 'TEST_KEY' }),
-    /^https:\/\/tile\.googleapis\.com\/v1\/2dtiles\/16\/38320\/21968\?session=S123&key=TEST_KEY$/,
-  );
+test('у коді 3D-мапи немає Google-плиток і ключа API: лише очищення застарілого запису localStorage', () => {
+  const core = readFileSync(new URL('../src/map-hd-tiles-core.js', import.meta.url), 'utf8');
+  const js = readFileSync(new URL('../src/map-app.js', import.meta.url), 'utf8');
+  const html = readFileSync(new URL('../src/map.html', import.meta.url), 'utf8');
+  assert.doesNotMatch(core, /google/i);
+  assert.doesNotMatch(html, /google|hd-key/i);
+  assert.doesNotMatch(js, /googleapis|setItem\('ukr3d\.googleKey'/);
+  assert.match(js, /localStorage\.removeItem\('ukr3d\.googleKey'\)/);
 });
 
 test('local-first: онлайн HD-знімки вимкнені за замовчуванням у map.html та map-app.js', () => {

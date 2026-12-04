@@ -1990,7 +1990,6 @@ const Measure = (() => {
 // ---------- optional online HD satellite tile streaming (OFF by default — explicit user opt-in) ----------
 const HdTiles = (() => {
   const hdOnEl = $('hd-on'), hdSrcEl = $('hd-src'), hdStatusEl = $('hd-status');
-  const hdKeyWrap = $('hd-key-wrap'), hdKeyEl = $('hd-key'), hdKeySave = $('hd-key-save'), hdKeyClear = $('hd-key-clear');
   const satSrcEl = $('sat-src');
   const hdGroup = new THREE.Group();
   hdGroup.visible = false;
@@ -1998,8 +1997,7 @@ const HdTiles = (() => {
 
   let enabled = false;
   let sourceId = 'esri';
-  let apiKey = '';
-  let session = null, sessionKey = '', sessionExpiry = 0, sessionPromise = null, lastErr = '';
+  let lastErr = '';
   const tiles = new Map();       // key -> {key, z, mesh, state, lastUsed, ac}
   let inflight = 0, curZ = 0, frameTick = 0;
   const MAX_TILES = isMobile ? 16 : 36;
@@ -2008,7 +2006,8 @@ const HdTiles = (() => {
   try {
     const savedSrc = localStorage.getItem('ukr3d.hdSrc');
     if (savedSrc && HD_SOURCES[savedSrc]) sourceId = savedSrc;
-    apiKey = (localStorage.getItem('ukr3d.googleKey') || '').trim();
+    // Джерело Google (з API-ключем у localStorage) прибрано 2026-12-04: стираємо залишки старих версій.
+    localStorage.removeItem('ukr3d.googleKey');
   } catch (e) {}
 
   function source(){ return HD_SOURCES[sourceId] || HD_SOURCES.esri; }
@@ -2026,12 +2025,10 @@ const HdTiles = (() => {
     if (!enabled){ setStatus('Офлайн · 0 запитів'); return; }
     if (lastErr){ setStatus(lastErr, true); return; }
     const src = source();
-    if (src.needsKey && !apiKey){ setStatus('Вкажіть Google API-ключ', true); return; }
-    if (src.needsKey && !session){ setStatus('Підключення до Google Maps…'); return; }
-    if (curZ === 0){ setStatus(src.id === 'google' ? 'Google HD · наблизьте карту' : 'Esri HD · наблизьте карту'); return; }
+    if (curZ === 0){ setStatus('Esri HD · наблизьте карту'); return; }
     let readyCount = 0;
     for (const t of tiles.values()) if (t.state === 'ready') readyCount++;
-    const tag = src.id === 'google' ? 'Google HD' : src.id === 'esri_clarity' ? 'Clarity HD' : 'Esri HD';
+    const tag = src.id === 'esri_clarity' ? 'Clarity HD' : 'Esri HD';
     setStatus(`${tag} · z${curZ} · ${readyCount} тайлів`);
   }
   function dropTile(t){
@@ -2049,46 +2046,9 @@ const HdTiles = (() => {
     for (const t of Array.from(tiles.values())) dropTile(t);
     inflight = 0; curZ = 0; lastErr = '';
   }
-  async function ensureSession(){
-    const src = source();
-    if (!src.needsKey) return true;
-    if (!apiKey){ lastErr = 'Вкажіть Google API-ключ'; refreshStatus(); return false; }
-    if (session && sessionKey === apiKey && Date.now() < sessionExpiry - 60000) return true;
-    if (sessionPromise) return sessionPromise;
-    sessionPromise = (async () => {
-      try {
-        lastErr = ''; refreshStatus();
-        const r = await fetch(src.sessionUrl(apiKey), {
-          method:'POST', mode:'cors',
-          headers:{'Content-Type':'application/json'},
-          body:JSON.stringify(src.sessionBody())
-        });
-        if (!r.ok){
-          const txt = await r.text().catch(() => '');
-          throw new Error(r.status === 403 || r.status === 401 ? 'Ключ відхилено (' + r.status + ')' : 'Помилка Google API (' + r.status + ')' + (txt ? '' : ''));
-        }
-        const data = await r.json();
-        if (!data || !data.session) throw new Error('Немає токена сесії Google');
-        session = data.session;
-        sessionKey = apiKey;
-        sessionExpiry = data.expiry ? Number(data.expiry) * 1000 : Date.now() + 3600 * 1000;
-        lastErr = '';
-        refreshStatus();
-        return true;
-      } catch (err) {
-        session = null;
-        lastErr = err && err.message ? err.message : 'Не вдалося створити сесію Google';
-        refreshStatus();
-        return false;
-      } finally {
-        sessionPromise = null;
-      }
-    })();
-    return sessionPromise;
-  }
   async function loadTile(spec){
     const src = source();
-    const url = src.tileUrl(spec.z, spec.x, spec.y, {session, apiKey});
+    const url = src.tileUrl(spec.z, spec.x, spec.y);
     if (!url) return;
     const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const entry = {key:spec.key, z:spec.z, mesh:null, state:'loading', lastUsed:frameTick, ac};
@@ -2125,10 +2085,6 @@ const HdTiles = (() => {
     if (!hdGroup.visible || !ready || EMBED) return;
     frameTick++;
     const src = source();
-    if (src.needsKey && !session){
-      if (apiKey && !sessionPromise && !lastErr) ensureSession();
-      return;
-    }
     const z = pickHdZoom(camera.position.y, src.maxZoom, src.minZoom);
     if (z !== curZ){ curZ = z; refreshStatus(); }
     if (!z) return;
@@ -2157,17 +2113,11 @@ const HdTiles = (() => {
       loadTile(s);
     }
   }
-  function syncKeyUI(){
-    const isGoogle = sourceId === 'google';
-    if (hdKeyWrap) hdKeyWrap.hidden = !isGoogle;
-    if (hdKeyEl && document.activeElement !== hdKeyEl) hdKeyEl.value = apiKey;
-  }
   function setEnabled(on){
     enabled = !!on;
     if (hdOnEl) hdOnEl.checked = enabled;
     lastErr = '';
     if (!enabled) clearTiles();
-    else if (source().needsKey) ensureSession();
     hdGroup.visible = enabled && uniforms.uMode.value === MODE.sat;
     updateAttr(); refreshStatus();
   }
@@ -2176,9 +2126,7 @@ const HdTiles = (() => {
     sourceId = id;
     if (hdSrcEl) hdSrcEl.value = id;
     try { localStorage.setItem('ukr3d.hdSrc', id); } catch (e) {}
-    clearTiles(); syncKeyUI(); updateAttr();
-    if (enabled && source().needsKey) ensureSession();
-    refreshStatus();
+    clearTiles(); updateAttr(); refreshStatus();
   }
 
   if (btnHd && popHd){
@@ -2188,19 +2136,7 @@ const HdTiles = (() => {
   }
   if (hdOnEl) hdOnEl.addEventListener('change', () => setEnabled(hdOnEl.checked));
   if (hdSrcEl){ hdSrcEl.value = sourceId; hdSrcEl.addEventListener('change', () => setSource(hdSrcEl.value)); }
-  if (hdKeySave) hdKeySave.addEventListener('click', () => {
-    apiKey = (hdKeyEl ? hdKeyEl.value : '').trim();
-    try { apiKey ? localStorage.setItem('ukr3d.googleKey', apiKey) : localStorage.removeItem('ukr3d.googleKey'); } catch (e) {}
-    session = null; lastErr = ''; clearTiles();
-    if (enabled && source().needsKey) ensureSession();
-    refreshStatus();
-  });
-  if (hdKeyClear) hdKeyClear.addEventListener('click', () => {
-    apiKey = ''; if (hdKeyEl) hdKeyEl.value = '';
-    try { localStorage.removeItem('ukr3d.googleKey'); } catch (e) {}
-    session = null; lastErr = ''; clearTiles(); refreshStatus();
-  });
-  syncKeyUI(); updateAttr(); refreshStatus();
+  updateAttr(); refreshStatus();
   return {update, setEnabled, setSource, clear:clearTiles, get active(){ return enabled; }, get count(){ return tiles.size; }};
 })();
 
