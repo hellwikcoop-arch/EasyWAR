@@ -12,6 +12,7 @@ pub mod dashboard_modules;
 mod database;
 mod desktop_shell;
 pub mod dimap;
+pub mod excel_forms;
 pub mod local_model;
 pub mod local_profiles;
 mod migration_startup;
