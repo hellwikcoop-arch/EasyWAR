@@ -189,6 +189,12 @@
   5.x можливий лише разом із `ed25519-dalek` 3, `x25519-dalek` 3 і `spake2` ≥ 0.5 (поки лише
   pre-release) — зробити, щойно вийде `spake2` 0.5. Аудит репозиторію 04.12.2026 —
   `audit/2026-12-04/AUDIT_2026-12-04.md` у файлах проєкту. (P1-1)
+- [x] **P2-21** 2026-12-04 — прибрано джерело Google Maps Satellite (Map Tiles API) з 3D-мапи
+  (`src/map-hd-tiles-core.js`, `src/map-app.js`, `src/map.html`, `src/map.css`): воно зберігало
+  API-ключ користувача у `localStorage` (`ukr3d.googleKey`), не мало рішення власника і все одно
+  блокувалося CSP. Рішення власника 04.12.2026: видалити. Лишаються Esri World Imagery і Esri
+  Clarity без ключа; застарілий запис ключу стирається при старті мапи. Тест
+  `tests/map-hd-tiles.test.mjs` забороняє джерела з ключем і будь-який Google-код у 3D-мапі.
 
 ## P3 — пізніше
 
