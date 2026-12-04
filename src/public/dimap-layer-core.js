@@ -297,6 +297,32 @@
     return out;
   }
 
+  /* Розмір карти береться з viewBox, а не з сталої рамки: після sizeMap() поле буває ширшим за 900. */
+  function viewSize(viewBox, fallbackW, fallbackH) {
+    var parts = String(viewBox || '').trim().split(/[\s,]+/);
+    var w = Number(parts[2]);
+    var h = Number(parts[3]);
+    if (!(w > 0)) w = Number(fallbackW) > 0 ? Number(fallbackW) : 900;
+    if (!(h > 0)) h = Number(fallbackH) > 0 ? Number(fallbackH) : 470;
+    return { w: w, h: h };
+  }
+
+  function insideMap(x, y, size) {
+    var w = size && size.w > 0 ? size.w : 900;
+    var h = size && size.h > 0 ? size.h : 470;
+    return x >= -30 && x <= w + 30 && y >= -30 && y <= h + 30;
+  }
+
+  function noticeFor(err) {
+    var text = String(err && (err.message || err) || '').replace(/\s+/g, ' ').trim();
+    if (!text) return '';
+    if (/профіль не відкрито|заблоковано/i.test(text)) return 'Відкрийте профіль, щоб увімкнути шар DIMAP.';
+    if (/інтеграцію вимкнено/.test(text)) return 'Дозвіл шару DIMAP ще не збережено в профілі.';
+    if (/головному вікну/.test(text)) return 'Шар DIMAP запитує службу лише з вікна дашборда.';
+    if (text.length > 140) return 'Не вдалося отримати дані DIMAP.';
+    return text;
+  }
+
   root.EWDimapCore = {
     POLL_MS: POLL_MS,
     EMPTY: EMPTY,
@@ -310,6 +336,9 @@
     layoutMarkers: layoutMarkers,
     layoutTracks: layoutTracks,
     layoutHalos: layoutHalos,
+    viewSize: viewSize,
+    insideMap: insideMap,
+    noticeFor: noticeFor,
     oblastByName: oblastByName,
     normRegion: normRegion
   };
