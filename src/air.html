@@ -5073,14 +5073,14 @@ function renderPlatPanel(A) {
   box.append(h('header', { class: 'pl-h' }, h('h3', {}, 'Тип ЛА', h('i', { class: 'ah-i', title: 'Скільки вильотів виконано на кожному типі літака за вибраний період', text: 'i' }))));
   if (!ent.length) { box.append(h('p', { class: 'empty-note', text: 'Немає даних про літаки.' })); return; }
   ent.slice(0, 5).forEach(([k, v]) => {
-    // Типи без вбудованого фото (Mirage 2000, Су-25) беруть контур і силует із src/ref-art (власник: «відсутні лого»).
+    // Усі типи в одному стилі: контур і силует із src/ref-art (власник: «зроби всі такі як Mirage та Су-25»); вбудоване фото — лише коли ref-art немає.
     const key = carrierKey(k), ART = window.__EW_REF_ART || {}, ak = key || (/MIRAGE|М[ІИ]РАЖ/i.test(k) ? 'mirage' : /^\s*[SСC][UУ]\s*-?\s*25/i.test(k) ? 'su25' : '');
-    const art = !(key && IMG2.acp[key]) && ak && ART['./ref-art/' + ak + '-lin.webp'] || null;
-    const photo = key && IMG2.acp[key] || art, sil = key && IMG2.acs[key] || (ak && ART['./ref-art/' + ak + '-sil.webp']) || null;
+    const art = ak && ART['./ref-art/' + ak + '-lin.webp'] || null, artSil = ak && ART['./ref-art/' + ak + '-sil.webp'] || null;
+    const photo = art || key && IMG2.acp[key] || null, sil = artSil || key && IMG2.acs[key] || null;
     box.append(h('div', Object.assign({ class: 'pl-row', title: N0(v) + ' ' + plural(v, ['виліт', 'вильоти', 'вильотів']) + ' · ' + pctTxt(v, total) + '. Натисніть, щоб відкрити подробиці' }, rowKey(() => { D.acSel = k; openView('eff', 'aircraft', k); })),
       svgIc(CHEV_IC, 'pl-chev'), photo ? h('img', { class: 'pl-photo' + (art ? ' art' : ''), src: photo, alt: '', draggable: 'false' }) : h('span', { class: 'pl-photo none' }, acIcon(k)),
       h('div', { class: 'pl-name' }, h('b', { text: k }), h('small', { text: N0(v) + ' · ' + pctTxt(v, total) })),
-      sil ? h('img', { class: 'pl-sil' + (key && IMG2.acs[key] ? '' : ' art'), src: sil, alt: '', draggable: 'false' }) : h('span', { class: 'pl-sil none' })));
+      sil ? h('img', { class: 'pl-sil' + (artSil ? ' art' : ''), src: sil, alt: '', draggable: 'false' }) : h('span', { class: 'pl-sil none' })));
   });
 }
 document.addEventListener('ew:ref-art', () => { if (el.plat && el.plat.childElementCount && ROWS.length) renderAll(); });
