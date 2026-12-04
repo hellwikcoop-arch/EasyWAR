@@ -31,7 +31,7 @@ export const EXPLAIN_REFS = Object.freeze({
   'kpi-kpi': 'Картка показника УДШВ',
   'kpi-spark': 'Графік показника УДШВ',
   nav: 'Розділ дашборда УДШВ',
-  'ovt-tab': 'Група ОВТ',
+  'ovt-tab': 'Група об’єктів противника',
   period: 'Період',
   'period-field': 'Поле вибору періоду',
   'unit-filter': 'Фільтр підрозділів',

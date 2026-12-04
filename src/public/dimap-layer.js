@@ -13,17 +13,21 @@
     fixture: null,
     snapshot: null,
     failed: false,
+    notice: '',
     timer: 0,
     api: null
   };
 
   function invokeFn() {
-    var local = root.__TAURI_INTERNALS__ && root.__TAURI_INTERNALS__.invoke;
-    if (typeof local === 'function') return local;
-    try {
-      var parentInvoke = root.parent && root.parent.__TAURI_INTERNALS__ && root.parent.__TAURI_INTERNALS__.invoke;
-      if (typeof parentInvoke === 'function') return parentInvoke;
-    } catch (e) { /* батьківське вікно недоступне */ }
+    var w = root;
+    for (var i = 0; w && i < 4; i++) {
+      try {
+        var internals = w.__TAURI_INTERNALS__;
+        if (internals && typeof internals.invoke === 'function') return internals.invoke.bind(internals);
+      } catch (e) { return null; }
+      if (!w.parent || w.parent === w) break;
+      w = w.parent;
+    }
     return null;
   }
 
@@ -31,10 +35,10 @@
     if (!state.enabled && !state.fixture) return null;
     var source = state.fixture || state.snapshot;
     if (!source) {
-      return { targets: [], halos: [], alerts: [], statusText: core.EMPTY, updatedLabel: '', attribution: core.ATTR, updatedAtMs: null };
+      return { targets: [], halos: [], alerts: [], statusText: state.failed && state.notice ? state.notice : core.EMPTY, updatedLabel: '', attribution: core.ATTR, updatedAtMs: null };
     }
     var view = core.present(source);
-    if (state.failed && !view.targets.length && !view.alerts.length) view.statusText = core.EMPTY;
+    if (state.failed && !view.targets.length && !view.alerts.length) view.statusText = state.notice || core.EMPTY;
     return view;
   }
 
@@ -59,6 +63,7 @@
     for (var i = 0; i < old.length; i++) old[i].remove();
     var view = model();
     if (!view || typeof project !== 'function') return;
+    var box = core.viewSize(svg.getAttribute('viewBox'), svg.clientWidth, svg.clientHeight);
     var halos = core.layoutHalos(view.halos, project);
     var tracks = core.layoutTracks(view.targets, project);
     var marks = core.layoutMarkers(view.targets, project);
@@ -79,7 +84,7 @@
     if (!marks.length) return;
     var g = svgEl('g', { class: 'dimap-layer dimap-targets' });
     marks.forEach(function (m) {
-      if (m.x < -30 || m.x > 930 || m.y < -30 || m.y > 500) return;
+      if (!core.insideMap(m.x, m.y, box)) return;
       var item = svgEl('g', { class: 'dimap-target', transform: 'translate(' + m.x.toFixed(1) + ' ' + m.y.toFixed(1) + ') rotate(' + m.rot.toFixed(1) + ')' });
       item.appendChild(svgEl('path', { d: m.d, fill: m.fill, stroke: 'rgba(0,0,0,.75)', 'stroke-width': '0.8', 'stroke-linejoin': 'round' }));
       var title = svgEl('title', {});
@@ -140,15 +145,20 @@
     if (!invoke) { publish(); schedule(core.POLL_MS); return; }
     Promise.resolve(invoke('dimap_poll')).then(function (res) {
       res = res || {};
+      state.notice = '';
       if (res.status === 'ok' && res.snapshot) {
         state.snapshot = res.snapshot;
         state.failed = false;
       } else if (res.status === 'not_modified') state.failed = false;
-      else if (res.status === 'error' || res.status === 'denied') state.failed = true;
+      else if (res.status === 'error' || res.status === 'denied') {
+        state.failed = true;
+        state.notice = core.noticeFor(res.message || '');
+      }
       publish();
       if (state.enabled) schedule(res.retryAfterMs || core.POLL_MS);
-    }).catch(function () {
+    }).catch(function (err) {
       state.failed = true;
+      state.notice = core.noticeFor(err);
       publish();
       if (state.enabled) schedule(core.backoffMs(1));
     });
@@ -162,12 +172,15 @@
       : Promise.resolve();
     return Promise.resolve(write).then(function () {
       state.enabled = next;
+      state.notice = '';
+      showNote('');
       try { localStorage.setItem('aviahub.dimapLayer', next ? '1' : '0'); } catch (e) {}
       if (!next) { state.failed = false; clearTimeout(state.timer); }
       publish();
       if (next && !state.fixture) schedule(0);
-    }).catch(function () {
+    }).catch(function (err) {
       if (state.api && state.api.box) state.api.box.checked = state.enabled;
+      showNote(core.noticeFor(err) || 'Не вдалося зберегти дозвіл шару DIMAP.');
     });
   }
 
@@ -197,7 +210,11 @@
     var sw = el('label', { class: 'dimap-sw', title: 'Показувати цілі й тривоги DIMAP на карті. Застосунок запитує публічну службу і не надсилає записи таблиці. Служба бачить IP-адресу пристрою.' });
     sw.appendChild(box);
     sw.appendChild(document.createTextNode('Шар DIMAP'));
-    if (api.head) api.head.insertBefore(sw, api.head.firstChild);
+    var note = el('span', { class: 'dimap-note', hidden: '' });
+    if (api.head) {
+      api.head.insertBefore(sw, api.head.firstChild);
+      api.head.insertBefore(note, sw.nextSibling);
+    }
     var hud = el('div', { class: 'dimap-hud', hidden: '' });
     var list = el('ul');
     var status = el('p', { class: 'st' });
@@ -208,11 +225,18 @@
     var attr = el('div', { class: 'dimap-attr', hidden: '' });
     api.wrap.appendChild(hud);
     api.wrap.appendChild(attr);
-    state.api = { wrap: api.wrap, head: api.head, post: api.post, redraw: api.redraw, visible: api.visible, hud: hud, list: list, status: status, when: when, attr: attr, box: box };
+    state.api = { wrap: api.wrap, head: api.head, post: api.post, redraw: api.redraw, visible: api.visible, hud: hud, list: list, status: status, when: when, attr: attr, box: box, note: note };
     box.addEventListener('change', function () { setEnabled(box.checked); });
     document.addEventListener('visibilitychange', function () { if (state.enabled && !state.fixture) schedule(0); });
     if (state.fixture || root.__EW_DIMAP_FIXTURE__) useFixture(state.fixture || root.__EW_DIMAP_FIXTURE__);
     else syncFromProfile();
+  }
+
+  function showNote(text) {
+    var note = state.api && state.api.note;
+    if (!note) return;
+    note.hidden = !text;
+    note.textContent = text || '';
   }
 
   function onMode(is3d) {

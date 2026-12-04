@@ -144,3 +144,17 @@ html:not([data-theme="light"]) .snav-b.on .nb { color: var(--nav-ink); backgroun
 @media (min-width: 1280px) {
   html:not([data-theme="light"]):not(.rocket-ref24) .snav-b.on { background: transparent !important; box-shadow: none !important; }
 }
+
+/* Спільна навігація: назва, вкладки й дії в потоці; самі дашборди не змінюються. */
+.appbar:has(> .tabs) { gap: 6px 12px !important; align-items: center; }
+.appbar:has(> .tabs) > .brand { min-width: 0 !important; }
+.appbar:has(> .tabs) .branch-service-mark { max-height: 34px; max-width: 56px; object-fit: contain; }
+@media (max-width: 1000px) {
+  .appbar:has(> .tabs) { display: flex !important; flex-wrap: wrap !important; padding-block: 6px !important; }
+  .appbar:has(> .tabs) > .tabs {
+    flex: 1 1 100% !important; min-width: 0 !important; max-width: 100%; flex-wrap: wrap !important; gap: 4px;
+  }
+  .appbar:has(> .tabs) > .appbar-right {
+    max-width: 100%; min-width: 0 !important; flex-wrap: wrap !important; gap: 4px !important;
+  }
+}

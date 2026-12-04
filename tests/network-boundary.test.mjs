@@ -90,7 +90,8 @@ const LEGACY_HOST_ALLOWLIST = new Set([
   'server.arcgisonline.com',    // плитки Esri (img-src)
   'clarity.maptiles.arcgis.com',
   'tiles.planet.com',           // плитки Planet (ключ користувача, беклог P2-2)
-  'dimap.live',                 // вбудований dimap (frame-src)
+  // dimap.live більше не завантажується зі сторінок: шар іде через dimap_poll.
+  // Поява хоста в legacy HTML має впасти цим тестом. frame-src у CSP лишається як був.
   'signal.me',                  // зовнішнє посилання, відкривається в системному браузері
 ]);
 
