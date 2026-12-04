@@ -5073,13 +5073,17 @@ function renderPlatPanel(A) {
   box.append(h('header', { class: 'pl-h' }, h('h3', {}, 'Тип ЛА', h('i', { class: 'ah-i', title: 'Скільки вильотів виконано на кожному типі літака за вибраний період', text: 'i' }))));
   if (!ent.length) { box.append(h('p', { class: 'empty-note', text: 'Немає даних про літаки.' })); return; }
   ent.slice(0, 5).forEach(([k, v]) => {
-    const key = carrierKey(k), photo = key && IMG2.acp[key], sil = key && IMG2.acs[key];
+    // Типи без вбудованого фото (Mirage 2000, Су-25) беруть контур і силует із src/ref-art (власник: «відсутні лого»).
+    const key = carrierKey(k), ART = window.__EW_REF_ART || {}, ak = key || (/MIRAGE|М[ІИ]РАЖ/i.test(k) ? 'mirage' : /^\s*[SСC][UУ]\s*-?\s*25/i.test(k) ? 'su25' : '');
+    const art = !(key && IMG2.acp[key]) && ak && ART['./ref-art/' + ak + '-lin.webp'] || null;
+    const photo = key && IMG2.acp[key] || art, sil = key && IMG2.acs[key] || (ak && ART['./ref-art/' + ak + '-sil.webp']) || null;
     box.append(h('div', Object.assign({ class: 'pl-row', title: N0(v) + ' ' + plural(v, ['виліт', 'вильоти', 'вильотів']) + ' · ' + pctTxt(v, total) + '. Натисніть, щоб відкрити подробиці' }, rowKey(() => { D.acSel = k; openView('eff', 'aircraft', k); })),
-      svgIc(CHEV_IC, 'pl-chev'), photo ? h('img', { class: 'pl-photo', src: photo, alt: '', draggable: 'false' }) : h('span', { class: 'pl-photo none' }, acIcon(k)),
+      svgIc(CHEV_IC, 'pl-chev'), photo ? h('img', { class: 'pl-photo' + (art ? ' art' : ''), src: photo, alt: '', draggable: 'false' }) : h('span', { class: 'pl-photo none' }, acIcon(k)),
       h('div', { class: 'pl-name' }, h('b', { text: k }), h('small', { text: N0(v) + ' · ' + pctTxt(v, total) })),
-      sil ? h('img', { class: 'pl-sil', src: sil, alt: '', draggable: 'false' }) : h('span', { class: 'pl-sil none' })));
+      sil ? h('img', { class: 'pl-sil' + (key && IMG2.acs[key] ? '' : ' art'), src: sil, alt: '', draggable: 'false' }) : h('span', { class: 'pl-sil none' })));
   });
 }
+document.addEventListener('ew:ref-art', () => { if (el.plat && el.plat.childElementCount && ROWS.length) renderAll(); });
 /* --- «Тип цілі» --- */
 function renderTypesPanel(A) {
   const box = el.types; box.textContent = ''; box.className = 'tt2';
@@ -6207,6 +6211,7 @@ document.addEventListener('DOMContentLoaded', init);
 <script type="module" src="./group-presentation.js"></script>
 <script type="module" src="./xlsx-inspection.js"></script>
 <script type="module" src="./ps-kpi.js"></script>
+<script type="module" src="./ref-art-expose.js"></script>
 <script type="module" src="./sqlite-dashboard-source.js"></script>
 <script type="module" src="./dashboard-module-catalog.js"></script>
 <script type="module" src="./munition-3d-loader.js"></script>

@@ -247,6 +247,9 @@ html .pl-row .pl-photo.none { display: grid !important; place-items: center !imp
 html .pl-row .pl-photo.none .acimg { width: auto !important; height: 34px !important; }
 html .pl-row .pl-sil { width: 64px !important; height: 40px !important; max-height: 40px !important; object-fit: contain !important; }
 html .pl-row .pl-sil.none { display: block; }
+/* Контури й силуети з src/ref-art чорні на прозорому: у темній темі інвертуємо. */
+html:not([data-theme="light"]) .pl-row .pl-photo.art, html:not([data-theme="light"]) .pl-row .pl-sil.art { filter: invert(1) brightness(.92) !important; }
+html .pl-row .pl-photo.art { padding: 4px 8px; box-sizing: border-box; opacity: .92; }
 html .pl-row .pl-name { min-width: 0; }
 html .pl-row .pl-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 html .pl-row .pl-name b { font-size: 17px !important; } html .pl-row .pl-name small { font-size: 11.5px !important; }
