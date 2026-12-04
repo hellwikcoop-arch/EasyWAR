@@ -344,6 +344,10 @@ body.enemy .hx-head .bar{border-color:var(--hx-y)}
 /* Панель інструментів компактніша, щоб уміщатися в нижчу сцену. */
 .ui2 .ui-tools{gap:5px}.ui2 .ui-tools .grp{gap:3px;padding:4px}.ui2 .ui-tools .chip,.ui2 .ui-tools .tb{width:32px;height:28px}
 .ui2 .ui-tools .chips{display:grid!important;grid-template-columns:repeat(2,max-content);gap:3px!important;justify-content:center}
+/* Значки на картках — контуром, у тому ж стилі, що «Тип ЛА» на дашборді ПС (власник: «логотипи зроби як на дашборді»). */
+.ui2 .ui-car .chip svg path{fill:rgba(223,233,236,.06);stroke:#dfe9ec;stroke-width:1.5;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke;filter:drop-shadow(0 1px 1px rgba(0,0,0,.6))}
+.ui2 .ui-car .chip.on svg path{stroke:var(--hx-y);fill:rgba(242,194,48,.08)}
+body.enemy .ui2 .ui-car .chip.on svg path,body.enemyA .ui2 .ui-car .chip.on svg path{stroke:#ff6b6b;fill:rgba(227,38,47,.08)}
 .ui-hov .cols{display:flex;gap:22px;align-items:flex-start}
 .ui-hov .kc{flex:0 0 300px}
 .ui-hov .cc{flex:1 1 auto;min-width:0}
