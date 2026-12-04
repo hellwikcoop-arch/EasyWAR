@@ -1,0 +1,4 @@
+import {NodeIO} from '@gltf-transform/core';import {ALL_EXTENSIONS} from '@gltf-transform/extensions';import {MeshoptDecoder} from 'meshoptimizer';
+await MeshoptDecoder.ready;const io=new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({'meshopt.decoder':MeshoptDecoder});
+const doc=await io.read(process.argv[2]);for(const m of doc.getRoot().listMaterials())console.log(m.getName(),'bc',m.getBaseColorFactor().map(x=>x.toFixed(2)).join(','),'met',m.getMetallicFactor(),'rgh',m.getRoughnessFactor(),m.getAlphaMode(),'ds',m.getDoubleSided(),'tex',m.getBaseColorTexture()?'B':'',m.getMetallicRoughnessTexture()?'MR':'',m.getNormalTexture()?'N':'',m.getEmissiveTexture()?'E':'',m.listExtensions().map(e=>e.extensionName).join('+'));
+for(const me of doc.getRoot().listMeshes())for(const p of me.listPrimitives())console.log(' prim',me.getName(),p.listSemantics().join(','));

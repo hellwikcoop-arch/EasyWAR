@@ -20,14 +20,36 @@ Object.assign(SPEC,{
  emi35:{origin:'RU',n:'Мі-35М',L:'18,57',R:'17,2',H:'3,9',vMax:'300',eng:'2 × ВК-2500',arm:'ГШ-23В 23 мм · ПТКР «Атака» · НАР С-8',r:[.5,4,.24,.86,.46],ic:'heli',en:1,cls:'Бойовий вертоліт'}});
 const AIR_ENEMY={};EN_AIR.forEach(k=>AIR_ENEMY[k]={enemy:1});
 // моделі, де червоні зірки вже є в текстурі
-['esu25','ea50'].forEach(k=>Object.assign(AIR_ENEMY[k],{w:0,f:0,fin:0}));
+['esu25','ea50'].forEach(k=>Object.assign(AIR_ENEMY[k],{w:0,f:0,fin:0}));Object.assign(AIR_ENEMY.eil76,{fu:.76});
+
+/* ---------- «Ворог» · дрони: ТТХ (округлені відкриті дані; невідоме не показуємо) ---------- */
+ICON.uav='M48 8 L52 8 L54 38 L95 42 L95 49 L54 51 L53 78 L68 83 L68 89 L53 88 L50 93 L47 88 L32 89 L32 83 L47 78 L46 51 L5 49 L5 42 L46 38 Z';
+ICON.xw='M48 4 L52 4 L53 22 L80 12 L82 17 L53 32 L53 64 L78 56 L80 61 L53 74 L52 92 L48 92 L47 74 L20 61 L22 56 L47 64 L47 32 L18 17 L20 12 L47 22 Z';
+const EN_DR=['dsh131','dger1','dsh136','dger2','dger2s','dger2m','dsh238','dger3','dgerb','dmoln','dlanc','dorl','dzala','dmoh'];
+const SH136={L:'3,5',S:'2,5',vMax:'185',eng:'Поршневий MD-550 (≈ 50 к.с.)',ic:'delta',en:1,cls:'Дрон-камікадзе'};
+Object.assign(SPEC,{
+ dsh131:{origin:'IR',n:'Shahed-131',L:'2,6',S:'2,2',vMax:'180',eng:'Роторний ДВЗ Shahed-783',arm:'Осколково-фугасна БЧ ≈ 15 кг',note:'Дальність до 900 км',r:[0,2,.2,.1,.2],ic:'delta',en:1,cls:'Дрон-камікадзе'},
+ dger1:{origin:'RU',n:'Герань-1',L:'2,6',S:'2,2',vMax:'180',eng:'Роторний ДВЗ',arm:'Осколково-фугасна БЧ ≈ 15 кг',note:'Російська назва Shahed-131 · дальність до 900 км',r:[0,2,.2,.1,.2],ic:'delta',en:1,cls:'Дрон-камікадзе'},
+ dsh136:Object.assign({},SH136,{origin:'IR',n:'Shahed-136',arm:'Осколково-фугасна БЧ 40–50 кг',note:'Дальність до 2 000 км',r:[0,3,.22,.1,.2]}),
+ dger2:Object.assign({},SH136,{origin:'RU',n:'Герань-2',arm:'БЧ до 90 кг: осколково-фугасна, термобарична, касетна',note:'Антена CRPA «Комета-М» на спині · дальність до 2 000 км',r:[0,3.5,.22,.1,.2]}),
+ dger2s:Object.assign({},SH136,{origin:'RU',n:'Герань-2 · Starlink',arm:'БЧ до 90 кг · термінал Starlink Mini на спині',note:'Керування й відео в реальному часі через супутниковий зв’язок',r:[0,4,.22,.1,.3]}),
+ dger2m:Object.assign({},SH136,{origin:'RU',n:'Герань-2 · ПЗРК',arm:'ПЗРК («Верба» / «Ігла») на спинному кронштейні над фюзеляжем',note:'Полювання на гелікоптери й літаки · пуск оператором через камеру й радіомодем',r:[2,3,.22,.1,.3],cls:'Дрон-камікадзе з ПЗРК'}),
+ dsh238:{origin:'IR',n:'Shahed-238',vMax:'≈ 550',eng:'Турбореактивний Toloue-10 / -13',arm:'БЧ ≈ 50 кг',note:'Реактивна версія Shahed-136',r:[0,3.5,.55,.1,.3],ic:'delta',en:1,cls:'Реактивний дрон-камікадзе'},
+ dger3:{origin:'RU',n:'Герань-3',vMax:'≈ 550',eng:'Турбореактивний (китайський Telefly)',arm:'БЧ ≈ 50 кг',note:'Російська реактивна версія · чорне забарвлення',r:[0,3.5,.55,.1,.3],ic:'delta',en:1,cls:'Реактивний дрон-камікадзе'},
+ dgerb:{origin:'RU',n:'Гербера',eng:'Поршневий ДВЗ',arm:'Без БЧ або з малою БЧ; частина — з камерою й модемом',note:'Пінопласт і фанера · виснажує ППО як приманка',r:[0,1,.2,.05,.2],ic:'delta',en:1,cls:'Дрон-імітатор'},
+ dmoln:{origin:'RU',n:'Молнія',eng:'Електродвигун',arm:'Таранна або скидна БЧ до ≈ 5 кг (постріли РПГ, міни)',note:'Модифікації «Молнія-1» і «Молнія-2» · дешевий планер з FPV-керуванням · дальність ≈ 40 км',r:[0,2,.12,.05,.4],ic:'uav',en:1,cls:'Ударний FPV-літак'},
+ dlanc:{origin:'RU',n:'Ланцет-3',L:'1,65',S:'1,0',vMax:'110',eng:'Електродвигун (штовхальний гвинт)',arm:'Кумулятивна або осколкова БЧ ≈ 3 кг',note:'ZALA Aero · дальність до 40 км',r:[0,3.5,.14,.05,.5],ic:'xw',en:1,cls:'Баражуючий боєприпас'},
+ dorl:{origin:'RU',n:'Орлан-10',L:'1,8',S:'3,1',vMax:'150',ceil:'5 000',eng:'Поршневий ДВЗ',arm:'Розвідка · коригування вогню · РЕБ «Леер-3»',note:'Тривалість польоту до 16 год',r:[0,1,.17,.1,.3],ic:'uav',en:1,cls:'Розвідувальний БпЛА'},
+ dzala:{origin:'RU',n:'ZALA 421-16Е2',S:'2,8',eng:'Електродвигун',arm:'Розвідка · денна / тепловізійна камера',note:'«Літаюче крило» ZALA Aero · запуск з катапульти',r:[0,.5,.12,.05,.3],ic:'delta',en:1,cls:'Розвідувальний БпЛА'},
+ dmoh:{origin:'IR',n:'Mohajer-6',L:'5,7',S:'10',vMax:'200',ceil:'5 500',eng:'Поршневий Rotax 912',arm:'До 4 керованих бомб / ракет Qaem-5, Almas',note:'Тривалість польоту до 12 год · застосовувався ЗС РФ у 2022 р.',r:[0,3,.25,.2,.3],ic:'uav',en:1,cls:'Ударно-розвідувальний БпЛА'}});
+EN_DR.forEach(k=>AIR_ENEMY[k]={enemy:1,w:0,f:0,fin:0});
 window.__AIRSIDE='ua';
 (function enChips(){const row=$('#rowA');if(!row)return;
-  EN_AIR.forEach(k=>{const P=SPEC[k];const b=document.createElement('button');b.type='button';b.className='chip';b.dataset.side='en';b.dataset.card=1;
+  [...EN_AIR,...EN_DR].forEach(k=>{const P=SPEC[k];const b=document.createElement('button');b.type='button';b.className='chip';b.dataset.side=EN_DR.includes(k)?'dr':'en';b.dataset.card=1;
     b.innerHTML=`<svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet"><path d="${ICON[P.ic]}" fill="#9fb4ba" fill-opacity=".85" stroke="#dfe9ec" stroke-width=".8" fill-rule="evenodd"/></svg><span>${P.n}</span><small></small><div class="meta">${P.cls}</div>`;
     b.onclick=()=>setAircraft(k);row.append(b);chipsA[k]=b;});})();
-window.HSIDE=function(sd){window.__AIRSIDE=sd;const en=sd==='en';ORDER.length=0;ORDER.push(...(en?EN_AIR:UA_AORDER));document.body.classList.toggle('enemyA',en);
-  const t=$('#rowA').closest('.row').querySelector('.ttl');if(t)t.textContent=en?'Авіація ворога · ПКС РФ':'Літальні апарати ПС ЗСУ';
-  const c=document.querySelector('.hx-head .code');if(c)c.textContent=en?'ПКС-РФ · ВОРОГ':'ПС-ЗСУ · 05';
+window.HSIDE=function(sd){window.__AIRSIDE=sd;const en=sd==='en',dr=sd==='dr';ORDER.length=0;ORDER.push(...(dr?EN_DR:en?EN_AIR:UA_AORDER));document.body.classList.toggle('enemyA',en);document.body.classList.toggle('enemyD',dr);
+  const t=$('#rowA').closest('.row').querySelector('.ttl');if(t)t.textContent=dr?'Дрони ворога · БпЛА':en?'Авіація ворога · ПКС РФ':'Літальні апарати ПС ЗСУ';
+  const c=document.querySelector('.hx-head .code');if(c)c.textContent=dr?'БпЛА · ВОРОГ':en?'ПКС-РФ · ВОРОГ':'ПС-ЗСУ · 05';
   if(!ORDER.includes(AIR.cur))setAircraft(ORDER[0]);else{hud.cur=null;}};
 window.__setAircraft=setAircraft;window.__AIR=AIR;

@@ -71,3 +71,35 @@ test('хаб веде в ангар, а старі каталоги технік
   }
   assert.ok(UNMAPPED_GUIDE.length >= 6);
 });
+
+test('ангар у статті довідника масштабується цілком, а не стискається', async () => {
+  const js = await read('src/ref-wiki.js');
+  const css = await read('src/ref-wiki.css');
+  const min = Number((js.match(/export const HANGAR_MIN_W = (\d+);/) || [])[1]);
+  assert.ok(min >= 1100, 'віртуальна ширина під HUD ангара');
+  assert.match(js, /Math\.min\(1, w \/ HANGAR_MIN_W\)/);
+  assert.match(js, /scale\(\$\{scale\}\)/);
+  assert.match(css, /\.rw-hangar-frame \{[^}]*transform-origin: 0 0/);
+  assert.match(css, /\.rw-hangar\.is-full \{[^}]*position: fixed/);
+});
+
+test('гараж: нові машини мають файли моделей, а «Зузана» влазить у кадр', async () => {
+  const garage = await read('hangar/src/garage_data.js');
+  const ids = quoted(garage, 'let GV_ORDER');
+  for (const id of ['kraz255', 'kamaz4310', 'tatra815', 'manhx']) assert.ok(ids.includes(id), id);
+  assert.match(garage, /zuzana:\{fz:\.\d+/);
+  const html = await read('hangar/EasyWAR_hangar.html');
+  assert.doesNotMatch(html, /н\/д/);
+  assert.match(html, /onboarding-hangar\.js/);
+});
+
+test('розмірні лінії й виноски не лягають на техніку, на вкладках немає «білих квадратів»', async () => {
+  const co = await read('hangar/src/co.js');
+  const html = await read('hangar/EasyWAR_hangar.html');
+  assert.match(co, /function coMask\(/);
+  assert.match(co, /function coClear\(/);
+  assert.match(co, /function coDims\(g,pj,B,side,rear,lab,cx,cy,hc,mk\)/);
+  assert.match(html, /coClear\(items,hud\.mk,W\)/);
+  assert.match(html, /coClear\(items,gh\.mk,W\)/);
+  assert.doesNotMatch(html, /<kbd>`<\/kbd>/);
+});

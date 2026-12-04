@@ -1,0 +1,4 @@
+import {NodeIO} from '@gltf-transform/core';import {ALL_EXTENSIONS} from '@gltf-transform/extensions';
+const io=new NodeIO().registerExtensions(ALL_EXTENSIONS);const doc=await io.read(process.argv[2]);
+for(const n of doc.getRoot().listNodes()){const m=n.getMesh();const wm=n.getWorldMatrix();console.log('node',n.getName(),'T',n.getTranslation().map(x=>x.toFixed(2)).join(','),'S',n.getScale().map(x=>x.toFixed(3)).join(','),'R',n.getRotation().map(x=>x.toFixed(2)).join(','));
+ if(!m)continue;for(const p of m.listPrimitives()){const a=p.getAttribute('POSITION');const mn=a.getMin([]),mx=a.getMax([]);console.log('   prim',p.getMaterial()&&p.getMaterial().getName(),a.getCount(),'min',mn.map(x=>x.toFixed(0)).join(','),'max',mx.map(x=>x.toFixed(0)).join(','),'tex',!!(p.getMaterial()&&p.getMaterial().getBaseColorTexture()));}}
