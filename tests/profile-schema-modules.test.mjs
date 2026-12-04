@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-import { forgetModuleSource, moduleSource, moduleSourceId, syncModuleSources } from '../src/profile-schema-modules-core.js';
-import { forgetProfileSchemaModule, loadProfileSchema, syncProfileSchemaModules, updateProfileSchema, STALE_MARK } from '../src/profile-schema-client.js';
-import { confirmBinding, emptySchema, removeSource, renameColumn, renameSource, reorderColumns, resolveRoles, suggestBindings } from '../src/profile-schema-core.js';
+import { autoEventDate, forgetModuleSource, moduleSource, moduleSourceId, syncModuleSources } from '../src/profile-schema-modules-core.js';
+import { confirmNewModuleDates, forgetProfileSchemaModule, loadProfileSchema, syncProfileSchemaModules, updateProfileSchema, STALE_MARK } from '../src/profile-schema-client.js';
+import { clearBinding, confirmBinding, emptySchema, rejectBinding, removeSource, renameColumn, renameSource, reorderColumns, resolveRoles, suggestBindings } from '../src/profile-schema-core.js';
 import { rustCatalog } from './helpers/rust-catalog.mjs';
 
 const PROFILE = 'profile-111111111111111111111111';
@@ -145,8 +145,44 @@ test('клієнт: видалення модуля прибирає джере�
 
 test('сторінка модулів синхронізує схему після читання модулів і чистить її при видаленні, не блокуючи роботу', async () => {
   const source = await readFile(new URL('../src/dashboard-module-catalog.js', import.meta.url), 'utf8');
-  assert.match(source, /import \{ forgetProfileSchemaModule, loadProfileSchema, syncProfileSchemaModules, updateProfileSchema \} from '\.\/profile-schema-client\.js';/u);
+  assert.match(source, /import \{ confirmNewModuleDates, forgetProfileSchemaModule, loadProfileSchema, syncProfileSchemaModules, updateProfileSchema \} from '\.\/profile-schema-client\.js';/u);
   assert.match(source, /keepProfileSchema\(syncProfileSchemaModules\(invoke, state\.modules\)\)/u);
   assert.match(source, /keepProfileSchema\(forgetProfileSchemaModule\(invoke, module\.id\)\)/u);
   assert.doesNotMatch(source, /await (syncProfileSchemaModules|forgetProfileSchemaModule)/u);
+});
+
+// --- Роль «Дата події» для нового модуля (швидке створення) ---
+
+test('autoEventDate: єдина колонка дати одразу стає «Датою події»', () => {
+  const synced = must(syncModuleSources(emptySchema(PROFILE), [moduleOf(...FLIGHTS)]));
+  const id = moduleSourceId(FLIGHTS[0]);
+  const next = must(autoEventDate(synced, FLIGHTS[0], '2026-12-04T10:00:00Z'));
+  assert.equal(resolveRoles(next, id)['event-date'].columnKey, 'day');
+  // Повторно нічого не змінюється.
+  assert.equal(autoEventDate(next, FLIGHTS[0]).schema, next);
+});
+
+test('autoEventDate: дві колонки дати, підтверджена чи відхилена роль, невідомий модуль — без змін', () => {
+  const two = moduleOf('module-two-0003', 'Дві дати', [['start', 'Початок', 'date'], ['end', 'Кінець', 'datetime'], ['n', 'Кількість', 'integer']]);
+  const none = moduleOf('module-none-0004', 'Без дати', [['kind', 'Вид', 'text'], ['n', 'Кількість', 'integer']]);
+  const base = must(syncModuleSources(emptySchema(PROFILE), [moduleOf(...FLIGHTS), two, none]));
+  assert.equal(autoEventDate(base, two.id).schema, base);
+  assert.equal(autoEventDate(base, none.id).schema, base);
+  assert.equal(autoEventDate(base, 'module-missing').schema, base);
+  const id = moduleSourceId(FLIGHTS[0]);
+  const rejected = must(rejectBinding(base, { sourceId: id, columnKey: 'day', role: 'event-date' }));
+  assert.equal(autoEventDate(rejected, FLIGHTS[0]).schema, rejected);
+  // «Зняти» прибирає рішення; роль ставиться лише для нового модуля, тож старі модулі цей виклик не отримують.
+  const confirmed = must(confirmBinding(base, { sourceId: id, columnKey: 'day', role: 'event-date' }));
+  assert.equal(autoEventDate(confirmed, FLIGHTS[0]).schema, confirmed);
+  assert.ok(clearBinding(confirmed, { sourceId: id, columnKey: 'day', role: 'event-date' }).ok);
+});
+
+test('клієнт: новий модуль отримує «Дату події» одним записом разом із синхронізацією', async () => {
+  const { invoke, state } = backend();
+  const result = await confirmNewModuleDates(invoke, [moduleOf(...FLIGHTS)], [FLIGHTS[0]], '2026-12-04T10:00:00Z');
+  assert.ok(result.ok, JSON.stringify(result));
+  assert.equal(state.saves, 1);
+  const loaded = await loadProfileSchema(invoke);
+  assert.equal(resolveRoles(loaded.schema, moduleSourceId(FLIGHTS[0]))['event-date'].columnKey, 'day');
 });
