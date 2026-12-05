@@ -802,3 +802,75 @@ def render_field(out_dir, size=512):
     out = os.path.join(out_dir, "field_rows.jpg")
     img.save_render(out)
     return out
+
+
+# ---------- трава (grass_meadow.jpg) ----------
+# Плитка GRASS_L × GRASS_L метрів, вид згори: купини трави (пучки тонких похилених лез) різної висоти й відтінку
+# на темному ґрунті, з проплішинами. Безшовна: купини біля краю повторено за протилежним краєм. Рівні вирівняно,
+# як у ріллі: карта множить на текстуру колір знімка, тож сезон (зелень, сухостій) лишається з фотографії.
+GRASS_L = 12.0
+
+
+def build_grass(L, seed=23):
+    import random
+    rnd = random.Random(seed)
+    box("ground", -1, L + 1, -1, L + 1, -0.05, 0.0, mat_plaster("ground", (0.12, 0.12, 0.12), grain=60, strength=0.4, rough=1.0))
+    bm = bmesh.new()
+    col_layer = bm.loops.layers.color.new("Col")
+    tufts = []
+    for _ in range(1500):   # щільний дерн: ґрунт проглядає лише в проплішинах
+        tufts.append((rnd.uniform(0, L), rnd.uniform(0, L), rnd.uniform(0.15, 0.5), rnd.uniform(0.7, 1.15)))
+    for cx, cy, rad, g in tufts:
+        blades = int(10 + rad * 40)
+        for dx in (-L, 0.0, L):
+            for dy in (-L, 0.0, L):
+                x0, y0 = cx + dx, cy + dy
+                if not (-0.6 < x0 < L + 0.6 and -0.6 < y0 < L + 0.6):
+                    continue
+                state = rnd.getstate()
+                for _b in range(blades):
+                    a = rnd.uniform(0, 2 * math.pi)
+                    r = rad * math.sqrt(rnd.random())
+                    bx, by = x0 + r * math.cos(a), y0 + r * math.sin(a)
+                    lean = rnd.uniform(0.0, 2 * math.pi)
+                    ln = rnd.uniform(0.15, 0.45)
+                    w = 0.012
+                    tx, ty = bx + math.cos(lean) * ln * 0.8, by + math.sin(lean) * ln * 0.8
+                    nx, ny = -math.sin(lean) * w, math.cos(lean) * w
+                    vs = [bm.verts.new(p) for p in ((bx - nx, by - ny, 0.0), (bx + nx, by + ny, 0.0), (tx, ty, ln * 0.6))]
+                    f = bm.faces.new(vs)
+                    tint = (rnd.uniform(0.55, 0.75) * g, rnd.uniform(0.62, 0.82) * g, rnd.uniform(0.45, 0.6) * g)
+                    for loop in f.loops:
+                        loop[col_layer] = (*tint, 1.0)
+                rnd.setstate(state)
+        for _b in range(blades * 6):
+            rnd.random()   # той самий хід генератора, хоч скільки копій купини потрапило в кадр
+    mat, nt, bsdf = principled("blades", (0.6, 0.7, 0.5), 0.8)
+    attr = nt.nodes.new("ShaderNodeVertexColor")
+    attr.layer_name = "Col"
+    nt.links.new(attr.outputs["Color"], bsdf.inputs["Base Color"])
+    ob = new_object("blades", bm, mat)
+
+
+def render_grass(out_dir, size=512):
+    scene = _roof_scene(GRASS_L)
+    build_grass(GRASS_L)
+    scene.render.resolution_x = scene.render.resolution_y = size * 2
+    scene.render.image_settings.file_format = "PNG"
+    tmp = os.path.join(bpy.app.tempdir or "/tmp", "grass_meadow.png")
+    scene.render.filepath = tmp
+    bpy.ops.render.render(write_still=True)
+    img = bpy.data.images.load(tmp)
+    img.scale(size, size)
+    import numpy as np
+    px = np.array(img.pixels[:], dtype=np.float32).reshape(-1, 4)
+    lum = px[:, :3].mean(axis=1)
+    lo, hi = np.percentile(lum, 2), np.percentile(lum, 98)
+    t = np.clip((lum - lo) / max(1e-4, hi - lo), 0.0, 1.0)
+    px[:, :3] = (0.52 + 0.42 * t)[:, None]
+    img.pixels[:] = px.ravel()
+    scene.render.image_settings.file_format = "JPEG"
+    scene.render.image_settings.quality = 88
+    out = os.path.join(out_dir, "grass_meadow.jpg")
+    img.save_render(out)
+    return out

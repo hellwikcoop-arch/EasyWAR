@@ -11,7 +11,7 @@
 - `*_buildings.png`, `cities3d.json`, `villages.json` — висоти будівель, виведені з © OpenStreetMap contributors (ODbL).
 - `*_roads.png` — осьові лінії вулиць міст 3D (пакети DNR1, `script/map_roads.py`, Overpass API) — © OpenStreetMap contributors (ODbL); `road_asphalt.jpg` — текстура асфальту з розміткою, запечена в Blender (`script/blender/bake_map_facades.py`, `render_road`), CC0-1.0.
 - `cover.png`, `*_cover.png` — маски води (R) й лісів (G), растеризовані `script/map_landcover.py` із shapefile Geofabrik «ukraine-latest-free» — © OpenStreetMap contributors (ODbL); `roof_tiles.jpg`, `roof_flat.jpg`, `roof_metal.jpg` — плитки покрівель (`render_roofs`), CC0-1.0; `forest_canopy.jpg` — плитка крон лісу, запечена в Blender (`script/blender/bake_map_facades.py`, `render_forest`), CC0-1.0.
-- `fields.png`, `*_fields.png` — маски ріллі з кодом напрямку рядів (`script/map_landcover.py --fields`) — © OpenStreetMap contributors (ODbL); `field_rows.jpg` — плитка борозен, запечена в Blender (`render_field`), CC0-1.0.
+- `fields.png`, `*_fields.png` — маски ріллі з кодом напрямку рядів (`script/map_landcover.py --fields`) — © OpenStreetMap contributors (ODbL); `grass_meadow.jpg` — плитка дерну (`render_grass`), CC0-1.0; `field_rows.jpg` — плитка борозен, запечена в Blender (`render_field`), CC0-1.0.
 - `fac_*.jpg` — текстури фасадів, запечені в Blender (`script/blender/bake_map_facades.py`, власна генерація проєкту, CC0-1.0); `facades.json` — розміри плиток і кольори дахів (`script/build-city-prefabs.py`).
 - `prefabs/*.glb`, `prefabs/index.json` — 20 еталонних 3D-префабів забудови (10 багатоповерхівок і 10 приватних будинків), процедурно згенерованих `script/build-city-prefabs.py` (CC0-1.0).
 

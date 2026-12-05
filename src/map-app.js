@@ -557,7 +557,7 @@ const frag = /* glsl */`
   uniform float uTime; uniform float uAtmo; uniform float uNight;
   uniform sampler2D uCoverTex; uniform float uCoverOn; uniform float uWaterVis; uniform float uForestVis;   // маска покриву плитки з OSM у тій самій uv, що й знімок: R — вода (річки, озера), G — ліс; uCoverOn = 0 — маски немає, вода вгадується за кольором
   uniform sampler2D uForestTex; uniform float uForestTexOn;   // плитка крон лісу 80 × 80 м (Blender), повторюється у світових координатах
-  uniform sampler2D uFieldTex; uniform float uFieldOn; uniform float uFieldVis; uniform sampler2D uRowTex; uniform float uRowTexOn;   // маска ріллі (0 — ні, 128…255 — поле з кодом напрямку рядів) і плитка борозен 36 × 36 м
+  uniform sampler2D uFieldTex; uniform float uFieldOn; uniform float uFieldVis; uniform sampler2D uRowTex; uniform float uRowTexOn; uniform sampler2D uGrassTex; uniform float uGrassTexOn; uniform float uGrassVis;   // маска ріллі (0 — ні, 128…255 — поле з кодом напрямку рядів) і плитка борозен 36 × 36 м
   varying vec2 vUvImg; varying vec2 vUvD; varying float vH; varying vec3 vWorldPos;
   vec3 ramp(float h){
     float s[7]; s[0]=0.0; s[1]=150.0; s[2]=300.0; s[3]=600.0; s[4]=1000.0; s[5]=1500.0; s[6]=2061.0;
@@ -622,6 +622,22 @@ const frag = /* glsl */`
           vec2 m = vec2(vWorldPos.x, -vWorldPos.z) * 68900.0;   // metres, x east, y north
           vec2 ruv = vec2(dot(m, vec2(cos(ang), sin(ang))), dot(m, vec2(-sin(ang), cos(ang)))) / 36.0;
           col *= mix(1.0, texture2D(uRowTex, ruv).r * 1.33, fp * nearR * 0.9);
+        }
+      }
+      // grass: open land that is neither water, forest nor ploughland, where the photograph is green, turns into a lush meadow (turf tile from Blender in three scales)
+      if (uGrassTexOn*uGrassVis > 0.5){
+        vec2 cv = uCoverOn > 0.5 ? texture2D(uCoverTex, vUvImg).rg : vec2(0.0);
+        float fieldM = uFieldOn > 0.5 ? smoothstep(0.3, 0.5, texture2D(uFieldTex, vUvImg).r) : 0.0;
+        float open = (1.0 - smoothstep(0.2, 0.6, cv.r)) * (1.0 - smoothstep(0.25, 0.75, cv.g)) * (1.0 - fieldM);
+        float green = smoothstep(-0.07, 0.03, base.g - max(base.r, base.b)*0.97) * (1.0 - smoothstep(0.42, 0.62, dot(base, vec3(0.3333))));   // greenish and not bright (roads, roofs, sand stay)
+        float gw = open * green;
+        if (gw > 0.01){
+          vec2 guv = vec2(vWorldPos.x, vWorldPos.z) * 5741.7;   // 68.9 km / 12 m per tile
+          float gNear = 1.0 - smoothstep(0.006, 0.03, camDist), gFar = smoothstep(0.05, 0.25, camDist);
+          float turf = texture2D(uGrassTex, guv).r * gNear + texture2D(uGrassTex, guv*0.125 + vec2(0.31, 0.77)).r * (1.0 - gNear - gFar) + texture2D(uGrassTex, guv*0.0156 + vec2(0.63, 0.19)).r * gFar;
+          float tone = 0.7 + 1.1*dot(base, vec3(0.30, 0.59, 0.11));
+          vec3 lush = mix(vec3(0.27, 0.47, 0.14), vec3(0.42, 0.58, 0.20), clamp(tone - 0.8, 0.0, 1.0)) * turf * 1.3 * lit * (1.0 - 0.28*slope);
+          col = mix(col, lush, gw * (0.35 + 0.4*(1.0 - smoothstep(0.3, 2.0, camDist))));
         }
       }
       // water detection & animated specular shimmer for rivers, reservoirs, and bays
@@ -740,7 +756,7 @@ const uniforms = {
   uInk:{value:new THREE.Color('#2b2b2b')}, uPaper:{value:new THREE.Color('#f3efe4')}, uGridDiv:{value:new THREE.Vector2((META.lon1-META.lon0)/0.25, (META.lat1-META.lat0)/0.25)},   // сітка каркаса: клітинка 0,25°
   uRamp:{value:rampHex.map(h=>new THREE.Color(h))},
   uHoles:{value:Array.from({length:96}, () => new THREE.Vector4(0,0,0,0))}, uHoleZ4:{value:Array.from({length:24}, () => new THREE.Vector4(0,0,0,0))}, uHoleN:{value:0}, uHdN:{value:0}, uMyZ:{value:99}, uCityN:{value:0}, uFineN:{value:0}, uHoleMode:{value:0}, uLift:{value:0}, uBExag:{value:1},   // real-world scale: no vertical exaggeration for terrain or buildings
-  uBorders:{value:blackTex}, uBorderOn:{value:0}, uFrontOn:{value:1}, uCoverTex:{value:blackTex}, uCoverOn:{value:0}, uWaterVis:{value:1}, uForestVis:{value:1}, uForestTex:{value:blackTex}, uForestTexOn:{value:0}, uFieldTex:{value:blackTex}, uFieldOn:{value:0}, uFieldVis:{value:1}, uRowTex:{value:blackTex}, uRowTexOn:{value:0}, uMask:{value:null}, uMaskTexel:{value:new THREE.Vector2(1/4096, 1/2796)},
+  uBorders:{value:blackTex}, uBorderOn:{value:0}, uFrontOn:{value:1}, uCoverTex:{value:blackTex}, uCoverOn:{value:0}, uWaterVis:{value:1}, uForestVis:{value:1}, uForestTex:{value:blackTex}, uForestTexOn:{value:0}, uFieldTex:{value:blackTex}, uFieldOn:{value:0}, uFieldVis:{value:1}, uRowTex:{value:blackTex}, uRowTexOn:{value:0}, uGrassTex:{value:blackTex}, uGrassTexOn:{value:0}, uGrassVis:{value:1}, uMask:{value:null}, uMaskTexel:{value:new THREE.Vector2(1/4096, 1/2796)},
   uTime:{value:0}, uAtmo:{value:1}, uNight:{value:1}
 };
 const mat = new THREE.ShaderMaterial({uniforms, vertexShader:vert, fragmentShader:frag, side:THREE.DoubleSide});
@@ -1613,6 +1629,9 @@ defLayer('imagery', 'Супутникові знімки', async () => {
   if (!isMobile && uniforms.uRowTex.value === blackTex) try {
     const rt = imageTexture(await loadImage('field_rows.jpg'), 'борозни'); rt.wrapS = rt.wrapT = THREE.RepeatWrapping; uniforms.uRowTex.value = rt; uniforms.uRowTexOn.value = 1;
   } catch (e) { console.warn('field_rows.jpg', e); }
+  if (!isMobile && uniforms.uGrassTex.value === blackTex) try {
+    const gt = imageTexture(await loadImage('grass_meadow.jpg'), 'трава'); gt.wrapS = gt.wrapT = THREE.RepeatWrapping; uniforms.uGrassTex.value = gt; uniforms.uGrassTexOn.value = 1;
+  } catch (e) { console.warn('grass_meadow.jpg', e); }
   const fl = isMobile ? null : await fieldTexture('fields.png');
   if (uniforms.uFieldTex.value !== blackTex) dropTex(uniforms.uFieldTex.value);
   uniforms.uFieldTex.value = fl || blackTex; uniforms.uFieldOn.value = fl ? 1 : 0;
@@ -1765,6 +1784,8 @@ const btnForest = $('t-forest');
 if (btnForest) btnForest.addEventListener('click', () => { const on = uniforms.uForestVis.value < 0.5; uniforms.uForestVis.value = on ? 1 : 0; setPressed(btnForest, on); });
 const btnFields = $('t-fields');
 if (btnFields) btnFields.addEventListener('click', () => { const on = uniforms.uFieldVis.value < 0.5; uniforms.uFieldVis.value = on ? 1 : 0; setPressed(btnFields, on); });
+const btnGrass = $('t-grass');
+if (btnGrass) btnGrass.addEventListener('click', () => { const on = uniforms.uGrassVis.value < 0.5; uniforms.uGrassVis.value = on ? 1 : 0; setPressed(btnGrass, on); });
 $('t-wire').addEventListener('click', e => { wireOn = !wireOn; syncOverlays(); setPressed(e.currentTarget, wireOn); });
 let bordersOn = true, frontOn = true, labelsOn = true;
 $('t-front').addEventListener('click', e => { frontOn = !frontOn; uniforms.uFrontOn.value = frontOn ? 1 : 0; setPressed(e.currentTarget, frontOn); });

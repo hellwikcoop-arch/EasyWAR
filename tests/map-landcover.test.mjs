@@ -90,3 +90,13 @@ test('рілля: маска з кодом напрямку рядів кожн�
   assert.match(js, /const on = uniforms\.uFieldVis\.value < 0\.5; uniforms\.uFieldVis\.value = on \? 1 : 0; setPressed\(btnFields, on\);/);
   assert.match(readSrc('map.html'), /<button class="tog" id="t-fields" aria-pressed="true"/);
 });
+
+test('трава: відкрита суша поза водою, лісом і ріллею стає луком із плиткою дерну з Blender, кнопка «Трава»', () => {
+  const tile = readFileSync(asset('grass_meadow.jpg'));
+  assert.ok(tile.length > 5000 && tile.length < 400_000);
+  const js = readSrc('map-app.js');
+  assert.match(js, /float open = \(1\.0 - smoothstep\(0\.2, 0\.6, cv\.r\)\) \* \(1\.0 - smoothstep\(0\.25, 0\.75, cv\.g\)\) \* \(1\.0 - fieldM\);/);
+  assert.match(js, /vec2 guv = vec2\(vWorldPos\.x, vWorldPos\.z\) \* 5741\.7;/);
+  assert.match(js, /const on = uniforms\.uGrassVis\.value < 0\.5; uniforms\.uGrassVis\.value = on \? 1 : 0; setPressed\(btnGrass, on\);/);
+  assert.match(readSrc('map.html'), /<button class="tog" id="t-grass" aria-pressed="true"/);
+});
