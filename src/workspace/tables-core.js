@@ -114,7 +114,31 @@ export function buildWriteRequest(view, record, changes) {
     expectedDigest: view.digest,
     expectedFingerprint: view.layout.fingerprint,
     changes,
+    ...(record.isNew ? { newRecord: true } : {}),
   };
+}
+
+/**
+ * Чернетка нового запису після запису-зразка `template` (останній у розділі): Rust вставить
+ * рядки одразу після нього з тим самим оформленням і проставить «№ з/п».
+ */
+export function newRecordDraft(template) {
+  return {
+    row: template.row, rows: template.rows, key: template.key, section: template.section ?? [],
+    values: {}, vacant: true, isNew: true,
+  };
+}
+
+/** Останній запис кожного розділу — зразок для «Додати особу»: Map(назва розділу → запис). */
+export function sectionTemplates(layout) {
+  return new Map(groupRecords(layout).map(group => [group.title, group.records[group.records.length - 1]]));
+}
+
+/** Ключ нового запису так, як його складе Rust (кілька ключових граф — через « — »). */
+export function draftKey(layout, draft) {
+  return (layout?.fields ?? []).filter(field => field.key)
+    .map(field => String(draft?.[field.id] ?? '').trim().split(/\s+/).filter(Boolean).join(' '))
+    .join(' — ');
 }
 
 const WRITTEN_AS = new Map([
@@ -122,6 +146,7 @@ const WRITTEN_AS = new Map([
   ['date', 'дата'],
   ['text', 'текст'],
   ['empty', 'порожньо'],
+  ['row', 'нові рядки'],
 ]);
 
 /** Рядки «було → стане» для підтвердження. */
