@@ -6,6 +6,7 @@ import './launcher-overflow.js';
 import './signal-settings.js';
 import './backup.js';
 import './local-profiles.js';
+import './licenses.js';
 import './phone-export.js';
 import './guides-launcher.js';
 import './workspace-launcher.js';
