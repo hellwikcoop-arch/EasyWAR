@@ -204,7 +204,9 @@ test('льотний склад: групи за підрозділом і ль�
   assert.equal(crewRole('Ком. верт.'), 'Командири екіпажів');
   assert.equal(crewRole('пом. ком. корабля'), 'Льотчики');
   assert.equal(crewRole('льотчик-штурман'), 'Льотчики');
-  assert.equal(crewRole('штурман ланки'), 'Штурмани');
+  assert.equal(crewRole('штурман ланки'), 'Командування', 'штурман ланки — у командуванні з командиром ланки');
+  assert.equal(crewRole('штурман корабля'), 'Штурмани');
+  assert.deepEqual(groupByRole([{ position: 'Льотчик-штурман' }]).map(g => g.title), ['Льотчики-штурмани']);
   assert.equal(crewRole('ком. ланки'), 'Командування');
   assert.equal(crewRole('бортовий авіаційний технік'), 'Бортові авіаційні техніки');
   assert.equal(crewRole('бортрадист'), 'Бортрадисти');
