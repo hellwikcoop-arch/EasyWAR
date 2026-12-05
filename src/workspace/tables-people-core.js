@@ -196,5 +196,14 @@ export function personTitle(person) {
   return [rankFull(person.rank), person.surname, person.rest].filter(Boolean).join(' ');
 }
 
+/**
+ * Підрозділ особи для підпису над ім'ям: перший названий розділ без уточнення після « · »
+ * («Вертолітна ескадрилья · Льотчики-штурмани» → «Вертолітна ескадрилья»); немає — ''.
+ */
+export function personSubunit(person) {
+  const named = (person.sections ?? []).filter(section => section && section !== NO_SECTION);
+  return named.length ? String(named[0]).split(' · ')[0].trim() : '';
+}
+
 /** Буква для алфавітного покажчика: перша літера прізвища. */
 export const letterOf = person => person.surname.charAt(0).toLocaleUpperCase('uk');

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { medicalExam } from '../src/workspace/tables-dashboard-core.js';
-import { filterPeople, letterOf, medicalState, personTitle, rankFull, peopleModel, peopleSections, roleColumns, splitName, unitOfText } from '../src/workspace/tables-people-core.js';
+import { filterPeople, letterOf, medicalState, personTitle, rankFull, peopleModel, peopleSections, roleColumns, splitName, unitOfText, personSubunit } from '../src/workspace/tables-people-core.js';
 
 const forms = [
   { id: 'a.xlsx|БР', label: 'a.xlsx · БР', columns: [
@@ -123,4 +123,12 @@ test('підрозділ особи: з назви аркуша чи розді�
   assert.equal(unit('Змаєвий'), '35-zmae');
   const view = readFileSync(new URL('../src/workspace/tables-people.js', import.meta.url), 'utf8');
   assert.ok(view.includes('ws-people-craft-art'), 'силуети типів на картці');
+});
+
+test('підпис підрозділу над ім\'ям — ескадрилья людини, а не бригада', () => {
+  assert.equal(personSubunit({ sections: ['Вертолітна ескадрилья · Льотчики-штурмани', 'Без розділу'] }), 'Вертолітна ескадрилья');
+  assert.equal(personSubunit({ sections: ['Без розділу'] }), '');
+  const view = readFileSync(new URL('../src/workspace/tables-people.js', import.meta.url), 'utf8');
+  assert.ok(view.includes("['Підрозділ',") && !view.includes("['Розділ',"));
+  assert.ok(view.includes('ws-person-rank'), 'звання дрібніше, ПІБ в одному рядку');
 });
