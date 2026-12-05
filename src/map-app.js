@@ -844,6 +844,9 @@ const frag = /* glsl */`
     // oblast borders: draped overlay texture, colour chosen per view mode
     if (uMode != 4 && uMode != 6 && uMode != 7) col *= clamp(1.0 - 0.28*relCurv, 0.7, 1.12);   // ravine floors darker, ridges a touch lighter
     vec3 bd = texture2D(uBorders, vUvD).rgb;   // r = oblast lines, g = raion lines, b = line of contact (1.0) / occupied (0.47) / unknown status (0.24)
+    // close up a texel of the border raster spans hundreds of metres, so its line would lie on the ground as a wide white band:
+    // oblast and raion lines fade out under ~10 km from the camera, the line of contact keeps a faint trace
+    float bdNear = smoothstep(0.035, 0.16, camDist); bd.rg *= bdNear;
     float fl = step(0.8, bd.b); float ft = bd.b*(1.0-fl)/0.47;
     col = mix(col, vec3(0.85, 0.12, 0.12), ft*uFrontOn*0.22);                   // occupied territory: light red wash
     // raions: thin white on imagery and ramps, ink on drawings and the model; oblasts: gold on imagery, ink elsewhere, cyan in neon
@@ -851,7 +854,7 @@ const frag = /* glsl */`
     col = mix(col, photo ? vec3(1.0) : uMode == 7 ? vec3(0.6, 1.0, 1.0) : uInk, bd.g*uBorderOn*(photo ? 0.75 : 0.45));
     vec3 bc = uMode == 0 ? vec3(1.0, 0.92, 0.55) : uMode == 1 ? vec3(0.10, 0.13, 0.22) : uMode == 7 ? vec3(0.6, 1.0, 1.0) : uInk;
     col = mix(col, bc, bd.r*uBorderOn*0.9);
-    col = mix(col, vec3(1.0, 0.16, 0.12), fl*uFrontOn);                         // line of contact: red
+    col = mix(col, vec3(1.0, 0.16, 0.12), fl*uFrontOn*(0.3 + 0.7*bdNear));     // line of contact: red
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -1572,9 +1575,10 @@ function updateCities(){
   const y = camera.position.y, vilR = Math.max(0.4, 1.3*y), readyVil = [];
   for (const c of CITY3D){
     if (c.state === 'loading') loading = true;
+    // хати клітинки видно за відстанню цілі до краю клітинки (packDist), не до її центру: над краєм великої клітинки вони не зникають
     if (isVillage(c)){
       const d = packDist(c);
-      if (c.state === 'ready'){ c.bldMesh.visible = bldOn && y < VIL_MAXY*1.2 && camera.position.distanceTo(c.centre) < VIL_SHOW; c.bldMesh.userData.shadow.visible = bldShadowsOn && shadowMode() && camera.position.distanceTo(c.centre) < SHADOW_DIST; if (y > VIL_MAXY*1.5 || d > vilR*1.7) unloadCity(c); else readyVil.push(c); }
+      if (c.state === 'ready'){ c.bldMesh.visible = bldOn && y < VIL_MAXY*1.2 && packDist(c) < VIL_SHOW; c.bldMesh.userData.shadow.visible = bldShadowsOn && shadowMode() && camera.position.distanceTo(c.centre) < SHADOW_DIST; if (y > VIL_MAXY*1.5 || d > vilR*1.7) unloadCity(c); else readyVil.push(c); }
       if (d < bestD && y < VIL_MAXY && d < 0.2){ bestD = d; best = c; }
       continue;
     }
@@ -2620,7 +2624,7 @@ const HdTiles = (() => {
   function update(){
     hdGroup.visible = enabled && uniforms.uMode.value === MODE.sat;
     if (hdGroup.visible !== holesShown) syncHdHoles();
-    if (!hdGroup.visible || !ready || EMBED) return;
+    if (!hdGroup.visible || !ready) return;   // і у вбудованій карті модулів: вмикає «Максимальна» промальовка
     frameTick++;
     const src = source();
     const z = pickHdZoom(camera.position.y, src.maxZoom, src.minZoom);
@@ -2923,7 +2927,7 @@ const Clouds3D = (() => {
 // Вітер — той самий, що несе хмари: з модуля «Погода» (Open-Meteo), коли там увімкнено онлайн, інакше умовний.
 // Напрям показуємо КУДИ дме, як і в модулі «Погода». Кнопка «Вітер» (ukr3d.wind).
 const WindFlow = (() => {
-  const N = isMobile ? 900 : 2600, LIFE = 3.2, TAIL = 0.45;
+  const N = isMobile ? 700 : 1800, LIFE = 3.2, TAIL = 0.28;   // тонкі ледь помітні штрихи: вітер читається рухом, а не заливає карту
   // each streak is a flat ribbon from its tail to its head, tapering to the tail (1-px lines are lost on a big screen)
   const quad = new THREE.PlaneGeometry(2, 2), g = new THREE.InstancedBufferGeometry();
   g.index = quad.index; g.setAttribute('position', quad.attributes.position);
@@ -2976,11 +2980,11 @@ const WindFlow = (() => {
     if (!seeded || Math.abs(dist - lastDist) > lastDist*0.35){ for (let i = 0; i < N; i++) spawn(i, cx, cz, dist, true); seeded = true; lastDist = dist; }
     const m = uniforms.uMode.value, dark = m === MODE.sat || m === MODE.hyp || m === MODE.neon || m === MODE.wire || m === MODE.dots;
     wmat.uniforms.uColor.value.setRGB(dark ? 0.93 : 0.08, dark ? 0.97 : 0.20, dark ? 1.0 : 0.42);
-    const hw = dist*0.0022;
+    const hw = dist*0.00055;
     for (let i = 0; i < N; i++){
       age[i] += dt; px[i] += vx[i]*dt; pz[i] += vz[i]*dt;
       if (age[i] > life[i] || Math.abs(px[i] - cx) > R*1.15 || Math.abs(pz[i] - cz) > R*1.15) spawn(i, cx, cz, dist, false);
-      const o = i*4, a = Math.sin(Math.PI*Math.min(1, age[i]/life[i]))*(dark ? 0.9 : 0.8);
+      const o = i*4, a = Math.sin(Math.PI*Math.min(1, age[i]/life[i]))*(dark ? 0.32 : 0.28);
       pos[o] = px[i]; pos[o + 1] = py[i]; pos[o + 2] = pz[i]; pos[o + 3] = a;
       tail[o] = px[i] - vx[i]*TAIL; tail[o + 1] = py[i]; tail[o + 2] = pz[i] - vz[i]*TAIL; tail[o + 3] = hw;
     }
@@ -3010,8 +3014,6 @@ WindFlow.set(windOn);
 // (img-src у CSP), читаються лише коли HD увімкнено й камера ближче ~24 км; квадрат перебудовується, коли ціль
 // відходить від його центру на чверть сторони. Поправку додають шейдери рельєфу, будинків, доріг і дерева (map-dem-online-core.js).
 const DemOnline = (() => {
-  const off = {update(){}, deltaAt(){ return 0; }, get version(){ return 0; }, state(){ return {on:false}; }};
-  if (EMBED) return off;
   const n = DEM_GRID, ACTIVE_DIST = 0.35, MAX_TILES = 48, MAX_INFLIGHT = 6, demSrcEl = $('dem-src');
   const tiles = new Map();   // key → {h: Float32Array | null, state: 'loading' | 'ready' | 'error', used}
   const tex = new THREE.DataTexture(new Uint16Array(n*n), n, n, THREE.RedFormat, THREE.HalfFloatType);
@@ -3221,7 +3223,7 @@ function setBirds(v){ birdsOn = v; if (btnBirds) setPressed(btnBirds, v); try { 
 if (btnBirds) btnBirds.addEventListener('click', () => setBirds(!birdsOn));
 setBirds(birdsOn);
 
-// ---------- проста панель: 3D/2D, промальовка (низька, середня, максимальна) і погода; «⋯» показує всі старі налаштування ----------
+// ---------- проста панель: 3D/2D, промальовка (низька, середня, максимальна) і погода; стара смуга кнопок схована ----------
 // Усі дії йдуть через ті самі перемикачі, що й у повній панелі, тож стан і збереження в localStorage спільні.
 const SimpleUI = (() => {
   const $b = id => document.getElementById(id), store = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
@@ -3229,7 +3231,7 @@ const SimpleUI = (() => {
   document.body.classList.add('simple');
   const cr = $b('credits'); if (cr && !EMBED) cr.innerHTML = cr.innerHTML.replace(/<br\s*\/?>/g, ' · ');
   const viewBtns = {'3d':$b('s-3d'), '2d':$b('s-2d')}, qBtns = {low:$b('q-low'), mid:$b('q-mid'), max:$b('q-max')};
-  const btnWeather = $b('s-weather'), btnMore = $b('s-more');
+  const btnWeather = $b('s-weather');
   let view = '3d', quality = 'mid', exag3d = targetExag;
   // встановлює перемикач повної панелі в потрібний стан (клік лише коли стан інший)
   const want = (id, on) => { const b = $b(id); if (b && (b.getAttribute('aria-pressed') === 'true') !== on) b.click(); };
@@ -3276,7 +3278,6 @@ const SimpleUI = (() => {
   for (const [k, b] of Object.entries(viewBtns)) if (b) b.addEventListener('click', () => setView(k));
   for (const [k, b] of Object.entries(qBtns)) if (b) b.addEventListener('click', () => setQuality(k));
   if (btnWeather) btnWeather.addEventListener('click', () => setWeather(btnWeather.getAttribute('aria-pressed') !== 'true'));
-  if (btnMore) btnMore.addEventListener('click', () => { const on = !document.body.classList.contains('more'); document.body.classList.toggle('more', on); setPressed(btnMore, on); });
   const q0 = read('ukr3d.quality', 'mid');
   setQuality(qBtns[q0] ? q0 : 'mid');
   setWeather(read('ukr3d.weather', '0') === '1');

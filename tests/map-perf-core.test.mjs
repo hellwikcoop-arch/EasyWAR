@@ -29,7 +29,7 @@ test('карта: адаптивна роздільність, далекі бу
   assert.match(app, /adaptPixelRatio\(renderer\.getPixelRatio\(\)/);
   assert.match(app, /const LOAD_DIST = 1\.6, UNLOAD_DIST = 2\.4, SHOW_DIST = 0\.7, VIL_SHOW = 0\.4, CITY_CAP = isMobile \? 2 : 5;/);
   assert.match(app, /if \(ready\.length >= CITY_CAP\)/);
-  assert.match(app, /distanceTo\(c\.centre\) < VIL_SHOW/);
+  assert.match(app, /packDist\(c\) < VIL_SHOW/, "хати клітинки — за відстанню до її краю, а не центру");
 });
 
 test('якість: тіні будинків за сонцем зблизька, серпанок повітря, анізотропія 16×', () => {
