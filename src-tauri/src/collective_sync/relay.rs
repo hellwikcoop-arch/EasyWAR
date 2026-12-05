@@ -49,8 +49,18 @@ fn check_url(url: &str) -> Result<()> {
         return Err(CollectiveStoreError::InvalidText);
     }
     RelayClient::new(url, &GatePolicy::CURRENT, [0; ID_LEN])
-        .map(|_| ())
-        .map_err(|_| CollectiveStoreError::InvalidText)
+        .map_err(|_| CollectiveStoreError::InvalidText)?;
+    // Адреса потрапляє в інтерфейс і в текст для інших учасників: без облікових даних,
+    // запиту й фрагмента.
+    let parsed = reqwest::Url::parse(url).map_err(|_| CollectiveStoreError::InvalidText)?;
+    if !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return Err(CollectiveStoreError::InvalidText);
+    }
+    Ok(())
 }
 
 fn encode_relay(url: &str, node_key: &[u8]) -> String {
@@ -138,8 +148,18 @@ impl CollectiveStore {
     ) -> Result<RelayStatus> {
         let (collective_id, _) = self.find_collective(profile_id, collective).await?;
         let (url, key) = decode_relay(text)?;
-        self.store_relay(profile_id, &collective_id, &url, &key)
-            .await?;
+        match self.load_relay(profile_id, &collective_id).await? {
+            Some((old_url, old_key)) if old_url == url && old_key == key => {}
+            Some(_) => {
+                return Err(CollectiveStoreError::Rejected(
+                    "Ретранслятор уже підключено з іншим ключем — спершу вимкніть його",
+                ))
+            }
+            None => {
+                self.store_relay(profile_id, &collective_id, &url, &key)
+                    .await?
+            }
+        }
         self.relay_status_at(profile_id, collective, now_unix())
             .await?
             .ok_or(CollectiveStoreError::Rejected(RELAY_NOT_SET))
@@ -494,6 +514,11 @@ mod tests {
             // небезпечна адреса
             encode_relay("http://relay.example/", &[7; 32]),
             encode_relay("ftp://relay.example/", &[7; 32]),
+            // облікові дані, запит і фрагмент в адресі
+            encode_relay("https://user:pass@relay.example/", &[7; 32]),
+            encode_relay("https://user@relay.example/", &[7; 32]),
+            encode_relay("https://relay.example/?token=x", &[7; 32]),
+            encode_relay("https://relay.example/#frag", &[7; 32]),
             // зайвий хвіст
             format!("{valid}AA"),
         ] {
@@ -536,5 +561,44 @@ mod tests {
             store.relay_disable(OWNER, "ZZZZZZZZZZ").await,
             Err(CollectiveStoreError::CollectiveNotFound)
         ));
+    }
+
+    #[tokio::test]
+    async fn join_does_not_repin_a_different_key() {
+        let (store, _dir, collective) = owner_with_collective().await;
+        let first = encode_relay("https://relay.invalid/", &[7; 32]);
+        store.relay_join(OWNER, &collective, &first).await.unwrap();
+        sqlx::query("UPDATE collective_relays SET cursor_member = 5, last_code = 'ok'")
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        for other in [
+            encode_relay("https://relay.invalid/", &[8; 32]),
+            encode_relay("https://other.invalid/", &[7; 32]),
+        ] {
+            assert!(matches!(
+                store.relay_join(OWNER, &collective, &other).await,
+                Err(CollectiveStoreError::Rejected(
+                    "Ретранслятор уже підключено з іншим ключем — спершу вимкніть його"
+                ))
+            ));
+        }
+        // Той самий ключ і адреса — без змін (курсори й журнал обміну цілі).
+        let status = store.relay_join(OWNER, &collective, &first).await.unwrap();
+        assert_eq!(status.last_code.as_deref(), Some("ok"));
+        let key: Vec<u8> = sqlx::query_scalar("SELECT node_key FROM collective_relays")
+            .fetch_one(&store.pool)
+            .await
+            .unwrap();
+        assert_eq!(key, vec![7u8; 32]);
+        let cursor: i64 = sqlx::query_scalar("SELECT cursor_member FROM collective_relays")
+            .fetch_one(&store.pool)
+            .await
+            .unwrap();
+        assert_eq!(cursor, 5);
+        // Після вимкнення новий ключ приймається.
+        store.relay_disable(OWNER, &collective).await.unwrap();
+        let other = encode_relay("https://relay.invalid/", &[8; 32]);
+        store.relay_join(OWNER, &collective, &other).await.unwrap();
     }
 }
