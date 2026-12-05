@@ -123,8 +123,16 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
     if (!file) throw new Error(`Файл «${target.fileName}» більше не знайдено в теці. Натисніть «Оновити» на дашборді.`);
     await openFile(file);
     if (state.sheet !== target.sheet) await openSheet(target.sheet);
-    const record = state.view?.layout.records.find(item => item.row === target.row);
+    const records = state.view?.layout.records ?? [];
+    const record = (target.row != null ? records.find(item => item.row === target.row) : null)
+      ?? records.find(item => item.key === target.key);
     if (record) pickRecord(record);
+  }
+
+  async function openFileFromDashboard(name) {
+    const file = state.files.find(item => item.name === name);
+    if (!file) throw new Error(`Файл «${name}» більше не знайдено в теці. Натисніть «Оновити» на дашборді.`);
+    await openFile(file);
   }
 
   function showDashboard() {
@@ -139,6 +147,7 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
             folderLabel: folder.label,
             load: async () => loadDashboardBooks(api, folderId, sortRepoFiles(await api.scan(folderId))),
             onOpenRecord: record => run(() => openRecordFromDashboard(record)),
+            onOpenFile: name => run(() => openFileFromDashboard(name)),
           });
           view.refresh();
           return view;
@@ -163,7 +172,10 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
   function pickRecord(record) {
     state.record = record;
     state.preview = null;
-    state.draft = Object.fromEntries(formFields(state.view.layout).filter(field => !field.key).map(field => [field.id, record.values?.[field.id] ?? '']));
+    // Вакантна посада: ключові графи (ПІБ) порожні — їх заповнюють, щоб призначити нову особу.
+    state.draft = Object.fromEntries(formFields(state.view.layout)
+      .filter(field => !field.key || record.vacant)
+      .map(field => [field.id, field.key ? '' : record.values?.[field.id] ?? '']));
     render();
   }
 
@@ -262,12 +274,13 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
     if (!record) return el('p', { class: 'ws-lib-note', text: 'Оберіть запис ліворуч.' });
     const fields = formFields(view.layout);
     const inputs = fields.map(field => {
-      const value = field.key ? record.values?.[field.id] ?? '' : state.draft[field.id] ?? '';
+      const assign = field.key && record.vacant && view.writable;
+      const value = field.key && !assign ? record.values?.[field.id] ?? '' : state.draft[field.id] ?? '';
       return el('label', { class: 'ws-tables-field' },
         el('span', { text: `${field.label} (${field.columnLetter}${record.row + field.rowOffset})` }),
         el('input', {
-          class: 'ws-input', value, readOnly: field.key || !view.writable, disabled: !view.writable && !field.key,
-          placeholder: field.kind === 'date' ? 'дд.мм.рррр' : '',
+          class: 'ws-input', value, readOnly: (field.key && !assign) || !view.writable, disabled: !view.writable && !field.key,
+          placeholder: assign ? 'ПІБ нової особи' : field.kind === 'date' ? 'дд.мм.рррр' : '',
           oninput: event => { state.draft[field.id] = event.target.value; state.preview = null; },
         }));
     });
@@ -284,7 +297,10 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
           }), { class: 'ws-btn ws-primary' }))
       : el('p', { class: 'ws-lib-notice', text: view.readOnlyReason || 'Файл відкрито лише для перегляду.' });
     return el('div', { class: 'ws-tables-form' },
-      el('h3', { class: 'ws-lib-title', text: record.key || 'Вакантна посада' }),
+      el('h3', { class: 'ws-lib-title', text: record.vacant ? `Вакантна посада${record.values?.B ? ` · ${record.values.B}` : ''}` : record.key }),
+      record.vacant && view.writable
+        ? el('p', { class: 'ws-lib-notice', text: 'Щоб призначити нову особу, впишіть її ПІБ і решту граф, потім «Переглянути зміни» → «Записати у файл». Рядок посади у файлі лишається тим самим.' })
+        : null,
       inputs, actions, state.preview ? previewBlock(changes) : null);
   }
 
@@ -303,9 +319,10 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
       el('div', { class: 'ws-lib-actions' },
         button('Записати у файл', () => run(async () => {
           const outcome = await api.write(state.folderId, state.file.name, buildWriteRequest(state.view, state.record, changes));
-          const key = state.record.key;
+          const { key, row } = state.record;
           await openSheet(state.sheet);
-          const fresh = state.view.layout.records.find(record => record.key === key);
+          const records = state.view.layout.records;
+          const fresh = records.find(record => record.key === key) ?? records.find(record => record.row === row);
           if (fresh) pickRecord(fresh);
           say(`Записано клітинок: ${outcome.cells.length}. Копія до запису: ${outcome.historyCopy}.`, 'ok');
           dashboard?.view.then(view => view?.refresh());

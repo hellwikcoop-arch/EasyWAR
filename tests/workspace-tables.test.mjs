@@ -143,3 +143,14 @@ test('вкладка «Таблиці» в оболонці: кнопка, па�
   const ui = await read('src/workspace/tables.js');
   assert.ok(!/innerHTML/.test(ui), 'DOM лише через createElement і textContent');
 });
+
+test('вакантна посада: ПІБ нової особи стає зміною, порожнє поле — ні', () => {
+  const vacant = { row: 12, rows: 2, key: 'вакант', section: [], vacant: true, values: { 'G+1': '' } };
+  assert.deepEqual(buildChanges(layout, vacant, { C: '  Новенко Олег Олегович ', 'G+1': '05.12.2026' }), [
+    { fieldId: 'C', value: 'Новенко Олег Олегович' },
+    { fieldId: 'G+1', value: '05.12.2026' },
+  ]);
+  assert.deepEqual(buildChanges(layout, vacant, { C: '   ' }), []);
+  // Ключ зайнятої посади, як і раніше, не змінюється.
+  assert.deepEqual(buildChanges(layout, layout.records[0], { C: 'Інше прізвище' }), []);
+});

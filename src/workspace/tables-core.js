@@ -75,7 +75,7 @@ export function filterRecords(records, query) {
   return (records ?? []).filter(record => String(record.key ?? '').toLocaleLowerCase('uk').includes(needle));
 }
 
-/** Поля, які показує форма запису: ключові спершу (лише читання), далі редаговані. */
+/** Поля, які показує форма запису: ключові спершу (лише читання, крім вакантної посади), далі редаговані. */
 export function formFields(layout) {
   const fields = layout?.fields ?? [];
   return [...fields.filter(field => field.key), ...fields.filter(field => !field.key && field.editable)];
@@ -88,9 +88,16 @@ const normalize = value => String(value ?? '').trim();
  * поточного. `draft` — { [fieldId]: текст }. → [{ fieldId, value }].
  */
 export function buildChanges(layout, record, draft) {
-  const editable = new Set((layout?.fields ?? []).filter(field => field.editable && !field.key).map(field => field.id));
+  const fields = layout?.fields ?? [];
+  const editable = new Set(fields.filter(field => field.editable && !field.key).map(field => field.id));
+  // Вакантна посада: ключову графу (ПІБ) можна заповнити; порожнє поле означає «не змінювати».
+  const vacantKeys = new Set(record?.vacant ? fields.filter(field => field.key).map(field => field.id) : []);
   const changes = [];
   for (const [fieldId, value] of Object.entries(draft ?? {})) {
+    if (vacantKeys.has(fieldId)) {
+      if (normalize(value)) changes.push({ fieldId, value: normalize(value) });
+      continue;
+    }
     if (!editable.has(fieldId)) continue;
     if (normalize(value) === normalize(record?.values?.[fieldId])) continue;
     changes.push({ fieldId, value: normalize(value) });
