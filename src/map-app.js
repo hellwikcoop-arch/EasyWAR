@@ -500,7 +500,7 @@ const frag = /* glsl */`
   uniform sampler2D uData; uniform sampler2D uSat; uniform float uExag;
   uniform vec3 uSun; uniform int uMode; uniform vec3 uBg; uniform vec3 uGrid; uniform vec3 uRamp[7];
   uniform vec3 uInk; uniform vec3 uPaper; uniform vec2 uGridDiv;   // режими-креслення: туш, папір і крок сітки каркаса (клітинок на всю плиту)
-  uniform vec4 uHoles[96]; uniform int uHoleN; uniform int uHdInN; uniform int uHdN; uniform int uCityN; uniform int uFineN; uniform int uHoleMode; uniform sampler2D uBorders; uniform float uBorderOn; uniform float uFrontOn;
+  uniform vec4 uHoles[96]; uniform float uHoleZ[96]; uniform int uHoleN; uniform int uHdN; uniform float uMyZ; uniform int uCityN; uniform int uFineN; uniform int uHoleMode; uniform sampler2D uBorders; uniform float uBorderOn; uniform float uFrontOn;
   uniform sampler2D uMask; uniform vec2 uMaskTexel;   // precise national outline (OSM), 4096 px
   uniform float uTime; uniform float uAtmo; uniform float uNight;
   varying vec2 vUvImg; varying vec2 vUvD; varying float vH; varying vec3 vWorldPos;
@@ -524,9 +524,9 @@ const frag = /* glsl */`
   void main(){
     #include <logdepthbuf_fragment>
     if (texture2D(uMask, vUvD).r < 0.5) discard;   // clip the surface to the precise outline
-    // holes ordered HD inner ring (online, current zoom), HD outer ring (two zooms coarser), city, fine(z12), coarse(z11): [0,uHdInN) [uHdInN,uHdN) [uHdN,uCityN) [uCityN,uFineN) [uFineN,uHoleN).
-    // mode 0 = base (all), 1 = coarse patch (HD+city+fine), 2 = fine patch (HD+city), 3 = city patch (HD), 5 = HD outer tile (HD inner), 4 = HD inner tile (none): every coarser surface is cut out under a finer one, so relief never pokes through
-    if (uHoleMode != 4){ int lim = uHoleMode == 0 ? uHoleN : uHoleMode == 1 ? uFineN : uHoleMode == 2 ? uCityN : uHoleMode == 3 ? uHdN : uHdInN; for (int i = 0; i < 96; i++){ if (i >= lim) break; vec4 hh = uHoles[i]; if (vUvD.x > hh.x && vUvD.x < hh.z && vUvD.y > hh.y && vUvD.y < hh.w) discard; } }
+    // holes ordered HD tiles (online, uHoleZ = their zoom), city, fine(z12), coarse(z11): [0,uHdN) [uHdN,uCityN) [uCityN,uFineN) [uFineN,uHoleN).
+    // mode 0 = base (all), 1 = coarse patch (HD+city+fine), 2 = fine patch (HD+city), 3 = city patch (HD), 4 = HD tile (only HD tiles of a finer zoom than its own uMyZ): every coarser surface is cut out under a finer one, so relief never pokes through
+    { int lim = uHoleMode == 0 ? uHoleN : uHoleMode == 1 ? uFineN : uHoleMode == 2 ? uCityN : uHdN; for (int i = 0; i < 96; i++){ if (i >= lim) break; if (uHoleMode == 4 && uHoleZ[i] <= uMyZ) continue; vec4 hh = uHoles[i]; if (vUvD.x > hh.x && vUvD.x < hh.z && vUvD.y > hh.y && vUvD.y < hh.w) discard; } }
     vec3 L = normalize(uSun);
     vec3 V = normalize(cameraPosition - vWorldPos);
     float camDist = length(cameraPosition - vWorldPos);
@@ -632,7 +632,7 @@ const uniforms = {
   uMode:{value:0}, uWall:{value:cssColor('--wall')}, uBg:{value:cssColor('--bg')}, uGrid:{value:cssColor('--grid')},
   uInk:{value:new THREE.Color('#2b2b2b')}, uPaper:{value:new THREE.Color('#f3efe4')}, uGridDiv:{value:new THREE.Vector2((META.lon1-META.lon0)/0.25, (META.lat1-META.lat0)/0.25)},   // сітка каркаса: клітинка 0,25°
   uRamp:{value:rampHex.map(h=>new THREE.Color(h))},
-  uHoles:{value:Array.from({length:96}, () => new THREE.Vector4(0,0,0,0))}, uHoleN:{value:0}, uHdInN:{value:0}, uHdN:{value:0}, uCityN:{value:0}, uFineN:{value:0}, uHoleMode:{value:0}, uLift:{value:0}, uBExag:{value:1},   // real-world scale: no vertical exaggeration for terrain or buildings
+  uHoles:{value:Array.from({length:96}, () => new THREE.Vector4(0,0,0,0))}, uHoleZ:{value:new Float32Array(96)}, uHoleN:{value:0}, uHdN:{value:0}, uMyZ:{value:99}, uCityN:{value:0}, uFineN:{value:0}, uHoleMode:{value:0}, uLift:{value:0}, uBExag:{value:1},   // real-world scale: no vertical exaggeration for terrain or buildings
   uBorders:{value:blackTex}, uBorderOn:{value:0}, uFrontOn:{value:1}, uMask:{value:null}, uMaskTexel:{value:new THREE.Vector2(1/4096, 1/2796)},
   uTime:{value:0}, uAtmo:{value:1}, uNight:{value:1}
 };
@@ -1149,13 +1149,13 @@ async function loadFacades(){
 }
 const bldOpts = () => { const fac = {}; for (const k in FACADES) fac[k] = [FACADES[k].tileW, FACADES[k].tileH]; return {skipCat:isMobile ? 4 : -1, fac, colors:BLD_COLORS.map(c => [c.r, c.g, c.b])}; };
 let bldOn = true, totalBld = 0;
-const cityHoles = [], fineHoles = [], coarseHoles = [], hdHoles = [];   // hdHoles: online HD tiles (finest) cut every offline surface beneath them; the first hdInnerN are the current zoom's ring
-let hdInnerN = 0;
+const cityHoles = [], fineHoles = [], coarseHoles = [], hdHoles = [], hdHoleZ = [];   // hdHoles: online HD tiles cut every offline surface beneath them and every HD tile of a coarser zoom (hdHoleZ)
 const rectUv = (c, inset) => [(c.tl.x+inset+MAPW/2)/MAPW, (c.tl.z+inset+MAPH/2)/MAPH, (c.br.x-inset+MAPW/2)/MAPW, (c.br.z-inset+MAPH/2)/MAPH];
 function syncHoles(){
   const all = hdHoles.concat(cityHoles, fineHoles, coarseHoles).slice(0, 96);
   all.forEach((h, i) => uniforms.uHoles.value[i].set(h[0], h[1], h[2], h[3]));
-  uniforms.uHoleN.value = all.length; uniforms.uHdInN.value = Math.min(hdInnerN, hdHoles.length, 96); uniforms.uHdN.value = Math.min(hdHoles.length, 96);
+  const hz = uniforms.uHoleZ.value; for (let i = 0; i < 96; i++) hz[i] = i < hdHoles.length ? hdHoleZ[i] : 0;
+  uniforms.uHoleN.value = all.length; uniforms.uHdN.value = Math.min(hdHoles.length, 96);
   uniforms.uCityN.value = Math.min(hdHoles.length + cityHoles.length, 96); uniforms.uFineN.value = Math.min(hdHoles.length + cityHoles.length + fineHoles.length, 96);
 }
 function dropHole(list, h){ const i = list.indexOf(h); if (i >= 0) list.splice(i, 1); syncHoles(); }
@@ -2019,7 +2019,7 @@ const HdTiles = (() => {
   let lastErr = '';
   const tiles = new Map();       // key -> {key, z, mesh, state, lastUsed, ac, hole}
   let inflight = 0, curZ = 0, frameTick = 0;
-  const MAX_TILES = isMobile ? 24 : 72;   // ring (2r+1)² of the current zoom plus the previous zoom's tiles kept as a fallback while the new ring loads
+  const MAX_TILES = isMobile ? 36 : 90;   // three rings (2r+1)² of the current zoom and two coarser ones, plus the previous zoom's tiles kept as a fallback while the new rings load
   const MAX_INFLIGHT = 8;
 
   try {
@@ -2084,7 +2084,8 @@ const HdTiles = (() => {
       const tex = imageTexture(img, 'HD z' + spec.z);
       const g = core.buildGrid(spec.bbox, 16, 16, true);
       const lift = 0.72 + (spec.z - 10) * 0.04;
-      const mesh = new THREE.Mesh(gridGeometry(g), patchMaterial(tex, spec.z === curZ ? 4 : 5, lift, spec.bbox));   // mode 4: the inner ring is cut by nothing; 5: the outer ring is cut under the inner one
+      const mesh = new THREE.Mesh(gridGeometry(g), patchMaterial(tex, 4, lift, spec.bbox));   // mode 4: cut only under HD tiles of a finer zoom (uMyZ)
+      mesh.material.uniforms.uMyZ = {value:spec.z};
       mesh.position.set(g.origin[0], 0, g.origin[1]);
       mesh.renderOrder = spec.z - 10;
       // the tile cuts the offline surfaces (base, regional and city patches) exactly under itself: without the hole the coarser base relief
@@ -2105,13 +2106,11 @@ const HdTiles = (() => {
       refreshStatus();
     }
   }
-  // Rebuilds the shared hole list from the loaded tiles: the current zoom's tiles first (they also cut the outer ring), then the rest.
+  // Rebuilds the shared hole list from the loaded tiles, finest zoom first, with each tile's zoom beside its rectangle.
   function syncHdHoles(){
-    hdHoles.length = 0; let inner = 0;
-    for (const t of tiles.values()) if (t.hole && t.z === curZ){ hdHoles.push(t.hole); inner++; }
-    for (const t of tiles.values()) if (t.hole && t.z !== curZ) hdHoles.push(t.hole);
-    hdInnerN = inner;
-    for (const t of tiles.values()) if (t.mesh) t.mesh.material.uniforms.uHoleMode.value = t.z === curZ ? 4 : 5;
+    hdHoles.length = 0; hdHoleZ.length = 0;
+    const ready = Array.from(tiles.values()).filter(t => t.hole).sort((a, b) => b.z - a.z);
+    for (const t of ready){ hdHoles.push(t.hole); hdHoleZ.push(t.z); }
     syncHoles();
   }
   function update(){
@@ -2120,14 +2119,14 @@ const HdTiles = (() => {
     frameTick++;
     const src = source();
     const z = pickHdZoom(camera.position.y, src.maxZoom, src.minZoom);
-    if (z !== curZ){ curZ = z; refreshStatus(); syncHdHoles(); }
+    if (z !== curZ){ curZ = z; refreshStatus(); }
     if (!z) return;
     core.inv(controls.target.x, controls.target.z, _q);
-    // Two rings around the look-at point: the current zoom close by and a ring two zooms coarser around it (each of its tiles spans 4 × 4 of
-    // the inner ones), so the sharp area reaches the horizon of an oblique view instead of ending in one blurred square.
-    const rIn = isMobile ? 1 : 2, rOut = isMobile ? 1 : 2, zOut = Math.max(src.minZoom, z - 2);
-    const want = visibleTileSpecs(_q[0], _q[1], z, rIn, META);
-    if (zOut < z) want.push(...visibleTileSpecs(_q[0], _q[1], zOut, rOut, META));
+    // Three rings around the look-at point: the current zoom close by, then two and four zooms coarser around it (each coarser tile spans
+    // 4 × 4 of the finer ones), so the sharp area reaches the horizon of an oblique view instead of ending in one blurred square.
+    const r = isMobile ? 1 : 2;
+    const want = visibleTileSpecs(_q[0], _q[1], z, r, META);
+    for (const zc of [z - 2, z - 4]) if (zc >= src.minZoom) want.push(...visibleTileSpecs(_q[0], _q[1], zc, r, META));
     const keepKeys = new Set();
     for (const s of want){
       keepKeys.add(s.key);
@@ -2142,7 +2141,7 @@ const HdTiles = (() => {
       while (tiles.size > MAX_TILES && victims.length) dropTile(victims.shift());
     }
     for (const t of Array.from(tiles.values())){
-      if (Math.abs(t.z - z) > 3 && t.state !== 'loading') dropTile(t);
+      if (Math.abs(t.z - z) > 5 && t.state !== 'loading') dropTile(t);
     }
     // the previous zoom's tiles stay as a fallback only until the current rings are complete; afterwards they are released so the hole list stays short
     let pending = 0;
