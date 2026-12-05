@@ -112,11 +112,10 @@ body.measuring #stage canvas{cursor:crosshair!important}
 #h-layers small{font-size:10px;flex:none}
 #h-layers small[data-state="error"]{color:var(--warn)}
 body.hud-open #credits{display:none}
-/* Проста панель: замість картки й довгої смуги кнопок — 3D/2D, промальовка, погода; «⋯» відкриває все інше */
+/* Проста панель: замість картки й довгої смуги кнопок — 3D/2D, промальовка, погода */
 .simple-bar{display:none}
 body.simple .simple-bar{display:flex}
 body.simple .bar:not(.simple-bar),body.simple .card{display:none}
-body.simple.more .bar:not(.simple-bar){display:flex;bottom:58px}
 body.simple #credits{top:auto;bottom:calc(14px + env(safe-area-inset-bottom,0px));right:12px;max-width:230px;padding:0;border:0;background:none;backdrop-filter:none;-webkit-backdrop-filter:none;font-size:8.5px;line-height:1.35;opacity:.6}
 
 @media (max-width:640px){#hud{left:16px;right:16px;top:auto;bottom:calc(78px + env(safe-area-inset-bottom,0px));width:auto;max-height:min(52vh,420px)}}
@@ -185,3 +184,6 @@ body.hud-open #windbox{display:none}
 #dimap-live .mk.m3d::before{inset:-12px}
 #dimap-live .mk .lbl{opacity:0;visibility:hidden;transition:opacity .15s ease,visibility 0s linear .15s}
 #dimap-live .mk:hover .lbl,#dimap-live .mk:focus-within .lbl{opacity:1;visibility:visible;transition:opacity .15s ease}
+/* Підпис джерел у простій панелі — дрібний рядок у правому нижньому куті, і у вбудованій карті теж */
+body.simple.embed #credits{max-width:min(46%,420px);padding:0 4px;background:none;font-size:8px;line-height:1.3;opacity:.55}
+body.simple.embed .bar{padding-bottom:calc(8px + env(safe-area-inset-bottom,0px))}

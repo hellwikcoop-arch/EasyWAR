@@ -475,6 +475,22 @@ h5.ws-tables-block-title{font-size:12px;text-transform:none}
 .ws-people-module.is-grid .ws-people-module-items dd{margin:0;font-size:14.5px}
 .ws-people-module-items dd small{color:var(--muted);font-weight:500}
 .ws-people-groups{display:grid;gap:18px}
+.ws-people-crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:4px 0 12px;font:600 13px/1.3 var(--sans)}
+.ws-people-crumb{border:0;background:none;padding:2px 4px;color:var(--accent);font:inherit;cursor:pointer}
+strong.ws-people-crumb{color:var(--text);cursor:default}
+.ws-people-crumb-sep{color:var(--muted)}
+.ws-people-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin-bottom:8px}
+.ws-people-tiles.is-top{grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
+.ws-people-tile{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"title count" "sub sub" "warn warn";gap:6px 12px;align-items:start;padding:16px 18px;border:1px solid var(--line-2);border-left:3px solid color-mix(in srgb,var(--accent) 70%,transparent);border-radius:12px;background:color-mix(in srgb,var(--bg) 40%,var(--panel));color:var(--text);text-align:left;font:inherit;cursor:pointer;min-width:0;transition:border-color .15s,transform .15s,box-shadow .15s}
+.ws-people-tile:hover{border-color:var(--accent);transform:translateY(-1px);box-shadow:0 6px 18px rgba(0,0,0,.22)}
+.ws-people-tile:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.ws-people-tile.is-empty{opacity:.5;cursor:default}
+.ws-people-tiles.is-top .ws-people-tile{grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"mark title count" "mark sub sub" "mark warn warn";padding:20px}
+.ws-people-tile-mark{grid-area:mark;width:56px;height:56px;object-fit:contain}
+.ws-people-tile-title{grid-area:title;font:700 16px/1.25 var(--sans)}
+.ws-people-tile-count{grid-area:count;font:700 22px/1 var(--sans);color:color-mix(in srgb,var(--accent) 75%,var(--text))}
+.ws-people-tile-sub{grid-area:sub;color:var(--muted);font-size:12px;line-height:1.4}
+.ws-people-tile-warn{grid-area:warn;color:#ffb84d;font-size:12px}
 .ws-people-group-title{display:flex;align-items:baseline;gap:10px;margin:0 0 10px;font:700 15px/1.3 var(--sans);color:color-mix(in srgb,var(--accent) 75%,var(--text))}
 .ws-people-group-title small{color:var(--muted);font-weight:600}
 .ws-people-group{padding:14px 16px;border:1px solid var(--line-2);border-radius:12px;background:color-mix(in srgb,var(--bg) 25%,var(--panel))}

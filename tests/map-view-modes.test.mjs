@@ -108,10 +108,10 @@ test('вигляд «Мапа»: пласкі кольори за масками
   assert.match(html, /<button id="m-sat" aria-pressed="true">Супутник<\/button>\n\s*<button id="m-map" aria-pressed="false"/);
 });
 
-test('проста панель: 3D/2D, три рівні промальовки, погода й «⋯» для всіх налаштувань', () => {
+test('проста панель: 3D/2D, три рівні промальовки й погода', () => {
   const html = readFileSync(new URL('../src/map.html', import.meta.url), 'utf8');
   const app = readFileSync(new URL('../src/map-app.js', import.meta.url), 'utf8');
-  for (const id of ['s-3d', 's-2d', 'q-low', 'q-mid', 'q-max', 's-weather', 's-more']) assert.match(html, new RegExp(`id="${id}"`));
+  for (const id of ['s-3d', 's-2d', 'q-low', 'q-mid', 'q-max', 's-weather']) assert.match(html, new RegExp(`id="${id}"`));
   assert.match(html, />Низька<.*>Середня<.*>Максимальна</s);
   assert.match(app, /document\.body\.classList\.add\('simple'\)/);
   assert.match(app, /HdTiles\.setEnabled\(max\)/, 'онлайн-знімки лише на «Максимальній»');
