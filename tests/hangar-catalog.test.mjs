@@ -75,7 +75,13 @@ test('хаб веде в ангар, а старі каталоги технік
 test('ворожа авіація: прапор РФ, контур своєї моделі й повний підпис класу на картці', async () => {
   const { readFile } = await import('node:fs/promises');
   const html = await readFile(new URL('../hangar/EasyWAR_hangar.html', import.meta.url), 'utf8');
-  assert.match(html, /const airFlag=k=>\(typeof EN_AIR!=='undefined'&&EN_AIR\.includes\(k\)\)\?'RU':/);
+  assert.match(html, /const airFlag=k=>\{if\(typeof EN_AIR!=='undefined'&&EN_AIR\.includes\(k\)\)return 'RU';/);
+  assert.match(html, /return o==='SU'\?'UA':o;/, 'радянські літаки ПС — під прапором України');
+  // Гараж: прапор біля назви — того, хто воює; рядок походження лишає країну розробки.
+  assert.match(html, /const gFlag=D=>D\.enemy\?'RU':\(D\.origin==='SU'\?'UA':D\.origin\);/);
+  assert.doesNotMatch(html, /flagSVG\((?:a|b|GV\[id\])\.origin\)/, 'картки й сусіди гаража беруть прапор через gFlag');
+  assert.match(html, /f\.innerHTML=flagSVG\(gFlag\(D\)\)/);
+  assert.match(html, /\$\('#gOrg'\)\.innerHTML='<i>✓<\/i>'\+flagSVG\(D\.origin\)\+D\.org/);
   assert.doesNotMatch(html, /flagSVG\(SPEC\[(pv|nx|k)\]\.origin\)/, 'прапор авіації береться через airFlag');
   assert.match(html, /<img class="cimg" src="cards\/a-\$\{k\}\.webp"/, 'картка ворожого ЛА має контур своєї моделі');
   const en = /const EN_AIR=\[([^\]]+)\]/.exec(html)[1].match(/'(\w+)'/g).map(x => x.slice(1, -1));
