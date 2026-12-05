@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { medicalExam } from '../src/workspace/tables-dashboard-core.js';
-import { filterPeople, letterOf, medicalState, peopleModel, peopleSections, roleColumns, splitName } from '../src/workspace/tables-people-core.js';
+import { filterPeople, letterOf, medicalState, personTitle, rankFull, peopleModel, peopleSections, roleColumns, splitName } from '../src/workspace/tables-people-core.js';
 
 const forms = [
   { id: 'a.xlsx|БР', label: 'a.xlsx · БР', columns: [
@@ -92,4 +92,13 @@ test('ініціали з крапками не змінюються, «Без �
     rec({ key: 'Тест А.Б.', person: 'тест а б', formId: 'b.xls|Рівень', fileName: 'b.xls', sheet: 'Рівень', row: 4, section: 'ВЕ', values: {} }),
   ], forms, { now });
   assert.deepEqual(people[0].sections, ['ВЕ']);
+});
+
+test('звання повністю й шапка відкритої картки', () => {
+  assert.equal(rankFull('к-н'), 'капітан');
+  assert.equal(rankFull('п/п-к'), 'підполковник');
+  assert.equal(rankFull('ст.л-т'), 'старший лейтенант');
+  assert.equal(rankFull('генерал'), 'генерал');
+  const [, person] = peopleModel(records, forms, { now });
+  assert.equal(personTitle(person), 'майор Тестенко Петро Іванович');
 });
