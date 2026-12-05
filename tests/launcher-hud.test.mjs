@@ -78,6 +78,10 @@ test('лончер підключає HUD і лишає запасний пря�
   assert.match(html, /<script type="module" src="\.\/startup-splash\.js"><\/script>\s*<\/body>/);
   const js = await read('launcher-hud.js');
   assert.match(js, /EW_LAUNCHER\?\.openBranch/);
+  assert.match(js, /brand-art\/easywar-trident\.webp/);
+  assert.match(js, /Обери свій рід військ/);
+  assert.doesNotMatch(js, /easywar-logo\.webp/);
+  assert.match(js, /brand-art\/emblems\//);
   assert.match(js, /data-act="phone"/);
   assert.match(js, /prefers-reduced-motion/);
   assert.doesNotMatch(js, /fonts\.google|cdn\.|https?:\/\//);

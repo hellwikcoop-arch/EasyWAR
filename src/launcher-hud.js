@@ -13,7 +13,7 @@ import {
   readoutText,
 } from './launcher-hud-core.js';
 
-const LOGO_SRC = './brand-art/easywar-logo.webp';
+const TRIDENT_SRC = './brand-art/easywar-trident.webp';
 const emblemSrc = id => `./brand-art/emblems/${id}.webp`;
 
 function emblemImg(id) {
@@ -95,12 +95,13 @@ if (view) {
   const radar = el('div', 'hud-radar');
   radar.innerHTML = '<div class="ring ring-outer"></div><div class="ring ring-ticks"></div><div class="ring ring-mid"></div><div class="ring ring-sweep"></div><div class="ring ring-cone" hidden></div><div class="ring ring-inner"></div>';
   const core = el('div', 'hud-core');
-  const logo = document.createElement('img');
-  logo.className = 'hud-logo';
-  logo.src = LOGO_SRC;
-  logo.alt = 'easyWAR — Обери свій рід військ';
-  logo.draggable = false;
-  core.append(logo);
+  const mark = document.createElement('img');
+  mark.className = 'hud-mark';
+  mark.src = TRIDENT_SRC;
+  mark.alt = '';
+  mark.setAttribute('aria-hidden', 'true');
+  mark.draggable = false;
+  core.append(mark, el('b', '', 'easyWAR'), el('span', '', 'Обери свій рід військ'));
   radar.append(core);
   const readout = el('p', 'hud-readout', readoutText(null, 0));
   center.append(radar, readout);
