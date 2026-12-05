@@ -5,6 +5,7 @@ import { haversineKm, bearingDeg, compassDirUk, polygonAreaKm2, buildElevationPr
 import { HD_SOURCES, pickHdZoom, visibleTileSpecs } from './map-hd-tiles-core.js';
 import { solarPosition, lightElevation, sunLabel } from './map-sun-core.js';
 import { rand01, formationOffsets, steerHeading, flapRate } from './map-birds-core.js';
+import { SLOPE_K, RELIEF_SLOTS, RELIEF_FADE, reliefRect, pickTiles, reliefWeight } from './map-relief-core.js';
 import { WEATHER_REFRESH_MINUTES, CLOUD_CELL_KM, weatherGridPoints, weatherField, sampleWeather, fallbackWeather, cellDegrees, cloudCells, cloudPuffs, rainStreaks, cloudSourceText, windText, windFlowSpeed } from './map-weather-core.js';
 // Армійська авіація відкриває карту з ?module=army: тло, панелі й сітка в її зеленому кольорі (map.css).
 if (new URLSearchParams(location.search).get('module') === 'army') document.documentElement.dataset.module = 'army';
@@ -557,6 +558,7 @@ const frag = /* glsl */`
   uniform sampler2D uData; uniform sampler2D uSat; uniform float uExag;
   uniform vec3 uSun; uniform int uMode; uniform vec3 uBg; uniform vec3 uGrid; uniform vec3 uRamp[7];
   uniform vec3 uInk; uniform vec3 uPaper; uniform vec2 uGridDiv;   // режими-креслення: туш, папір і крок сітки каркаса (клітинок на всю плиту)
+  uniform sampler2D uRel0; uniform sampler2D uRel1; uniform sampler2D uRel2; uniform sampler2D uRel3; uniform vec4 uRelRect[4]; uniform vec4 uRelAxes[4]; uniform int uRelN;   // detailed relief tiles (map-relief-core.js)
   uniform vec4 uHoles[96]; uniform vec4 uHoleZ4[24]; uniform int uHoleN; uniform int uHdN; uniform float uMyZ; uniform int uCityN; uniform int uFineN; uniform int uHoleMode; uniform sampler2D uBorders; uniform float uBorderOn; uniform float uFrontOn;
   uniform sampler2D uMask; uniform vec2 uMaskTexel;   // precise national outline (OSM), 4096 px
   uniform float uTime; uniform float uAtmo; uniform float uNight;
@@ -591,7 +593,27 @@ const frag = /* glsl */`
     vec3 V = normalize(cameraPosition - vWorldPos);
     float camDist = length(cameraPosition - vWorldPos);
     vec3 col;
-    vec2 g = texture2D(uData, vUvD).ba * uExag;      // dh/dx, dh/dz in the scene frame, precomputed from the DEM
+    vec2 g = texture2D(uData, vUvD).ba;              // dh/dx, dh/dz in the scene frame, precomputed from the DEM (~600 m per texel)
+    // detailed relief (~100 m per texel, script/map_relief.py): slopes east/north rotated into the scene frame replace the coarse gradient
+    // close up, so ravines, gullies and valley sides catch the light; the curvature darkens their floors (relCurv > 0 — concave)
+    float relCurv = 0.0;
+    if (uRelN > 0){
+      float relW = 1.0 - smoothstep(${RELIEF_FADE[0].toFixed(2)}, ${RELIEF_FADE[1].toFixed(2)}, length(cameraPosition - vWorldPos));
+      if (relW > 0.0){
+        for (int k = 0; k < 4; k++){
+          if (k >= uRelN) break;
+          vec4 rr = uRelRect[k]; vec2 tu = (vUvD - rr.xy) / rr.zw;
+          if (tu.x < 0.0 || tu.x > 1.0 || tu.y < 0.0 || tu.y > 1.0) continue;
+          vec3 t = k == 0 ? texture2D(uRel0, tu).rgb : k == 1 ? texture2D(uRel1, tu).rgb : k == 2 ? texture2D(uRel2, tu).rgb : texture2D(uRel3, tu).rgb;
+          vec2 sl = atanh(clamp(t.rg*2.0 - 1.0, -0.996, 0.996)) / ${SLOPE_K.toFixed(2)};
+          vec4 ax = uRelAxes[k];
+          g = mix(g, sl.x*ax.xy + sl.y*ax.zw, relW);
+          relCurv = (t.b*2.0 - 1.0) * relW;
+          break;
+        }
+      }
+    }
+    g *= uExag;
     vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
     float diff = max(dot(n, L), 0.0);
     float backDiff = max(dot(n, normalize(vec3(-L.x, 0.35, -L.z))), 0.0);
@@ -779,6 +801,7 @@ const frag = /* glsl */`
     mE = min(mE, min(texture2D(uMask, vUvD + vec2(uMaskTexel.x, -uMaskTexel.y)*2.2).r, texture2D(uMask, vUvD - vec2(uMaskTexel.x, -uMaskTexel.y)*2.2).r));
     col = mix(col, vec3(0.0), smoothstep(0.05, 0.5, 1.0 - mE)*0.95);
     // oblast borders: draped overlay texture, colour chosen per view mode
+    if (uMode != 4 && uMode != 6 && uMode != 7) col *= clamp(1.0 - 0.28*relCurv, 0.7, 1.12);   // ravine floors darker, ridges a touch lighter
     vec3 bd = texture2D(uBorders, vUvD).rgb;   // r = oblast lines, g = raion lines, b = line of contact (1.0) / occupied (0.47) / unknown status (0.24)
     float fl = step(0.8, bd.b); float ft = bd.b*(1.0-fl)/0.47;
     col = mix(col, vec3(0.85, 0.12, 0.12), ft*uFrontOn*0.22);                   // occupied territory: light red wash
@@ -803,7 +826,9 @@ const uniforms = {
   uRamp:{value:rampHex.map(h=>new THREE.Color(h))},
   uHoles:{value:Array.from({length:96}, () => new THREE.Vector4(0,0,0,0))}, uHoleZ4:{value:Array.from({length:24}, () => new THREE.Vector4(0,0,0,0))}, uHoleN:{value:0}, uHdN:{value:0}, uMyZ:{value:99}, uCityN:{value:0}, uFineN:{value:0}, uHoleMode:{value:0}, uLift:{value:0}, uBExag:{value:1},   // real-world scale: no vertical exaggeration for terrain or buildings
   uBorders:{value:blackTex}, uBorderOn:{value:0}, uFrontOn:{value:1}, uCoverTex:{value:blackTex}, uCoverOn:{value:0}, uWaterVis:{value:1}, uForestVis:{value:1}, uForestTex:{value:blackTex}, uForestTexOn:{value:0}, uFieldTex:{value:blackTex}, uFieldOn:{value:0}, uFieldVis:{value:1}, uRowTex:{value:blackTex}, uRowTexOn:{value:0}, uGrassTex:{value:blackTex}, uGrassTexOn:{value:0}, uGrassVis:{value:1}, uMask:{value:null}, uMaskTexel:{value:new THREE.Vector2(1/4096, 1/2796)},
-  uTime:{value:0}, uAtmo:{value:1}, uNight:{value:1}
+  uTime:{value:0}, uAtmo:{value:1}, uNight:{value:1},
+  uRel0:{value:blackTex}, uRel1:{value:blackTex}, uRel2:{value:blackTex}, uRel3:{value:blackTex}, uRelN:{value:0},
+  uRelRect:{value:Array.from({length:4}, () => new THREE.Vector4(0, 0, 1, 1))}, uRelAxes:{value:Array.from({length:4}, () => new THREE.Vector4(1, 0, 0, -1))}
 };
 const mat = new THREE.ShaderMaterial({uniforms, vertexShader:vert, fragmentShader:frag, side:THREE.DoubleSide});
 const wireMat = new THREE.ShaderMaterial({
@@ -2905,6 +2930,53 @@ const WindFlow = (() => {
 if (btnWind) setPressed(btnWind, windOn);
 WindFlow.set(windOn);
 
+// ---------- детальний рельєф: плитки нахилів ~100 м/піксель біля точки огляду (map-relief-core.js) ----------
+// Основний рельєф (heights.png) має ~600 м на піксель, тож яри й балки в ньому зливаються. Поблизу камери шейдер бере
+// нахили з 4 найближчих градусних плиток relief/*.jpg (зібрані script/map_relief.py з тих самих Mapzen Terrain Tiles)
+// і малює ними світлотінь; далі ніж RELIEF_FADE — лише основний рельєф. Плитки лежать у застосунку, мережа не потрібна.
+const Relief = (() => {
+  if (isMobile) return {update(){}};
+  const cache = new Map(), q = [0, 0];   // file → {tex, used} | {pending:true}
+  let index = null, loading = false, at = -Infinity, key = '';
+  async function loadIndex(){
+    loading = true;
+    try { const r = await fetch(ASSET('relief/index.json')); if (r.ok) index = await r.json(); } catch (e) { console.warn('рельєф: індекс', e); }
+    loading = false;
+  }
+  function texFor(t){
+    const c = cache.get(t.file);
+    if (c){ c.used = performance.now(); return c.tex || null; }
+    cache.set(t.file, {pending:true, used:performance.now()});
+    loadImage(ASSET('relief/' + t.file)).then(img => {
+      const tex = imageTexture(img, 'рельєф ' + t.file, {data:true}); tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+      cache.set(t.file, {tex, used:performance.now()}); key = '';
+      // keep at most 8 tiles on the GPU: drop the least recently used
+      if (cache.size > 8){ const old = [...cache.entries()].filter(([, v]) => v.tex).sort((a, b) => a[1].used - b[1].used); for (const [f, v] of old.slice(0, cache.size - 8)){ dropTex(v.tex); cache.delete(f); } }
+    }).catch(e => { console.warn('рельєф', t.file, e); });
+    return null;
+  }
+  function update(){
+    const now = performance.now(); if (now - at < 400) return; at = now;
+    if (!index){ if (!loading) loadIndex(); return; }
+    const dist = camera.position.distanceTo(controls.target);
+    if (reliefWeight(dist*0.8) <= 0){ uniforms.uRelN.value = 0; return; }
+    core.inv(controls.target.x, controls.target.z, q);
+    const pick = pickTiles(index.tiles, q[0], q[1], RELIEF_SLOTS), ready = [];
+    for (const t of pick){ const tex = texFor(t); if (tex) ready.push({t, tex}); }
+    const k = ready.map(r => r.t.file).join(',');
+    if (k === key) return; key = k;
+    ready.forEach((r, i) => {
+      uniforms['uRel' + i].value = r.tex;
+      const rc = reliefRect(r.t, META); uniforms.uRelRect.value[i].set(rc[0], rc[1], rc[2], rc[3]);
+      // east and north unit vectors of the tile centre in the scene (x, z): Lambert grid convergence is turned into the gradient
+      const lon = r.t.lon + 0.5, lat = r.t.lat + 0.5, o = toWorld(lon, lat), e = toWorld(lon + 0.01, lat).sub(o).normalize(), n = toWorld(lon, lat + 0.01).sub(o).normalize();
+      uniforms.uRelAxes.value[i].set(e.x, e.z, n.x, n.z);
+    });
+    uniforms.uRelN.value = ready.length;
+  }
+  return {update, state(){ return {tiles:uniforms.uRelN.value, cached:cache.size}; }};
+})();
+
 // ---------- птахи: зграї над рельєфом зблизька, що махають крилами (декорація, кнопка «Птахи», ukr3d.birds) ----------
 // Клини гусей і вільні зграї дрібних птахів блукають навколо точки огляду (map-birds-core.js). Розмір і швидкість
 // перебільшені пропорційно відстані камери, щоб силуети читалися; положення вигадані й нічого не означають.
@@ -3030,6 +3102,7 @@ function tick(now){
   Trees.update();
   Clouds3D.update(dt);
   WindFlow.update(dt);
+  Relief.update();
   if (!reduced) Birds.update(dt); else Birds.set(false);
   if (sunNow && now - sunAt > 20000) sunFromClock();
   Measure.syncExag();
@@ -3041,7 +3114,7 @@ function tick(now){
   if (typeof DimapLive !== 'undefined') DimapLive.place();
 }
 requestAnimationFrame(tick);
-window.__ukr = {Trees, Clouds3D, WindFlow, Birds, REGIONS, CITY3D, camera, controls, renderer, scene, toWorld, chunks, Labels, Measure, HdTiles, seaMesh, layers:Layers, reloadLayer, perf:() => Perf.read(), geo:Geo};   // debug hook
+window.__ukr = {Trees, Clouds3D, WindFlow, Birds, Relief, REGIONS, CITY3D, camera, controls, renderer, scene, toWorld, chunks, Labels, Measure, HdTiles, seaMesh, layers:Layers, reloadLayer, perf:() => Perf.read(), geo:Geo};   // debug hook
 addEventListener('resize', () => { camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); Labels.material.uniforms.uView.value.set(innerWidth, innerHeight); });
 
 // ---------- вбудований режим: точки DPI з вікна модуля (ПС / РВ) ----------
