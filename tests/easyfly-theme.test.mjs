@@ -19,3 +19,13 @@ test('тема: локальний Manrope, тепла палітра, без м
   assert.match(css, /\.ef-bnav-item\s*{[^}]*(min-height|height):\s*48px/);
   assert.match(css, /prefers-reduced-motion/);
 });
+
+test('ДАШБОРД: текстовий контракт екрана', () => {
+  const src = readFileSync(new URL('views/dashboard.js', dir), 'utf8');
+  assert.match(src, /import \{[^}]*dashboardView[^}]*\} from '\.\.\/dashboard-core\.js'/);
+  for (const text of ['ДАШБОРД', 'Мої відпустки', 'Чергові перевірки', 'Оберіть себе у списку пілотів', "ctx.go('chrono')", "ctx.go('settings')", "role: 'img'"]) {
+    assert.ok(src.includes(text), text);
+  }
+  assert.doesNotMatch(src, /innerHTML/);
+  assert.match(css, /\.ef-dash-chip\s*{[^}]*text-overflow:\s*ellipsis/);
+});

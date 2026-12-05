@@ -399,3 +399,53 @@
 @media (prefers-reduced-motion: reduce) {
   .ef-toggle-thumb, .ef-bnav-item { transition: none; }
 }
+
+/* ───── ДАШБОРД (артборд Glow-Today) ───── */
+.ef-dash { max-width: 560px; gap: 12px; }
+.ef-dash-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+.ef-dash-title { margin: 0; font-size: 34px; font-weight: 600; line-height: 1.1; letter-spacing: -.005em; }
+.ef-dash-title:focus { outline: none; }
+.ef-dash-chip { flex: 0 1 auto; min-width: 0; max-width: 60%; min-height: 44px; padding: 0; border: 0; background: none; color: rgba(255, 255, 255, .86); font-size: 11.5px; font-weight: 500; letter-spacing: .02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+span.ef-dash-chip, button.ef-dash-chip { display: inline-block; line-height: 28px; padding: 0 12px; border-radius: 999px; background: rgba(255, 255, 255, .09); min-height: 28px; }
+button.ef-dash-chip { position: relative; }
+button.ef-dash-chip::after { content: ""; position: absolute; inset: -8px 0; }
+.ef-dash-shift { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 0 14px 0 8px; border: 1px solid rgba(255, 255, 255, .14); border-radius: 999px; background: rgba(44, 30, 22, .56); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); color: var(--ef-text); text-align: left; cursor: pointer; }
+.ef-dash-shift-icon { flex: none; width: 36px; height: 36px; border-radius: 50%; background: rgba(255, 255, 255, .1); display: grid; place-items: center; }
+.ef-dash-shift-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ef-dash-shift-title { font-size: 13px; font-weight: 600; line-height: 17px; }
+.ef-dash-shift-sub { font-size: 11.5px; font-weight: 500; line-height: 15px; color: rgba(255, 255, 255, .86); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ef-dash-shift-chevron { flex: none; display: grid; }
+.ef-dash-arc { position: relative; margin: -4px -8px 0; }
+.ef-dash-arc-svg { display: block; width: 100%; height: auto; }
+.ef-dash-arc-text { position: absolute; left: 0; right: 0; top: 34%; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.ef-dash-arc-value { font-size: 50px; font-weight: 300; line-height: 56px; letter-spacing: -.02em; }
+.ef-dash-arc-caption { font-size: 14.5px; font-weight: 500; line-height: 20px; }
+.ef-dash-arc-detail { font-size: 12px; font-weight: 500; line-height: 17px; color: rgba(255, 255, 255, .7); }
+.ef-dash-tone-overdue .ef-dash-arc-value, .ef-dash-tone-overdue .ef-dash-arc-caption { color: var(--ef-bad); }
+.ef-dash-card { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px 10px; border-radius: var(--ef-radius-card); background: #141414; border: 1px solid rgba(255, 255, 255, .05); min-width: 0; }
+.ef-dash-card-head { display: flex; align-items: center; gap: 10px; min-height: 28px; }
+.ef-dash-card-icon { flex: none; width: 28px; height: 28px; border-radius: 50%; background: #2b2b2b; display: grid; place-items: center; color: var(--ef-soon); }
+.ef-dash-card-title { margin: 0; flex: 1; font-size: 13px; font-weight: 500; line-height: 16px; color: rgba(255, 255, 255, .9); }
+.ef-dash-badge { height: 28px; padding: 0 12px; display: flex; align-items: center; border-radius: 999px; background: rgba(255, 255, 255, .07); font-size: 11px; font-weight: 600; letter-spacing: .02em; }
+.ef-dash-badge-valid { color: var(--ef-good); }
+.ef-dash-badge-soon { color: var(--ef-soon); }
+.ef-dash-badge-overdue { color: var(--ef-bad); }
+.ef-dash-empty { margin: 0; padding: 12px 0 6px; border-top: 1px solid rgba(255, 255, 255, .07); font-size: 12.5px; color: var(--ef-muted); }
+.ef-dash-pick p { margin: 4px 0 8px; }
+.ef-dash-caps { display: flex; flex-direction: column; gap: 4px; width: 100%; min-height: 48px; padding: 4px 0; border: 0; border-radius: 12px; background: none; color: var(--ef-text); cursor: pointer; }
+.ef-dash-caps-row { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: 4px; align-items: center; text-align: center; font-size: 11px; font-weight: 500; line-height: 14px; }
+.ef-dash-caps-labels { color: rgba(255, 255, 255, .66); }
+.ef-dash-caps-days { color: rgba(255, 255, 255, .78); }
+.ef-dash-days-soon { color: var(--ef-soon); font-weight: 600; }
+.ef-dash-days-overdue { color: var(--ef-bad); font-weight: 600; }
+.ef-cap { display: block; height: 26px; border-radius: 13px; }
+.ef-cap-mini { display: inline-block; width: 16px; height: 10px; border-radius: 5px; vertical-align: middle; margin-right: 5px; }
+.cap-ok { background: var(--ef-cap-ok); }
+.cap-soon { border: 1.5px dashed var(--ef-cap-ok); }
+.cap-bad { border: 1.5px solid var(--ef-bad); background: linear-gradient(145deg, rgba(249, 98, 59, 0) 42%, var(--ef-bad) 42%, var(--ef-bad) 58%, rgba(249, 98, 59, 0) 58%); }
+.cap-none { background: var(--ef-cap-none); }
+.ef-dash-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 11px; font-weight: 500; line-height: 14px; letter-spacing: .02em; color: rgba(255, 255, 255, .7); }
+.ef-dash-stats { display: flex; justify-content: space-between; gap: 8px; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, .07); }
+.ef-dash-stat { display: flex; flex-direction: column; justify-content: center; min-width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--ef-text); text-align: left; cursor: pointer; }
+.ef-dash-stat-value { font-size: 15.5px; font-weight: 500; line-height: 20px; }
+.ef-dash-stat-label { font-size: 11px; font-weight: 500; line-height: 14px; letter-spacing: .02em; color: var(--ef-muted); }
