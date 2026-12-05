@@ -1,0 +1,86 @@
+// Картки осіб вкладки «Таблиці» (src/workspace/tables-people-core.js): лише синтетичні дані.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { filterPeople, letterOf, medicalState, peopleModel, peopleSections, roleColumns, splitName } from '../src/workspace/tables-people-core.js';
+
+const forms = [
+  { id: 'a.xlsx|БР', label: 'a.xlsx · БР', columns: [
+    { id: 'k', label: 'ПІБ', key: true }, { id: 'r', label: 'Військове звання' }, { id: 'p', label: 'Посада' },
+    { id: 'm', label: 'ЛЛК' }, { id: 't', label: 'Загальний наліт' }, { id: 't2', label: 'Загальний наліт (2-й рядок)' },
+  ] },
+  { id: 'b.xls|Рівень', label: 'b.xls · Рівень', columns: [
+    { id: 'k', label: 'ПІБ', key: true }, { id: 'b', label: 'Дата народження' }, { id: 't', label: 'Загальний наліт' },
+  ] },
+];
+const rec = (over) => ({ vacant: false, fuel: false, section: '1 ланка', kindLabel: 'Бойовий розрахунок', writable: true, rank: '', klass: '', marks: [], aircraft: [], ...over });
+const records = [
+  rec({ key: 'ТЕСТЕНКО Петро Іванович', person: 'тестенко п і', formId: 'a.xlsx|БР', fileName: 'a.xlsx', sheet: 'БР', row: 8, rank: 'майор', values: { k: 'ТЕСТЕНКО Петро Іванович', r: 'майор', p: 'командир ланки', m: '01.03.2026', t: '120:30' } }),
+  rec({ key: 'Тестенко П.І.', person: 'тестенко п і', formId: 'b.xls|Рівень', fileName: 'b.xls', sheet: 'Рівень', row: 5, writable: false, section: 'ТрАЕ', values: { b: '02.02.1990', t: '150' } }),
+  rec({ key: 'Апріорний Ігор', person: 'апріорний і', formId: 'a.xlsx|БР', fileName: 'a.xlsx', sheet: 'БР', row: 10, values: { m: 'амбул. 01.11.25' } }),
+  rec({ key: 'Вакантна посада', person: '', vacant: true, formId: 'a.xlsx|БР', fileName: 'a.xlsx', sheet: 'БР', row: 12, values: {} }),
+];
+const now = new Date(Date.UTC(2026, 11, 5, 12));
+
+test('roleColumns знаходить графи за назвою і пропускає 2-й рядок', () => {
+  assert.deepEqual(roleColumns(forms[0].columns), { rank: 'r', position: 'p', medical: 'm', total: 't' });
+});
+
+test('splitName виправляє ВЕЛИКЕ прізвище й дає ініціали', () => {
+  assert.deepEqual(splitName('ТЕСТЕНКО Петро Іванович'), { surname: 'Тестенко', rest: 'Петро Іванович', initials: 'ТП' });
+  assert.equal(splitName('').surname, '—');
+});
+
+test('medicalState: прострочено, скоро, чинна', () => {
+  assert.equal(medicalState(new Date(Date.UTC(2025, 10, 1, 12)), now).tone, 'bad');
+  assert.equal(medicalState(new Date(Date.UTC(2025, 11, 20, 12)), now).tone, 'warn');
+  assert.equal(medicalState(new Date(Date.UTC(2026, 2, 1, 12)), now).tone, 'good');
+  assert.equal(medicalState(null), null);
+});
+
+test('peopleModel: одна картка на людину з усіх форм', () => {
+  const people = peopleModel(records, forms, { now });
+  assert.deepEqual(people.map(item => item.surname), ['Апріорний', 'Тестенко']);
+  const person = people[1];
+  assert.equal(person.name, 'ТЕСТЕНКО Петро Іванович');
+  assert.equal(person.rank, 'майор');
+  assert.equal(person.position, 'командир ланки');
+  assert.equal(person.birth, '02.02.1990');
+  assert.equal(person.hours, 150);
+  assert.equal(person.forms, 2);
+  assert.equal(person.medical.status, 'ЛЛК чинна');
+  assert.deepEqual(person.sections, ['1 ланка', 'ТрАЕ']);
+  assert.equal(person.entries.length, 2);
+  assert.equal(person.entries[1].writable, false);
+  assert.ok(person.entries[0].facts.some(fact => fact.label === 'Посада'));
+  assert.ok(!person.entries[0].facts.some(fact => fact.label.includes('2-й рядок')));
+  assert.equal(people[0].medical.tone, 'bad');
+});
+
+test('filterPeople і розділи', () => {
+  const people = peopleModel(records, forms, { now });
+  assert.equal(filterPeople(people, { query: 'майор' }).length, 1);
+  assert.equal(filterPeople(people, { attention: true })[0].surname, 'Апріорний');
+  assert.equal(filterPeople(people, { linked: true })[0].surname, 'Тестенко');
+  assert.equal(filterPeople(people, { section: 'ТрАЕ' }).length, 1);
+  assert.deepEqual(peopleSections(people), [{ value: '1 ланка', count: 2 }, { value: 'ТрАЕ', count: 1 }]);
+  assert.equal(letterOf(people[0]), 'А');
+});
+
+test('вигляд «Особи»: DOM без innerHTML і сховищ, перемикач у вкладці', () => {
+  const view = readFileSync(new URL('../src/workspace/tables-people.js', import.meta.url), 'utf8');
+  for (const bad of ['innerHTML', 'localStorage', 'sessionStorage', 'fetch(']) assert.ok(!view.includes(bad), bad);
+  const tab = readFileSync(new URL('../src/workspace/tables.js', import.meta.url), 'utf8');
+  assert.ok(tab.includes("option('people', 'Особи')"));
+  const dash = readFileSync(new URL('../src/workspace/tables-dashboard.js', import.meta.url), 'utf8');
+  assert.ok(dash.includes('return { refresh, setView }'));
+});
+
+test('ініціали з крапками не змінюються, «Без розділу» ховається поруч із назвою', () => {
+  assert.equal(splitName('Авраменко О.О.').rest, 'О.О.');
+  const people = peopleModel([
+    rec({ key: 'Тест А.Б.', person: 'тест а б', formId: 'a.xlsx|БР', fileName: 'a.xlsx', sheet: 'БР', row: 3, section: 'Без розділу', values: {} }),
+    rec({ key: 'Тест А.Б.', person: 'тест а б', formId: 'b.xls|Рівень', fileName: 'b.xls', sheet: 'Рівень', row: 4, section: 'ВЕ', values: {} }),
+  ], forms, { now });
+  assert.deepEqual(people[0].sections, ['ВЕ']);
+});

@@ -8,6 +8,8 @@ import { chartModel } from '../dashboard-module-charts-core.js';
 import '../dashboard-module-catalog.css';
 import { aircraftModel } from './tables-aircraft-core.js';
 import { filterConflicts, LINK_CONFLICT_LIMIT, linksCard, linksModel } from './tables-links-core.js';
+import { peopleView } from './tables-people.js';
+import { peopleModel } from './tables-people-core.js';
 import { aircraftFacet, chartFacet, dashboardModel, personKey, facetCountText, filterDashboardRecords, formCellText, formTableModel, updatedText } from './tables-dashboard-core.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -158,10 +160,12 @@ function chartCard(chart, onPick) {
  * Монтує дашборд у `root`. `load()` → масив книг для dashboardModel (читає tables.js тими
  * самими командами); `onOpenRecord(record)` — відкрити запис у формі вкладки.
  */
-export function mountTablesDashboard(root, { emblem: emblemStore = null, folderLabel = '', focus = '', load, onOpenRecord, onOpenFile, onAddRecord } = {}) {
+export function mountTablesDashboard(root, { emblem: emblemStore = null, folderLabel = '', focus = '', view = 'stats', load, onOpenRecord, onOpenFile, onAddRecord, onView } = {}) {
   // Картка, з якої прийшли з «Мого дашборда»: її дія виконується один раз після першого читання.
   let pendingFocus = focus;
-  const state = { model: null, aircraft: [], links: null, linkField: '', loading: false, error: '', query: '', vacantOnly: false, formId: '', facet: null, updated: '', emblem: '' };
+  const state = { model: null, aircraft: [], links: null, linkField: '', loading: false, error: '', query: '', vacantOnly: false, formId: '', facet: null, updated: '', emblem: '',
+    view: view === 'people' ? 'people' : 'stats', people: [],
+    peopleView: { query: '', section: '', letter: '', attention: false, linked: false, person: '' } };
   const host = el('div', { class: 'ws-dash' });
   root.replaceChildren(host);
 
@@ -174,6 +178,7 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, folderL
       const books = await load();
       state.model = dashboardModel(books);
       state.links = linksModel(books);
+      state.people = peopleModel(state.model.records, state.model.forms);
       state.aircraft = aircraftModel(books, record => personKey(record.key));
       state.updated = updatedText();
     } catch (error) {
@@ -205,7 +210,7 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, folderL
     return el('header', { class: `ws-dash-hero has-art${emblem ? ` is-unit is-${emblem.id}` : ''}`, style: emblem ? `--unit-art:url("${emblem.hero}")` : null },
       el('div', { class: 'ws-dash-hero-main' },
         emblem ? el('img', { class: 'ws-dash-emblem', src: emblem.src, alt: `Знак: ${emblem.label}` }) : null,
-        el('div', {}, emblem ? el('span', { class: 'ws-dash-unit', text: emblem.label }) : null, el('h2', { text: 'Основні показники' }), el('p', { text: sub }))),
+        el('div', {}, emblem ? el('span', { class: 'ws-dash-unit', text: emblem.label }) : null, el('h2', { text: state.view === 'people' ? 'Особи' : 'Основні показники' }), el('p', { text: sub }))),
       el('div', { class: 'ws-dash-hero-side' },
         emblemPick,
         el('span', { class: 'ws-dash-motto', text: 'Дані — з ваших таблиць' }),
@@ -412,7 +417,7 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, folderL
   function kpiAction(card) {
     switch (card.id) {
       case 'files': return { run: () => scrollTo('#ws-dash-files'), label: 'Показати стан таблиць' };
-      case 'records': return { run: () => pick({ type: 'people', value: '', label: 'Зайняті посади' }), label: 'Показати всіх осіб у «Базі даних»' };
+      case 'records': return { run: () => (onView ? onView('people') : setView('people')), label: 'Відкрити картки осіб' };
       case 'vacant': return { run: () => pick({ type: 'vacant', value: '', label: 'Лише вакантні' }), label: 'Показати вакантні посади' };
       case 'fuel': return { run: () => pick({ type: 'fuel', value: '', label: 'Записи ПММ' }), label: 'Показати записи ПММ' };
       case 'medical': return { run: () => scrollTo('#ws-dash-attention'), label: 'Показати, у кого спливає ЛЛК' };
@@ -448,12 +453,42 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, folderL
     }
   }
 
+  function peopleNode() {
+    return peopleView({ people: state.people, links: state.links, view: state.peopleView, rerender: renderPeople, onOpenRecord });
+  }
+
+  /** Перебудувати картки осіб, не гублячи курсор у пошуку. */
+  function renderPeople() {
+    const old = host.querySelector('#ws-dash-people');
+    if (!old) return;
+    const hadFocus = document.activeElement?.type === 'search' && old.contains(document.activeElement);
+    const next = peopleNode();
+    old.replaceWith(next);
+    const input = hadFocus && next.querySelector('input[type="search"]');
+    if (input) {
+      input.focus();
+      input.setSelectionRange(state.peopleView.query.length, state.peopleView.query.length);
+    }
+  }
+
+  function setView(next) {
+    const value = next === 'people' ? 'people' : 'stats';
+    if (value === state.view) return;
+    state.view = value;
+    render();
+  }
+
   function render() {
     const parts = [hero()];
     if (state.error) parts.push(el('p', { class: 'ws-lib-message', 'data-tone': 'error', role: 'status', text: state.error }));
     const model = state.model;
     if (!model) {
       parts.push(el('p', { class: 'ws-lib-note', text: state.loading ? 'EasyWAR читає таблиці теки…' : 'Натисніть «Оновити», щоб прочитати таблиці.' }));
+      host.replaceChildren(...parts);
+      return;
+    }
+    if (state.view === 'people') {
+      parts.push(peopleNode());
       host.replaceChildren(...parts);
       return;
     }
@@ -478,5 +513,5 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, folderL
       if (id && id !== state.emblem) { state.emblem = id; render(); }
     }).catch(() => {});
   }
-  return { refresh };
+  return { refresh, setView };
 }
