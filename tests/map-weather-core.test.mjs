@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   WEATHER_GRID, weatherGridPoints, windVector, weatherField, sampleWeather, cellHash, fallbackCover,
-  cellDegrees, cloudCells, cloudPuffs, cloudSourceText, precipFromCode, fallbackWeather, rainStreaks,
+  cellDegrees, cloudCells, cloudPuffs, cloudSourceText, precipFromCode, fallbackWeather, rainStreaks, windText, windFlowSpeed,
 } from '../src/map-weather-core.js';
 
 const near = (a, b, eps = 1e-6) => Math.abs(a - b) < eps;
@@ -144,4 +144,20 @@ test('карта малює дощ і блискавки з поля погод�
   assert.match(app, /uFlash/, 'спалах підсвічує хмари');
   assert.match(app, /if \(!reduced\) lightning\(/, 'без анімації (зменшений рух) блискавок немає');
   assert.doesNotMatch(app, /smoothstep\(1\.0, 0\.(55|88)/, 'smoothstep з оберненими межами не визначений у GLSL');
+});
+
+test('вітер на карті показуємо КУДИ дме, як у модулі «Погода»', () => {
+  const w = windVector(5, 270);            // із заходу → дме на схід
+  const t = windText(w.u, w.v);
+  assert.equal(t.toward, 90); assert.equal(t.point, 'Сх'); assert.match(t.text, /^дме на Сх \(90°\), 5,0 м\/с$/);
+  assert.equal(windText(...Object.values(windVector(3, 45))).point, 'ПдЗх', 'з північного сходу → на південний захід');
+  assert.equal(windText(0.1, 0).text, 'штиль');
+  assert.equal(windText(NaN, 1).toward, null);
+  assert.ok(windFlowSpeed(10, 1) > windFlowSpeed(5, 1) && windFlowSpeed(5, 2) > windFlowSpeed(5, 1));
+  const app = readFileSync(new URL('../src/map-app.js', import.meta.url), 'utf8');
+  assert.match(app, /const WindFlow = /);
+  assert.match(app, /Clouds3D\.wind\(/, 'потік бере той самий вітер, що несе хмари');
+  assert.match(app, /'ukr3d\.wind'/);
+  const html = readFileSync(new URL('../src/map.html', import.meta.url), 'utf8');
+  assert.match(html, /id="t-wind"/); assert.match(html, /id="windbox"/);
 });

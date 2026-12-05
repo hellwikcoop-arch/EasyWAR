@@ -149,7 +149,7 @@ body.in-launcher #credits,body.in-launcher #hud{top:calc(108px + env(safe-area-i
 @media (prefers-reduced-motion:reduce){#loader,.seg button,.tog{transition:none}}
 
 /* Вбудований режим (?embed=1): карта стоїть усередині вкладки «Карта» модулів ПС і РВ. Заголовок і підписи джерел бере на себе модуль. */
-body.embed .card,body.embed .sep,body.embed #t-wire,body.embed #t-rot,body.embed #t-prof,body.embed #t-reset,body.embed #t-bld,body.embed #t-c3d,body.embed #t-views,body.embed #t-hd,body.embed #t-hd-opt,body.embed #t-water,body.embed #t-forest,body.embed #t-fields,body.embed #t-grass,body.embed #t-clouds,body.embed #t-meas,body.embed #meas-panel,body.embed #pop2,body.embed #pop3,body.embed #pop-hd,body.embed #hud,body.embed .group:has(#sun),body.embed .group:has(#exag){display:none!important}
+body.embed .card,body.embed .sep,body.embed #t-wire,body.embed #t-rot,body.embed #t-prof,body.embed #t-reset,body.embed #t-bld,body.embed #t-c3d,body.embed #t-views,body.embed #t-hd,body.embed #t-hd-opt,body.embed #t-water,body.embed #t-forest,body.embed #t-fields,body.embed #t-grass,body.embed #t-clouds,body.embed #t-wind,body.embed #windbox,body.embed #t-meas,body.embed #meas-panel,body.embed #pop2,body.embed #pop3,body.embed #pop-hd,body.embed #hud,body.embed .group:has(#sun),body.embed .group:has(#exag){display:none!important}
 body.embed .bar{padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px))}
 body.embed .strip{flex-wrap:nowrap;justify-content:flex-start;overflow-x:auto;gap:8px}
 body.embed #pop{bottom:calc(78px + env(safe-area-inset-bottom,0px))}
@@ -165,3 +165,9 @@ body.embed .bar{padding-bottom:calc(20px + env(safe-area-inset-bottom,0px))}
 #dimap-live .mk .lbl{position:absolute;left:28px;top:50%;transform:translateY(-50%);white-space:nowrap;padding:2px 7px;border-radius:7px;background:rgba(18,22,30,.82);color:#fff;font:600 12px/1.3 var(--body, system-ui);letter-spacing:.01em;box-shadow:0 1px 4px rgba(0,0,0,.35)}
 #dimap-live .halo{position:absolute;width:64px;height:64px;border-radius:50%;pointer-events:none}
 #dimap-live .tracks{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+#windbox{position:fixed;right:16px;top:calc(112px + env(safe-area-inset-top,0px));display:flex;align-items:center;gap:10px;max-width:300px;padding:8px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);font:500 11px/1.35 var(--body);color:var(--fg);pointer-events:none;user-select:none;-webkit-user-select:none;z-index:2}
+#windbox[hidden]{display:none}
+#windbox .wb-arrow{flex:none;width:30px;height:30px;fill:var(--accent);transition:transform .25s ease}
+body.in-launcher #windbox{top:calc(204px + env(safe-area-inset-top,0px))}
+body.hud-open #windbox{display:none}
+@media (max-width:640px){#windbox{top:auto;bottom:calc(132px + env(safe-area-inset-bottom,0px));right:12px;max-width:calc(100vw - 24px)}}

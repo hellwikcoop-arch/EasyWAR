@@ -55,6 +55,7 @@
     <button class="tog" id="t-fields" aria-pressed="true" title="Рілля: борозни й колії за напрямком кожного поля (OpenStreetMap)">Поля</button>
     <button class="tog" id="t-grass" aria-pressed="true" title="Трава на відкритій землі: луки, газони, узбіччя">Трава</button>
     <button class="tog" id="t-clouds" aria-pressed="true" title="Купчасті хмари на небі, що повільно пливуть за вітром">Хмари</button>
+    <button class="tog" id="t-wind" aria-pressed="false" title="Потік вітру над картою і стрілка: куди дме вітер і з якою швидкістю">Вітер</button>
     <button class="tog" id="t-meas" aria-pressed="false" aria-expanded="false" aria-controls="meas-panel" title="Вимірювання відстані, азимута, площі й профілю висот (M)">Вимір</button>
     <button class="tog" id="t-wire" aria-pressed="false">Сітка</button>
     <button class="tog" id="t-cities" aria-pressed="true">Міста</button>
@@ -131,6 +132,7 @@
   <ul id="obl"></ul>
 </div>
 
+<div id="windbox" hidden aria-live="polite"><svg class="wb-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 L18 14 L13 12 L13 22 L11 22 L11 12 L6 14 Z"/></svg><span class="wb-text">Вітер</span></div>
 <aside id="hud" hidden aria-label="Профіль продуктивності">
   <header><h2>Профіль кадру</h2><button class="go" id="h-close" type="button" aria-label="Закрити профіль">×</button></header>
   <p id="h-verdict">—</p>

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { haversineKm, bearingDeg, compassDirUk, polygonAreaKm2, buildElevationProfile, searchPlaces } from './map-measure-core.js';
 import { HD_SOURCES, pickHdZoom, visibleTileSpecs } from './map-hd-tiles-core.js';
-import { WEATHER_REFRESH_MINUTES, CLOUD_CELL_KM, weatherGridPoints, weatherField, sampleWeather, fallbackWeather, cellDegrees, cloudCells, cloudPuffs, rainStreaks, cloudSourceText } from './map-weather-core.js';
+import { WEATHER_REFRESH_MINUTES, CLOUD_CELL_KM, weatherGridPoints, weatherField, sampleWeather, fallbackWeather, cellDegrees, cloudCells, cloudPuffs, rainStreaks, cloudSourceText, windText, windFlowSpeed } from './map-weather-core.js';
 // Армійська авіація відкриває карту з ?module=army: тло, панелі й сітка в її зеленому кольорі (map.css).
 if (new URLSearchParams(location.search).get('module') === 'army') document.documentElement.dataset.module = 'army';
 
@@ -1876,6 +1876,10 @@ const setClouds = on => { skyMat.uniforms.uClouds.value = on ? 1 : 0; if (btnClo
 let cloudsSaved = null; try { cloudsSaved = localStorage.getItem('ukr3d.clouds'); } catch (e) {}
 setClouds(cloudsSaved !== '0');
 if (btnClouds) btnClouds.addEventListener('click', () => setClouds(skyMat.uniforms.uClouds.value < 0.5));
+const btnWind = $('t-wind');
+let windOn = false; try { windOn = localStorage.getItem('ukr3d.wind') === '1'; } catch (e) {}
+const setWind = on => { windOn = on; if (btnWind) setPressed(btnWind, on); try { localStorage.setItem('ukr3d.wind', on ? '1' : '0'); } catch (e) {} WindFlow.set(on); };   // called only from the click, after WindFlow exists
+if (btnWind) btnWind.addEventListener('click', () => setWind(!windOn));
 const btnGrass = $('t-grass');
 if (btnGrass) btnGrass.addEventListener('click', () => { const on = uniforms.uGrassVis.value < 0.5; uniforms.uGrassVis.value = on ? 1 : 0; setPressed(btnGrass, on); });
 $('t-wire').addEventListener('click', e => { wireOn = !wireOn; syncOverlays(); setPressed(e.currentTarget, wireOn); });
@@ -2567,7 +2571,7 @@ let ready = false, startTime = 0, frame = 0, introDone = false, lastNow = perfor
 // Опади — з коду погоди WMO: під дощовими хмарами висять смуги дощу, що падають до землі; з грозових хмар
 // (коди 95–99) б'ють блискавки — зигзаг до землі й спалах, що підсвічує хмари навколо.
 const Clouds3D = (() => {
-  if (isMobile) return {update(){}, state(){ return null; }};
+  if (isMobile) return {update(){}, state(){ return null; }, wind(){ return {u:4, v:1, real:false}; }};
   const CAP = 8000, WIND_SPEEDUP = 6, DEFAULT_WIND = {u:4, v:1};
   const plane = new THREE.PlaneGeometry(2, 2), geo = new THREE.InstancedBufferGeometry();
   geo.index = plane.index; geo.setAttribute('position', plane.attributes.position);
@@ -2768,9 +2772,92 @@ const Clouds3D = (() => {
     if (!reduced) lightning(performance.now());
   }
   return {update,
+    wind(lon, lat){ if (!field) return {u:DEFAULT_WIND.u, v:DEFAULT_WIND.v, real:false}; const w = sampleWeather(field, lon, lat); return {u:w.u, v:w.v, real:true}; },
     state(){ return {field, fieldErr, puffs:geo.instanceCount, rain:rgeo.instanceCount, storms:storms.length, visible:mesh.visible}; },
     _debugField(f){ field = f; fieldVer++; }};   // перевірка дощу й грози в браузері без застосунку
 })();
+
+// ---------- потік вітру: штрихи над рельєфом, що летять за вітром, і стрілка «куди дме» ----------
+// Вітер — той самий, що несе хмари: з модуля «Погода» (Open-Meteo), коли там увімкнено онлайн, інакше умовний.
+// Напрям показуємо КУДИ дме, як і в модулі «Погода». Кнопка «Вітер» (ukr3d.wind).
+const WindFlow = (() => {
+  const N = isMobile ? 900 : 2600, LIFE = 3.2, TAIL = 0.45;
+  // each streak is a flat ribbon from its tail to its head, tapering to the tail (1-px lines are lost on a big screen)
+  const quad = new THREE.PlaneGeometry(2, 2), g = new THREE.InstancedBufferGeometry();
+  g.index = quad.index; g.setAttribute('position', quad.attributes.position);
+  const pos = new Float32Array(N*4), tail = new Float32Array(N*4);   // head x, y, z, alpha | tail x, y, z, half-width
+  g.setAttribute('aHead', new THREE.InstancedBufferAttribute(pos, 4).setUsage(THREE.DynamicDrawUsage));
+  g.setAttribute('aTail', new THREE.InstancedBufferAttribute(tail, 4).setUsage(THREE.DynamicDrawUsage)); g.instanceCount = N;
+  const wmat = new THREE.ShaderMaterial({
+    uniforms:{uColor:{value:new THREE.Color()}}, transparent:true, depthWrite:false,
+    vertexShader:`#include <common>
+      #include <logdepthbuf_pars_vertex>
+      attribute vec4 aHead; attribute vec4 aTail; varying float vT; varying float vX; varying float vA;
+      void main(){
+        float t = position.y*0.5 + 0.5; vec3 d = aHead.xyz - aTail.xyz;
+        vec3 side = normalize(vec3(-d.z, 0.0, d.x) + vec3(1e-7, 0.0, 0.0));
+        vec3 p = mix(aTail.xyz, aHead.xyz, t) + side * position.x * aTail.w * (0.25 + 0.75*t);
+        vT = t; vX = position.x; vA = aHead.w;
+        gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+        #include <logdepthbuf_vertex>
+      }`,
+    fragmentShader:`precision highp float; uniform vec3 uColor; varying float vT; varying float vX; varying float vA;
+      #include <logdepthbuf_pars_fragment>
+      void main(){
+        #include <logdepthbuf_fragment>
+        float a = vA * vT*vT * (1.0 - vX*vX);
+        if (a < 0.01) discard;
+        gl_FragColor = vec4(uColor, a);
+      }`
+  });
+  const lines = new THREE.Mesh(g, wmat); lines.frustumCulled = false; lines.renderOrder = 9; lines.visible = false; scene.add(lines);
+  const px = new Float32Array(N), py = new Float32Array(N), pz = new Float32Array(N), vx = new Float32Array(N), vz = new Float32Array(N), age = new Float32Array(N), life = new Float32Array(N);
+  const q = [0, 0], e = new THREE.Vector3(), n = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3();
+  const box = document.getElementById('windbox'), arrow = box && box.querySelector('.wb-arrow'), label = box && box.querySelector('.wb-text');
+  let on = false, seeded = false, R = 1, lastDist = 0, boxAt = 0;
+  function basis(lon, lat){
+    const o = toWorld(lon, lat); e.copy(toWorld(lon + 0.01, lat)).sub(o).setY(0).normalize(); n.copy(toWorld(lon, lat + 0.01)).sub(o).setY(0).normalize();
+  }
+  function spawn(i, cx, cz, dist, fresh){
+    const x = cx + (Math.random()*2 - 1)*R, z = cz + (Math.random()*2 - 1)*R;
+    core.inv(x, z, q); const w = Clouds3D.wind(q[0], q[1]), sp = Math.hypot(w.u, w.v), k = sp > 0.01 ? windFlowSpeed(sp, dist)/sp : 0;
+    px[i] = x; pz[i] = z; py[i] = sampleH(q[0], q[1])*uniforms.uExag.value*SCALE + Math.max(350*SCALE, dist*0.012);
+    vx[i] = (e.x*w.u + n.x*w.v)*k; vz[i] = (e.z*w.u + n.z*w.v)*k;
+    life[i] = LIFE*(0.6 + 0.8*Math.random()); age[i] = fresh ? Math.random()*life[i] : 0;
+  }
+  function set(v){ on = v; seeded = false; if (box) box.hidden = !v; if (!v) lines.visible = false; }
+  function update(dt){
+    if (!on || !ready){ lines.visible = false; return; }
+    const dist = camera.position.distanceTo(controls.target), cx = controls.target.x, cz = controls.target.z;
+    core.inv(cx, cz, q); const lon = q[0], lat = q[1]; basis(lon, lat);
+    R = Math.min(6, dist*0.9);
+    if (!seeded || Math.abs(dist - lastDist) > lastDist*0.35){ for (let i = 0; i < N; i++) spawn(i, cx, cz, dist, true); seeded = true; lastDist = dist; }
+    const m = uniforms.uMode.value, dark = m === MODE.sat || m === MODE.hyp || m === MODE.neon || m === MODE.wire || m === MODE.dots;
+    wmat.uniforms.uColor.value.setRGB(dark ? 0.93 : 0.08, dark ? 0.97 : 0.20, dark ? 1.0 : 0.42);
+    const hw = dist*0.0022;
+    for (let i = 0; i < N; i++){
+      age[i] += dt; px[i] += vx[i]*dt; pz[i] += vz[i]*dt;
+      if (age[i] > life[i] || Math.abs(px[i] - cx) > R*1.15 || Math.abs(pz[i] - cz) > R*1.15) spawn(i, cx, cz, dist, false);
+      const o = i*4, a = Math.sin(Math.PI*Math.min(1, age[i]/life[i]))*(dark ? 0.9 : 0.8);
+      pos[o] = px[i]; pos[o + 1] = py[i]; pos[o + 2] = pz[i]; pos[o + 3] = a;
+      tail[o] = px[i] - vx[i]*TAIL; tail[o + 1] = py[i]; tail[o + 2] = pz[i] - vz[i]*TAIL; tail[o + 3] = hw;
+    }
+    g.attributes.aHead.needsUpdate = g.attributes.aTail.needsUpdate = true; lines.visible = true;
+    const now = performance.now();
+    if (box && now - boxAt > 250){
+      boxAt = now; const w = Clouds3D.wind(lon, lat), t = windText(w.u, w.v);
+      label.textContent = `Вітер ${t.text}${w.real ? '' : ' (умовний: онлайн-погоду в модулі «Погода» вимкнено)'}`;
+      // the arrow points where the wind blows, as seen on screen from the current camera
+      _a.copy(controls.target).project(camera); _b.set(cx + e.x*w.u + n.x*w.v, controls.target.y, cz + e.z*w.u + n.z*w.v);
+      _b.sub(controls.target).setLength(dist*0.05).add(controls.target).project(camera);
+      const ang = Math.atan2(-(_b.y - _a.y), _b.x - _a.x)*180/Math.PI + 90;
+      if (arrow){ arrow.style.transform = `rotate(${ang.toFixed(1)}deg)`; arrow.style.opacity = t.toward == null ? '0.3' : '1'; }
+    }
+  }
+  return {update, set, get on(){ return on; }};
+})();
+if (btnWind) setPressed(btnWind, windOn);
+WindFlow.set(windOn);
 
 const ease = t => 1 - Math.pow(1-t, 3);
 function tick(now){
@@ -2801,6 +2888,7 @@ function tick(now){
   HdTiles.update();
   Trees.update();
   Clouds3D.update(dt);
+  WindFlow.update(dt);
   Measure.syncExag();
   Labels.update(dt, camera.position.distanceTo(controls.target), uniforms.uExag.value, labelsOn && ready, bordersOn);
   if ((frame++ & 1) === 0) pick();
@@ -2810,7 +2898,7 @@ function tick(now){
   if (typeof DimapLive !== 'undefined') DimapLive.place();
 }
 requestAnimationFrame(tick);
-window.__ukr = {Trees, Clouds3D, REGIONS, CITY3D, camera, controls, renderer, scene, toWorld, chunks, Labels, Measure, HdTiles, seaMesh, layers:Layers, reloadLayer, perf:() => Perf.read(), geo:Geo};   // debug hook
+window.__ukr = {Trees, Clouds3D, WindFlow, REGIONS, CITY3D, camera, controls, renderer, scene, toWorld, chunks, Labels, Measure, HdTiles, seaMesh, layers:Layers, reloadLayer, perf:() => Perf.read(), geo:Geo};   // debug hook
 addEventListener('resize', () => { camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); Labels.material.uniforms.uView.value.set(innerWidth, innerHeight); });
 
 // ---------- вбудований режим: точки DPI з вікна модуля (ПС / РВ) ----------

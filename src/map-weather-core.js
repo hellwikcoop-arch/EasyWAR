@@ -166,3 +166,27 @@ export function cloudSourceText(field, error) {
   if (error) return 'Хмари процедурні: онлайн-оновлення в модулі «Погода» вимкнено або служба недоступна';
   return 'Хмари процедурні (без мережі)';
 }
+
+// Румби як у модулі «Погода» (src/workspace/weather/weather-core.js): та сама скоропис без крапок.
+const COMPASS = ['Пн', 'ПнСх', 'Сх', 'ПдСх', 'Пд', 'ПдЗх', 'Зх', 'ПнЗх'];
+
+/**
+ * Вітер для показу на карті — КУДИ дме, як і в модулі «Погода» (правило власника): u, v — складові руху повітря
+ * на схід і північ, м/с. Повертає швидкість, напрям «куди» в градусах від півночі за годинниковою стрілкою, румб і підпис.
+ */
+export function windText(u, v) {
+  if (!finite(u) || !finite(v)) return { speed: 0, toward: null, point: '', text: 'вітер невідомий' };
+  const speed = Math.hypot(u, v);
+  if (speed < 0.3) return { speed, toward: null, point: '', text: 'штиль' };
+  const toward = Math.round(((Math.atan2(u, v) * 180 / Math.PI) + 360) % 360) % 360;
+  const point = COMPASS[Math.round(toward / 45) % 8];
+  return { speed, toward, point, text: `дме на ${point} (${toward}°), ${speed < 10 ? speed.toFixed(1).replace('.', ',') : Math.round(speed)} м/с` };
+}
+
+/**
+ * Швидкість частинок потоку вітру на карті, одиниць сцени за секунду: пропорційна вітру й відстані камери, щоб
+ * 5 м/с перетинали видиму ділянку за кілька секунд на будь-якому масштабі; dist — відстань камери до цілі.
+ */
+export function windFlowSpeed(speedMs, dist) {
+  return Math.max(0, speedMs) * Math.max(dist, 0.004) * 0.018;
+}
