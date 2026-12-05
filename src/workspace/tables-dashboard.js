@@ -8,7 +8,7 @@ import { chartModel } from '../dashboard-module-charts-core.js';
 import '../dashboard-module-catalog.css';
 import { aircraftModel } from './tables-aircraft-core.js';
 import { filterConflicts, LINK_CONFLICT_LIMIT, linksCard, linksModel } from './tables-links-core.js';
-import { aircraftFacet, chartFacet, dashboardModel, personKey, facetCountText, filterDashboardRecords, formColumnsText, updatedText } from './tables-dashboard-core.js';
+import { aircraftFacet, chartFacet, dashboardModel, personKey, facetCountText, filterDashboardRecords, formCellText, formTableModel, updatedText } from './tables-dashboard-core.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -314,15 +314,41 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, folderL
   }
 
   function formTable(model, form, rows) {
-    const columns = form.columns;
-    return el('table', { class: 'ws-dash-table is-form' },
-      el('thead', {}, el('tr', {}, [el('th', { scope: 'col', text: 'Розділ' }), ...columns.map(column => el('th', { scope: 'col', text: column.label, title: column.label })), el('th', { scope: 'col', text: '' })])),
-      el('tbody', {}, rows.map(record => clickable(el('tr', { class: record.vacant ? 'is-vacant' : '' },
-        el('td', { text: record.section }),
-        formColumnsText(columns, record).map(text => el('td', { text })),
-        el('td', {}, onOpenRecord
-          ? el('button', { type: 'button', class: 'ws-btn ws-dash-open', text: openText(record), onclick: () => onOpenRecord(record) })
-          : null)), onOpenRecord && (() => onOpenRecord(record)), 'Відкрити запис'))));
+    const table = formTableModel(form.columns, rows);
+    const keyColumns = table.columns.filter(column => column.key).length;
+    const span = table.columns.length + 1;
+    const headTop = [];
+    const headBottom = [];
+    for (let index = 0; index < table.columns.length; index += 1) {
+      const column = table.columns[index];
+      const cls = `is-${column.align}${index === 0 ? ' is-sticky' : ''}`;
+      if (!column.group || !table.twoRows) {
+        headTop.push(el('th', { scope: 'col', class: cls, rowspan: table.twoRows ? '2' : null, text: column.label, title: column.label }));
+        continue;
+      }
+      let count = 1;
+      while (table.columns[index + count]?.group === column.group) count += 1;
+      headTop.push(el('th', { scope: 'colgroup', class: 'is-group', colspan: String(count), text: column.group, title: column.group }));
+      for (const child of table.columns.slice(index, index + count)) headBottom.push(el('th', { scope: 'col', class: `is-${child.align}`, text: child.sub, title: child.label }));
+      index += count - 1;
+    }
+    const actionHead = el('th', { scope: 'col', rowspan: table.twoRows ? '2' : null, text: '' });
+    return el('table', { class: `ws-dash-table is-form${table.twoRows ? ' has-groups' : ''}` },
+      el('thead', {}, el('tr', {}, headTop, actionHead), table.twoRows ? el('tr', { class: 'is-sub' }, headBottom) : null),
+      table.groups.map(group => el('tbody', {},
+        table.groups.length > 1 || group.title !== 'Без розділу'
+          ? el('tr', { class: 'ws-dash-section-row' }, el('th', { scope: 'rowgroup', colspan: String(span) },
+            el('div', { class: 'ws-dash-section-label' }, el('span', { text: group.title }), el('small', { text: `записів ${group.records.length}` }))))
+          : null,
+        group.records.map(record => clickable(el('tr', { class: record.vacant ? 'is-vacant' : '' },
+          table.columns.map((column, index) => {
+            const text = formCellText(column, record, keyColumns);
+            return el('td', { class: `is-${column.align}${index === 0 ? ' is-sticky' : ''}${column.align === 'mark' && text ? ' has-mark' : ''}`, title: text.length > 24 ? text : null },
+              column.align === 'mark' && text ? el('span', { class: 'ws-dash-mark', text }) : text);
+          }),
+          el('td', {}, onOpenRecord
+            ? el('button', { type: 'button', class: 'ws-btn ws-dash-open', text: openText(record), onclick: event => { event.stopPropagation(); onOpenRecord(record); } })
+            : null)), onOpenRecord && (() => onOpenRecord(record)), 'Відкрити запис')))));
   }
 
   function recordsBlock(model) {

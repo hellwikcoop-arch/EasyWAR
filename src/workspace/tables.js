@@ -11,7 +11,7 @@ import { findInvoke } from './workspace-host.js';
 import { createProfileStore } from './profile-store.js';
 import { loadDashboardBooks } from './tables-dashboard-core.js';
 import {
-  buildChanges, buildWriteRequest, canOpen, errorText, fileChip, filterRecords, formFields, formatLabel,
+  buildChanges, buildWriteRequest, canOpen, errorText, fieldBlocks, fileChip, filterRecords, formFields, formatLabel, markFieldIds, recordSummary,
   buildBatchRequest, buildRestoreRequest, copyLabel, bulkFields, bulkRows, draftKey, groupRecords, isDateText, newRecordDraft, recordActions, sectionTemplates, isPermissionError, journalLine, previewLines, sortRepoFiles, tablesApi, todayText,
 } from './tables-core.js';
 
@@ -31,6 +31,7 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
+const flatText = value => String(value ?? '').replace(/\s+/g, ' ').trim();
 const button = (text, onclick, extra = {}) => el('button', { type: 'button', class: 'ws-btn', text, onclick, ...extra });
 
 /** Монтує вкладку в `root`. → { activate() } — перечитати теки, коли вкладку відкрито. */
@@ -288,10 +289,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
     return el('div', { class: 'ws-tables-records' }, search,
       groups.map(group => el('section', {},
         el('h3', { class: 'ws-lib-title', text: group.title }),
-        el('ul', { class: 'ws-lib-list' }, group.records.map(record => el('li', {},
-          button(record.vacant ? `${record.key || 'Вакантна посада'} (вакант)` : record.key,
-            () => pickRecord(record),
-            { class: !state.record?.isNew && state.record?.row === record.row ? 'ws-btn ws-primary' : 'ws-btn' })))),
+        el('ul', { class: 'ws-lib-list' }, group.records.map(record => el('li', {}, recordButton(layout, record)))),
         templates.has(group.title)
           ? button(addText, () => pickRecord(newRecordDraft(templates.get(group.title))), {
             class: state.record?.isNew && state.record.row === templates.get(group.title).row ? 'ws-btn ws-primary ws-tables-add' : 'ws-btn ws-tables-add',
@@ -300,21 +298,67 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
           : null)));
   }
 
+  /** Рядок списку: ПІБ і під ним звання · посада (вакантна посада — приглушено). */
+  function recordButton(layout, record) {
+    const summary = recordSummary(layout, record);
+    const name = record.vacant ? `${record.key || 'Вакантна посада'} (вакант)` : flatText(record.key);
+    const meta = [summary.rank, summary.position].filter(Boolean).join(' · ');
+    const active = !state.record?.isNew && state.record?.row === record.row;
+    return el('button', {
+      type: 'button', class: `ws-btn ws-tables-person${active ? ' ws-primary' : ''}${record.vacant ? ' is-vacant' : ''}`,
+      'aria-label': meta ? `${name}, ${meta}` : name, onclick: () => pickRecord(record),
+    }, el('span', { class: 'ws-tables-person-name', text: name }), meta ? el('span', { class: 'ws-tables-person-meta', text: meta }) : null);
+  }
+
   function recordForm() {
     const { view, record } = state;
     if (!record) return el('p', { class: 'ws-lib-note', text: 'Оберіть запис ліворуч.' });
     const fields = formFields(view.layout);
-    const inputs = fields.map(field => {
+    const marks = markFieldIds(view.layout);
+    const isMark = field => marks.has(field.id);
+    const cell = field => (record.isNew ? field.columnLetter : `${field.columnLetter}${record.row + field.rowOffset}`);
+    const input = (field, label) => {
       const assign = field.key && record.vacant && view.writable;
       const value = field.key && !assign ? record.values?.[field.id] ?? '' : state.draft[field.id] ?? '';
-      return el('label', { class: 'ws-tables-field' },
-        el('span', { text: record.isNew ? `${field.label} (${field.columnLetter})` : `${field.label} (${field.columnLetter}${record.row + field.rowOffset})` }),
-        el('input', {
-          class: 'ws-input', value, readOnly: (field.key && !assign) || !view.writable, disabled: !view.writable && !field.key,
-          placeholder: assign ? (view.layout.kind === 'fuel' ? 'обов\'язково' : 'ПІБ нової особи') : field.kind === 'date' ? 'дд.мм.рррр' : '',
-          oninput: event => { state.draft[field.id] = event.target.value; state.preview = null; },
-        }));
-    });
+      return el('input', {
+        class: `ws-input${isMark(field) ? ' is-mark' : ''}${field.kind === 'number' ? ' is-number' : ''}`,
+        value, readOnly: (field.key && !assign) || !view.writable, disabled: !view.writable && !field.key,
+        'aria-label': `${label} (${cell(field)})`, title: `${field.label} · клітинка ${cell(field)}`,
+        placeholder: assign ? (view.layout.kind === 'fuel' ? 'обов\'язково' : 'ПІБ нової особи') : field.kind === 'date' ? 'дд.мм.рррр' : '',
+        oninput: event => { state.draft[field.id] = event.target.value; state.preview = null; },
+      });
+    };
+    const entryNode = entry => el('label', { class: `ws-tables-field${isMark(entry.field) ? ' is-mark' : ''}${entry.field.key ? ' is-key' : ''}` },
+      el('span', {}, entry.label, el('small', { class: 'ws-tables-cell', text: cell(entry.field) })),
+      input(entry.field, entry.label),
+      entry.extras.map(extra => input(extra, `${entry.label}, 2-й рядок`)));
+    const blockNode = (block, level) => {
+      const title = block.title ? el(level ? 'h5' : 'h4', { class: 'ws-tables-block-title', text: block.title }) : null;
+      if (block.type === 'matrix') {
+        return el('div', { class: 'ws-tables-block is-matrix', role: 'group', 'aria-label': block.title }, title,
+          el('div', { class: 'ws-tables-matrix-wrap' }, el('table', { class: 'ws-tables-matrix' },
+            el('thead', {}, el('tr', {}, el('th', {}), block.cols.map(col => el('th', { scope: 'col', text: col })))),
+            el('tbody', {}, block.rows.map(row => el('tr', {}, el('th', { scope: 'row', text: row }),
+              block.cols.map(col => {
+                const entry = block.cells[row]?.[col];
+                return el('td', {}, entry ? input(entry.field, `${block.title} / ${row} / ${col}`) : null);
+              })))))));
+      }
+      if (block.type === 'group') {
+        return el('div', { class: `ws-tables-block is-group is-wide level-${Math.min(level, 2)}`, role: 'group', 'aria-label': block.title }, title,
+          el('div', { class: 'ws-tables-subblocks' }, block.blocks.map(child => blockNode(child, level + 1))));
+      }
+      const wide = level === 0 && block.entries.length > 4;
+      return el('div', { class: `ws-tables-block is-grid${wide ? ' is-wide' : ''}${block.entries.every(entry => isMark(entry.field)) ? ' is-marks' : ''}`, role: block.title ? 'group' : null, 'aria-label': block.title || null }, title,
+        el('div', { class: 'ws-tables-grid' }, block.entries.map(entryNode)));
+    };
+    const inputs = el('div', { class: 'ws-tables-blocks' }, fieldBlocks(fields).map(block => blockNode(block, 0)));
+    const summary = record.isNew ? null : recordSummary(view.layout, record);
+    const facts = summary
+      ? el('div', { class: 'ws-tables-summary' },
+        el('span', { class: 'ws-tables-summary-meta', text: [summary.rank, summary.position, (record.section ?? []).join(' · ')].filter(Boolean).join(' · ') }),
+        summary.facts.map(fact => el('span', { class: 'ws-tables-fact' }, el('small', { text: fact.label }), el('strong', { text: fact.value }))))
+      : null;
     const changes = buildChanges(view.layout, record, state.draft);
     const actions = view.writable
       ? el('div', { class: 'ws-lib-actions' },
@@ -341,7 +385,8 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
     return el('div', { class: 'ws-tables-form' },
       el('h3', { class: 'ws-lib-title', text: record.isNew
         ? `${view.layout.kind === 'fuel' ? 'Новий рядок' : 'Нова особа'} · ${(record.section ?? []).join(' · ') || 'Без розділу'}`
-        : record.vacant ? `Вакантна посада${record.values?.B ? ` · ${record.values.B}` : ''}` : record.key }),
+        : record.vacant ? `Вакантна посада${record.values?.B ? ` · ${record.values.B}` : ''}` : flatText(record.key) }),
+      facts,
       record.isNew
         ? el('p', { class: 'ws-lib-notice', text: `У файлі з'являться нові рядки одразу після «${record.key}», з тим самим оформленням (межі, об'єднання, висота). «№ з/п» проставиться сам, наступні номери розділу зсунуться. Ключові графи обов'язкові.` })
         : record.vacant && view.writable
