@@ -5,6 +5,8 @@ import { haversineKm, bearingDeg, compassDirUk, polygonAreaKm2, buildElevationPr
 import { HD_SOURCES, pickHdZoom, visibleTileSpecs } from './map-hd-tiles-core.js';
 import { solarPosition, lightElevation, sunLabel } from './map-sun-core.js';
 import { rand01, formationOffsets, steerHeading, flapRate } from './map-birds-core.js';
+import { modelKind, speedKmh, fixTime, coast, blendPose, turnDeg, bankDeg, hash01, destination, BLEND_S } from './map-flight-core.js';
+import { buildFlightModel } from './map-flight-models.js';
 import { SLOPE_K, RELIEF_SLOTS, RELIEF_FADE, reliefRect, pickTiles, reliefWeight } from './map-relief-core.js';
 import { WEATHER_REFRESH_MINUTES, CLOUD_CELL_KM, weatherGridPoints, weatherField, sampleWeather, fallbackWeather, cellDegrees, cloudCells, cloudPuffs, rainStreaks, cloudSourceText, windText, windFlowSpeed } from './map-weather-core.js';
 // Армійська авіація відкриває карту з ?module=army: тло, панелі й сітка в її зеленому кольорі (map.css).
@@ -3242,6 +3244,105 @@ const DimapLive = (() => {
   document.body.appendChild(box);
   const tmp = new THREE.Vector3();
   let targets = [], halos = [], nodes = [];
+  // 3D flight: every target is a model that keeps flying its course at its type's speed between the ~10 s updates
+  // (map-flight-core.js), and glides to each new reported position instead of jumping; jets and missiles leave a trail
+  const fleet = new Map(), air = new THREE.Group(), poses = new Map();
+  air.name = 'цілі МУЛЯЖ-ПЛАНШЕТ'; scene.add(air);
+  const TRAIL_PTS = 48, TRAIL_MAX = 60;
+  const trailGeo = new THREE.BufferGeometry();
+  const tPos = new THREE.BufferAttribute(new Float32Array(TRAIL_MAX*TRAIL_PTS*2*3), 3), tCol = new THREE.BufferAttribute(new Float32Array(TRAIL_MAX*TRAIL_PTS*2*4), 4);
+  tPos.setUsage(THREE.DynamicDrawUsage); tCol.setUsage(THREE.DynamicDrawUsage);
+  trailGeo.setAttribute('position', tPos); trailGeo.setAttribute('color', tCol);
+  { const idx = []; for (let t = 0; t < TRAIL_MAX; t++) for (let k = 0; k < TRAIL_PTS - 1; k++){ const a = (t*TRAIL_PTS + k)*2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } trailGeo.setIndex(idx); }
+  trailGeo.setDrawRange(0, 0);
+  const trailMesh = new THREE.Mesh(trailGeo, new THREE.MeshBasicMaterial({ vertexColors:true, transparent:true, depthWrite:false, side:THREE.DoubleSide }));
+  trailMesh.frustumCulled = false; trailMesh.renderOrder = 6; air.add(trailMesh);
+  const _w = new THREE.Vector3(), _n = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Vector3();
+  let lastT = performance.now();
+  function dropModel(e){ if (!e.model) return; air.remove(e.model.group); e.model.group.traverse(o => { if (o.isMesh){ o.geometry.dispose(); if (o.material && o.material.blending === THREE.AdditiveBlending) o.material.dispose(); } }); e.model = null; }
+  function poseOf(e, now){
+    const c = coast(e.fix, now), to = {lon:c.lon, lat:c.lat, bearing:e.fix.bearing};
+    if (!e.from) return to;
+    const k = (now - e.t0)/(BLEND_S*1000);
+    if (k >= 1){ e.from = null; return to; }
+    return blendPose(e.from, to, k);
+  }
+  function syncFleet(list){
+    const now = Date.now(), seen = new Set();
+    list.forEach((item, i) => {
+      const id = String(item.id || 't' + i); seen.add(id);
+      let e = fleet.get(id), kind = modelKind(item.kind);
+      let bearing = Number(item.bearing) || 0;
+      if (item.hasBearing === false){
+        // no course in the message: take it from the last observed track segment, or from how far the target moved
+        const tr = Array.isArray(item.traj) ? item.traj : [];
+        if (tr.length >= 2){ const a = tr[tr.length - 2], b = tr[tr.length - 1]; if (haversineKm(a.lng, a.lat, b.lng, b.lat) > 0.05) bearing = bearingDeg(a.lng, a.lat, b.lng, b.lat); }
+        else if (e && haversineKm(e.fix.lon, e.fix.lat, item.lng, item.lat) > 0.2) bearing = bearingDeg(e.fix.lon, e.fix.lat, item.lng, item.lat);
+        else if (e) bearing = e.fix.bearing;
+      }
+      const fix = {lon:item.lng, lat:item.lat, t:fixTime(item.seenMs, now), bearing, speed:speedKmh(item)};
+      if (!e){ e = {id, kind:null, model:null, hist:[], turn:0, last:null, wob:hash01(id)*Math.PI*2}; fleet.set(id, e); }
+      else if (e.fix){ e.from = poseOf(e, now); e.t0 = now; }
+      e.fix = fix; e.alt = altOf(item);
+      if (e.kind !== kind){
+        dropModel(e); e.kind = kind; e.model = buildFlightModel(kind);
+        const box = new THREE.Box3().setFromObject(e.model.group); e.tail = box.min.z;
+        air.add(e.model.group);
+      }
+    });
+    for (const [id, e] of fleet) if (!seen.has(id)){ dropModel(e); fleet.delete(id); }
+  }
+  // per frame: pose, height, heading, bank and a little wobble for every model; trails are rebuilt as camera-facing ribbons
+  function fly(){
+    const t = performance.now(), dt = Math.min(0.1, (t - lastT)/1000); lastT = t;
+    const now = Date.now(), sec = t/1000;
+    poses.clear();
+    let tv = 0, tp = 0;
+    for (const e of fleet.values()){
+      const p = poseOf(e, now); poses.set(e.id, p);
+      const m = e.model; if (!m) continue;
+      const ground = sampleH(p.lon, p.lat)*uniforms.uExag.value;
+      const bob = e.kind === 'ballistic' || e.kind === 'kab' ? 0 : Math.sin(sec*0.7 + e.wob)*6;
+      const w = toWorld(p.lon, p.lat);
+      _w.set(w.x, (ground + e.alt + bob)*SCALE + 0.0004, w.z);
+      const ahead = destination(p.lon, p.lat, p.bearing, 1), wa = toWorld(ahead.lon, ahead.lat);
+      const yaw = Math.atan2(wa.x - w.x, wa.z - w.z);
+      if (e.last != null) e.turn += (turnDeg(e.last, p.bearing)/Math.max(dt, 1e-3) - e.turn)*Math.min(1, dt*2);
+      e.last = p.bearing;
+      const g = m.group;
+      g.position.copy(_w);
+      g.rotation.order = 'YXZ';
+      g.rotation.y = yaw;
+      g.rotation.x = e.kind === 'ballistic' ? 0.12 : e.kind === 'kab' ? 0.15 : Math.sin(sec*1.1 + e.wob)*0.03;
+      g.rotation.z = (bankDeg(e.turn, e.kind) + (e.kind === 'shahed' || e.kind === 'uav' ? Math.sin(sec*1.7 + e.wob)*3 : 0))*Math.PI/180;
+      // real sizes are a few metres: from tens of kilometres away a model is drawn at least ~3 % of the camera distance
+      const dist = camera.position.distanceTo(_w), frac = e.kind === 'plane' ? 0.05 : e.kind === 'fpv' ? 0.02 : 0.032;
+      const k = Math.max(1, frac*dist/(Math.max(m.span, m.length)*SCALE)); g.scale.setScalar(SCALE*k);
+      if (m.spin) m.spin.rotation.z += dt*(reduced ? 6 : 70);
+      if (m.flame && !reduced){ const f = 0.85 + 0.3*Math.abs(Math.sin(sec*31 + e.wob*7)); m.flame.scale.set(1, 1, f); }
+      if (!m.trail) continue;
+      // trail: nozzle positions over the last `life` seconds, older points thin out and fade
+      g.updateMatrixWorld(); _a.set(0, m.trail.y, e.tail); g.localToWorld(_a);
+      const h = e.hist, life = m.trail.life;
+      if (!h.length || sec - h[h.length - 1].t > 0.12) h.push({p:_a.clone(), t:sec}); else h[h.length - 1].p.copy(_a);
+      while (h.length && (sec - h[0].t > life || h.length > TRAIL_PTS)) h.shift();
+      if (h.length < 2 || tv >= TRAIL_MAX) continue;
+      const base = tv*TRAIL_PTS*2, wid = m.trail.width*SCALE*k, [cr, cg, cb] = m.trail.color;
+      for (let i = 0; i < TRAIL_PTS; i++){
+        const j = Math.min(i, h.length - 1), q = h[j].p, age = (sec - h[j].t)/life;
+        const nb = h[Math.min(j + 1, h.length - 1)].p, pb = h[Math.max(j - 1, 0)].p;
+        _s.subVectors(nb, pb); _c.subVectors(camera.position, q); _n.crossVectors(_s, _c).normalize();
+        const half = wid*(0.4 + age*1.6), al = i < h.length ? m.trail.alpha*(1 - age)*Math.min(1, (h.length - 1 - j)*0.6 + 0.2) : 0;
+        const v = (base + i*2)*3, c = (base + i*2)*4;
+        tPos.array[v] = q.x + _n.x*half; tPos.array[v + 1] = q.y + _n.y*half; tPos.array[v + 2] = q.z + _n.z*half;
+        tPos.array[v + 3] = q.x - _n.x*half; tPos.array[v + 4] = q.y - _n.y*half; tPos.array[v + 5] = q.z - _n.z*half;
+        tCol.array.set([cr, cg, cb, al, cr, cg, cb, al], c);
+      }
+      tv++;
+    }
+    tPos.needsUpdate = true; tCol.needsUpdate = true;
+    trailGeo.setDrawRange(0, tv*(TRAIL_PTS - 1)*6);
+  }
   // targets fly: the marker hangs at flight height (item.alt metres, default by kind) above the ground point, joined to it by a leader line
   const ALT = {shahed:120, uav:120, drone:120, missile:150, cruise:150, ballistic:600, aircraft:1500};
   const altOf = item => { const a = Number(item && item.alt); if (isFinite(a) && a >= 0) return a; const k = String(item && item.kind || '').toLowerCase(); for (const key in ALT) if (k.includes(key)) return ALT[key]; return 120; };
@@ -3262,6 +3363,7 @@ const DimapLive = (() => {
   function set(m){
     targets = Array.isArray(m && m.targets) ? m.targets : [];
     halos = Array.isArray(m && m.halos) ? m.halos : [];
+    syncFleet(targets);
     box.textContent = '';
     nodes = [];
     const tracks = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -3279,7 +3381,7 @@ const DimapLive = (() => {
     targets.forEach(item => {
       // a target: disc in the type colour with the type glyph (it turns with the heading) and a label pill «КР-10» beside it
       const n = document.createElement('div');
-      n.className = 'mk';
+      n.className = 'mk m3d';   // the 3D model flies here; the disc stays hidden and only the label is shown
       if (item.title) n.title = item.title;
       const disc = document.createElement('div');
       disc.className = 'disc';
@@ -3300,7 +3402,9 @@ const DimapLive = (() => {
     box.hidden = !halos.length && !targets.length;
     place();
   }
+  const poseFor = item => poses.get(String(item.id)) || {lon:item.lng, lat:item.lat, bearing:item.bearing};
   function place(){
+    if (fleet.size || trailGeo.drawRange.count) fly();
     if (!nodes.length) return;
     nodes.forEach(entry => {
       if (entry.tracks) {
@@ -3309,8 +3413,8 @@ const DimapLive = (() => {
           const pts = Array.isArray(item.traj) ? item.traj : [];
           if (pts.length < 2) return;
           let d = '';
-          const alt = altOf(item);
-          pts.forEach(pt => {
+          const alt = altOf(item), now = poseFor(item);
+          pts.concat([{lng:now.lon, lat:now.lat}]).forEach(pt => {   // the observed track runs on to where the target is flying now
             const p = project(pt.lng, pt.lat, alt);
             if (!p || p.behind || !isFinite(p.x) || !isFinite(p.y)) return;
             d += (d ? 'L' : 'M') + p.x.toFixed(1) + ' ' + p.y.toFixed(1);
@@ -3328,7 +3432,7 @@ const DimapLive = (() => {
         // leader lines: from the point on the ground up to the flying marker, and a small ground dot
         targets.forEach(item => {
           const alt = altOf(item); if (alt <= 0) return;
-          const g = project(item.lng, item.lat), a = project(item.lng, item.lat, alt);
+          const at = poseFor(item), g = project(at.lon, at.lat), a = project(at.lon, at.lat, alt);
           if (!g || !a || g.behind || a.behind || !isFinite(g.x + g.y + a.x + a.y)) return;
           const ln = document.createElementNS('http://www.w3.org/2000/svg', 'line');
           ln.setAttribute('x1', g.x.toFixed(1)); ln.setAttribute('y1', g.y.toFixed(1)); ln.setAttribute('x2', a.x.toFixed(1)); ln.setAttribute('y2', a.y.toFixed(1));
@@ -3340,7 +3444,8 @@ const DimapLive = (() => {
         });
         return;
       }
-      const p = entry.halo ? project(entry.item.lng, entry.item.lat) : aim(entry.item.lng, entry.item.lat, entry.item.bearing, entry.alt);
+      const at = entry.halo ? null : poseFor(entry.item);
+      const p = entry.halo ? project(entry.item.lng, entry.item.lat) : aim(at.lon, at.lat, at.bearing, entry.alt);
       const hide = !p || p.behind || !isFinite(p.x) || !isFinite(p.y);
       entry.n.hidden = hide;
       if (hide) return;
@@ -3350,7 +3455,7 @@ const DimapLive = (() => {
       if (!entry.halo) entry.svg.style.transform = 'rotate(' + p.rot.toFixed(1) + 'deg)';   // only the glyph turns with the heading; the label stays upright
     });
   }
-  return { set, place };
+  return { set, place, state(){ return {models:fleet.size, poses:[...poses.entries()]}; } };
 })();
 if (window.__ukr) window.__ukr.DimapLive = DimapLive;   // debug hook: DimapLive is declared after __ukr
 

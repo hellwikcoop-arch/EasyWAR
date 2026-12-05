@@ -171,3 +171,5 @@ body.embed .bar{padding-bottom:calc(20px + env(safe-area-inset-bottom,0px))}
 body.in-launcher #windbox{top:calc(204px + env(safe-area-inset-top,0px))}
 body.hud-open #windbox{display:none}
 @media (max-width:640px){#windbox{top:auto;bottom:calc(132px + env(safe-area-inset-bottom,0px));right:12px;max-width:calc(100vw - 24px)}}
+#dimap-live .mk.m3d .disc{opacity:0}
+#dimap-live .mk.m3d .lbl{left:30px;top:-6px}

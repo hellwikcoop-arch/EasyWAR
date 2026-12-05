@@ -250,6 +250,7 @@
         lat: lat, lng: lng, bearing: rotation(item.bearing),
         fill: style.fill, glyph: style.glyph, d: GLYPH[style.glyph], detail: GLYPH_DETAIL[style.glyph],
         name: name, title: tooltip(name, speed, formatKyiv(seenMs)),
+        speed: speed, seenMs: seenMs, hasBearing: asNumber(item.bearing) != null,
         traj: shortTraj(item)
       });
     }

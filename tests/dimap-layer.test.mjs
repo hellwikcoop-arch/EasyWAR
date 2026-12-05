@@ -153,3 +153,12 @@ test('області з тривогою: обласна тривога дає �
   const bare = core.present({ type: 'polling_update', data: { alerts: { alerts: [{ id: 'b1', region: 'Бахмутський район', kind: 'district', color: 'red' }] } } });
   assert.deepEqual({ ...bare.zones[0] }, { name: '', level: 'local', place: 'Бахмутський район' });
 });
+
+test('для польоту на 3D-карті ціль несе швидкість, час спостереження і чи був курс у повідомленні', () => {
+  const view = core.present(fixture);
+  assert.equal(view.targets[0].speed, 180);
+  assert.ok(Number.isFinite(view.targets[0].seenMs));
+  assert.equal(typeof view.targets[0].hasBearing, 'boolean');
+  const bare = core.present({ type: 'polling_update', data: { targets: [{ id: 'x', kind: 'shahed', lat: 50, lng: 30 }] } });
+  if (bare.targets.length) { assert.equal(bare.targets[0].hasBearing, false); assert.equal(bare.targets[0].speed, null); }
+});
