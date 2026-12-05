@@ -82,7 +82,8 @@ test('Таблиці: силуети й плакат є у файлах і пі�
     assert.ok(ui.includes(`brand-art/emblems/${name}.webp`), `знак ${name} підключено`);
   }
   assert.match(ui, /'Знак підрозділу в шапці'/);
-  assert.match(read('src/workspace/tables.js'), /folderKey: folderId/);
+  assert.match(read('src/workspace/tables.js'), /emblem: emblemStore\(profile, folderId\)/);
+  assert.match(read('src/workspace/tables.js'), /'tables\.emblems'/);
   const css = read('src/workspace/workspace.css');
   assert.match(css, /\.ws-dash-hero\.has-art\{[^}]*tables-hero\.webp/);
   assert.match(css, /\.ws-dash-type-art\{[^}]*mask:var\(--art\)/);
