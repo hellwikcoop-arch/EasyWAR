@@ -4,7 +4,7 @@
 // textContent. Монтує дашборд теки (tables-dashboard.js), який уже прочитав таблиці.
 import { aircraftName } from './tables-aircraft-core.js';
 import { hoursText } from './tables-dashboard-core.js';
-import { filterPeople, letterOf, peopleSections, personModules, personSubunit, personTabs, PERSON_TABS, personTitle, rankFull } from './tables-people-core.js';
+import { filterPeople, letterOf, peopleSections, personModules, personSubunit, personTabs, groupBySubunit, groupByRole, orderItems, ageText, PERSON_TABS, personTitle, rankFull } from './tables-people-core.js';
 
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -71,7 +71,7 @@ export function peopleView({ people = [], links = null, view, emblem = null, emb
         }, el('option', { value: '', text: `Усі підрозділи — ${people.length}` }),
         sections.map(item => el('option', { value: item.value, text: `${item.value} — ${item.count}`, selected: item.value === view.section })))
         : null,
-      toggle('attention', 'ВЛК / ПМО потребує уваги'),
+      toggle('attention', 'ЛЛК потребує уваги'),
       toggle('linked', 'У кількох таблицях')),
     letters.length > 1
       ? el('nav', { class: 'ws-people-letters', 'aria-label': 'Перша літера прізвища' },
@@ -82,11 +82,15 @@ export function peopleView({ people = [], links = null, view, emblem = null, emb
         })))
       : null,
     shown.length
-      ? el('div', { class: 'ws-people-grid' }, shown.map(item => personCard(item, emblemOf(item), art, () => {
-        view.person = item.id;
-        rerender();
-        window.scrollTo?.({ top: 0, behavior: 'smooth' });
-      })))
+      ? el('div', { class: 'ws-people-groups' }, groupBySubunit(shown).map(group => el('section', { class: 'ws-people-group' },
+        el('h4', { class: 'ws-people-group-title' }, el('span', { text: `Льотний склад · ${group.title}` }), el('small', { text: String(group.people.length) })),
+        groupByRole(group.people).map(role => el('div', { class: 'ws-people-role' },
+          el('h5', { class: 'ws-people-role-title', text: `${role.title} · ${role.people.length}` }),
+          el('div', { class: 'ws-people-grid' }, role.people.map(item => personCard(item, emblemOf(item), art, () => {
+            view.person = item.id;
+            rerender();
+            window.scrollTo?.({ top: 0, behavior: 'smooth' });
+          }))))))))
       : el('p', { class: 'ws-dash-empty', text: people.length ? 'За цим пошуком нікого немає.' : 'У формах теки немає записів осіб.' }));
 }
 
@@ -139,8 +143,11 @@ function personSheet(person, { links, view, emblem, art = {}, rerender, onOpenRe
     el('div', { class: 'ws-people-stats' },
       stat('Загальний наліт', person.hours != null ? hoursText(person.hours) : '—', { note: person.hours != null ? 'годин' : 'не вказано' }),
       person.medical
-        ? stat(person.medical.kind, person.medical.status === person.medical.kind ? 'дійсна' : person.medical.status.replace(`${person.medical.kind} `, ''), { tone: person.medical.tone, note: `до ${person.medical.due}` })
-        : stat('ВЛК / ПМО', '—', { note: 'дати в таблицях немає' }),
+        ? stat(person.medical.kind, person.medical.status === person.medical.kind ? 'дійсна' : person.medical.status.replace(`${person.medical.kind} `, ''), {
+          tone: person.medical.tone,
+          note: `пройдено ${person.medical.text} · наступна до ${person.medical.due}${person.medical.pmo ? ` · ПМО ${person.medical.pmo.passed ? 'з' : 'до'} ${person.medical.pmo.due}` : ''}`,
+        })
+        : stat('ЛЛК', '—', { note: 'дати в таблицях немає' }),
       stat('Класність', person.klass || '—'),
       types,
       stat('Записів у таблицях', String(person.entries.length), { note: tablesText(person.forms) })),
@@ -209,10 +216,16 @@ function moduleCard(module, nested = false) {
         })))))
     : module.kind === 'group'
       ? el('div', { class: 'ws-people-module-parts' }, module.parts.map(part => moduleCard(part, true)))
-      : el('dl', { class: 'ws-people-module-items' }, module.items.map(item => el('div', {}, el('dt', { text: item.label }), el('dd', { text: item.value }))));
+      : el('dl', { class: 'ws-people-module-items' }, orderItems(module.title, module.items).map(item => {
+        const age = /народж/i.test(item.label) ? ageText(item.value) : '';
+        return el('div', {}, el('dt', { text: item.label }), el('dd', {}, item.value, age ? el('small', { text: ` · ${age}` }) : null));
+      }));
   const wide = module.wide || (module.kind === 'pivot' && module.cols.length > 4);
   return el(nested ? 'div' : 'article', { class: `ws-people-module is-${module.kind}${nested ? ' is-nested' : ''}${wide ? ' is-wide' : ''}` },
     el('header', {}, el(nested ? 'h5' : 'h4', { text: module.title }),
-      !nested && module.sources?.length ? el('small', { text: module.sources.join(' · ') }) : null),
+      // Звідки дані — не підписом, а знаком «?»: наведіть, щоб побачити таблиці.
+      !nested && module.sources?.length
+        ? el('span', { class: 'ws-people-src', tabindex: '0', role: 'img', title: `З таблиць: ${module.sources.join('; ')}`, 'aria-label': `З таблиць: ${module.sources.join('; ')}`, text: '?' })
+        : null),
     body);
 }
