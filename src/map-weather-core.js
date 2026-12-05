@@ -27,6 +27,16 @@ export function weatherGridPoints(grid = WEATHER_GRID) {
   return out;
 }
 
+/**
+ * Код погоди WMO → опади: rain 0..1 (мряка слабка, злива й град — найсильніші), storm 1 для грози (95–99).
+ * Сніг (71–77, 85, 86) поки не малюється опадами: rain 0.
+ */
+export function precipFromCode(code) {
+  if (!finite(code)) return { rain: 0, storm: 0 };
+  const RAIN = { 51: 0.2, 53: 0.3, 55: 0.4, 56: 0.35, 57: 0.45, 61: 0.45, 63: 0.7, 65: 1, 66: 0.6, 67: 0.9, 80: 0.55, 81: 0.8, 82: 1, 95: 0.85, 96: 1, 99: 1 };
+  return { rain: RAIN[code] || 0, storm: code >= 95 && code <= 99 ? 1 : 0 };
+}
+
 /** Метеорологічний напрям (звідки дме, °) і швидкість (м/с) → вектор руху повітря: u на схід, v на північ, м/с. */
 export function windVector(speed, fromDeg) {
   if (!finite(speed) || !finite(fromDeg)) return { u: 0, v: 0 };
@@ -40,6 +50,7 @@ export function windVector(speed, fromDeg) {
  */
 export function weatherField(observations, grid = WEATHER_GRID) {
   const n = grid.cols * grid.rows, cover = new Float32Array(n), u = new Float32Array(n), v = new Float32Array(n), has = new Uint8Array(n);
+  const rain = new Float32Array(n), storm = new Float32Array(n);
   let sumC = 0, sumU = 0, sumV = 0, count = 0, newest = '';
   for (const o of observations || []) {
     if (!o || !finite(o.i) || !finite(o.j) || o.i < 0 || o.j < 0 || o.i >= grid.cols || o.j >= grid.rows) continue;
@@ -47,13 +58,14 @@ export function weatherField(observations, grid = WEATHER_GRID) {
     if (total == null && low == null) continue;
     const k = o.j * grid.cols + o.i, c = clamp01(low == null ? total : total == null ? low : 0.65 * low + 0.35 * total);
     const w = windVector(o.wind_speed, o.wind_direction);
-    cover[k] = c; u[k] = w.u; v[k] = w.v; has[k] = 1;
+    const pr = precipFromCode(o.weather_code);
+    cover[k] = Math.max(c, pr.rain ? 0.6 : 0); u[k] = w.u; v[k] = w.v; rain[k] = pr.rain; storm[k] = pr.storm; has[k] = 1;   // де дощить, там і хмари
     sumC += c; sumU += w.u; sumV += w.v; count++;
     if (typeof o.time === 'string' && o.time > newest) newest = o.time;
   }
   if (!count) return null;
-  for (let k = 0; k < n; k++) if (!has[k]) { cover[k] = sumC / count; u[k] = sumU / count; v[k] = sumV / count; }
-  return { grid, cover, u, v, points: count, time: newest };
+  for (let k = 0; k < n; k++) if (!has[k]) { cover[k] = sumC / count; u[k] = sumU / count; v[k] = sumV / count; }   // опади в пропущених вузлах не вигадуються
+  return { grid, cover, u, v, rain, storm, points: count, time: newest };
 }
 
 /** Білінійне значення поля в точці; за межами сітки береться найближчий край. */
@@ -64,7 +76,7 @@ export function sampleWeather(field, lon, lat) {
     const a = arr[j * g.cols + i], b = arr[j * g.cols + i + 1], c = arr[(j + 1) * g.cols + i], d = arr[(j + 1) * g.cols + i + 1];
     return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy;
   };
-  return { cover: at(field.cover), u: at(field.u), v: at(field.v) };
+  return { cover: at(field.cover), u: at(field.u), v: at(field.v), rain: field.rain ? at(field.rain) : 0, storm: field.storm ? at(field.storm) : 0 };
 }
 
 // Детермінований хеш клітинки → 0..1: та сама клітинка повітря завжди дає ту саму хмару.
@@ -86,6 +98,12 @@ export function fallbackCover(lon, lat) {
   return clamp01(FALLBACK_COVER + (n - 0.5) * 0.9);
 }
 
+/** Погода без мережі: процедурна хмарність, слабкий дощ лише під найщільнішими хмарами, без гроз. */
+export function fallbackWeather(lon, lat) {
+  const cover = fallbackCover(lon, lat);
+  return { cover, rain: cover > 0.72 ? (cover - 0.72) / 0.28 * 0.5 : 0, storm: 0 };
+}
+
 /** Розмір клітинки повітряної сітки в градусах біля широти lat. */
 export function cellDegrees(lat, km = CLOUD_CELL_KM) {
   return { dLat: km / KM_PER_DEG_LAT, dLon: km / (KM_PER_DEG_LAT * Math.cos(lat * Math.PI / 180)) };
@@ -94,16 +112,20 @@ export function cellDegrees(lat, km = CLOUD_CELL_KM) {
 /**
  * Хмари у вікні навколо (lon, lat) з напівшириною half клітинок. drift — зсув повітря від початку, у градусах
  * {lon, lat}: клітинки рахуються в системі повітря, тож хмари пливуть разом із ним і не «перескакують».
- * coverAt(lon, lat) → 0..1. Кожна хмара — центр, висота основи (м), розмір (км) і зерно для частинок.
+ * weatherAt(lon, lat) → число 0..1 (хмарність) або {cover, rain, storm}. Кожна хмара — центр, висота основи (м),
+ * розмір (км), зерно для частинок і опади: rain 0..1 (дощова хмара темніша й вища), storm — гроза.
  */
-export function cloudCells(lon, lat, half, drift, coverAt, km = CLOUD_CELL_KM) {
+export function cloudCells(lon, lat, half, drift, weatherAt, km = CLOUD_CELL_KM) {
   const { dLat, dLon } = cellDegrees(lat, km), out = [];
   const ax = Math.floor((lon - drift.lon) / dLon), ay = Math.floor((lat - drift.lat) / dLat);
   for (let iy = ay - half; iy <= ay + half; iy++) for (let ix = ax - half; ix <= ax + half; ix++) {
     const cLon = (ix + 0.2 + 0.6 * cellHash(ix, iy, 1)) * dLon + drift.lon, cLat = (iy + 0.2 + 0.6 * cellHash(ix, iy, 2)) * dLat + drift.lat;
-    const cover = coverAt(cLon, cLat);
+    const w = weatherAt(cLon, cLat), cover = typeof w === 'number' ? w : w.cover, rainW = typeof w === 'number' ? 0 : w.rain || 0, stormW = typeof w === 'number' ? 0 : w.storm || 0;
     if (cellHash(ix, iy, 3) >= cover) continue;
-    out.push({ ix, iy, lon: cLon, lat: cLat, base: 1100 + 700 * cellHash(ix, iy, 4), size: (0.45 + 0.55 * cellHash(ix, iy, 5)) * km * (0.7 + 0.5 * cover), seed: cellHash(ix, iy, 6) });
+    // дощ іде не з кожної хмари: частка дощових — за інтенсивністю; грозова — з найбільших дощових
+    const rain = cellHash(ix, iy, 8) < Math.min(1, rainW * 1.4) ? Math.max(0.25, rainW) : 0;
+    const storm = rain && cellHash(ix, iy, 9) < stormW * 0.6 ? 1 : 0;
+    out.push({ ix, iy, lon: cLon, lat: cLat, base: 1100 + 700 * cellHash(ix, iy, 4) - rain * 300, size: (0.45 + 0.55 * cellHash(ix, iy, 5)) * km * (0.7 + 0.5 * cover) * (1 + 0.35 * rain + 0.3 * storm), seed: cellHash(ix, iy, 6), rain, storm });
   }
   return out;
 }
@@ -114,14 +136,33 @@ export function cloudPuffs(cloud, maxPuffs = 18) {
   for (let k = 0; k < n; k++) {
     const a = cellHash(cloud.ix * 31 + k, cloud.iy, 11) * Math.PI * 2, r = Math.sqrt(cellHash(cloud.ix, cloud.iy * 17 + k, 12)) * cloud.size * 0.5;
     const up = cellHash(cloud.ix + k, cloud.iy - k, 13);
-    out.push({ east: Math.cos(a) * r, north: Math.sin(a) * r * 0.7, height: up * 700 * (1 - r / (cloud.size * 0.5 + 1e-6)) + 120, radius: cloud.size * (0.15 + 0.12 * cellHash(k, cloud.ix, 14)) * (1.15 - 0.4 * up), light: 0.75 + 0.25 * up });
+    const tall = 1 + 1.2 * (cloud.rain || 0) + 2.5 * (cloud.storm || 0);   // дощові хмари вищі, грозова — башта-ковадло
+    out.push({ east: Math.cos(a) * r, north: Math.sin(a) * r * 0.7, height: (up * 700 * (1 - r / (cloud.size * 0.5 + 1e-6))) * tall + 120, radius: cloud.size * (0.15 + 0.12 * cellHash(k, cloud.ix, 14)) * (1.15 - 0.4 * up), light: (0.75 + 0.25 * up) * (1 - 0.5 * (cloud.rain || 0)) });
+  }
+  return out;
+}
+
+/**
+ * Дощові смуги під хмарою: точки в межах основи (км від центру) і зерно фази падіння. Скільки смуг — за інтенсивністю й
+ * розміром хмари; без дощу — порожньо.
+ */
+export function rainStreaks(cloud, maxStreaks = 90) {
+  if (!cloud.rain) return [];
+  const n = Math.min(maxStreaks, Math.round(20 + cloud.rain * cloud.size * 18)), out = [];
+  for (let k = 0; k < n; k++) {
+    const a = cellHash(cloud.ix * 13 + k, cloud.iy, 21) * Math.PI * 2, r = Math.sqrt(cellHash(cloud.ix, cloud.iy * 7 + k, 22)) * cloud.size * 0.42;
+    out.push({ east: Math.cos(a) * r, north: Math.sin(a) * r * 0.7, phase: cellHash(k, cloud.iy + cloud.ix, 23) });
   }
   return out;
 }
 
 /** Підпис до кнопки «Хмари»: звідки взято хмарність. */
 export function cloudSourceText(field, error) {
-  if (field) return `Хмари за погодою Open-Meteo (модуль «Погода»): ${field.points} точок, ${field.time ? field.time.replace('T', ' ') : 'щойно'}`;
+  if (field) {
+    let wet = 0, storms = 0; for (let k = 0; k < (field.rain || []).length; k++) { if (field.rain[k] > 0) wet++; if (field.storm[k] > 0) storms++; }
+    const extra = storms ? `, гроза в ${storms} точках` : wet ? `, дощ у ${wet} точках` : '';
+    return `Хмари за погодою Open-Meteo (модуль «Погода»): ${field.points} точок${extra}, ${field.time ? field.time.replace('T', ' ') : 'щойно'}`;
+  }
   if (error) return 'Хмари процедурні: онлайн-оновлення в модулі «Погода» вимкнено або служба недоступна';
   return 'Хмари процедурні (без мережі)';
 }

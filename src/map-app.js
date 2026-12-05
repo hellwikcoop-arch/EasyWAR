@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { haversineKm, bearingDeg, compassDirUk, polygonAreaKm2, buildElevationProfile, searchPlaces } from './map-measure-core.js';
 import { HD_SOURCES, pickHdZoom, visibleTileSpecs } from './map-hd-tiles-core.js';
-import { WEATHER_REFRESH_MINUTES, CLOUD_CELL_KM, weatherGridPoints, weatherField, sampleWeather, fallbackCover, cellDegrees, cloudCells, cloudPuffs, cloudSourceText } from './map-weather-core.js';
+import { WEATHER_REFRESH_MINUTES, CLOUD_CELL_KM, weatherGridPoints, weatherField, sampleWeather, fallbackWeather, cellDegrees, cloudCells, cloudPuffs, rainStreaks, cloudSourceText } from './map-weather-core.js';
 // Армійська авіація відкриває карту з ?module=army: тло, панелі й сітка в її зеленому кольорі (map.css).
 if (new URLSearchParams(location.search).get('module') === 'army') document.documentElement.dataset.module = 'army';
 
@@ -2564,6 +2564,8 @@ let ready = false, startTime = 0, frame = 0, introDone = false, lastNow = perfor
 // 1,1–1,8 км над морем, не нижче 300 м над перебільшеним рельєфом). Хмарність і вітер — з модуля «Погода»
 // (команда weather_online_fetch, Open-Meteo), але лише коли користувач увімкнув там онлайн-оновлення: Rust
 // перевіряє дозвіл до будь-якого запиту. Інакше — процедурне поле без мережі.
+// Опади — з коду погоди WMO: під дощовими хмарами висять смуги дощу, що падають до землі; з грозових хмар
+// (коди 95–99) б'ють блискавки — зигзаг до землі й спалах, що підсвічує хмари навколо.
 const Clouds3D = (() => {
   if (isMobile) return {update(){}, state(){ return null; }};
   const CAP = 8000, WIND_SPEEDUP = 6, DEFAULT_WIND = {u:4, v:1};
@@ -2573,15 +2575,16 @@ const Clouds3D = (() => {
   aPuff.setUsage(THREE.DynamicDrawUsage); aLight.setUsage(THREE.DynamicDrawUsage);
   geo.setAttribute('aPuff', aPuff); geo.setAttribute('aLight', aLight); geo.instanceCount = 0;
   const mat = new THREE.ShaderMaterial({
-    uniforms:{uDrift:{value:new THREE.Vector3()}, uCenter:{value:new THREE.Vector3()}, uRadius:{value:1}, uSun:uniforms.uSun, uNight:uniforms.uNight},
+    uniforms:{uDrift:{value:new THREE.Vector3()}, uCenter:{value:new THREE.Vector3()}, uRadius:{value:1}, uSun:uniforms.uSun, uNight:uniforms.uNight,
+      uFlash:{value:0}, uFlashPos:{value:new THREE.Vector3()}, uFlashR:{value:1}},
     transparent:true, depthWrite:false,
     vertexShader:`#include <common>
       #include <logdepthbuf_pars_vertex>
       attribute vec4 aPuff; attribute vec2 aLight; uniform vec3 uDrift; uniform vec3 uCenter; uniform float uRadius;
-      varying vec2 vUv; varying float vLight; varying float vFade; varying float vAbove; varying float vSeed;
+      varying vec2 vUv; varying float vLight; varying float vFade; varying float vAbove; varying float vSeed; varying vec3 vC;
       void main(){
         vUv = position.xy; vLight = aLight.x; vSeed = fract(aPuff.x*917.3 + aPuff.z*311.1);
-        vec3 c = aPuff.xyz + uDrift; vec4 mv = viewMatrix * vec4(c, 1.0); mv.xy += position.xy * aPuff.w;
+        vec3 c = aPuff.xyz + uDrift; vC = c; vec4 mv = viewMatrix * vec4(c, 1.0); mv.xy += position.xy * aPuff.w;
         vAbove = (c.y + position.y*aPuff.w - aLight.y) / aPuff.w;   // height of this point of the billboard over the cloud base, in puff radii
         float d = length(mv.xyz);
         // fade a puff the camera is inside (no white wall) and the ring at the edge of the window (no popping)
@@ -2589,7 +2592,8 @@ const Clouds3D = (() => {
         gl_Position = projectionMatrix * mv;
         #include <logdepthbuf_vertex>
       }`,
-    fragmentShader:`precision highp float; uniform vec3 uSun; uniform float uNight; varying vec2 vUv; varying float vLight; varying float vFade; varying float vAbove; varying float vSeed;
+    fragmentShader:`precision highp float; uniform vec3 uSun; uniform float uNight; uniform float uFlash; uniform vec3 uFlashPos; uniform float uFlashR;
+      varying vec2 vUv; varying float vLight; varying float vFade; varying float vAbove; varying float vSeed; varying vec3 vC;
       #include <logdepthbuf_pars_fragment>
       void main(){
         #include <logdepthbuf_fragment>
@@ -2603,13 +2607,98 @@ const Clouds3D = (() => {
         float sunSide = dot(normalize(vec2(vUv.x, vUv.y + 0.6)), normalize(vec2(uSun.x, max(uSun.y, 0.15)))) * 0.5 + 0.5;
         float body = clamp(vLight*0.45 + vUv.y*0.35 + sunSide*0.3 + (1.0 - r)*0.15, 0.0, 1.0);
         vec3 col = mix(vec3(0.56, 0.61, 0.70), vec3(1.0, 0.995, 0.97), body);   // grey underside, white sunlit top
+        col *= mix(0.36, 1.0, smoothstep(0.45, 0.74, vLight));   // rain and storm clouds (dimmer puffs) turn slate grey
         col = mix(col, vec3(0.22, 0.27, 0.38), uNight*0.8);
+        col += vec3(0.80, 0.85, 1.0) * uFlash * exp(-distance(vC, uFlashPos) / uFlashR);   // lightning lights the storm cloud from inside
         gl_FragColor = vec4(col, a*0.92*vFade);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`
   });
   const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.renderOrder = 6; mesh.visible = false; scene.add(mesh);
+  // дощові смуги: вертикальні стрічки від основи хмари до землі, повернуті до камери навколо вертикалі
+  const RAIN_CAP = 12000, rgeo = new THREE.InstancedBufferGeometry();
+  rgeo.index = plane.index; rgeo.setAttribute('position', plane.attributes.position);
+  const aRain = new THREE.InstancedBufferAttribute(new Float32Array(RAIN_CAP*4), 4), aRainSeed = new THREE.InstancedBufferAttribute(new Float32Array(RAIN_CAP*3), 3);   // x, top y, z, ground y | phase, half-width, intensity
+  aRain.setUsage(THREE.DynamicDrawUsage); aRainSeed.setUsage(THREE.DynamicDrawUsage);
+  rgeo.setAttribute('aRain', aRain); rgeo.setAttribute('aRainSeed', aRainSeed); rgeo.instanceCount = 0;
+  const rmat = new THREE.ShaderMaterial({
+    uniforms:{uDrift:mat.uniforms.uDrift, uCenter:mat.uniforms.uCenter, uRadius:mat.uniforms.uRadius, uTime:uniforms.uTime, uNight:uniforms.uNight, uFlash:mat.uniforms.uFlash},
+    transparent:true, depthWrite:false,
+    vertexShader:`#include <common>
+      #include <logdepthbuf_pars_vertex>
+      attribute vec4 aRain; attribute vec3 aRainSeed; uniform vec3 uDrift; uniform vec3 uCenter; uniform float uRadius;
+      varying vec2 vUv; varying float vPhase; varying float vA;
+      void main(){
+        vec3 b = vec3(aRain.x, 0.0, aRain.z) + uDrift; float t = position.y*0.5 + 0.5;
+        vec3 right = normalize(vec3(viewMatrix[0][0], 0.0, viewMatrix[2][0]) + vec3(1e-6, 0.0, 0.0));   // camera's right, kept horizontal
+        vec3 p = vec3(b.x, mix(aRain.w, aRain.y, t), b.z);
+        float d = length((viewMatrix * vec4(p, 1.0)).xyz), w = max(aRainSeed.y, d*0.004);   // never thinner than a few pixels
+        p += right * (position.x - (1.0 - t)*1.5) * w;   // a little slant at the bottom
+        vUv = vec2(position.x, t); vPhase = aRainSeed.x;
+        vec4 mv = viewMatrix * vec4(p, 1.0);
+        vA = aRainSeed.z * smoothstep(aRainSeed.y*2.0, aRainSeed.y*10.0, d) * (1.0 - smoothstep(uRadius*0.72, uRadius, length(b.xz - uCenter.xz)));
+        gl_Position = projectionMatrix * mv;
+        #include <logdepthbuf_vertex>
+      }`,
+    fragmentShader:`precision highp float; uniform float uTime; uniform float uNight; uniform float uFlash; varying vec2 vUv; varying float vPhase; varying float vA;
+      #include <logdepthbuf_pars_fragment>
+      void main(){
+        #include <logdepthbuf_fragment>
+        if (vA < 0.003) discard;
+        float edge = 1.0 - vUv.x*vUv.x;
+        float lines = 0.55 + 0.45*sin(vUv.x*11.0 + vPhase*40.0);
+        float fall = fract(vUv.y*7.0 + uTime*1.3 + vPhase*5.0), dash = smoothstep(0.0, 0.25, fall) * (1.0 - smoothstep(0.55, 1.0, fall));   // gusts of rain sliding down
+        float a = edge * lines * (0.45 + 0.55*dash) * (1.0 - smoothstep(0.88, 1.0, vUv.y)) * (0.55 + 0.45*smoothstep(0.0, 0.25, vUv.y)) * vA * 0.75;
+        if (a < 0.004) discard;
+        vec3 col = mix(vec3(0.47, 0.54, 0.64), vec3(0.20, 0.24, 0.32), uNight*0.8) + vec3(0.5, 0.55, 0.7)*uFlash*0.4;
+        gl_FragColor = vec4(col, a);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`
+  });
+  const rainMesh = new THREE.Mesh(rgeo, rmat); rainMesh.frustumCulled = false; rainMesh.renderOrder = 7; rainMesh.visible = false; scene.add(rainMesh);   // after the clouds: from above the rain shows through and under them
+  // блискавка: ламана від основи грозової хмари до землі, стрічка до камери; живе десяті частки секунди
+  const BOLT_PTS = 18, boltPos = new Float32Array(BOLT_PTS*2*3*2), boltGeo = new THREE.BufferGeometry();
+  boltGeo.setAttribute('position', new THREE.BufferAttribute(boltPos, 3).setUsage(THREE.DynamicDrawUsage));
+  { const idx = []; for (let s = 0; s < 2; s++) for (let k = 0; k < BOLT_PTS - 1; k++){ const o = s*BOLT_PTS*2 + k*2; idx.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); } boltGeo.setIndex(idx); }
+  const boltMat = new THREE.MeshBasicMaterial({color:'#f2f5ff', transparent:true, opacity:0, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide, toneMapped:false});
+  const bolt = new THREE.Mesh(boltGeo, boltMat); bolt.frustumCulled = false; bolt.renderOrder = 8; bolt.visible = false; scene.add(bolt);
+  let storms = [], nextFlash = 0, flash = null;
+  const _r = new THREE.Vector3(), _v = new THREE.Vector3();
+  function strike(s, now){
+    const top = s.base, bottom = s.ground, h = top - bottom, sx = s.x + mat.uniforms.uDrift.value.x, sz = s.z + mat.uniforms.uDrift.value.z;
+    _v.set(camera.position.x - sx, 0, camera.position.z - sz); _r.set(-_v.z, 0, _v.x).normalize();
+    const w = Math.max(25*SCALE, camera.position.distanceTo(controls.target)*0.0016);
+    // main channel and one branch from its upper third
+    let x = sx + (Math.random() - 0.5)*s.size*0.4, z = sz + (Math.random() - 0.5)*s.size*0.4; const branchAt = 4 + (Math.random()*3 | 0); let bx = 0, bz = 0, by = 0;
+    for (let s2 = 0; s2 < 2; s2++){
+      let px = s2 ? bx : x, pz = s2 ? bz : z, py = s2 ? by : top; const len = s2 ? h*0.45 : h, sideKick = s2 ? (Math.random() < 0.5 ? -1 : 1) : 0;
+      for (let k = 0; k < BOLT_PTS; k++){
+        if (k){ py -= len/(BOLT_PTS - 1); px += (Math.random() - 0.5)*h*0.09 + sideKick*h*0.03; pz += (Math.random() - 0.5)*h*0.09; }
+        if (!s2 && k === branchAt){ bx = px; bz = pz; by = py; }
+        const ww = w*(s2 ? 0.55 : 1)*(1 - 0.5*k/BOLT_PTS), o = (s2*BOLT_PTS*2 + k*2)*3;
+        boltPos[o] = px - _r.x*ww; boltPos[o + 1] = py; boltPos[o + 2] = pz - _r.z*ww;
+        boltPos[o + 3] = px + _r.x*ww; boltPos[o + 4] = py; boltPos[o + 5] = pz + _r.z*ww;
+      }
+    }
+    boltGeo.attributes.position.needsUpdate = true;
+    mat.uniforms.uFlashPos.value.set(sx, top + s.size*0.15, sz); mat.uniforms.uFlashR.value = s.size*1.4;
+    flash = {t0:now};
+  }
+  function lightning(now){
+    if (flash){
+      const t = (now - flash.t0)/1000;
+      // flicker: bright stroke, dim, a second return stroke, then fade
+      const f = t < 0.05 ? 1 : t < 0.11 ? 0.25 : t < 0.19 ? 0.85 : Math.max(0, 0.85 - (t - 0.19)*3.2);
+      mat.uniforms.uFlash.value = f*1.6; boltMat.opacity = f > 0.2 ? f : 0; bolt.visible = f > 0.2;
+      if (f <= 0){ flash = null; mat.uniforms.uFlash.value = 0; bolt.visible = false; }
+      return;
+    }
+    if (!storms.length || now < nextFlash) return;
+    nextFlash = now + 1200 + Math.random()*5000/Math.min(3, storms.length);
+    strike(storms[Math.random()*storms.length | 0], now);
+  }
   let field = null, fieldErr = null, fieldVer = 0, fetching = false, fetchedAt = -Infinity;
   const drift = {lon:0, lat:0}; let built = null;
   // Tauri invoke цієї сторінки або батьківських кадрів (вбудована карта лежить у вкладеному кадрі застосунку)
@@ -2634,11 +2723,20 @@ const Clouds3D = (() => {
   }
   const _p = new THREE.Vector3();
   function build(lon, lat, half){
-    const coverAt = field ? (lo, la) => sampleWeather(field, lo, la).cover : fallbackCover, exag = uniforms.uExag.value;
-    const clouds = cloudCells(lon, lat, half, drift, coverAt);
-    let n = 0;
+    const weatherAt = field ? (lo, la) => sampleWeather(field, lo, la) : fallbackWeather, exag = uniforms.uExag.value;
+    const clouds = cloudCells(lon, lat, half, drift, weatherAt);
+    let n = 0, nr = 0; storms = [];
     for (const c of clouds){
-      const kLon = 1/(111.32*Math.cos(c.lat*Math.PI/180)), base = Math.max(c.base, sampleH(c.lon, c.lat)*exag + 300);
+      const kLon = 1/(111.32*Math.cos(c.lat*Math.PI/180)), ground = sampleH(c.lon, c.lat)*exag, base = Math.max(c.base, ground + 300);
+      if (c.rain){
+        for (const r of rainStreaks(c, 40)){
+          if (nr >= RAIN_CAP) break;
+          const w = toWorld(c.lon + r.east*kLon, c.lat + r.north/111.32);
+          aRain.array[nr*4] = w.x; aRain.array[nr*4 + 1] = (base + 60)*SCALE; aRain.array[nr*4 + 2] = w.z; aRain.array[nr*4 + 3] = ground*SCALE;
+          aRainSeed.array[nr*3] = r.phase; aRainSeed.array[nr*3 + 1] = (90 + 120*r.phase)*SCALE; aRainSeed.array[nr*3 + 2] = Math.min(1, 0.45 + 0.55*c.rain); nr++;
+        }
+        if (c.storm){ const w = toWorld(c.lon, c.lat); storms.push({x:w.x, z:w.z, base:base*SCALE, ground:ground*SCALE, size:c.size*1000*SCALE}); }
+      }
       for (const p of cloudPuffs(c)){
         if (n >= CAP) break;
         const w = toWorld(c.lon + p.east*kLon, c.lat + p.north/111.32);
@@ -2646,13 +2744,15 @@ const Clouds3D = (() => {
       }
     }
     geo.instanceCount = n; aPuff.needsUpdate = aLight.needsUpdate = true;
+    rgeo.instanceCount = nr; aRain.needsUpdate = aRainSeed.needsUpdate = true;
     built = {lon, lat, half, dLon:drift.lon, dLat:drift.lat, ver:fieldVer, exag, origin:toWorld(lon, lat)};
     mat.uniforms.uRadius.value = half*CLOUD_CELL_KM*1000*SCALE;
   }
   function update(dt){
     const m = uniforms.uMode.value, dist = camera.position.distanceTo(controls.target);
     const on = ready && skyMat.uniforms.uClouds.value > 0.5 && (m === MODE.sat || m === MODE.hyp || m === MODE.map) && dist < 3;
-    mesh.visible = on; if (!on) return;
+    mesh.visible = on; rainMesh.visible = on && rgeo.instanceCount > 0;
+    if (!on){ bolt.visible = false; mat.uniforms.uFlash.value = 0; flash = null; return; }
     if (!fetching && performance.now() - fetchedAt > WEATHER_REFRESH_MINUTES*60000) refresh();
     core.inv(controls.target.x, controls.target.z, _q); const lon = _q[0], lat = _q[1];
     const wind = field ? sampleWeather(field, lon, lat) : DEFAULT_WIND;
@@ -2665,8 +2765,11 @@ const Clouds3D = (() => {
     // between rebuilds the whole layer slides with the wind
     _p.copy(toWorld(built.lon + drift.lon - built.dLon, built.lat + drift.lat - built.dLat)).sub(built.origin);
     mat.uniforms.uDrift.value.set(_p.x, 0, _p.z); mat.uniforms.uCenter.value.copy(controls.target);
+    if (!reduced) lightning(performance.now());
   }
-  return {update, state(){ return {field, fieldErr, puffs:geo.instanceCount, visible:mesh.visible}; }};
+  return {update,
+    state(){ return {field, fieldErr, puffs:geo.instanceCount, rain:rgeo.instanceCount, storms:storms.length, visible:mesh.visible}; },
+    _debugField(f){ field = f; fieldVer++; }};   // перевірка дощу й грози в браузері без застосунку
 })();
 
 const ease = t => 1 - Math.pow(1-t, 3);

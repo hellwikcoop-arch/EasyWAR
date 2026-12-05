@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   WEATHER_GRID, weatherGridPoints, windVector, weatherField, sampleWeather, cellHash, fallbackCover,
-  cellDegrees, cloudCells, cloudPuffs, cloudSourceText,
+  cellDegrees, cloudCells, cloudPuffs, cloudSourceText, precipFromCode, fallbackWeather, rainStreaks,
 } from '../src/map-weather-core.js';
 
 const near = (a, b, eps = 1e-6) => Math.abs(a - b) < eps;
@@ -75,7 +75,7 @@ test('частинки хмари: від 6 до 18, у межах хмари, �
   assert.ok(puffs.length >= 6 && puffs.length <= 18);
   for (const p of puffs) {
     assert.ok(Math.hypot(p.east, p.north) <= c.size * 0.5 + 1e-9);
-    assert.ok(p.height >= 120 && p.height <= 820);
+    assert.ok(p.height >= 120 && p.height <= 3500);
     assert.ok(p.radius > 0 && p.light >= 0.75 && p.light <= 1);
   }
 });
@@ -96,4 +96,52 @@ test('підпис джерела хмар і зв’язок із картою:
   assert.match(app, /from '\.\/map-weather-core\.js'/);
   assert.match(app, /invoke\('weather_online_fetch', \{latitude:p\.latitude, longitude:p\.longitude\}\)/);
   assert.doesNotMatch(app, /api\.open-meteo\.com|fetch\(['"`]https/, 'карта не звертається до служби напряму, лише через команду модуля «Погода»');
+});
+
+test('опади з коду погоди WMO: мряка слабша за зливу, гроза 95–99, сніг і ясно — без дощу', () => {
+  assert.deepEqual(precipFromCode(0), { rain: 0, storm: 0 });
+  assert.deepEqual(precipFromCode(73), { rain: 0, storm: 0 });
+  assert.deepEqual(precipFromCode(null), { rain: 0, storm: 0 });
+  assert.ok(precipFromCode(51).rain < precipFromCode(63).rain && precipFromCode(63).rain < precipFromCode(82).rain);
+  assert.equal(precipFromCode(95).storm, 1); assert.equal(precipFromCode(99).storm, 1); assert.equal(precipFromCode(65).storm, 0);
+});
+
+test('поле з опадами: дощ і гроза у вузлах, хмарність під дощем не нижча 0,6, у пропусках опадів немає', () => {
+  const f = weatherField([
+    { i: 0, j: 0, cloud_cover: 20, cloud_cover_low: 10, weather_code: 95, wind_speed: 3, wind_direction: 200 },
+    { i: 1, j: 0, cloud_cover: 90, cloud_cover_low: 90, weather_code: 3 },
+  ]);
+  assert.equal(f.storm[0], 1); assert.ok(f.rain[0] > 0.8); assert.ok(f.cover[0] >= 0.6);
+  assert.equal(f.rain[1], 0); assert.equal(f.rain[2], 0, 'вузол без відповіді — без дощу');
+  const s = sampleWeather(f, 23.75, 44.5);
+  assert.ok(s.rain > 0 && s.rain < f.rain[0] && s.storm > 0 && s.storm < 1, 'між вузлами — плавно');
+});
+
+test('дощові й грозові хмари: частина хмар дощить, грозові — лише серед дощових, смуги під дощовою хмарою', () => {
+  const wet = cloudCells(35, 48.5, 8, { lon: 0, lat: 0 }, () => ({ cover: 1, rain: 0.7, storm: 1 }));
+  const dry = cloudCells(35, 48.5, 8, { lon: 0, lat: 0 }, () => ({ cover: 1, rain: 0, storm: 0 }));
+  const rainy = wet.filter(c => c.rain > 0), stormy = wet.filter(c => c.storm);
+  assert.ok(rainy.length > wet.length * 0.6, `більшість хмар дощить: ${rainy.length}/${wet.length}`);
+  assert.ok(stormy.length > 0 && stormy.every(c => c.rain > 0), 'гроза лише з дощової хмари');
+  assert.ok(dry.every(c => !c.rain && !c.storm));
+  assert.equal(rainStreaks(dry[0]).length, 0);
+  const st = rainStreaks(rainy[0]);
+  assert.ok(st.length >= 20 && st.length <= 90);
+  for (const p of st) { assert.ok(Math.hypot(p.east, p.north) <= rainy[0].size * 0.42 + 1e-9); assert.ok(p.phase >= 0 && p.phase < 1); }
+  const tower = cloudPuffs(stormy[0]), flat = cloudPuffs(dry[0]);
+  assert.ok(Math.max(...tower.map(p => p.height)) > Math.max(...flat.map(p => p.height)), 'грозова хмара вища');
+  assert.ok(Math.max(...tower.map(p => p.light)) < 0.8, 'дощова хмара темніша');
+  const fb = fallbackWeather(30, 49); assert.equal(fb.storm, 0); assert.ok(fb.rain >= 0 && fb.rain <= 0.5);
+  assert.match(cloudSourceText({ points: 32, rain: new Float32Array([0.5, 0]), storm: new Float32Array([1, 0]) }), /гроза в 1 точках/);
+});
+
+test('карта малює дощ і блискавки з поля погоди', () => {
+  const app = readFileSync(new URL('../src/map-app.js', import.meta.url), 'utf8');
+  assert.match(app, /fallbackWeather/, 'без мережі опади теж процедурні');
+  assert.match(app, /rainStreaks\(c, 40\)/, 'смуги дощу будуються під дощовими хмарами');
+  assert.match(app, /attribute vec4 aRain;/);
+  assert.match(app, /if \(c\.storm\)\{[^\n]*storms\.push/, 'блискавки — лише з грозових хмар');
+  assert.match(app, /uFlash/, 'спалах підсвічує хмари');
+  assert.match(app, /if \(!reduced\) lightning\(/, 'без анімації (зменшений рух) блискавок немає');
+  assert.doesNotMatch(app, /smoothstep\(1\.0, 0\.(55|88)/, 'smoothstep з оберненими межами не визначений у GLSL');
 });
