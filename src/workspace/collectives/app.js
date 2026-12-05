@@ -433,7 +433,7 @@ export async function mount(container, host) {
 
     const current = openTable && detail.tables.find(table => table.fingerprint === openTable.fp);
     if (current) actions.append(section('data', `Дані: ${current.title}`, tableDataBody(current), { open: true }));
-    actions.append(section('relay', 'Обмін через сервер EasyWAR', relayBody(), { open: secureErrorAt.startsWith('relay') || relayAsk, count: relaySwitch(relay, false).on ? 'увімкнено' : null }));
+    actions.append(section('relay', 'Сервер', relayBody(), { open: secureErrorAt.startsWith('relay') || relayAsk, count: relaySwitch(relay, false).on ? 'увімкнено' : null }));
     actions.append(section('sync', 'Пакет оновлення', syncBody()));
     actions.append(section('tech', 'Технічні дані', [$('p', 'ec-caption', detailLine(detail))]));
     panel.append(actions);
@@ -488,7 +488,7 @@ export async function mount(container, host) {
     toggle.type = 'button';
     toggle.setAttribute('role', 'switch');
     toggle.setAttribute('aria-checked', String(sw.on));
-    toggle.disabled = secureBusy;
+    toggle.disabled = secureBusy || sw.custom;
     toggle.append($('span', 'ec-switch-knob'), $('span', 'ec-switch-text', 'Обмін через сервер EasyWAR'));
     toggle.addEventListener('click', () => {
       if (!sw.on) { relayAsk = !relayAsk; renderSecure(); return; }
@@ -500,9 +500,11 @@ export async function mount(container, host) {
     });
     out.push(toggle, $('p', 'ec-caption', 'На сервер іде лише зашифроване, без імен; зберігається до 7 днів.'));
     if (sw.hint) out.push($('p', 'ec-caption', sw.hint));
-    const state = $('p', 'ec-status', sw.status);
-    state.dataset.state = sw.on ? 'on' : 'off';
-    out.push(state);
+    if (sw.on) {
+      const state = $('p', 'ec-status', sw.status);
+      state.dataset.state = 'on';
+      out.push(state);
+    }
     if (sw.on) {
       if (sw.lines.length) {
         const list = $('ul', 'ec-relay-state');
@@ -512,7 +514,7 @@ export async function mount(container, host) {
       }
       if (sw.lastNote) out.push($('p', 'ec-caption', sw.lastNote));
     } else if (sw.custom) {
-      out.push($('p', 'ec-caption', 'Підключено власну адресу (див. «Для розробників»).'));
+      out.push($('p', 'ec-caption', 'Підключено власний сервер — див. «Для розробників».'));
     } else if (!relayAsk) {
       out.push($('p', 'ec-caption', 'Вимкнено. Зміни доходять пакетом оновлення, який ви передаєте самі.'));
     }

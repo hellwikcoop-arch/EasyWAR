@@ -166,3 +166,14 @@ test('вікно «Колективи»: один перемикач, ручне
   assert.doesNotMatch(source, /кодом «/);
   assert.match(css, /\.ec-switch\[aria-checked=true\]/);
 });
+
+test('власний сервер: перемикач вимкнено з поясненням, поверхня без дублікатів', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../src/workspace/collectives/app.js', import.meta.url), 'utf8');
+  assert.match(source, /toggle\.disabled = secureBusy \|\| sw\.custom/);
+  assert.match(source, /Підключено власний сервер — див\. «Для розробників»\./);
+  assert.match(source, /section\('relay', 'Сервер'/);
+  assert.doesNotMatch(source, /section\('relay', 'Обмін через сервер EasyWAR'/);
+  // У вимкненому стані лише один рядок про стан.
+  assert.doesNotMatch(source, /dataset\.state = sw\.on \? 'on' : 'off'/);
+});
