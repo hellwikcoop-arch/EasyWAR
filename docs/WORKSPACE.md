@@ -506,7 +506,7 @@ export async function mount(container, host) {
 `aircraftFacet`. Блок `#ws-dash-aircraft`; силуети `src/brand-art/aircraft/*.png` фарбуються акцентом через CSS mask,
 для типів без силуету — іконка (Мі-9 бере силует Мі-8). Плакат шапки — `src/brand-art/tables-hero.webp` (від власника).
 Знаки підрозділів у шапці: `EMBLEMS` у `tables-dashboard.js`, файли `src/brand-art/emblems/*.webp`; вибір на теку —
-у даних профілю, ключ `tables.emblems` (`{ id теки: id знака }`, `emblemStore` у `tables.js`).
+у даних профілю, ключ `tables.emblems` (`{ id теки: id знака }`, `emblemStore` у `tables.js`). Коли знак вибрано, шапка отримує клас `is-unit is-<id>` і змінну `--unit-art` з фоном `emblems/<id>-hero.webp`.
 Нових команд, дозволів і міграцій дашборд не потребує.
 Плитки на «Мій дашборд»: `src/workspace/tables-mine.js` (окремий чанк, підвантажує
 `dashboard-module-catalog.js` у `renderHost`, якщо профіль відкрито) читає теки тими самими
