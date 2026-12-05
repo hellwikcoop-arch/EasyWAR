@@ -488,6 +488,14 @@ export async function mount(container, host) {
 `action = edit` і без `newRecord`. Один атомарний запис, одна копія в історії, у журнал іде
 «Масове внесення: записів N». UI — `bulkFields`/`bulkRows`/`buildBatchRequest` у `tables-core.js`.
 Нових команд, дозволів і міграцій дашборд не потребує.
+Плитки на «Мій дашборд»: `src/workspace/tables-mine.js` (окремий чанк, підвантажує
+`dashboard-module-catalog.js` у `renderHost`, якщо профіль відкрито) читає теки тими самими
+командами й будує `dashboardModel`; `tables-mine-core.js` відбирає картки (`MINE_KPIS`), тримає
+прочитане 5 хвилин і будує перехід. Клік → `postMessage({ type: 'easywar-workspace-open-tables',
+folderId, focus })` головному екрану; `workspace-launcher.js` приймає його лише з `iframe.module-frame`
+того самого походження й відкриває `workspace/index.html?tab=tables&mode=dash&folder=…&focus=…`
+(`tablesDeepLink` → `mountTables({ initial })` → `mountTablesDashboard({ focus })`, дія картки
+виконується один раз). Команди виконуються в тому самому головному вікні, нових дозволів нема.
 
 ## Файли (локальне зашифроване сховище файлів профілю)
 
