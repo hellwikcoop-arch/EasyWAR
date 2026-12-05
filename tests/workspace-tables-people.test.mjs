@@ -296,3 +296,13 @@ test('Управління бригади — першим; люди за пос
     ['Штурмани', ['Борис', 'Аарон', 'Жук']],
   ]);
 });
+
+test('rankInsignia: зірки офіцерських погонів', async () => {
+  const { rankInsignia } = await import('../src/workspace/tables-people-core.js');
+  assert.deepEqual(rankInsignia('к-н'), { stars: 4, senior: false, title: 'капітан' });
+  assert.deepEqual(rankInsignia('ст.л-т'), { stars: 3, senior: false, title: 'старший лейтенант' });
+  assert.deepEqual(rankInsignia('п-к'), { stars: 3, senior: true, title: 'полковник' });
+  assert.deepEqual(rankInsignia('м-р'), { stars: 1, senior: true, title: 'майор' });
+  assert.equal(rankInsignia('ст. с-т'), null, 'сержантам зірки не малюємо');
+  assert.equal(rankInsignia(''), null);
+});
