@@ -6,7 +6,7 @@
 import { mountChart } from '../dashboard-module-charts.js';
 import { chartModel } from '../dashboard-module-charts-core.js';
 import '../dashboard-module-catalog.css';
-import { dashboardModel, filterDashboardRecords, updatedText } from './tables-dashboard-core.js';
+import { dashboardModel, filterDashboardRecords, formColumnsText, updatedText } from './tables-dashboard-core.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const RECORD_LIMIT = 200;
@@ -18,6 +18,7 @@ const ICONS = {
   vacant: ['M12 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z', 'M5 20c.6-3.4 3.3-5 7-5s6.4 1.6 7 5', 'M4 4l16 16'],
   check: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M8 12.5l2.6 2.6L16 9.5'],
   plane: ['M21 15.5l-8-4.5V5.5a1.5 1.5 0 0 0-3 0V11l-8 4.5v2l8-2.5V19l-2.5 1.5V22l4-1 4 1v-1.5L13 19v-4l8 2.5z'],
+  medical: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M12 8v8', 'M8 12h8'],
   fuel: ['M5 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16', 'M3 21h14', 'M7 8h6', 'M15 9l3 2v7a1.5 1.5 0 0 0 3 0V8l-3-3'],
 };
 
@@ -87,7 +88,7 @@ function chartCard(chart) {
  * самими командами); `onOpenRecord(record)` — відкрити запис у формі вкладки.
  */
 export function mountTablesDashboard(root, { folderLabel = '', load, onOpenRecord } = {}) {
-  const state = { model: null, loading: false, error: '', query: '', vacantOnly: false, updated: '' };
+  const state = { model: null, loading: false, error: '', query: '', vacantOnly: false, formId: '', updated: '' };
   const host = el('div', { class: 'ws-dash' });
   root.replaceChildren(host);
 
@@ -139,11 +140,41 @@ export function mountTablesDashboard(root, { folderLabel = '', load, onOpenRecor
         : el('p', { class: 'ws-dash-empty', text: 'Записів через EasyWAR ще не було.' }));
   }
 
+  function attentionBlock(model) {
+    return el('section', { class: 'ws-dash-card ws-dash-panel' },
+      el('header', {}, el('h3', { text: 'Потребує уваги' }), el('small', { text: 'ЛЛК: понад 12 міс. від дати в графі або спливає за 30 днів' })),
+      el('ol', { class: 'ws-dash-journal' }, model.attention.slice(0, 15).map(item => el('li', {},
+        el('time', { text: item.date }),
+        el('div', {}, el('b', { text: item.key }), el('small', { text: `${item.what} до ${item.due} · ${item.fileName} · ${item.sheet}` })),
+        onOpenRecord
+          ? el('button', { type: 'button', class: `ws-dash-chip tone-${item.tone} ws-dash-chip-btn`, text: item.status, title: 'Відкрити запис', onclick: () => onOpenRecord(item) })
+          : el('span', { class: `ws-dash-chip tone-${item.tone}`, text: item.status })))),
+      model.attention.length > 15 ? el('p', { class: 'ws-dash-empty', text: `І ще ${model.attention.length - 15}.` }) : null);
+  }
+
+  function formTable(model, form, rows) {
+    const columns = form.columns;
+    return el('table', { class: 'ws-dash-table is-form' },
+      el('thead', {}, el('tr', {}, [el('th', { scope: 'col', text: 'Розділ' }), ...columns.map(column => el('th', { scope: 'col', text: column.label, title: column.label })), el('th', { scope: 'col', text: '' })])),
+      el('tbody', {}, rows.map(record => el('tr', { class: record.vacant ? 'is-vacant' : '' },
+        el('td', { text: record.section }),
+        formColumnsText(columns, record).map(text => el('td', { text })),
+        el('td', {}, onOpenRecord
+          ? el('button', { type: 'button', class: 'ws-btn ws-dash-open', text: record.writable ? 'Внести дані' : 'Відкрити', onclick: () => onOpenRecord(record) })
+          : null)))));
+  }
+
   function recordsBlock(model) {
+    const form = model.forms.find(item => item.id === state.formId) ?? null;
     const filtered = filterDashboardRecords(model.records, state);
     const rows = filtered.slice(0, RECORD_LIMIT);
+    const picker = el('select', {
+      class: 'ws-input ws-dash-form', 'aria-label': 'Форма для таблиці',
+      onchange: event => { state.formId = event.target.value; renderRecords(); },
+    }, el('option', { value: '', text: 'Усі форми (коротко)' }),
+    model.forms.map(item => el('option', { value: item.id, text: `${item.label} — граф ${item.columns.length}`, selected: item.id === state.formId })));
     const search = el('input', {
-      class: 'ws-input', type: 'search', placeholder: 'Пошук: ПІБ, розділ, файл', value: state.query, 'aria-label': 'Пошук у базі записів',
+      class: 'ws-input', type: 'search', placeholder: state.formId ? 'Пошук у всіх графах форми' : 'Пошук: ПІБ, розділ, файл', value: state.query, 'aria-label': 'Пошук у базі записів',
       oninput: event => {
         state.query = event.target.value;
         renderRecords();
@@ -163,11 +194,13 @@ export function mountTablesDashboard(root, { folderLabel = '', load, onOpenRecor
     return el('section', { class: 'ws-dash-card ws-dash-base', id: 'ws-dash-base' },
       el('header', {}, el('h3', { text: 'База даних' }),
         el('small', { text: `Показано ${rows.length} з ${filtered.length}${filtered.length > RECORD_LIMIT ? ' · уточніть пошук' : ''}` })),
-      el('div', { class: 'ws-lib-searchbar' }, search, vacant),
+      el('div', { class: 'ws-lib-searchbar' }, picker, search, vacant),
       el('div', { class: 'ws-dash-table-wrap' },
-        el('table', { class: 'ws-dash-table' },
-          el('thead', {}, el('tr', {}, ['ПІБ / запис', 'Розділ', 'Форма', 'Файл · аркуш', ''].map(text => el('th', { scope: 'col', text })))),
-          body)));
+        form
+          ? formTable(model, form, rows)
+          : el('table', { class: 'ws-dash-table' },
+            el('thead', {}, el('tr', {}, ['ПІБ / запис', 'Розділ', 'Форма', 'Файл · аркуш', ''].map(text => el('th', { scope: 'col', text })))),
+            body)));
   }
 
   function renderRecords() {
@@ -198,7 +231,8 @@ export function mountTablesDashboard(root, { folderLabel = '', load, onOpenRecor
     }
     const charts = model.charts.map(chartCard);
     if (charts.length) parts.push(el('div', { class: 'ws-dash-grid' }, charts.map(item => item.card)));
-    parts.push(el('div', { class: 'ws-dash-pair' }, filesBlock(model), journalBlock(model)));
+    if (model.attention.length) parts.push(el('div', { class: 'ws-dash-pair' }, attentionBlock(model), journalBlock(model)), filesBlock(model));
+    else parts.push(el('div', { class: 'ws-dash-pair' }, filesBlock(model), journalBlock(model)));
     if (model.records.length) parts.push(recordsBlock(model));
     host.replaceChildren(...parts);
     for (const item of charts) item.mount();

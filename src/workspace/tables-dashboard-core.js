@@ -79,6 +79,47 @@ function fieldsMatching(layout, pattern, kinds = ['number', 'text']) {
   return (layout?.fields ?? []).filter(field => !field.key && kinds.includes(field.kind) && pattern.test(lower(field.label)));
 }
 
+const RANK = /звання/;
+const CLASS = /^клас$|класність$/;
+const MEDICAL = /ллк|влк/;
+const MEDICAL_MONTHS = 12;
+const SOON_DAYS = 30;
+
+/**
+ * Ключ особи для підрахунку без дублів між формами: прізвище + ініціали в нижньому регістрі.
+ * «Капустяний Роман Григорович» і «КАПУСТЯНИЙ Р.Г.» → «капустяний р г». Порожньо → ''.
+ */
+export function personKey(text) {
+  const tokens = lower(text).replace(/[^a-zа-яіїєґ'’\s.-]/giu, ' ').split(/[\s.]+/u).filter(Boolean);
+  if (!tokens.length) return '';
+  return [tokens[0], ...tokens.slice(1, 3).map(token => token[0])].join(' ');
+}
+
+/** Дата клітинки «дд.мм.рррр» / «дд.мм.рр» → Date (UTC-полудень) або null. */
+export function parseDay(text) {
+  const match = /^\s*(\d{1,2})\.(\d{1,2})\.(\d{2}|\d{4})\s*$/.exec(String(text ?? ''));
+  if (!match) return null;
+  const year = match[3].length === 2 ? 2000 + Number(match[3]) : Number(match[3]);
+  const date = new Date(Date.UTC(year, Number(match[2]) - 1, Number(match[1]), 12));
+  return date.getUTCDate() === Number(match[1]) ? date : null;
+}
+
+const dayText = date => `${String(date.getUTCDate()).padStart(2, '0')}.${String(date.getUTCMonth() + 1).padStart(2, '0')}.${date.getUTCFullYear()}`;
+
+function addMonths(date, months) {
+  const next = new Date(date.getTime());
+  next.setUTCMonth(next.getUTCMonth() + months);
+  return next;
+}
+
+const classLabel = value => {
+  const text = String(value ?? '').trim();
+  if (/^[1-3]$/.test(text)) return `${text} клас`;
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : '';
+};
+
+const cellText = value => String(value ?? '').replace(/\s*\n\s*/g, ' ').trim();
+
 const sectionOf = record => (record.section ?? []).filter(Boolean).join(' · ') || NO_SECTION;
 
 function sumField(records, field) {
@@ -118,7 +159,7 @@ const add = (map, key, value = 1) => map.set(key, (map.get(key) ?? 0) + value);
  * Модель дашборда. `books` — [{ file: RepoFile, summary?: BookSummary, views: FormView[],
  * history?: { journal }, error?: текст }] у тому порядку, у якому їх прочитано.
  */
-export function dashboardModel(books = []) {
+export function dashboardModel(books = [], { now = new Date() } = {}) {
   const list = Array.isArray(books) ? books : [];
   const forms = [];
   for (const book of list) {
@@ -144,7 +185,24 @@ export function dashboardModel(books = []) {
   let fuelTotal = 0;
   let fuelCells = 0;
 
+  const persons = new Map();
+  let personRecords = 0;
+  const formsOut = [];
   for (const { book, view, layout } of forms) {
+    const formId = `${book.file?.name ?? view.fileName ?? ''}|${layout.sheet}`;
+    const personal = layout.kind !== 'fuel';
+    const rankField = personal ? fieldsMatching(layout, RANK, ['text'])[0] : null;
+    const classField = personal ? (layout.fields ?? []).find(field => !field.key && CLASS.test(lower(field.label).trim())) : null;
+    const medicalFields = personal ? fieldsMatching(layout, MEDICAL, ['date', 'text']) : [];
+    const keyFields = (layout.fields ?? []).filter(field => field.key);
+    const filled = field => layout.records.some(record => !record.vacant && cellText(record.values?.[field.id]));
+    formsOut.push({
+      id: formId,
+      label: `${book.file?.name ?? ''} · ${layout.sheet}`,
+      kindLabel: layout.kindLabel,
+      columns: [...keyFields, ...(layout.fields ?? []).filter(field => !field.key && filled(field))]
+        .map(field => ({ id: field.id, label: field.label, kind: field.kind, key: Boolean(field.key) })),
+    });
     const flightFields = flightFieldsOf(layout);
     const markFields = (layout.fields ?? []).filter(field => !field.key && field.kind === 'mark');
     const isFuel = layout.kind === 'fuel';
@@ -162,6 +220,8 @@ export function dashboardModel(books = []) {
         sheet: layout.sheet,
         row: record.row,
         writable: Boolean(view.writable),
+        formId,
+        values: record.values ?? {},
       });
       if (record.vacant) {
         vacant += 1;
@@ -170,13 +230,33 @@ export function dashboardModel(books = []) {
       }
       add(bySection, section);
       add(byKind, layout.kindLabel || 'Інша форма');
-      for (const field of flightFields) {
-        const value = parseQuantity(record.values?.[field.id]);
-        if (value == null) continue;
-        flightHours += value;
-        flightCells += 1;
-        flightPeople.add(`${book.file?.name}|${layout.sheet}|${record.row}`);
-        add(flight, section, value);
+      const who = personal ? personKey(record.key) || `${formId}|${record.row}` : '';
+      let person = null;
+      if (who) {
+        person = persons.get(who);
+        if (!person) {
+          person = { key: record.key, section, forms: new Set(), hours: null, rank: '', klass: '', medical: null, where: null };
+          persons.set(who, person);
+        }
+        person.forms.add(formId);
+        personRecords += 1;
+        const where = { fileName: book.file?.name ?? view.fileName ?? '', sheet: layout.sheet, row: record.row, writable: Boolean(view.writable), formId };
+        person.where ??= where;
+        // Графи одного запису (і 2-й рядок графи) складаємо; та сама особа в іншій формі — беремо більше.
+        let recordHours = null;
+        for (const field of flightFields) {
+          const value = parseQuantity(record.values?.[field.id]);
+          if (value == null) continue;
+          flightCells += 1;
+          recordHours = (recordHours ?? 0) + value;
+        }
+        if (recordHours != null && (person.hours == null || recordHours > person.hours)) person.hours = recordHours;
+        if (!person.rank && rankField) person.rank = cellText(record.values?.[rankField.id]).replace(/\s+/g, '');
+        if (!person.klass && classField) person.klass = classLabel(cellText(record.values?.[classField.id]));
+        for (const field of medicalFields) {
+          const date = parseDay(record.values?.[field.id]);
+          if (date && (!person.medical || date > person.medical.date)) person.medical = { date, ...where };
+        }
       }
       for (const field of markFields) {
         markCells += 1;
@@ -203,6 +283,40 @@ export function dashboardModel(books = []) {
     }
   }
 
+  const rankCount = new Map();
+  const classCount = new Map();
+  const attention = [];
+  let medicalChecked = 0;
+  let medicalExpired = 0;
+  let medicalSoon = 0;
+  let multiForm = 0;
+  for (const person of persons.values()) {
+    if (person.forms.size > 1) multiForm += 1;
+    if (person.hours != null) {
+      flightHours += person.hours;
+      flightPeople.add(person);
+      add(flight, person.section, person.hours);
+    }
+    if (person.rank) add(rankCount, person.rank);
+    if (person.klass) add(classCount, person.klass);
+    if (person.medical) {
+      medicalChecked += 1;
+      const due = addMonths(person.medical.date, MEDICAL_MONTHS);
+      const days = Math.floor((due.getTime() - now.getTime()) / 86400000);
+      if (days < 0 || days <= SOON_DAYS) {
+        if (days < 0) medicalExpired += 1;
+        else medicalSoon += 1;
+        attention.push({
+          key: person.key, what: 'ЛЛК', date: dayText(person.medical.date), due: dayText(due), days,
+          status: days < 0 ? 'Прострочено' : 'Скоро', tone: days < 0 ? 'bad' : 'warn',
+          fileName: person.medical.fileName, sheet: person.medical.sheet, row: person.medical.row,
+          writable: person.medical.writable, formId: person.medical.formId,
+        });
+      }
+    }
+  }
+  attention.sort((a, b) => a.days - b.days);
+
   const people = records.length - vacant;
   const sections = [...bySection.keys()].filter(key => key !== NO_SECTION).length;
   const filesTotal = list.length;
@@ -218,8 +332,11 @@ export function dashboardModel(books = []) {
       alert: failed > 0,
     },
     {
-      id: 'records', label: 'Записи', sub: 'Особи й рядки форм', icon: 'people', tone: 'blue',
-      value: String(people), note: `Форм: ${forms.length} · розділів: ${sections}`,
+      id: 'records', label: persons.size ? 'Особи' : 'Записи', sub: persons.size ? 'Без дублів між формами' : 'Рядки форм', icon: 'people', tone: 'blue',
+      value: String(persons.size || people),
+      note: persons.size
+        ? `Записів про осіб: ${personRecords}${multiForm ? ` · у кількох формах: ${multiForm}` : ''} · розділів: ${sections}`
+        : `Форм: ${forms.length} · розділів: ${sections}`,
     },
     {
       id: 'vacant', label: 'Вакантні', sub: 'Посади без особи', icon: 'vacant', tone: vacant ? 'amber' : 'green',
@@ -245,6 +362,15 @@ export function dashboardModel(books = []) {
     });
   }
 
+  if (medicalChecked) {
+    kpis.push({
+      id: 'medical', label: 'ЛЛК', sub: `Понад ${MEDICAL_MONTHS} міс. від дати в графі`, icon: 'medical',
+      tone: medicalExpired ? 'red' : medicalSoon ? 'amber' : 'green',
+      value: String(medicalExpired), note: `Спливає за ${SOON_DAYS} днів: ${medicalSoon} · осіб з датою: ${medicalChecked}`,
+      alert: medicalExpired > 0,
+    });
+  }
+
   const charts = [];
   if (people || vacant) {
     charts.push({
@@ -264,6 +390,12 @@ export function dashboardModel(books = []) {
       id: 'flight', title: 'Наліт за розділами', sub: 'Загальний наліт осіб розділу, год', wide: true,
       module: horizontal('Розділ', 'Години'), rows: topRows(flight),
     });
+  }
+  if (classCount.size) {
+    charts.push({ id: 'class', title: 'Класність', sub: 'Особи за графою «клас»', module: donut('Клас', 'Особи'), rows: topRows(classCount) });
+  }
+  if (rankCount.size) {
+    charts.push({ id: 'rank', title: 'Військові звання', sub: 'Особи за графою «звання»', module: horizontal('Звання', 'Особи'), rows: topRows(rankCount) });
   }
   if (marks.size) {
     charts.push({
@@ -294,6 +426,7 @@ export function dashboardModel(books = []) {
     const recognised = sheets.filter(sheet => sheet.kind !== 'unknown' && sheet.records > 0);
     let state = { label: 'Внесення даних', tone: 'good' };
     if (book.error) state = { label: 'Не прочитано', tone: 'bad' };
+    else if (book.file?.format === 'doc') state = { label: 'Word 97–2003 не читається', tone: 'bad' };
     else if (book.file?.format === 'docx') state = { label: 'Документ Word', tone: 'neutral' };
     else if (!book.file?.writable) state = { label: 'Лише перегляд', tone: 'warn' };
     else if (!recognised.length) state = { label: 'Форму не розпізнано', tone: 'warn' };
@@ -335,17 +468,33 @@ export function dashboardModel(books = []) {
     files,
     journal,
     records,
-    totals: { files: filesTotal, forms: forms.length, people, vacant, sections },
+    forms: formsOut,
+    attention,
+    totals: { files: filesTotal, forms: forms.length, people, persons: persons.size, vacant, sections },
   };
 }
 
 /** Записи «Бази даних»: пошук за ПІБ / розділом / файлом, лише зайняті або всі. */
-export function filterDashboardRecords(records, { query = '', vacantOnly = false } = {}) {
+export function filterDashboardRecords(records, { query = '', vacantOnly = false, formId = '' } = {}) {
   const needle = lower(query).trim();
   return (records ?? []).filter(record => {
     if (vacantOnly && !record.vacant) return false;
+    if (formId && record.formId !== formId) return false;
     if (!needle) return true;
-    return [record.key, record.section, record.fileName, record.sheet].some(value => lower(value).includes(needle));
+    const texts = [record.key, record.section, record.fileName, record.sheet];
+    // Обрано одну форму — шукаємо й у всіх її графах (звання, посада, дата тощо).
+    if (formId) texts.push(...Object.values(record.values ?? {}));
+    return texts.some(value => lower(value).includes(needle));
+  });
+}
+
+/** Тексти клітинок запису для колонок обраної форми (перенесення рядка → пробіл). */
+export function formColumnsText(columns, record) {
+  const keyColumns = (columns ?? []).filter(column => column.key).length;
+  return (columns ?? []).map(column => {
+    const text = cellText(record?.values?.[column.id]);
+    // Ключ (ПІБ) може не лежати у values: тоді показуємо ключ запису, якщо ключова графа одна.
+    return text || (column.key && keyColumns === 1 ? cellText(record?.key) : '');
   });
 }
 

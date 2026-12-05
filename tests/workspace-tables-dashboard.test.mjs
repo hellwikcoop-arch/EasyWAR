@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
-  dashboardModel, filterDashboardRecords, flightFieldsOf, hoursText, isMarked, loadDashboardBooks, numberText, parseQuantity,
+  dashboardModel, filterDashboardRecords, flightFieldsOf, formColumnsText, hoursText, parseDay, personKey, isMarked, loadDashboardBooks, numberText, parseQuantity,
 } from '../src/workspace/tables-dashboard-core.js';
 import { chartModel } from '../src/dashboard-module-charts-core.js';
 
@@ -93,10 +93,11 @@ test('dashboardModel рахує записи, вакантні, наліт, по
   const model = dashboardModel(books);
   const kpi = Object.fromEntries(model.kpis.map(card => [card.id, card]));
   assert.equal(model.empty, false);
-  assert.deepEqual(model.totals, { files: 4, forms: 2, people: 5, vacant: 1, sections: 2 });
+  assert.deepEqual(model.totals, { files: 4, forms: 2, people: 5, persons: 3, vacant: 1, sections: 2 });
   assert.equal(kpi.files.value, '4');
   assert.equal(kpi.files.note, 'Не прочитано: 1');
-  assert.equal(kpi.records.value, '5');
+  assert.equal(kpi.records.value, '3');
+  assert.equal(kpi.records.label, 'Особи');
   assert.equal(kpi.vacant.value, '1');
   // 3 особи × 2 графи позначок = 6 клітинок, заповнено 3.
   assert.equal(kpi.marks.value, '50%');
@@ -188,4 +189,55 @@ test('наліт без подвійного рахунку: «Загальни�
   assert.deepEqual(ids({ kind: 'roster', fields: [f('I', 'Загальний наліт'), f('J', 'Наліт за ВНЗ'), f('L', 'Наліт за 2026'), f('M', 'Наліт по типах')] }), ['I']);
   assert.deepEqual(ids({ kind: 'training', fields: [f('H', 'наліт у 2025 році'), f('I', 'наліт у 2026 році')] }), ['I']);
   assert.deepEqual(ids({ kind: 'fuel', fields: [f('G', 'Загальний наліт за в/ч')] }), []);
+});
+
+test('особи без дублів між формами, звання, клас, ЛЛК і всі графи форми для «Бази даних»', () => {
+  const field = (id, label, kind = 'text', key = false) => ({ id, label, kind, key, editable: !key });
+  const br = {
+    fileName: 'БР.xlsx', writable: true,
+    layout: {
+      sheet: 'БР', kind: 'roster', kindLabel: 'Бойовий розрахунок',
+      fields: [field('E', 'П.І.Б.', 'text', true), field('D', 'Військове звання'), field('H', 'клас'), field('I', 'Загальний наліт', 'number'), field('AE', 'ЛЛК', 'date'), field('Z', 'Пуски', 'text')],
+      records: [
+        { row: 8, rows: 2, key: 'Тестенко Іван Іванович', section: ['1 АЕ'], vacant: false, values: { D: 'к-н', H: '1', I: '1200', AE: '01.10.2025' } },
+        { row: 10, rows: 2, key: 'Прикладенко Петро Петрович', section: ['1 АЕ'], vacant: false, values: { D: 'ст. л-т', H: '3', I: '300', AE: '20.12.2025' } },
+        { row: 12, rows: 2, key: 'Зразковий Семен Семенович', section: ['1 АЕ'], vacant: false, values: { D: 'ст.л-т', I: '150', AE: '01.06.2026' } },
+      ],
+    },
+  };
+  const level = {
+    fileName: 'Рівень.xls', writable: false,
+    layout: {
+      sheet: 'ТрАЕ', kind: 'training', kindLabel: 'Рівень підготовки',
+      fields: [field('D', 'Прізвище та ініціали', 'text', true), field('G', 'Загальний наліт', 'number')],
+      records: [{ row: 9, rows: 1, key: 'ТЕСТЕНКО І.І.', section: [], vacant: false, values: { G: '1250' } }],
+    },
+  };
+  const model = dashboardModel([
+    { file: { name: 'БР.xlsx', format: 'xlsx', writable: true }, views: [br] },
+    { file: { name: 'Рівень.xls', format: 'xls', writable: false }, views: [level] },
+    { file: { name: 'Стара довідка.doc', format: 'doc', writable: false }, views: [] },
+  ], { now: new Date(Date.UTC(2026, 11, 5, 12)) });
+  const kpi = Object.fromEntries(model.kpis.map(card => [card.id, card]));
+  assert.equal(personKey('Тестенко Іван Іванович'), personKey('ТЕСТЕНКО І.І.'));
+  assert.equal(parseDay('31.02.2026'), null);
+  assert.equal(kpi.records.value, '3');
+  assert.match(kpi.records.note, /у кількох формах: 1/);
+  // Тестенко: у двох формах — більше з двох (1250), а не сума.
+  assert.equal(kpi.flight.value, '1700:00');
+  assert.deepEqual(model.charts.find(chart => chart.id === 'rank').rows, [{ category: 'ст.л-т', value: 2 }, { category: 'к-н', value: 1 }]);
+  assert.deepEqual(model.charts.find(chart => chart.id === 'class').rows, [{ category: '1 клас', value: 1 }, { category: '3 клас', value: 1 }]);
+  // ЛЛК: 01.10.2025 + 12 міс. — прострочено; 20.12.2025 — спливає за 15 днів; 01.06.2026 — гаразд.
+  assert.equal(kpi.medical.value, '1');
+  assert.deepEqual(model.attention.map(item => [item.key, item.status, item.due]), [
+    ['Тестенко Іван Іванович', 'Прострочено', '01.10.2026'],
+    ['Прикладенко Петро Петрович', 'Скоро', '20.12.2026'],
+  ]);
+  const form = model.forms.find(item => item.id === 'БР.xlsx|БР');
+  // Порожня графа «Пуски» в «Базу даних» не потрапляє.
+  assert.deepEqual(form.columns.map(column => column.id), ['E', 'D', 'H', 'I', 'AE']);
+  const rows = filterDashboardRecords(model.records, { formId: form.id, query: 'ст.л-т' });
+  assert.deepEqual(rows.map(row => row.row), [12]);
+  assert.deepEqual(formColumnsText(form.columns, rows[0]), ['Зразковий Семен Семенович', 'ст.л-т', '', '150', '01.06.2026']);
+  assert.equal(model.files[2].state.label, 'Word 97–2003 не читається');
 });
