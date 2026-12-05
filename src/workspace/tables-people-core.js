@@ -52,13 +52,13 @@ export function splitName(text) {
 }
 
 /**
- * Стан медогляду за medicalExam (ЛЛК — 12 міс., ПМО «амбул.» — 6 міс.):
+ * Стан медогляду за medicalExam (ВЛК — 12 міс., ПМО «амбул.» — 6 міс.); чинний огляд — просто «ВЛК» / «ПМО» зеленим:
  * { kind, text, due, days, status, tone }. Без огляду → null.
  */
 export function medicalState(exam, now = new Date()) {
   if (!exam) return null;
   const days = Math.floor((exam.due.getTime() - now.getTime()) / 86400000);
-  const status = `${exam.kind} ${days < 0 ? 'прострочено' : days <= SOON_DAYS ? 'скоро' : 'чинна'}`;
+  const status = days < 0 ? `${exam.kind} прострочено` : days <= SOON_DAYS ? `${exam.kind} скоро` : exam.kind;
   return { kind: exam.kind, text: dayText(exam.date), due: dayText(exam.due), days, status, tone: days < 0 ? 'bad' : days <= SOON_DAYS ? 'warn' : 'good' };
 }
 
