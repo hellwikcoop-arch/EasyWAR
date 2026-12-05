@@ -143,9 +143,9 @@ function personSheet(person, { links, view, emblem, art = {}, rerender, onOpenRe
     el('div', { class: 'ws-people-stats' },
       stat('Загальний наліт', person.hours != null ? hoursText(person.hours) : '—', { note: person.hours != null ? 'годин' : 'не вказано' }),
       person.medical
-        ? stat(person.medical.kind, person.medical.status === person.medical.kind ? 'дійсна' : person.medical.status.replace(`${person.medical.kind} `, ''), {
+        ? stat(person.medical.kind, person.medical.tone === 'good' ? 'дійсна' : person.medical.tone === 'bad' ? 'прострочено' : `${person.medical.next.kind} скоро`, {
           tone: person.medical.tone,
-          note: `пройдено ${person.medical.text} · наступна до ${person.medical.due}${person.medical.pmo ? ` · ПМО ${person.medical.pmo.passed ? 'з' : 'до'} ${person.medical.pmo.due}` : ''}`,
+          note: `пройдено ${person.medical.text} · наступне: ${person.medical.next.kind} до ${person.medical.next.due}`,
         })
         : stat('ЛЛК', '—', { note: 'дати в таблицях немає' }),
       stat('Класність', person.klass || '—'),
