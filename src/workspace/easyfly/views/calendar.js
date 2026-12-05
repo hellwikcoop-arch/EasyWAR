@@ -1,10 +1,11 @@
 // «Календар» — мій рік: сітка 12 місяців (тиждень з понеділка), події обраного дня й мої позначки
-// (відпустка, відрядження…). Дані — yearView / dayItems (calendar-core.js); тут лише розмітка й форма.
+// (відрядження, лікарняний…) та відпустки з «Відпусток». Дані — yearView / dayItems (calendar-core.js); тут лише розмітка й форма.
 // Текст користувача — тільки textContent.
 import { dayItems, yearView } from '../calendar-core.js';
 import { MARK_KINDS, formatDate } from '../fly-core.js';
 import { addMark, deleteMark, pluralEvents, updateMark } from '../fly-state.js';
 import { icon } from '../icons.js';
+import { openLeaveForm } from './leaves-form.js';
 import {
   button, confirmDialog, dateInput, el, errorBox, field, openModal, readDate, select, textArea, toast,
 } from '../ui.js';
@@ -21,7 +22,7 @@ function shiftYear(iso, year) {
 /** Форма позначки: без mark — «Нова позначка» на дату date; з mark — зміна й видалення. */
 function openMarkForm(ctx, { date, mark = null }) {
   const errors = errorBox();
-  const kind = select(MARK_KINDS.map(k => ({ value: k.id, label: k.label })), mark?.kind || 'vacation');
+  const kind = select(MARK_KINDS.map(k => ({ value: k.id, label: k.label })), mark?.kind || MARK_KINDS[0].id);
   const from = dateInput(mark?.from || date);
   const to = dateInput(mark?.to || date);
   const note = textArea(mark?.note || '', { rows: 2, maxLength: 500 });
@@ -84,7 +85,8 @@ function dayList(ctx, date) {
   const items = dayItems(ctx.data, date, ctx.today);
   const list = el('ul', { class: 'ef-cal-items' }, items.map(i => {
     const mark = i.markId ? ctx.data.marks.find(m => m.id === i.markId) : null;
-    const onClick = mark ? () => openMarkForm(ctx, { date, mark }) : i.link ? () => ctx.go(i.link.route, i.link.params) : null;
+    const leave = i.leaveId ? (ctx.data.leaves || []).find(l => l.id === i.leaveId) : null;
+    const onClick = mark ? () => openMarkForm(ctx, { date, mark }) : leave ? () => openLeaveForm(ctx, { leave }) : i.link ? () => ctx.go(i.link.route, i.link.params) : null;
     const body = [
       el('span', { class: `ef-cal-dot ef-cal-dot-${i.category}${i.tone ? ` ef-cal-tone-${i.tone}` : ''}`, 'aria-hidden': 'true' }),
       el('span', { class: 'ef-cal-item-text' },
@@ -98,7 +100,9 @@ function dayList(ctx, date) {
       el('span', { class: 'ef-dash-card-icon', 'aria-hidden': 'true' }, icon('kalendar', 14)),
       el('h2', { id: 'ef-cal-day-title', class: 'ef-dash-card-title', text: `${formatDate(date)}${date === ctx.today ? ' · сьогодні' : ''} · ${pluralEvents(items.length)}` })),
     items.length ? list : el('p', { class: 'ef-dash-empty', text: 'На цей день нічого не внесено.' }),
-    button('Додати позначку', { variant: 'primary', onClick: () => openMarkForm(ctx, { date }) }));
+    el('div', { class: 'ef-cal-actions' },
+      button('Додати позначку', { variant: 'primary', onClick: () => openMarkForm(ctx, { date }) }),
+      button('Додати відпустку', { onClick: () => openLeaveForm(ctx, { personId: ctx.data.unit?.settings?.mePersonId, lockPilot: true, from: date }) })));
 }
 
 export function render(ctx) {
@@ -124,7 +128,7 @@ export function render(ctx) {
     dayList(ctx, selected),
     el('div', { class: 'ef-cal-legend', 'aria-hidden': 'true' },
       [['flight', 'польоти'], ['shift', 'зміна'], ['done', 'пройдено'], ['due', 'строк']].map(([c, t]) => el('span', {}, el('span', { class: `ef-cal-dot ef-cal-dot-${c}` }), t)),
-      MARK_KINDS.map(k => el('span', {}, el('span', { class: `ef-cal-swatch ef-cal-mark-${k.id}` }), k.label.toLowerCase()))),
+      [{ id: 'vacation', label: 'Відпустка' }, ...MARK_KINDS].map(k => el('span', {}, el('span', { class: `ef-cal-swatch ef-cal-mark-${k.id}` }), k.label.toLowerCase()))),
     el('div', { class: 'ef-cal-months' }, view.months.map(m => monthBlock(ctx, m, selected))));
   return root;
 }

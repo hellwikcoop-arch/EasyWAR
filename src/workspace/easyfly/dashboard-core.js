@@ -1,10 +1,11 @@
-// «ДАШБОРД» EasyFLY: мій день — мої строки, мій наліт, льотна зміна, мої відпустки (з Календаря). Чиста логіка без DOM;
+// «ДАШБОРД» EasyFLY: мій день — заборони, мої строки, мій наліт, льотна зміна, мої відпустки (з «Відпусток»). Чиста логіка без DOM;
 // «я» — особа з unit.settings.mePersonId. Нічого не вигадуємо: невідоме — «—».
 import {
   DASH, STATUS, article205State, checkStates, formatDate, lastFlightDate, medicalState, ovpState, personItems, pluralDays,
 } from './fly-core.js';
 import { mePerson, pluralFlights, upcomingLeaves } from './calendar-core.js';
 import { CHECK_GROUPS, coreCtx, effectiveSettings, logbookView, monthLabel, shiftReport, worstStatus } from './fly-state.js';
+import { personalHome } from './glow-core.js';
 
 /** Капсули «Чергових перевірок» у порядку артборда Glow-Today. */
 export const DASH_CAPSULES = Object.freeze([
@@ -84,7 +85,7 @@ function arcFor(nearest, soonDays) {
 export function dashboardView(data, today) {
   const me = mePerson(data);
   if (!me) {
-    return { state: 'no-me', me: null, chip: formatDate(today), shift: null, nearest: null, arc: null, capsules: null, badge: null, stats: null, leaves: null };
+    return { state: 'no-me', me: null, chip: formatDate(today), shift: null, nearest: null, arc: null, capsules: null, badge: null, stats: null, leaves: null, blockers: [], board: [] };
   }
   const settings = effectiveSettings(data);
   const items = personItems(me, today, coreCtx(data)).filter(i => Number.isInteger(i.daysLeft));
@@ -93,6 +94,7 @@ export function dashboardView(data, today) {
   const caps = capsules(me, data, today);
   const lb = logbookView(me, data, today);
   const last = lastFlightDate(me, data.flights, today);
+  const home = personalHome(data, today, me.id);
   return {
     state: 'ok',
     me: { id: me.id, callsign: me.callsign },
@@ -103,6 +105,8 @@ export function dashboardView(data, today) {
     capsules: caps,
     badge: badgeFor([...caps, ...items.filter(i => i.key === 'jumps')]),
     leaves: upcomingLeaves(data, today),
+    blockers: home.blockers,
+    board: home.board || [],
     stats: {
       monthAirtime: lb.monthAirtime ?? DASH,
       monthLabel: `наліт за ${monthLabel(today.slice(0, 7)).split(' ')[0].toLowerCase()}`,

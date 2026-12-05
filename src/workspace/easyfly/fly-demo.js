@@ -201,10 +201,10 @@ export function createDemo() {
     flight(5, 'p05', ['Лелека-09', 'Орлан-18', 'Вогник-11'], '7', 4, 105),
     flight(6, 'p03', ['Кречет-33', 'Сапсан-31', 'Стріла-05'], '3', 4, 115),
   );
-  // Особисті позначки календаря «я» (Сокіл-21): відрядження й відпустка після DEMO_TODAY.
+  // Особисті позначки календаря «я» (Сокіл-21): відрядження й навчання після DEMO_TODAY (відпустки — у leaves).
   data.marks.push(
     { id: 'm1', personId: 'p01', kind: 'trip', from: addDays(DEMO_TODAY, 9), to: addDays(DEMO_TODAY, 11), note: 'Навчальний центр' },
-    { id: 'm2', personId: 'p01', kind: 'vacation', from: addDays(DEMO_TODAY, 41), to: addDays(DEMO_TODAY, 55) },
+    { id: 'm2', personId: 'p01', kind: 'study', from: addDays(DEMO_TODAY, 41), to: addDays(DEMO_TODAY, 45), note: 'Курси' },
   );
   return data;
 }

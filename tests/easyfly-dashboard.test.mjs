@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DASH_CAPSULES, dashboardView, mePerson } from '../src/workspace/easyfly/dashboard-core.js';
 import { addDays, personItems } from '../src/workspace/easyfly/fly-core.js';
-import { addMark, addPerson, coreCtx, deletePerson, logbookView } from '../src/workspace/easyfly/fly-state.js';
+import { addLeave, addMark, addPerson, coreCtx, deletePerson, logbookView } from '../src/workspace/easyfly/fly-state.js';
 import { createDemo, DEMO_TODAY } from '../src/workspace/easyfly/fly-demo.js';
 import { createEmpty } from '../src/workspace/easyfly/fly-store.js';
 
@@ -137,11 +137,22 @@ test('рецензія: відмінювання днів у підписі ду
   assert.equal(over(10), 'днів прострочено');
 });
 
-test('відпустки на дашборді — з позначок «я»', () => {
+test('відпустки на дашборді — з «Відпусток» «я», позначки календаря не рахуються', () => {
   const data = demoMe();
   data.marks = [];
-  const withLeave = addMark(data, { kind: 'vacation', from: '2026-11-02', to: '2026-11-15' }).data;
-  assert.deepEqual(dashboardView(withLeave, DEMO_TODAY).leaves.map(l => [l.from, l.to, l.days]), [['2026-11-02', '2026-11-15', 14]]);
+  data.leaves = [];
+  const withLeave = addLeave(addMark(data, { kind: 'trip', from: '2026-11-20', to: '2026-11-21' }).data,
+    { personId: data.unit.settings.mePersonId, kind: 'ubd', from: '2026-11-02', to: '2026-11-15' }).data;
+  assert.deepEqual(dashboardView(withLeave, DEMO_TODAY).leaves.map(l => [l.from, l.to, l.days, l.kind]), [['2026-11-02', '2026-11-15', 14, 'ubd']]);
   assert.deepEqual(dashboardView(data, DEMO_TODAY).leaves, []);
   assert.equal(dashboardView(createEmpty(), DEMO_TODAY).leaves, null);
+});
+
+test('заборони й комісування «я» на дашборді (колишній «Сьогодні»)', () => {
+  const data = demoMe();
+  const view = dashboardView(data, DEMO_TODAY);
+  assert.ok(Array.isArray(view.blockers) && Array.isArray(view.board));
+  const blocked = dashboardView(withNew({}, { medical: [{ kind: 'ВЛК', date: '2025-01-10' }] }), '2026-10-20');
+  assert.ok(blocked.blockers.length >= 1, JSON.stringify(blocked.blockers));
+  assert.deepEqual([dashboardView(createEmpty(), DEMO_TODAY).blockers, dashboardView(createEmpty(), DEMO_TODAY).board], [[], []]);
 });

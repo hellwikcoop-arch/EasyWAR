@@ -1,10 +1,13 @@
 // «ДАШБОРД» — мій день за артбордом Glow-Today («тепле світіння»): чип «позивний · дата», льотна
-// зміна, дуга до найближчого строку, мої відпустки (позначки Календаря), шість капсул «Чергових перевірок», наліт.
+// зміна, заборони польотів, дуга до найближчого строку, мої відпустки (з «Відпусток»), шість капсул «Чергових перевірок»,
+// наліт; для КЕ — комісування; з підлеглими внизу блок «Колектив сьогодні» (колишній екран «Сьогодні»).
 // Дані — dashboardView (dashboard-core.js); тут лише розмітка. Текст користувача — тільки textContent.
 import { dashboardView } from '../dashboard-core.js';
-import { formatDate, pluralDays } from '../fly-core.js';
+import { formatDate, keStatusLabel, leaveKindById, pluralDays } from '../fly-core.js';
+import { hasSubordinates } from '../glow-core.js';
 import { icon } from '../icons.js';
 import { button, el } from '../ui.js';
+import { unitToday } from './unit-today.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const svgEl = (tag, attrs) => {
@@ -92,14 +95,28 @@ function leavesCard(ctx, leaves) {
     ? el('ul', { class: 'ef-cal-items' }, leaves.map(l => el('li', {},
       el('button', { type: 'button', class: 'ef-cal-item', onClick: () => ctx.go('calendar', { date: l.from }) },
         el('span', { class: 'ef-cal-swatch ef-cal-mark-vacation', 'aria-hidden': 'true' }),
-        el('span', { class: 'ef-cal-item-label', text: `${shortDate(l.from)} — ${shortDate(l.to)} · ${l.days} ${pluralDays(l.days)}` })))))
+        el('span', { class: 'ef-cal-item-label', text: `${shortDate(l.from)} — ${shortDate(l.to)} · ${l.days} ${pluralDays(l.days)} · ${leaveKindById(l.kind)?.label ?? ''}` })))))
     : el('div', {},
       el('p', { class: 'ef-dash-empty', text: 'Відпусток не заплановано.' }),
-      button('Відкрити календар', { onClick: () => ctx.go('calendar') }));
+      button('Відкрити «Відпустки»', { onClick: () => ctx.go('leaves') }));
   return el('section', { class: 'ef-dash-card', 'aria-labelledby': 'ef-dash-leaves' }, head, body);
 }
 
+function rowsCard(id, title, rows) {
+  return el('section', { class: 'ef-dash-card', 'aria-labelledby': id },
+    el('div', { class: 'ef-dash-card-head' }, el('h2', { id, class: 'ef-dash-card-title', text: title })),
+    rows.map(([label, sub, right, bad]) => el('div', { class: 'ef-ban-row ef-flight-row' },
+      el('span', { class: 'ef-ban-who' }, el('strong', { text: label }), sub ? el('span', { text: sub }) : null),
+      el('span', { class: bad ? 'ef-ban-days' : 'ef-glow-quiet', text: right }))));
+}
+
 export function render(ctx) {
+  const root = renderMine(ctx);
+  if (hasSubordinates(ctx.data)) root.append(unitToday(ctx));
+  return root;
+}
+
+function renderMine(ctx) {
   const view = dashboardView(ctx.data, ctx.today);
   const root = el('div', { class: 'ef-view ef-dash' });
   const chip = view.me
@@ -115,15 +132,22 @@ export function render(ctx) {
     return root;
   }
 
-  root.append(
+  root.append(...[
     el('button', { type: 'button', class: 'ef-dash-shift', onClick: () => ctx.go('chrono') },
       el('span', { class: 'ef-dash-shift-icon', 'aria-hidden': 'true' }, icon('kalendar', 16)),
       el('span', { class: 'ef-dash-shift-text' },
         el('span', { class: 'ef-dash-shift-title', text: view.shift.title }),
         view.shift.sub ? el('span', { class: 'ef-dash-shift-sub', text: view.shift.sub }) : null),
       el('span', { class: 'ef-dash-shift-chevron', 'aria-hidden': 'true' }, icon('chevron', 16))),
+    view.blockers.length
+      ? rowsCard('ef-dash-bans', 'Польоти заборонені', view.blockers.map(b => [b.label, '', b.daysOverdue === null ? '' : `${b.daysOverdue} дн.`, true]))
+      : null,
     arcBlock(view.arc),
     leavesCard(ctx, view.leaves),
-    checksCard(ctx, view));
+    checksCard(ctx, view),
+    view.board.length
+      ? rowsCard('ef-dash-ke', 'Комісування', view.board.map(b => [b.label, b.dueDate ? `до ${formatDate(b.dueDate)}` : 'дату не внесено', keStatusLabel(b.status), b.status === 'overdue']))
+      : null,
+  ].filter(Boolean));
   return root;
 }

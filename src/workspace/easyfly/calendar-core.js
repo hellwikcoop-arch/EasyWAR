@@ -1,8 +1,8 @@
-// «Календар» EasyFLY: мій рік — мої позначки (unit.marks) і все, що вже внесено з датою
-// (польоти, зміни, пройдене, кінцеві строки). Чиста логіка без DOM; «я» — unit.settings.mePersonId.
+// «Календар» EasyFLY: мій рік — мої позначки (marks), мої відпустки (leaves, ведуться у «Відпустках»)
+// і все, що вже внесено з датою (польоти, зміни, пройдене, кінцеві строки). Чиста логіка без DOM; «я» — unit.settings.mePersonId.
 // Нічого не зберігає: автоматичні події щоразу збираються з наявних даних.
 import {
-  addDays, article205Label, checkTypeById, flightsOfPerson, markKindById, personItems, STATUS,
+  addDays, article205Label, checkTypeById, flightsOfPerson, leaveKindById, LEAVE_STATUS_LABELS, markKindById, personItems, STATUS,
 } from './fly-core.js';
 import { coreCtx, monthLabel } from './fly-state.js';
 
@@ -28,13 +28,21 @@ const inRange = (iso, from, to) => typeof iso === 'string' && iso >= from && iso
 const maxIso = (a, b) => (a > b ? a : b);
 const minIso = (a, b) => (a < b ? a : b);
 
-const item = (date, category, label, { detail = null, tone = null, link = null, markId = null } = {}) =>
-  ({ date, category, label, detail, tone, link, markId });
+const item = (date, category, label, { detail = null, tone = null, link = null, markId = null, leaveId = null } = {}) =>
+  ({ date, category, label, detail, tone, link, markId, leaveId });
 
 /** Позначки «я». */
 function myMarks(data, me) {
   return (data.marks || []).filter(m => m.personId === me.id);
 }
+
+/** Відпустки «я» з «Відпусток» (data.leaves) з коректними датами. */
+function myLeaves(data, me) {
+  return (data.leaves || []).filter(l => l.personId === me.id && typeof l.from === 'string' && typeof l.to === 'string' && l.to >= l.from);
+}
+
+/** Підпис відпустки: «Відпустка · УБД». */
+const leaveLabel = l => `Відпустка · ${leaveKindById(l.kind)?.label ?? l.kind}`;
 
 /**
  * Усі події «я» з датою в межах [from, to] (ISO, включно), відсортовані за датою й категорією.
@@ -50,6 +58,13 @@ export function collectEvents(data, from, to, today) {
     const start = maxIso(m.from, from), end = minIso(m.to, to);
     for (let d = start; d <= end; d = addDays(d, 1)) {
       out.push(item(d, 'mark', markKindById(m.kind)?.label ?? m.kind, { detail: m.note || null, markId: m.id }));
+    }
+  }
+  for (const l of myLeaves(data, me)) {
+    const start = maxIso(l.from, from), end = minIso(l.to, to);
+    const detail = [LEAVE_STATUS_LABELS[l.status] || null, l.note || null].filter(Boolean).join(' · ') || null;
+    for (let d = start; d <= end; d = addDays(d, 1)) {
+      out.push(item(d, 'mark', leaveLabel(l), { detail, leaveId: l.id, link: { route: 'leaves', params: {} } }));
     }
   }
 
@@ -101,9 +116,10 @@ export function yearView(data, year, today) {
     if (e.category === 'due' && e.tone && TONES.indexOf(e.tone) > TONES.indexOf(day.dueTone)) day.dueTone = e.tone;
     byDate.set(e.date, day);
   }
-  // Тип позначки дня — найраніше розпочата позначка, що його покриває.
+  // Тип позначки дня: відпустка має перевагу, далі — найраніше розпочата позначка, що його покриває.
+  const leaves = myLeaves(data, me);
   const marks = myMarks(data, me).slice().sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
-  const kindOf = iso => marks.find(m => m.from <= iso && m.to >= iso)?.kind ?? null;
+  const kindOf = iso => (leaves.some(l => l.from <= iso && l.to >= iso) ? 'vacation' : marks.find(m => m.from <= iso && m.to >= iso)?.kind ?? null);
 
   const months = [];
   for (let month = 1; month <= 12; month += 1) {
@@ -128,13 +144,13 @@ export function yearView(data, year, today) {
   return { state: 'ok', year, months };
 }
 
-/** Відпустки «я», що ще не скінчились (to ≥ today), за датою початку; days — включно. */
+/** Відпустки «я» з «Відпусток», що ще не скінчились (to ≥ today), за датою початку; days — включно. */
 export function upcomingLeaves(data, today, limit = 3) {
   const me = mePerson(data);
   if (!me) return [];
-  return myMarks(data, me)
-    .filter(m => m.kind === 'vacation' && m.to >= today)
+  return myLeaves(data, me)
+    .filter(l => l.to >= today)
     .sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0))
     .slice(0, limit)
-    .map(m => ({ id: m.id, from: m.from, to: m.to, days: dayNo(m.to) - dayNo(m.from) + 1 }));
+    .map(l => ({ id: l.id, kind: l.kind, from: l.from, to: l.to, days: dayNo(l.to) - dayNo(l.from) + 1 }));
 }

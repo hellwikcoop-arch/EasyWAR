@@ -24,11 +24,11 @@ import {
 
 // ───────────────────────────── Маршрути ─────────────────────────────
 
-/** Пункти навігації. На телефоні перші чотири — нижня панель, «Ще» відкриває решту. */
+/** Пункти навігації. На телефоні перші чотири — нижня панель, «Ще» відкриває решту.
+ *  «Сьогодні» замінено ДАШБОРДОМ (рішення власника 2026-12-05): старий `#/summary` веде на дашборд. */
 export const NAV_ITEMS = Object.freeze([
   { route: 'dashboard', label: 'Дашборд', short: 'ДАШБОРД', icon: 'zvedennia' },
   { route: 'calendar', label: 'Календар', short: 'Календар', icon: 'kalendar' },
-  { route: 'summary', label: 'Сьогодні', icon: 'zvedennia' },
   { route: 'pilots', label: 'Колектив', icon: 'moi-piloty' },
   { route: 'flights', label: 'Польоти', short: 'Польоти', icon: 'khronometrazh' },
   { route: 'navigator', label: 'Штурман', short: 'Штурман', icon: 'shturman' },
@@ -761,16 +761,21 @@ export function removeNavFlight(data, id, { confirmed = false } = {}) {
 
 // ───────────────────────────── Позначки календаря ─────────────────────────────
 
-/** Ключ профілю для незмінної копії даних версії 1 перед оновленням до версії 2. */
+/** Ключ профілю для незмінної копії даних версії 1 перед оновленням (історична назва). */
 export const MIGRATION_BACKUP_KEY = 'easyfly.backup.v1';
+
+/** Ключ резервної копії даних версії from: easyfly.backup.v1, easyfly.backup.v2… */
+export function migrationBackupKey(from) {
+  return `easyfly.backup.v${from}`;
+}
 
 /**
  * Що записати як резервну копію перед першим збереженням оновлених даних профілю:
- * { key, value } або null (не міграція 1 → 2, немає сирого запису чи копія вже є).
+ * { key, value } або null (не міграція, немає сирого запису чи копія цієї версії вже є).
  */
 export function migrationBackup({ migratedFrom, raw, existing } = {}) {
-  if (migratedFrom !== 1 || typeof raw !== 'string' || raw === '' || existing) return null;
-  return { key: MIGRATION_BACKUP_KEY, value: raw };
+  if (!Number.isInteger(migratedFrom) || migratedFrom < 1 || typeof raw !== 'string' || raw === '' || existing) return null;
+  return { key: migrationBackupKey(migratedFrom), value: raw };
 }
 
 /** Перевіряє позначки в контексті даних; → масив повідомлень або null. */

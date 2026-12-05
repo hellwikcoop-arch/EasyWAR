@@ -33,7 +33,7 @@ test('dashboardView на демо-наборі: готовність, лічил
 
 test('плитки: усі розділи, крім самого зведення, з підписами з NAV_ITEMS і числами', () => {
   const view = dashboardView(createDemo(), DEMO_TODAY);
-  assert.deepEqual(view.tiles.map(t => t.route).sort(), NAV_ITEMS.map(i => i.route).filter(r => !['summary', 'more', 'dashboard', 'calendar'].includes(r)).sort());
+  assert.deepEqual(view.tiles.map(t => t.route).sort(), NAV_ITEMS.map(i => i.route).filter(r => !['more', 'dashboard', 'calendar'].includes(r)).sort());
   const tile = route => view.tiles.find(t => t.route === route);
   assert.deepEqual([tile('pilots').label, tile('pilots').value, tile('pilots').hint, tile('pilots').tone], ['Колектив', '12', '8 без блокувань', 'red']);
   assert.equal(tile('chrono').value, '23');
@@ -57,10 +57,12 @@ test('фільтр за ланкою, відпустка «зараз», пор�
   assert.deepEqual(empty.share, { overdue: 0, soon: 0, valid: 0 });
 });
 
-test('екран «Сьогодні»: дуга, зміна, заборони, стан за пілотами; схема маршруту згорнута', () => {
-  const view = readFileSync(new URL('../src/workspace/easyfly/views/summary.js', import.meta.url), 'utf8');
+test('блок «Колектив сьогодні» на ДАШБОРДІ (колишній «Сьогодні»): дуга, зміна, заборони, стан за пілотами; схема згорнута', () => {
+  const view = readFileSync(new URL('../src/workspace/easyfly/views/unit-today.js', import.meta.url), 'utf8');
+  const dash = readFileSync(new URL('../src/workspace/easyfly/views/dashboard.js', import.meta.url), 'utf8');
+  assert.match(dash, /if \(hasSubordinates\(ctx\.data\)\) root\.append\(unitToday\(ctx\)\)/, 'лише з підлеглими');
   const css = readFileSync(new URL('../src/workspace/easyfly/easyfly.css', import.meta.url), 'utf8');
-  for (const text of ['todayHome', 'Сьогодні', 'Льотна зміна', 'Польоти заборонені', 'Стан за пілотами', 'ef-arc']) {
+  for (const text of ['todayHome', 'Колектив сьогодні', 'Льотна зміна', 'Польоти заборонені', 'Стан за пілотами', 'ef-arc']) {
     assert.ok(view.includes(text), text);
   }
   assert.match(view, /el\('details', \{ class: 'ef-card ef-dash-route' \}/);

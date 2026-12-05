@@ -2,17 +2,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CATEGORIES, collectEvents, dayItems, upcomingLeaves, yearView } from '../src/workspace/easyfly/calendar-core.js';
-import { addMark, addPerson } from '../src/workspace/easyfly/fly-state.js';
+import { addLeave, addMark, addPerson } from '../src/workspace/easyfly/fly-state.js';
 import { createDemo, DEMO_TODAY } from '../src/workspace/easyfly/fly-demo.js';
 import { createEmpty } from '../src/workspace/easyfly/fly-store.js';
 
 const meData = () => {
   const data = createDemo();
   data.unit.settings = { ...data.unit.settings, mePersonId: 'p01' };
-  data.marks = []; // демо-позначки не заважають перевіркам
+  data.marks = []; // демо-позначки й відпустки не заважають перевіркам
+  data.leaves = [];
   return data;
 };
 const withMark = input => addMark(meData(), input).data;
+const withLeave = input => addLeave(meData(), { personId: 'p01', ...input }).data;
 const withNewMe = (input, extra = {}) => {
   const out = addPerson(createEmpty(), { callsign: 'Тест-01', role: 'КЕ', ...input });
   Object.assign(out.data.persons[0], extra);
@@ -38,10 +40,23 @@ test('рік: 12 місяців, тиждень з понеділка, висо�
 });
 
 test('позначка через Новий рік — у кожному році лише свої дні', () => {
-  const d = withMark({ kind: 'vacation', from: '2026-12-28', to: '2027-01-03' });
-  const days = yr => yearView(d, yr, '2026-12-01').months.flatMap(m => m.weeks.flat()).filter(x => x?.markKind === 'vacation').length;
+  const d = withMark({ kind: 'trip', from: '2026-12-28', to: '2027-01-03' });
+  const days = yr => yearView(d, yr, '2026-12-01').months.flatMap(m => m.weeks.flat()).filter(x => x?.markKind === 'trip').length;
   assert.equal(days(2026), 4);
   assert.equal(days(2027), 3);
+});
+
+test('відпустка з «Відпусток» — у календарі: подія дня, колір дня, перевага над позначкою', () => {
+  let d = withLeave({ kind: 'ubd', from: '2026-11-02', to: '2026-11-05', note: 'після — ВЛК' });
+  d = addMark(d, { kind: 'trip', from: '2026-11-05', to: '2026-11-06' }).data;
+  const item = dayItems(d, '2026-11-03', '2026-10-20').find(i => i.category === 'mark');
+  assert.equal(item.label, 'Відпустка · УБД');
+  assert.equal(item.detail, 'Заплановано · після — ВЛК');
+  assert.ok(item.leaveId); assert.equal(item.markId, null);
+  assert.deepEqual(item.link, { route: 'leaves', params: {} });
+  const nov = yearView(d, 2026, '2026-10-20').months[10].weeks.flat().filter(Boolean);
+  const kind = iso => nov.find(x => x.date === iso).markKind;
+  assert.deepEqual([kind('2026-11-02'), kind('2026-11-05'), kind('2026-11-06'), kind('2026-11-07')], ['vacation', 'vacation', 'trip', null]);
 });
 
 test('день: польоти «я» групою, зміна, позначка', () => {
@@ -68,7 +83,7 @@ test('прострочений строк — у день dueDate червони
 });
 
 test('інше «я» — чужі позначки не видно', () => {
-  const d = withMark({ kind: 'vacation', from: '2026-11-02', to: '2026-11-05' });
+  const d = addMark(withLeave({ from: '2026-11-02', to: '2026-11-05' }), { kind: 'trip', from: '2026-11-02', to: '2026-11-05' }).data;
   d.unit.settings.mePersonId = otherPersonId(d);
   assert.equal(collectEvents(d, '2026-11-01', '2026-11-30', '2026-10-20').some(i => i.category === 'mark'), false);
   assert.deepEqual(upcomingLeaves(d, '2026-10-20'), []);
@@ -77,7 +92,7 @@ test('інше «я» — чужі позначки не видно', () => {
 test('відпустки: майбутні й поточні, до трьох, за датою, дні включно', () => {
   let d = meData();
   for (const [from, to] of [['2027-03-01', '2027-03-02'], ['2026-11-02', '2026-11-15'], ['2026-10-15', '2026-10-25'], ['2026-09-01', '2026-09-05'], ['2027-05-01', '2027-05-01']]) {
-    d = addMark(d, { kind: 'vacation', from, to }).data;
+    d = addLeave(d, { personId: 'p01', from, to }).data;
   }
   d = addMark(d, { kind: 'trip', from: '2026-12-01' }).data;
   const l = upcomingLeaves(d, '2026-10-20');
@@ -90,10 +105,10 @@ test('без «я» — no-me і порожньо', () => {
   assert.deepEqual(upcomingLeaves(createEmpty(), '2026-10-20'), []);
 });
 
-test('демо: дві позначки Сокола-21 після DEMO_TODAY, відпустка на дашборді', () => {
+test('демо: дві позначки Сокола-21 після DEMO_TODAY, його відпустки з «Відпусток» на дашборді', () => {
   const d = createDemo();
-  assert.deepEqual(d.marks.map(m => [m.kind, m.personId]), [['trip', 'p01'], ['vacation', 'p01']]);
-  assert.equal(upcomingLeaves(d, DEMO_TODAY).length, 1);
+  assert.deepEqual(d.marks.map(m => [m.kind, m.personId]), [['trip', 'p01'], ['study', 'p01']]);
+  assert.deepEqual(upcomingLeaves(d, DEMO_TODAY).map(l => l.from), ['2027-02-01', '2027-06-14', '2027-10-04']);
 });
 
 test('рецензія: прострочений строк червоний і в сітці року', () => {

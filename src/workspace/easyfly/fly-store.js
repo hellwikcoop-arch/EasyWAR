@@ -8,7 +8,7 @@
 // ({ id, personId, kind: basic|ubd|other, from, to, status?: planned|approved|taken, note? }). Обидві
 // колекції необов'язкові при читанні (у старих файлах їх немає — отримується []).
 // `marks` (з версії схеми 2) — особисті позначки календаря «я»: { id, personId, kind, from, to, note? },
-// дати включно, kind — з MARK_KINDS. У `flight` немає ПІБ: підписантів
+// дати включно, kind — з MARK_KINDS (з версії 3 без відпусток: вони лише в `leaves`). У `flight` немає ПІБ: підписантів
 // документів беруть із налаштувань частини, а поля commander/navigator/checker/captain тощо не зберігаються.
 //
 // Принцип мінімізації даних: особа ідентифікується ПОЗИВНИМ (callsign), а не прізвищем і
@@ -23,7 +23,7 @@ import {
 } from './fly-core.js';
 
 /** Поточна версія схеми файлу. */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 export const FILE_EXTENSION = 'easyfly';
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_CALLSIGN_LEN = 40;
@@ -82,9 +82,19 @@ export function serialize(data) {
 /**
  * Міграції зі старих версій: `MIGRATIONS[n]` перетворює дані версії n на версію n+1.
  * 1 → 2: колекція особистих позначок календаря `marks`.
+ * 2 → 3: позначки «Відпустка» переходять у `leaves` (основна, «Заплановано», з тими самими датами
+ *        й приміткою): відпустки ведуться лише у «Відпустках», календар їх показує.
  */
 export const MIGRATIONS = Object.freeze({
   1: data => ({ ...data, marks: Array.isArray(data?.marks) ? data.marks : [] }),
+  2: data => {
+    const marks = Array.isArray(data?.marks) ? data.marks : [];
+    let leaves = Array.isArray(data?.leaves) ? data.leaves : [];
+    for (const m of marks.filter(x => x?.kind === 'vacation')) {
+      leaves = [...leaves, { id: nextId('l', leaves), personId: m.personId, kind: 'basic', from: m.from, to: m.to, status: 'planned', note: m.note ?? null }];
+    }
+    return { ...data, leaves, marks: marks.filter(x => x?.kind !== 'vacation') };
+  },
 });
 
 /** Піднімає дані до поточної версії. Повертає { data, from } або { error }. */

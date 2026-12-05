@@ -500,6 +500,7 @@ span.ef-dash-chip { cursor: default; }
 .ef-cal-year-btn:hover { background: rgba(248, 150, 84, .16); }
 .ef-cal-year-num { min-width: 56px; text-align: center; font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 18px; font-weight: 700; }
 .ef-cal-day-card { max-width: 560px; }
+.ef-cal-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .ef-cal-items { list-style: none; margin: 0; padding: 0; border-top: 1px solid rgba(255, 255, 255, .07); }
 .ef-cal-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 4px; border: 0; border-bottom: 1px solid rgba(255, 255, 255, .05); background: none; color: var(--ef-text); text-align: left; }
 button.ef-cal-item { cursor: pointer; }

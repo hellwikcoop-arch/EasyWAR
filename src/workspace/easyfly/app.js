@@ -8,7 +8,7 @@ import { formatDate } from './fly-core.js';
 import { DEMO_TODAY, createDemo } from './fly-demo.js';
 import {
   NAV_ITEMS, PHONE_NAV, applyMutation, backTarget, buildRoute, effectiveSettings, fingerprint, isDirty, navFor, navItemsFor,
-  MIGRATION_BACKUP_KEY, migrationBackup, parseRoute, suggestedFileName, todayIso,
+  migrationBackup, migrationBackupKey, parseRoute, suggestedFileName, todayIso,
 } from './fly-state.js';
 import { createEmpty, parse, serialize } from './fly-store.js';
 import { createProfileSaveQueue } from './fly-save.js';
@@ -28,7 +28,7 @@ const SAVE_DELAY_MS = 400;
 const VIEW_MODULES = import.meta.glob('./views/*.js');
 const VIEW_FILES = {
   dashboard: 'dashboard', calendar: 'calendar',
-  summary: 'summary', pilots: 'pilots', pilot: 'pilot', flights: 'flights', chrono: 'chrono', navigator: 'navigator',
+  pilots: 'pilots', pilot: 'pilot', flights: 'flights', chrono: 'chrono', navigator: 'navigator',
   timing: 'timing', sheet: 'sheet',
   sunmoon: 'sunmoon', import: 'import', reminders: 'reminders', leaves: 'leaves', calculators: 'calculators',
   settings: 'settings', about: 'about', more: 'more',
@@ -237,8 +237,9 @@ export async function mount(container, host) {
 
   /** Перед першим записом оновлених даних — незмінна копія старої версії в профілі (один раз). */
   async function backupBeforeMigration(stored) {
+    if (!Number.isInteger(stored.migratedFrom)) return;
     let existing = null;
-    try { existing = await host.profile.read(MIGRATION_BACKUP_KEY); } catch { existing = null; }
+    try { existing = await host.profile.read(migrationBackupKey(stored.migratedFrom)); } catch { existing = null; }
     const backup = migrationBackup({ migratedFrom: stored.migratedFrom, raw: stored.raw, existing });
     if (!backup) return;
     try {
@@ -450,7 +451,7 @@ export async function mount(container, host) {
     if (menu && !menu.hidden) { menu.hidden = true; parts.bar.querySelector('.ef-bar-more')?.setAttribute('aria-expanded', 'false'); }
   };
   const onDocKey = event => {
-    if (event.key === 'Escape' && route?.name === 'more') { event.stopPropagation(); ctx.go('summary'); }
+    if (event.key === 'Escape' && route?.name === 'more') { event.stopPropagation(); ctx.go('dashboard'); }
   };
   document.addEventListener('click', onDocClick);
   document.addEventListener('keydown', onDocKey);

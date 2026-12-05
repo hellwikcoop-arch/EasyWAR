@@ -41,12 +41,14 @@ test('маршрути: розбір і побудова, невідоме — �
 });
 
 test('навігація: «тепле світіння» зверху, телефон — чотири (ДАШБОРД · Календар · Польоти · Штурман)', () => {
-  assert.deepEqual(NAV_ITEMS.map(i => i.label), ['Дашборд', 'Календар', 'Сьогодні', 'Колектив', 'Польоти', 'Штурман', 'Хронометраж', 'Сонце і Місяць', 'Імпорт з Excel', 'Нагадування', 'Відпустки', 'Калькулятори', 'Налаштування', 'Про застосунок', 'Ще']);
+  assert.deepEqual(NAV_ITEMS.map(i => i.label), ['Дашборд', 'Календар', 'Колектив', 'Польоти', 'Штурман', 'Хронометраж', 'Сонце і Місяць', 'Імпорт з Excel', 'Нагадування', 'Відпустки', 'Калькулятори', 'Налаштування', 'Про застосунок', 'Ще']);
   assert.deepEqual(PHONE_NAV, ['dashboard', 'calendar', 'flights', 'navigator']);
   assert.deepEqual(PHONE_NAV.map(r => NAV_ITEMS.find(i => i.route === r).short), ['ДАШБОРД', 'Календар', 'Польоти', 'Штурман']);
   assert.equal(NAV_ITEMS.find(i => i.route === 'pilots').short, undefined);
   assert.equal(NAV_ITEMS[1].icon, 'kalendar');
   assert.equal(navFor(undefined), 'dashboard');
+  assert.equal(NAV_ITEMS.some(i => i.route === 'summary'), false, '«Сьогодні» замінено ДАШБОРДОМ');
+  assert.deepEqual(parseRoute('#/summary'), { name: 'dashboard', params: {} });
 });
 
 test('todayIso бере локальну дату годинника', () => {
@@ -495,10 +497,11 @@ test('мій позивний: збереження, очищення, неіс�
 
 test('позначки: додати, змінити, видалити лише свої', () => {
   const data = createDemo(); data.unit.settings = { ...data.unit.settings, mePersonId: 'p01' };
-  const a = addMark(data, { kind: 'vacation', from: '2026-11-02', to: '2026-11-15', note: 'море' });
+  const a = addMark(data, { kind: 'study', from: '2026-11-02', to: '2026-11-15', note: 'курси' });
   assert.equal(a.ok, true);
   const m = a.data.marks.find(x => x.id === a.id);
-  assert.deepEqual({ p: m.personId, k: m.kind, f: m.from, t: m.to, n: m.note }, { p: 'p01', k: 'vacation', f: '2026-11-02', t: '2026-11-15', n: 'море' });
+  assert.deepEqual({ p: m.personId, k: m.kind, f: m.from, t: m.to, n: m.note }, { p: 'p01', k: 'study', f: '2026-11-02', t: '2026-11-15', n: 'курси' });
+  assert.equal(addMark(data, { kind: 'vacation', from: '2026-11-02' }).ok, false, 'відпустки — лише у «Відпустках»');
   assert.equal(addMark(data, { kind: 'trip', from: '2026-11-02' }).data.marks.at(-1).to, '2026-11-02');
   assert.equal(updateMark(a.data, a.id, { to: '2026-11-01' }).ok, false);
   assert.equal(updateMark(a.data, a.id, { note: '' }).data.marks.find(x => x.id === a.id).note, undefined);
@@ -510,12 +513,13 @@ test('позначки: додати, змінити, видалити лише 
 });
 
 test('позначки: без «я» — відмова', () => {
-  assert.deepEqual(addMark(createEmpty(), { kind: 'vacation', from: '2026-11-02' }).errors, ['Спершу оберіть себе в Налаштуваннях.']);
+  assert.deepEqual(addMark(createEmpty(), { kind: 'trip', from: '2026-11-02' }).errors, ['Спершу оберіть себе в Налаштуваннях.']);
 });
 
-test('резервна копія міграції: лише для 1 → 2 і лише один раз', () => {
+test('резервна копія міграції: окремо для кожної старої версії і лише один раз', () => {
   assert.equal(MIGRATION_BACKUP_KEY, 'easyfly.backup.v1');
   assert.deepEqual(migrationBackup({ migratedFrom: 1, raw: '{"version":1}', existing: null }), { key: 'easyfly.backup.v1', value: '{"version":1}' });
+  assert.deepEqual(migrationBackup({ migratedFrom: 2, raw: '{"version":2}', existing: null }), { key: 'easyfly.backup.v2', value: '{"version":2}' });
   assert.equal(migrationBackup({ migratedFrom: 1, raw: '{"version":1}', existing: { value: 'old' } }), null);
   assert.equal(migrationBackup({ migratedFrom: null, raw: '{}', existing: null }), null);
   assert.equal(migrationBackup({ migratedFrom: 1, raw: '', existing: null }), null);
