@@ -451,6 +451,8 @@ export function crewRole(position) {
   if (!text) return 'Інші';
   // «Льотчик-штурман» (правий льотчик вертольота) — льотчик, а не штурман.
   if (/^пом|^(ст\.?\s*)?льотчик/.test(text)) return 'Льотчики';
+  // Штурман ланки, загону, ескадрильї, частини — у командуванні разом з командиром.
+  if (/^(ст\.?\s*)?(штурман|шт\.?)\s*(ав\.?\s*|верт\.?\s*)?(ланк|загон|ае|ве|змае|ескадр|в\/ч)|^ст\.?\s*штурман$/.test(text)) return 'Командування';
   if (/штурман|^шт\.?(\s|$)/.test(text)) return 'Штурмани';
   if (/^ком\.?\s*(корабл|верт|екіпаж|літак)/.test(text)) return 'Командири екіпажів';
   if (/^(ком|зк|заст|нач|начальник|командир)/.test(text)) return 'Командування';
@@ -465,7 +467,9 @@ export function crewRole(position) {
 export function groupByRole(people = []) {
   const groups = new Map(CREW_ROLES.map(role => [role, []]));
   for (const person of people) groups.get(crewRole(person.position)).push(person);
-  return [...groups].filter(([, members]) => members.length).map(([title, members]) => ({ title, people: members }));
+  // У вертолітників льотчики — це льотчики-штурмани: так і підписуємо групу.
+  const titleOf = (title, members) => (title === 'Льотчики' && members.every(person => /льотчик-штурман/.test(lower(person.position))) ? 'Льотчики-штурмани' : title);
+  return [...groups].filter(([, members]) => members.length).map(([title, members]) => ({ title: titleOf(title, members), people: members }));
 }
 
 // Порядок граф у картці військовослужбовця: спершу головне, далі решта в порядку таблиць.
