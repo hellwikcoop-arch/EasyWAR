@@ -66,14 +66,16 @@ export function splitName(text) {
 }
 
 /**
- * Стан медогляду за medicalExam (ВЛК — 12 міс., ПМО «амбул.» — 6 міс.); чинний огляд — просто «ВЛК» / «ПМО» зеленим:
- * { kind, text, due, days, status, tone }. Без огляду → null.
+ * Стан медогляду за medicalExam: ЛЛК дійсна 12 місяців від дати в графі, ПМО — через 6 місяців
+ * після неї. Тон і статус — за ЛЛК (дійсна — просто «ЛЛК» зеленим); ПМО — довідково:
+ * { kind, text, due, days, status, tone, pmo: { due, passed } }. Без огляду → null.
  */
 export function medicalState(exam, now = new Date()) {
   if (!exam) return null;
   const days = Math.floor((exam.due.getTime() - now.getTime()) / 86400000);
   const status = days < 0 ? `${exam.kind} прострочено` : days <= SOON_DAYS ? `${exam.kind} скоро` : exam.kind;
-  return { kind: exam.kind, text: dayText(exam.date), due: dayText(exam.due), days, status, tone: days < 0 ? 'bad' : days <= SOON_DAYS ? 'warn' : 'good' };
+  const pmo = exam.pmoDue ? { due: dayText(exam.pmoDue), passed: exam.pmoDue.getTime() < now.getTime() } : null;
+  return { kind: exam.kind, text: dayText(exam.date), due: dayText(exam.due), days, status, tone: days < 0 ? 'bad' : days <= SOON_DAYS ? 'warn' : 'good', pmo };
 }
 
 /**
@@ -420,6 +422,77 @@ export function personTitle(person) {
 export function personSubunit(person) {
   const named = (person.sections ?? []).filter(section => section && section !== NO_SECTION);
   return named.length ? String(named[0]).split(' · ')[0].trim() : '';
+}
+
+/** Сітка льотного складу групами за підрозділом: [{ title, people }]; без підрозділу — у кінці. */
+export function groupBySubunit(people = []) {
+  const groups = new Map();
+  for (const person of people) {
+    const title = personSubunit(person) || '';
+    if (!groups.has(title)) groups.set(title, []);
+    groups.get(title).push(person);
+  }
+  return [...groups].map(([title, members]) => ({ title: title || 'Підрозділ не вказано', people: members, known: Boolean(title) }))
+    .sort((a, b) => Number(b.known) - Number(a.known) || collator.compare(a.title, b.title))
+    .map(({ known, ...group }) => group);
+}
+
+/** Льотні посади групами, як їх ділять у підрозділі (порядок показу). */
+export const CREW_ROLES = ['Командування', 'Командири екіпажів', 'Льотчики', 'Штурмани', 'Бортові авіаційні техніки', 'Бортрадисти', 'Бортові оператори', 'Інші'];
+
+/** Група льотної посади: «ком. корабля» → «Командири екіпажів», «пом. ком. корабля» → «Льотчики». */
+export function crewRole(position) {
+  const text = lower(position).replace(/\s+/g, ' ').trim();
+  if (!text) return 'Інші';
+  // «Льотчик-штурман» (правий льотчик вертольота) — льотчик, а не штурман.
+  if (/^пом|^(ст\.?\s*)?льотчик/.test(text)) return 'Льотчики';
+  if (/штурман|^шт\.?(\s|$)/.test(text)) return 'Штурмани';
+  if (/^ком\.?\s*(корабл|верт|екіпаж|літак)/.test(text)) return 'Командири екіпажів';
+  if (/^(ком|зк|заст|нач|начальник|командир)/.test(text)) return 'Командування';
+  if (/льотчик|пілот/.test(text)) return 'Льотчики';
+  if (/техн|механ|^бат\b/.test(text)) return 'Бортові авіаційні техніки';
+  if (/радист/.test(text)) return 'Бортрадисти';
+  if (/оператор/.test(text)) return 'Бортові оператори';
+  return 'Інші';
+}
+
+/** Особи групами за льотною посадою в порядку CREW_ROLES: [{ title, people }]. */
+export function groupByRole(people = []) {
+  const groups = new Map(CREW_ROLES.map(role => [role, []]));
+  for (const person of people) groups.get(crewRole(person.position)).push(person);
+  return [...groups].filter(([, members]) => members.length).map(([title, members]) => ({ title, people: members }));
+}
+
+// Порядок граф у картці військовослужбовця: спершу головне, далі решта в порядку таблиць.
+const ITEM_ORDER = {
+  'Особисті дані': [/народж/, /освіт|заклад|випуск/, /сімейн/, /житл/, /телефон/, /адрес/],
+  'Служба': [/звання/, /^посада|посада/, /призначен/, /вислуг|календ|пільг/, /контракт/],
+  'Льотна підготовка': [/клас/, /загальний наліт/, /наліт/, /тип/, /^(ллк|влк)|медогляд/, /відпустк/, /стрибк|парашут/],
+};
+
+/** Графи модуля в порядку картки (стабільно для решти). */
+export function orderItems(title, items = []) {
+  const order = ITEM_ORDER[title];
+  if (!order) return items;
+  const rank = item => {
+    const label = lower(item.label);
+    const index = order.findIndex(pattern => pattern.test(label));
+    return index < 0 ? order.length : index;
+  };
+  return items.map((item, index) => ({ item, index, rank: rank(item) }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index).map(entry => entry.item);
+}
+
+/** «01.11.1997» → «28 років» на дату `today`; не дата — ''. */
+export function ageText(value, today = new Date()) {
+  const match = String(value ?? '').match(/(\d{1,2})\.(\d{1,2})\.(\d{4})/);
+  if (!match) return '';
+  const [day, month, year] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  let age = today.getFullYear() - year;
+  if (today.getMonth() + 1 < month || (today.getMonth() + 1 === month && today.getDate() < day)) age -= 1;
+  if (age < 0 || age > 100) return '';
+  const tail = age % 10 === 1 && age % 100 !== 11 ? 'рік' : [2, 3, 4].includes(age % 10) && ![12, 13, 14].includes(age % 100) ? 'роки' : 'років';
+  return `${age} ${tail}`;
 }
 
 /** Буква для алфавітного покажчика: перша літера прізвища. */
