@@ -107,3 +107,20 @@ test('вигляд «Мапа»: пласкі кольори за масками
   const html = readFileSync(new URL('../src/map.html', import.meta.url), 'utf8');
   assert.match(html, /<button id="m-sat" aria-pressed="true">Супутник<\/button>\n\s*<button id="m-map" aria-pressed="false"/);
 });
+
+test('проста панель: зверху 2D / 3D, під ним «Будівлі», «Погода», «Текстури»', () => {
+  const html = readFileSync(new URL('../src/map.html', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../src/map-app.js', import.meta.url), 'utf8');
+  for (const id of ['s-2d', 's-3d', 's-bld', 's-weather', 's-tex']) assert.match(html, new RegExp(`id="${id}"`));
+  assert.match(html, />Будівлі<.*>Погода<.*>Текстури</s);
+  assert.doesNotMatch(html, /id="q-(low|mid|max)"/, 'рівнів якості більше немає');
+  assert.match(app, /document\.body\.classList\.add\('simple'\)/);
+  assert.match(app, /read\('ukr3d\.weather', '0'\)/, 'погода за замовчуванням вимкнена');
+  assert.match(app, /\$b\(on \? 'm-sat' : 'm-map'\)/, 'без текстур — проста кольорова мапа');
+  assert.doesNotMatch(app.slice(app.indexOf('const SimpleUI')), /HdTiles\.setEnabled/, 'панель не вмикає мережу сама');
+});
+
+test('проста панель: підписів джерел на карті немає (вони в «Ліцензіях»)', () => {
+  const css = readFileSync(new URL('../src/map.css', import.meta.url), 'utf8');
+  assert.match(css, /body\.simple #credits,body\.simple\.embed #credits\{display:none\}/);
+});

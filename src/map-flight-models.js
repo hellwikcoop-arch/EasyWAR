@@ -2,8 +2,8 @@
 // КАБ, літак, розвідувальний БпЛА, FPV. Розміри в метрах, близькі до справжніх; ніс дивиться вздовж +Z, верх — +Y.
 // Моделі умовні: силует і пропорції типу, без дрібних деталей. Карта масштабує їх, щоб їх було видно здалеку.
 import {
-  AdditiveBlending, BoxGeometry, CircleGeometry, ConeGeometry, DoubleSide, ExtrudeGeometry,
-  Group, LatheGeometry, Mesh, MeshBasicMaterial, MeshStandardMaterial, Shape, SphereGeometry, Vector2,
+  AdditiveBlending, Box3, BoxGeometry, CircleGeometry, ConeGeometry, DoubleSide, ExtrudeGeometry,
+  Group, LatheGeometry, Mesh, MeshBasicMaterial, MeshStandardMaterial, Shape, SphereGeometry, Vector2, Vector3,
 } from 'three';
 
 const mats = new Map();
@@ -137,7 +137,78 @@ function fpv(){
 const BUILD = { shahed: () => shahed(false), jetshahed: () => shahed(true), cruise, ballistic, kab, plane, uav, fpv };
 /** Типи моделей, які вміє будувати карта. */
 export const FLIGHT_MODELS = Object.keys(BUILD);
-/** Нова модель: { group, span — розмах у метрах, length — довжина, trail — параметри сліду або null, spin — гвинт, flame — факел }. */
-export function buildFlightModel(kind){
-  return (BUILD[kind] || BUILD.uav)();
+
+// Справжні моделі з ангара easyWIKI (CC BY 4.0, автори — src/models/CREDITS.md і підпис карти): поки файл вантажиться
+// або якщо його не прочитано, летить процедурна модель; після завантаження її корпус ховається, а факел, слід і диск гвинта
+// лишаються. yaw повертає ніс файлу в +Z, flameY — висота сопла справжньої моделі.
+export const FLIGHT_GLB = {
+  shahed: { file: 'geran-2.glb', yaw: Math.PI },
+  jetshahed: { file: 'geran-3.glb', yaw: Math.PI, flameY: 0 },
+  uav: { file: 'orlan-10.glb', yaw: 0 },
+};
+let glbBase = './map-assets/flight/';
+const glbTemplates = new Map();   // kind → Promise<Object3D|null>
+const glbReady = new Map();       // kind → Object3D (коли завантажено)
+const glbWaiting = new Map();     // kind → Set<out>, що чекають на файл
+/** Каталог файлів моделей (тести й інші сторінки). */
+export function setFlightModelBase(base){ glbBase = base; }
+
+/** Ставить копію справжньої моделі в out.group замість процедурного корпусу; true, якщо поставила. */
+export function attachFlightGlb(out, kind, src){
+  const cfg = FLIGHT_GLB[kind];
+  if (!cfg || !src || out.glb) return false;
+  for (const o of out.group.children){
+    if (o === out.flame) continue;
+    if (o === out.spin){ if (o.children[0]) o.children[0].visible = false; continue; }   // лопать ховаємо, «розмиття» диска лишаємо
+    o.visible = false;
+  }
+  const m = src.clone(true);
+  m.traverse(o => { if (o.isMesh) o.userData.shared = true; });   // геометрію й матеріали ділять усі копії: карта їх не звільняє
+  m.rotation.y = cfg.yaw;
+  m.updateMatrixWorld(true);
+  const box = new Box3().setFromObject(m), size = box.getSize(new Vector3()), c = box.getCenter(new Vector3());
+  const k = out.length / Math.max(size.z, 1e-6);
+  m.scale.setScalar(k);
+  m.position.set(-c.x * k, -c.y * k, -c.z * k);
+  out.group.add(m); out.glb = m;
+  if (cfg.flameY !== undefined){
+    if (out.flame) out.flame.position.y = cfg.flameY;
+    if (out.trail) out.trail = { ...out.trail, y: cfg.flameY };
+  }
+  return true;
+}
+
+function loadGlb(kind){
+  if (glbTemplates.has(kind)) return glbTemplates.get(kind);
+  const cfg = FLIGHT_GLB[kind];
+  const p = Promise.all([
+    import('three/examples/jsm/loaders/GLTFLoader.js'),
+    import('three/examples/jsm/libs/meshopt_decoder.module.js'),
+  ]).then(([{ GLTFLoader }, { MeshoptDecoder }]) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(glbBase + cfg.file))
+    .then(g => g.scene, () => null)
+    .then(scene => {
+      if (scene) glbReady.set(kind, scene);
+      const wait = glbWaiting.get(kind); glbWaiting.delete(kind);
+      if (scene && wait) for (const out of wait) if (out.group.parent) attachFlightGlb(out, kind, scene);
+      return scene;
+    });
+  glbTemplates.set(kind, p);
+  return p;
+}
+
+/** Нова модель: { group, span — розмах у метрах, length — довжина, trail — параметри сліду або null, spin — гвинт, flame — факел }.
+ *  Для Шахеда, реактивного Шахеда й БпЛА процедурну модель згодом заступає справжня (options.glb === false — лише процедурна). */
+export function buildFlightModel(kind, options = {}){
+  const key = BUILD[kind] ? kind : 'uav';
+  const out = BUILD[key]();
+  if (options.glb !== false && FLIGHT_GLB[key]){
+    const ready = glbReady.get(key);
+    if (ready) attachFlightGlb(out, key, ready);
+    else {
+      if (!glbWaiting.has(key)) glbWaiting.set(key, new Set());
+      glbWaiting.get(key).add(out);
+      loadGlb(key);
+    }
+  }
+  return out;
 }

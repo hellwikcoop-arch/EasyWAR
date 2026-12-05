@@ -77,7 +77,7 @@ function step(dt){G.t+=dt;const S=G.models[G.cur];
     const p=G.hlGlow.geometry.attributes.position;p.setXYZ(0,fx-.05,hy,kh?kh[0][2]:-S.W*.32);p.setXYZ(1,fx-.05,hy,kh?kh[1][2]:S.W*.32);p.needsUpdate=true;G.hlGlow.material.opacity=G.hl[0].intensity/2.2*.9;}
   // камера
   if(G.mode==='orbit'&&!G.drag)G.yaw+=dt*.12;else if(!G.drag){G.yaw+=G.yawV;G.yawV*=Math.pow(.02,dt);}
-  const hfv=2*Math.atan(Math.tan(camera.fov*PI/360)*camera.aspect),Rr=.5*Math.hypot(S.L,S.W);const R3=.5*Math.hypot(S.L,S.W,S.H),fit=R3/Math.sin(Math.min(hfv,camera.fov*PI/180)/2)*1.08;const base0=S.L>12?Rr/Math.tan(hfv/2)*1.38+Rr*.5:Math.max(S.L*1.05,S.H*2.2,7)+4.5;const base=(S.D.kb||S.H>3.2||S.L>9)?Math.max(base0,fit):base0;const tl=(S.D.tel||S.D.zoomC)?G.combat:0;G.camD=ease(G.camD||base*G.zoom,base*G.zoom*(1+.28*tl),4,dt);
+  const hfv=2*Math.atan(Math.tan(camera.fov*PI/360)*camera.aspect),Rr=.5*Math.hypot(S.L,S.W);const R3=.5*Math.hypot(S.L,S.W,S.H),fit=Math.max(Rr/Math.tan(hfv/2),S.H*.8/Math.tan(camera.fov*PI/360))*1.1+Rr*.35;const base0=S.L>12?Rr/Math.tan(hfv/2)*1.38+Rr*.5:S.D.kbBox?Math.max(S.L*1.02,S.H*2.2,5)+3.2:Math.max(S.L*1.05,S.H*2.2,7)+4.5;const base=(S.D.kbBox?base0:(S.D.kb||S.H>3.2||S.L>9)?Math.max(base0,fit):base0)*(S.D.fz||1);const tl=(S.D.tel||S.D.zoomC)?G.combat:0;G.camD=ease(G.camD||base*G.zoom,base*G.zoom*(1+.28*tl),4,dt);
   const vx=S.veh.position.x;const bc=vx+(S.cOff||0)-S.L*.12,bz=S.cZ||0;tgt.set(ease(tgt.x,bc,3,dt),S.H*.42+tl*2.2,ease(tgt.z,bz,3,dt));
   const d=G.camD;cpos.set(tgt.x+d*Math.cos(G.el)*Math.cos(G.yaw),tgt.y+d*Math.sin(G.el)+.8,tgt.z+d*Math.cos(G.el)*Math.sin(G.yaw));
   cpos.x=clamp(cpos.x,-HL+1.5,HL+20);cpos.z=clamp(cpos.z,-HW+1.2,HW-1.2);cpos.y=clamp(cpos.y,.5,WH-1.5);

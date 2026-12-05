@@ -25,13 +25,36 @@ function coLayout(items,o){const L=[],R=[];items.forEach(it=>{if(!it.vis){it.o.d
       const jx=left?b.x+bw+4:b.x-4,jy=b.y+Math.min(bh*.5,22),ex=jx+(left?22:-22);
       b.pl.setAttribute('points',`${it.P.x.toFixed(1)},${it.P.y.toFixed(1)} ${ex.toFixed(1)},${jy.toFixed(1)} ${jx.toFixed(1)},${jy.toFixed(1)}`);
       b.c.setAttribute('cx',it.P.x.toFixed(1));b.c.setAttribute('cy',it.P.y.toFixed(1));b.d.style.opacity=1;b.pl.style.opacity=b.c.style.opacity=1;});});}
+// маска силуету: модель рендериться білим у маленьку текстуру (раз на ~0,12 с), щоб розмірні лінії й виноски не лягали на техніку
+const CO_MK={rt:null,on:null,off:null};
+function coMatOk(o){const m=Array.isArray(o.material)?o.material[0]:o.material;return !!m&&m.visible!==false&&!(m.transparent&&m.opacity<.35)&&m.blending!==THREE.AdditiveBlending;}
+function coMask(rnd,root,cam,W,H,B,pj){if(!rnd||!root||!cam||!(W>0)||!(H>0))return null;
+  const mw=160,mh=Math.max(16,Math.min(320,Math.round(mw*H/W)));
+  if(!CO_MK.rt){CO_MK.rt=new THREE.WebGLRenderTarget(mw,mh);CO_MK.on=new THREE.MeshBasicMaterial({color:0xffffff,side:THREE.DoubleSide});CO_MK.off=new THREE.MeshBasicMaterial({visible:false});}
+  const rt=CO_MK.rt;if(rt.width!==mw||rt.height!==mh)rt.setSize(mw,mh);
+  const sw=[];root.traverse(o=>{if(o.isMesh||o.isLine||o.isPoints||o.isSprite){sw.push([o,o.material]);o.material=o.isMesh&&coMatOk(o)?CO_MK.on:CO_MK.off;}});
+  const prt=rnd.getRenderTarget(),pc=new THREE.Color();rnd.getClearColor(pc);const pa=rnd.getClearAlpha(),ac=rnd.autoClear,su=rnd.shadowMap.autoUpdate,buf=new Uint8Array(mw*mh*4);
+  try{rnd.shadowMap.autoUpdate=false;rnd.autoClear=true;rnd.setRenderTarget(rt);rnd.setClearColor(0x000000,0);rnd.clear();rnd.render(root,cam);rnd.readRenderTargetPixels(rt,0,0,mw,mh,buf);}
+  catch(e){return null;}
+  finally{sw.forEach(([o,m])=>{o.material=m;});rnd.setRenderTarget(prt);rnd.setClearColor(pc,pa);rnd.autoClear=ac;rnd.shadowMap.autoUpdate=su;}
+  let x0=0,y0=0,x1=W,y1=H;if(B&&pj){x0=y0=1e9;x1=y1=-1e9;for(let i=0;i<8;i++){const q=pj(new THREE.Vector3(i&1?B.max.x:B.min.x,i&2?B.max.y:B.min.y,i&4?B.max.z:B.min.z));x0=Math.min(x0,q.x);x1=Math.max(x1,q.x);y0=Math.min(y0,q.y);y1=Math.max(y1,q.y);}}
+  const raw=new Uint8Array(mw*mh);for(let y=0;y<mh;y++)for(let x=0;x<mw;x++){const i=((mh-1-y)*mw+x)*4,px=(x+.5)/mw*W,py=(y+.5)/mh*H;if(px<x0-6||px>x1+6||py<y0-6||py>y1+6)continue;if(buf[i+3]>8||buf[i]>8)raw[y*mw+x]=1;}
+  const m=new Uint8Array(mw*mh);for(let y=0;y<mh;y++)for(let x=0;x<mw;x++){let v=0;for(let dy=-1;dy<=1&&!v;dy++)for(let dx=-1;dx<=1;dx++){const X=x+dx,Y=y+dy;if(X>=0&&Y>=0&&X<mw&&Y<mh&&raw[Y*mw+X]){v=1;break;}}m[y*mw+x]=v;}
+  const at=(x,y)=>{const cx=Math.floor(x/W*mw),cy=Math.floor(y/H*mh);return cx<0||cy<0||cx>=mw||cy>=mh?0:m[cy*mw+cx];};
+  const frac=(x,y,w,h)=>{const nx=Math.max(4,Math.min(16,Math.round(w/14))),ny=Math.max(3,Math.min(8,Math.round(h/12)));let n=0,k=0;for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){k++;n+=at(x+w*(i+.5)/nx,y+h*(j+.5)/ny);}return n/k;};
+  return {at,frac,W,H};}
+// виноски, що лягли на силует, ховаються (з гістерезисом), щоб не затуляти техніку
+function coClear(items,mk,W){const tight=W>0&&W<720;for(const it of items){const o=it.o;if(o.x==null||!it.vis)continue;if(tight&&!it.fix){o.d.style.opacity=0;o.pl.style.opacity=o.c.style.opacity=0;continue;}if(!mk)continue;const bw=o.d.offsetWidth,bh=o.d.offsetHeight;if(!bw)continue;const f=mk.frac(o.x,o.y,bw,bh);o.mh=o.mh?f>0:f>.01;if(o.mh){o.d.style.opacity=0;o.pl.style.opacity=o.c.style.opacity=0;}}}
 // розмірні лінії: довжина — по землі вздовж борту з боку камери, ширина — по землі за кормою, висота — вертикаль на кормовому куті; з засічками і підписами
 function coDimG(svg){const NS='http://www.w3.org/2000/svg',g=document.createElementNS(NS,'g');g.setAttribute('class','codim');const p=document.createElementNS(NS,'path');g.append(p);g.t=[0,1,2].map(()=>{const t=document.createElementNS(NS,'text');g.append(t);return t;});g.p=p;svg.prepend(g);return g;}
-function coDims(g,pj,B,side,rear,lab,cx,cy,hc){const V=(x,y,z)=>pj(new THREE.Vector3(x,y,z));const zN=side>0?B.max.z:B.min.z,zF=side>0?B.min.z:B.max.z,o=.45,y0=B.min.y+.03;
+function coDims(g,pj,B,side,rear,lab,cx,cy,hc,mk){const V=(x,y,z)=>pj(new THREE.Vector3(x,y,z));const zN=side>0?B.max.z:B.min.z,zF=side>0?B.min.z:B.max.z,o=.45,y0=B.min.y+.03;
   const xr=rear>0?B.max.x:B.min.x,xf=rear>0?B.min.x:B.max.x,xo=xr+rear*o,zo=zN+side*o;
   const segs=[[V(xf,y0,zo),V(xr,y0,zo)],[V(xo,y0,zN),V(xo,y0,zF)],[V(xo,B.min.y,hc?(B.min.z+B.max.z)/2:zo),V(xo,B.max.y,hc?(B.min.z+B.max.z)/2:zo)]];
   let d='',ok=segs.every(s=>s[0].z<1&&s[1].z<1);const f=n=>n.x.toFixed(1)+','+n.y.toFixed(1);
+  g.hid=g.hid||[0,0,0];
   segs.forEach((s,i)=>{const [a,b]=s,dx=b.x-a.x,dy=b.y-a.y,l=Math.hypot(dx,dy)||1;let nx=-dy/l,ny=dx/l;const mx=(a.x+b.x)/2,my=(a.y+b.y)/2;if((mx-cx)*nx+(my-cy)*ny<0){nx=-nx;ny=-ny;}
+    if(mk){let hit=0;for(let k=0;k<=10;k++){const u=.04+.92*k/10;if(mk.at(a.x+dx*u,a.y+dy*u))hit++;}const lb=mk.frac(mx+nx*16-22,my+ny*16-9,44,14);const bad=hit>1||lb>.05,good=hit===0&&lb<.01;g.hid[i]=g.hid[i]?!good:bad;}else g.hid[i]=0;
+    if(g.hid[i]){g.t[i].style.display='none';return;}
     const T=6;d+=`M${f(a)}L${f(b)}M${(a.x-nx*T).toFixed(1)},${(a.y-ny*T).toFixed(1)}L${(a.x+nx*T).toFixed(1)},${(a.y+ny*T).toFixed(1)}M${(b.x-nx*T).toFixed(1)},${(b.y-ny*T).toFixed(1)}L${(b.x+nx*T).toFixed(1)},${(b.y+ny*T).toFixed(1)}`;
     const t=g.t[i];t.textContent=lab[i]?lab[i]+' м':'';t.setAttribute('x',(mx+nx*16).toFixed(1));t.setAttribute('y',(my+ny*16+4).toFixed(1));t.style.display=l>30?'':'none';if(l>30){try{const r=t.getBoundingClientRect(),hp=g.ownerSVGElement&&g.ownerSVGElement.parentNode;if(hp&&r.width)for(const e of hp.querySelectorAll(':scope > div')){if(!e.offsetParent)continue;const q=e.getBoundingClientRect();if(q.width&&r.left<q.right+12&&r.right>q.left-12&&r.top<q.bottom+4&&r.bottom>q.top-4){t.style.display='none';break;}}}catch(e){}}});
   g.p.setAttribute('d',d);g.style.opacity=ok?1:0;const s0=segs[0];return {x:(s0[0].x+s0[1].x)/2,y:(s0[0].y+s0[1].y)/2,z:Math.max(s0[0].z,s0[1].z)};}

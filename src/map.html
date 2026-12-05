@@ -22,7 +22,7 @@
   <div id="legend"><i></i><span>0 → 2061 м</span></div>
 </div>
 
-<div id="credits">висоти: Mapzen Terrain Tiles (SRTM, ~600 м/px)<br>проєкція: конформна конічна Ламберта, WGS84<br>знімки: <span id="sat-src">Esri World Imagery</span><br>кордони: geoBoundaries · OpenStreetMap<br>лінія зіткнення: DeepStateMap, <span id="front-date">—</span></div>
+<div id="credits">висоти: Mapzen Terrain Tiles (SRTM, ~600 м/px<span id="dem-src"></span>)<br>проєкція: конформна конічна Ламберта, WGS84<br>знімки: <span id="sat-src">Esri World Imagery</span><br>кордони: geoBoundaries · OpenStreetMap<br>лінія зіткнення: DeepStateMap, <span id="front-date">—</span></div>
 
 <div class="bar"><div class="strip">
   <div class="group"><label>Вигляд</label>
@@ -69,6 +69,19 @@
   </div>
 </div></div>
 
+<!-- Проста панель: зверху 2D / 3D, під ним «Будівлі», «Погода», «Текстури»; стара смуга кнопок лишається в розмітці схованою (на неї спираються скрипти) -->
+<div class="bar simple-bar"><div class="strip" role="toolbar" aria-label="Карта">
+  <div class="seg" role="group" aria-label="Вигляд">
+    <button id="s-2d" aria-pressed="false" title="Пласка карта згори, північ угорі">2D</button>
+    <button id="s-3d" aria-pressed="true" title="Об'ємний вигляд: рельєф, нахил камери">3D</button>
+  </div>
+  <div class="simple-togs">
+    <button class="tog" id="s-bld" aria-pressed="true" title="Будинки міст і сіл та їхні тіні">Будівлі</button>
+    <button class="tog" id="s-weather" aria-pressed="false" title="Хмари, опади й вітер. Справжня погода — коли в модулі «Погода» дозволено онлайн-оновлення, інакше без мережі">Погода</button>
+    <button class="tog" id="s-tex" aria-pressed="true" title="Супутникові знімки з лісом, полями й травою; вимкнено — проста кольорова мапа">Текстури</button>
+  </div>
+</div></div>
+
 <aside id="meas-panel" hidden aria-label="Інструменти вимірювання">
   <header>
     <h2>Вимірювання</h2>
@@ -102,6 +115,7 @@
     <span class="pop-count" id="hd-status">Офлайн · 0 запитів</span>
   </header>
   <p class="hd-note">За замовчуванням карта працює повністю без інтернету. Увімкнення підвантажує чіткі тайли лише для видимої ділянки при наближенні (у режимі «Супутник»).</p>
+  <p class="hd-note">Разом зі знімками підвантажуються відкриті висоти Mapzen Terrain Tiles (~25 м): у квадраті близько 14 × 14 км довкола точки огляду рельєф, будинки, дороги й дерева стають на справжню поверхню — яри, балки й гірські схили.</p>
   <label class="hd-switch"><input id="hd-on" type="checkbox"><span>Увімкнути онлайн HD-знімки</span></label>
   <div class="hd-field">
     <label for="hd-src">Джерело знімків</label>

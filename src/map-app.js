@@ -7,6 +7,8 @@ import { solarPosition, lightElevation, sunLabel } from './map-sun-core.js';
 import { rand01, formationOffsets, steerHeading, flapRate } from './map-birds-core.js';
 import { modelKind, speedKmh, fixTime, coast, blendPose, turnDeg, bankDeg, hash01, destination, BLEND_S } from './map-flight-core.js';
 import { buildFlightModel } from './map-flight-models.js';
+import { adaptPixelRatio, recentMedian } from './map-perf-core.js';
+import { DEM_SOURCE, DEM_WINDOW_M, DEM_GRID, DEM_FADE, tilesForBox, decodeTerrarium, sampleMosaic, buildDelta, sampleDelta, needsRecentre } from './map-dem-online-core.js';
 import { SLOPE_K, RELIEF_SLOTS, RELIEF_FADE, reliefRect, pickTiles, reliefWeight } from './map-relief-core.js';
 import { WEATHER_REFRESH_MINUTES, CLOUD_CELL_KM, weatherGridPoints, weatherField, sampleWeather, fallbackWeather, cellDegrees, cloudCells, cloudPuffs, rainStreaks, cloudSourceText, windText, windFlowSpeed } from './map-weather-core.js';
 // Армійська авіація відкриває карту з ?module=army: тло, панелі й сітка в її зеленому кольорі (map.css).
@@ -460,6 +462,18 @@ function loadBlob(src, onProgress){
   });
 }
 function blobImage(blob){ return new Promise((res, rej) => { const img = new Image(), url = URL.createObjectURL(blob); img.onload = () => { URL.revokeObjectURL(url); res(img); }; img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('Не вдалося розпакувати зображення')); }; img.src = url; }); }
+// Online tile as a picture (img-src in the CSP), not via fetch: the desktop webview's connect-src allows no tile hosts.
+// crossOrigin keeps the canvas/WebGL upload clean; abort drops the request by clearing src.
+function corsImage(url, signal){
+  return new Promise((res, rej) => {
+    const img = new Image(); img.crossOrigin = 'anonymous'; img.decoding = 'async';
+    const stop = () => { img.onload = img.onerror = null; img.src = ''; const e = new Error('скасовано'); e.name = 'AbortError'; rej(e); };
+    if (signal){ if (signal.aborted) return stop(); signal.addEventListener('abort', stop, {once:true}); }
+    img.onload = () => { if (signal) signal.removeEventListener('abort', stop); res(img); };
+    img.onerror = () => { if (signal) signal.removeEventListener('abort', stop); rej(new Error('тайл недоступний')); };
+    img.src = url;
+  });
+}
 const loadImage = (src, onProgress) => loadBlob(src, onProgress).then(blobImage);
 async function fetchJson(src){ const r = await fetch(ASSET(src)); if (!r.ok) throw new Error(src + ': ' + r.status); return r.json(); }
 const Geo = (() => {
@@ -489,12 +503,13 @@ const Geo = (() => {
 // ---------- renderer / scene ----------
 const stage = $('stage');
 const renderer = new THREE.WebGLRenderer({antialias:true, powerPreference:'high-performance', logarithmicDepthBuffer:true});
-renderer.setPixelRatio(Math.min(devicePixelRatio, isMobile?1.5:2));
+const MAX_RATIO = Math.min(devicePixelRatio, isMobile?1.5:2);
+renderer.setPixelRatio(MAX_RATIO);
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.06;
 stage.appendChild(renderer.domElement);
-const ANISO = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+const ANISO = Math.min(isMobile ? 8 : 16, renderer.capabilities.getMaxAnisotropy());   // oblique views keep fields and roads sharp toward the horizon
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(38, innerWidth/innerHeight, 0.0005, 400);
@@ -514,9 +529,23 @@ controls.autoRotate = !skipIntro; controls.autoRotateSpeed = 0.45;
 controls.addEventListener('start', () => {
   if (controls.autoRotate) { controls.autoRotate = false; setPressed(btnRot, false); }
   if (flyTo) flyTo = null;
+  homeIdle = false;
 });
 
 const HOME = {pos:new THREE.Vector3(-3.5, 13.5, 17.5), target:new THREE.Vector3(0, 0, 0.6)};
+// the whole of Ukraine with Crimea must fit any window: a tall or narrow frame (the map behind a dashboard's panels)
+// moves the home camera back along the same line until the UA bbox fits, a wide one keeps the reference distance
+const HOME_DIR = HOME.pos.clone().sub(HOME.target);
+let homeIdle = true;   // the camera still shows the home view (nobody dragged or zoomed it) → a resize re-fits it
+function fitHome(){
+  const cam = camera.clone(), pts = [];
+  for (const lon of [21.9, 31.15, 40.4]) for (const lat of [44.1, 48.3, 52.5]) { core.fwd(lon, lat, _q); pts.push(new THREE.Vector3(_q[0], 0, _q[1])); }
+  const fits = k => { cam.position.copy(HOME.target).addScaledVector(HOME_DIR, k); cam.lookAt(HOME.target); cam.updateMatrixWorld(); return pts.every(p => { const v = p.clone().project(cam); return Math.abs(v.x) <= 0.96 && Math.abs(v.y) <= 0.96 && v.z < 1; }); };
+  let k = 1;
+  if (!fits(1)){ let lo = 1, hi = 4; while (hi - lo > 0.01){ const m = (lo + hi)/2; if (fits(m)) hi = m; else lo = m; } k = hi; }
+  HOME.pos.copy(HOME.target).addScaledVector(HOME_DIR, k);
+}
+fitHome();
 camera.position.copy(skipIntro ? HOME.pos : new THREE.Vector3(-2, 36, 44));
 controls.target.copy(HOME.target);
 
@@ -535,6 +564,13 @@ function imageTexture(img, label, o = {}){
 }
 
 // ---------- shaders ----------
+// Online relief (map-dem-online-core.js): a square of corrections «real height − built-in height» in metres around the view target,
+// laid in scene xz. Every surface that stands on the ground (terrain, buildings, their shadows, roads) adds it in its vertex shader.
+const DEM_GLSL = /* glsl */`
+  uniform sampler2D uDem; uniform vec4 uDemRect; uniform float uDemOn;
+  vec2 demUv(vec2 w){ return (w - uDemRect.xy) / uDemRect.zw; }
+  float demRaw(vec2 w){ vec2 uv = demUv(w); if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 0.0; return texture2D(uDem, uv).r; }
+  float demD(vec2 w){ return uDemOn > 0.0 ? demRaw(w) * uDemOn : 0.0; }`;
 // Terrain tiles carry their plate uv per vertex; the height comes from the DEM texture, the normal from its precomputed gradient.
 // Positions are tile-local and go through modelViewMatrix, so the large scene offset is subtracted in double precision on the CPU.
 const vert = /* glsl */`
@@ -543,10 +579,11 @@ const vert = /* glsl */`
   attribute vec2 aUv;
   uniform sampler2D uData; uniform float uExag; uniform float uScale; uniform float uLift; uniform float uSkirt; uniform vec4 uRect;
   varying vec2 vUvImg; varying vec2 vUvD; varying float vH; varying vec3 vWorldPos;
+  ${DEM_GLSL}
   void main(){
     vUvD = aUv;
     vUvImg = vec2((aUv.x - uRect.x)/uRect.z, 1.0 - (aUv.y - uRect.y)/uRect.w);   // this tile's own imagery
-    float h = max(texture2D(uData, aUv).r, 0.0); vH = h;
+    float h = max(texture2D(uData, aUv).r, 0.0) + demD((modelMatrix * vec4(position, 1.0)).xz); vH = h;
     vec3 p = vec3(position.x, (h + uLift)*uScale*uExag + position.y*uSkirt, position.z);   // uLift (m) keeps finer patches above coarser ones where they overlap
     vWorldPos = (modelMatrix * vec4(p, 1.0)).xyz;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
@@ -568,6 +605,8 @@ const frag = /* glsl */`
   uniform sampler2D uForestTex; uniform float uForestTexOn;   // плитка крон лісу 80 × 80 м (Blender), повторюється у світових координатах
   uniform sampler2D uFieldTex; uniform float uFieldOn; uniform float uFieldVis; uniform sampler2D uRowTex; uniform float uRowTexOn; uniform sampler2D uGrassTex; uniform float uGrassTexOn; uniform float uGrassVis;   // маска ріллі (0 — ні, 128…255 — поле з кодом напрямку рядів) і плитка борозен 36 × 36 м
   varying vec2 vUvImg; varying vec2 vUvD; varying float vH; varying vec3 vWorldPos;
+  uniform float uScale;
+  ${DEM_GLSL}
   vec3 ramp(float h){
     float s[7]; s[0]=0.0; s[1]=150.0; s[2]=300.0; s[3]=600.0; s[4]=1000.0; s[5]=1500.0; s[6]=2061.0;
     vec3 c = uRamp[0];
@@ -595,7 +634,7 @@ const frag = /* glsl */`
     vec3 V = normalize(cameraPosition - vWorldPos);
     float camDist = length(cameraPosition - vWorldPos);
     vec3 col;
-    vec2 g = texture2D(uData, vUvD).ba;              // dh/dx, dh/dz in the scene frame, precomputed from the DEM (~600 m per texel)
+    vec2 g0 = texture2D(uData, vUvD).ba, g = g0;     // dh/dx, dh/dz in the scene frame, precomputed from the DEM (~600 m per texel)
     // detailed relief (~100 m per texel, script/map_relief.py): slopes east/north rotated into the scene frame replace the coarse gradient
     // close up, so ravines, gullies and valley sides catch the light; the curvature darkens their floors (relCurv > 0 — concave)
     float relCurv = 0.0;
@@ -613,6 +652,17 @@ const frag = /* glsl */`
           relCurv = (t.b*2.0 - 1.0) * relW;
           break;
         }
+      }
+    }
+    // online relief (~25 m): the built-in gradient plus the gradient of the correction square takes over inside it
+    if (uDemOn > 0.0){
+      vec2 du = demUv(vWorldPos.xz);
+      float e = min(min(du.x, 1.0 - du.x), min(du.y, 1.0 - du.y));
+      if (e > 0.0){
+        float t = uDemRect.z / ${DEM_GRID.toFixed(1)};
+        vec2 w = vWorldPos.xz, ox = vec2(t, 0.0), oz = vec2(0.0, t);
+        vec2 dg = vec2(demRaw(w + ox) - demRaw(w - ox), demRaw(w + oz) - demRaw(w - oz)) * uScale / (2.0*t);
+        g = mix(g, g0 + dg, smoothstep(0.0, ${DEM_FADE.toFixed(2)}, e) * uDemOn);
       }
     }
     g *= uExag;
@@ -701,6 +751,8 @@ const frag = /* glsl */`
       // subtle atmospheric aerial perspective when viewing at low angles / long distances
       float viewGrazing = 1.0 - clamp(V.y, 0.0, 1.0);
       float haze = clamp((camDist - 4.0) / 34.0, 0.0, 1.0) * viewGrazing * uAtmo * 0.28;
+      // near aerial perspective: from a low camera, ground tens of kilometres away fades into bluish air (≈ 1 − e^(−d / 100 km))
+      haze = max(haze, (1.0 - exp(-camDist / 1.45)) * viewGrazing * viewGrazing * uAtmo * 0.34);
       vec3 hazeCol = mix(uBg, skyTint * 0.85, 0.35);
       col = mix(col, hazeCol, haze);
     } else if (uMode == 1) {
@@ -805,6 +857,9 @@ const frag = /* glsl */`
     // oblast borders: draped overlay texture, colour chosen per view mode
     if (uMode != 4 && uMode != 6 && uMode != 7) col *= clamp(1.0 - 0.28*relCurv, 0.7, 1.12);   // ravine floors darker, ridges a touch lighter
     vec3 bd = texture2D(uBorders, vUvD).rgb;   // r = oblast lines, g = raion lines, b = line of contact (1.0) / occupied (0.47) / unknown status (0.24)
+    // close up a texel of the border raster spans hundreds of metres, so its line would lie on the ground as a wide white band:
+    // oblast and raion lines fade out under ~10 km from the camera, the line of contact keeps a faint trace
+    float bdNear = smoothstep(0.035, 0.16, camDist); bd.rg *= bdNear;
     float fl = step(0.8, bd.b); float ft = bd.b*(1.0-fl)/0.47;
     col = mix(col, vec3(0.85, 0.12, 0.12), ft*uFrontOn*0.22);                   // occupied territory: light red wash
     // raions: thin white on imagery and ramps, ink on drawings and the model; oblasts: gold on imagery, ink elsewhere, cyan in neon
@@ -812,7 +867,7 @@ const frag = /* glsl */`
     col = mix(col, photo ? vec3(1.0) : uMode == 7 ? vec3(0.6, 1.0, 1.0) : uInk, bd.g*uBorderOn*(photo ? 0.75 : 0.45));
     vec3 bc = uMode == 0 ? vec3(1.0, 0.92, 0.55) : uMode == 1 ? vec3(0.10, 0.13, 0.22) : uMode == 7 ? vec3(0.6, 1.0, 1.0) : uInk;
     col = mix(col, bc, bd.r*uBorderOn*0.9);
-    col = mix(col, vec3(1.0, 0.16, 0.12), fl*uFrontOn);                         // line of contact: red
+    col = mix(col, vec3(1.0, 0.16, 0.12), fl*uFrontOn*(0.3 + 0.7*bdNear));     // line of contact: red
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -830,7 +885,8 @@ const uniforms = {
   uBorders:{value:blackTex}, uBorderOn:{value:0}, uFrontOn:{value:1}, uCoverTex:{value:blackTex}, uCoverOn:{value:0}, uWaterVis:{value:1}, uForestVis:{value:1}, uForestTex:{value:blackTex}, uForestTexOn:{value:0}, uFieldTex:{value:blackTex}, uFieldOn:{value:0}, uFieldVis:{value:1}, uRowTex:{value:blackTex}, uRowTexOn:{value:0}, uGrassTex:{value:blackTex}, uGrassTexOn:{value:0}, uGrassVis:{value:1}, uMask:{value:null}, uMaskTexel:{value:new THREE.Vector2(1/4096, 1/2796)},
   uTime:{value:0}, uAtmo:{value:1}, uNight:{value:1},
   uRel0:{value:blackTex}, uRel1:{value:blackTex}, uRel2:{value:blackTex}, uRel3:{value:blackTex}, uRelN:{value:0},
-  uRelRect:{value:Array.from({length:4}, () => new THREE.Vector4(0, 0, 1, 1))}, uRelAxes:{value:Array.from({length:4}, () => new THREE.Vector4(1, 0, 0, -1))}
+  uRelRect:{value:Array.from({length:4}, () => new THREE.Vector4(0, 0, 1, 1))}, uRelAxes:{value:Array.from({length:4}, () => new THREE.Vector4(1, 0, 0, -1))},
+  uDem:{value:blackTex}, uDemRect:{value:new THREE.Vector4(0, 0, 1, 1)}, uDemOn:{value:0}   // online relief square (DemOnline)
 };
 const mat = new THREE.ShaderMaterial({uniforms, vertexShader:vert, fragmentShader:frag, side:THREE.DoubleSide});
 const wireMat = new THREE.ShaderMaterial({
@@ -1335,7 +1391,10 @@ const Labels = (() => {
 
 // ---------- 3D cities: detail satellite patches + OSM buildings, loaded on approach and released when the camera leaves ----------
 const CITY3D = [];                       // registry entries + runtime state
-const LOAD_DIST = 3.0, UNLOAD_DIST = 6.0, SHOW_DIST = 2.5;
+// Distances in scene units (≈ 68.9 km). A 25 m building is a pixel or two tall from SHOW_DIST (village houses from VIL_SHOW), so
+// beyond it the millions of building vertices are not drawn; cities are kept on the GPU only within UNLOAD_DIST and at most
+// CITY_CAP of them at once (the farthest goes first): with all of them loaded a close view held ~700 MB of textures.
+const LOAD_DIST = 1.6, UNLOAD_DIST = 2.4, SHOW_DIST = 0.7, VIL_SHOW = 0.4, CITY_CAP = isMobile ? 2 : 5;
 const sunLight = new THREE.DirectionalLight(0xfff6e8, 2.5);
 const rimLight = new THREE.DirectionalLight(0x88b4ff, 0.55);
 const hemiLight = new THREE.HemisphereLight(0xdce8ff, 0x6b6054, 1.15);
@@ -1347,9 +1406,10 @@ function patchBld(mat, lit = false, roof = false){
   mat.onBeforeCompile = sh => {
     sh.uniforms.uExag = uniforms.uExag; sh.uniforms.uBExag = uniforms.uBExag; sh.uniforms.uScale = uniforms.uScale;
     sh.uniforms.uNight = uniforms.uNight; sh.uniforms.uLit = {value:lit ? 1 : 0};
+    sh.uniforms.uDem = uniforms.uDem; sh.uniforms.uDemRect = uniforms.uDemRect; sh.uniforms.uDemOn = uniforms.uDemOn;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aGround; uniform float uExag; uniform float uBExag; uniform float uScale; varying float vBldAo; varying float vBldH; varying vec2 vBldPos;')
-      .replace('#include <begin_vertex>', 'vBldH = position.y;\nvBldPos = position.xz;\nvBldAo = clamp(0.66 + 0.34 * smoothstep(0.0, 18.0, position.y), 0.66, 1.0);\nvec3 transformed = vec3(position.x, (aGround*uExag + position.y*uBExag)*uScale + 0.00002*uExag, position.z);');
+      .replace('#include <common>', '#include <common>\nattribute float aGround; uniform float uExag; uniform float uBExag; uniform float uScale; varying float vBldAo; varying float vBldH; varying vec2 vBldPos;' + DEM_GLSL)
+      .replace('#include <begin_vertex>', 'vBldH = position.y;\nvBldPos = position.xz;\nvBldAo = clamp(0.66 + 0.34 * smoothstep(0.0, 18.0, position.y), 0.66, 1.0);\nvec3 transformed = vec3(position.x, ((aGround + demD((modelMatrix * vec4(position, 1.0)).xz))*uExag + position.y*uBExag)*uScale + 0.00002*uExag, position.z);');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float uBExag; uniform float uNight; uniform float uLit; varying float vBldAo; varying float vBldH; varying vec2 vBldPos;')
       .replace('#include <map_fragment>', roof
@@ -1366,6 +1426,20 @@ const ROOF_TEX = ['roof_tiles.jpg', 'roof_flat.jpg', 'roof_metal.jpg', 'roof_fla
 const roofMats = ROOF_COLORS.map(h => patchBld(new THREE.MeshLambertMaterial({color:h, vertexColors:true, flatShading:true}), false, true));   // roof colour per category modulated by per-building/apex shading and the roof covering texture
 const wallMats = BLD_COLORS.map((_, idx) => patchBld(new THREE.MeshLambertMaterial({vertexColors:true, flatShading:true}), idx === 1 || idx === 3));
 const bldMats = [...roofMats, ...wallMats];
+// Building shadows: the same building geometry drawn a second time, flattened onto its ground level along the sun
+// direction (offset = −sun.xz / sun.y × height), as a translucent dark layer. All of a building's shadow lies in one plane,
+// so with depth writing and a strict «less» test a pixel covered by several walls is darkened only once
+const bldShadowMat = new THREE.MeshBasicMaterial({color:0x0a0d14, transparent:true, opacity:0.6, depthWrite:true, depthFunc:THREE.LessDepth,
+  polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-4});
+bldShadowMat.onBeforeCompile = sh => {
+  sh.uniforms.uExag = uniforms.uExag; sh.uniforms.uBExag = uniforms.uBExag; sh.uniforms.uScale = uniforms.uScale; sh.uniforms.uSun = uniforms.uSun;
+  sh.uniforms.uDem = uniforms.uDem; sh.uniforms.uDemRect = uniforms.uDemRect; sh.uniforms.uDemOn = uniforms.uDemOn;
+  sh.vertexShader = sh.vertexShader
+    .replace('#include <common>', '#include <common>\nattribute float aGround; uniform float uExag; uniform float uBExag; uniform float uScale; uniform vec3 uSun;' + DEM_GLSL)
+    .replace('#include <begin_vertex>', 'vec3 sd = normalize(uSun); float hy = position.y*uBExag*uScale;\nvec2 off = -sd.xz / max(sd.y, 0.16) * hy;   // a low sun casts long shadows, capped at ~6 heights\nvec3 transformed = vec3(position.x + off.x, (aGround + 1.6)*uExag*uScale, position.z + off.y);\ntransformed.y += demD((modelMatrix * vec4(transformed, 1.0)).xz)*uExag*uScale;');
+};
+const SHADOW_DIST = 0.25;   // ≈ 17 km from the camera to a village pack (a city pack: + 0.15 for its size); farther away the shadows are under a pixel
+let bldShadowsOn = !isMobile;   // off when the real sun is under the horizon; phones skip the second pass of building geometry
 // Режими-креслення малюють забудову без фасадів: білий макет, сіра відмивка, світлий каркас або неоновий каркас
 const monoMats = (color, wire = false) => Array.from({length:10}, () => patchBld(wire
   ? new THREE.MeshBasicMaterial({color, wireframe:true, transparent:true, opacity:0.45, depthWrite:false})
@@ -1378,9 +1452,10 @@ const PATH_CLS = 5;   // classes from 5 up (service, track, footway) are light u
 function patchRoad(mat, lift = ROAD_LIFT){
   mat.onBeforeCompile = sh => {
     sh.uniforms.uExag = uniforms.uExag; sh.uniforms.uScale = uniforms.uScale;
+    sh.uniforms.uDem = uniforms.uDem; sh.uniforms.uDemRect = uniforms.uDemRect; sh.uniforms.uDemOn = uniforms.uDemOn;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aGround; uniform float uExag; uniform float uScale;')
-      .replace('#include <begin_vertex>', 'vec3 transformed = vec3(position.x, (aGround + ' + lift.toFixed(2) + ')*uExag*uScale, position.z);');
+      .replace('#include <common>', '#include <common>\nattribute float aGround; uniform float uExag; uniform float uScale;' + DEM_GLSL)
+      .replace('#include <begin_vertex>', 'vec3 transformed = vec3(position.x, (aGround + demD((modelMatrix * vec4(position, 1.0)).xz) + ' + lift.toFixed(2) + ')*uExag*uScale, position.z);');
   };
   return mat;
 }
@@ -1464,7 +1539,9 @@ function cityMesh(r){
   geo.setAttribute('position', new THREE.BufferAttribute(r.pos, 3)); geo.setAttribute('aGround', new THREE.BufferAttribute(r.grd, 1));
   geo.setAttribute('uv', new THREE.BufferAttribute(r.uv, 2)); geo.setAttribute('color', new THREE.BufferAttribute(r.col, 3, true)); geo.setIndex(new THREE.BufferAttribute(r.idx, 1));
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), r.radius + 0.05);
-  const m = new THREE.Mesh(geo, bldSetFor(uniforms.uMode.value)); m.position.set(r.origin[0], 0, r.origin[1]); m.visible = false; return m;   // vertices are relative to the pack centre
+  const m = new THREE.Mesh(geo, bldSetFor(uniforms.uMode.value)); m.position.set(r.origin[0], 0, r.origin[1]); m.visible = false;   // vertices are relative to the pack centre
+  const sh = new THREE.Mesh(geo, bldShadowMat); sh.renderOrder = 1; sh.visible = false; sh.frustumCulled = true; m.add(sh); m.userData.shadow = sh;
+  return m;
 }
 async function loadCity(c){
   c.state = 'loading';
@@ -1504,25 +1581,36 @@ function unloadCity(c){
   c.state = 'idle';
 }
 let nearestCity = null;
+const shadowMode = () => { const m = uniforms.uMode.value; return m === 0 || m === 3 || m === 5 || m === 8; };   // lit modes: satellite, model, hillshade, map
 const VIL_MAXY = 0.6, VIL_CAP = isMobile ? 2 : 6;
 function updateCities(){
   let best = null, bestD = Infinity, loading = false;
   const y = camera.position.y, vilR = Math.max(0.4, 1.3*y), readyVil = [];
   for (const c of CITY3D){
     if (c.state === 'loading') loading = true;
+    // хати клітинки видно за відстанню цілі до краю клітинки (packDist), не до її центру: над краєм великої клітинки вони не зникають
     if (isVillage(c)){
       const d = packDist(c);
-      if (c.state === 'ready'){ c.bldMesh.visible = bldOn && y < VIL_MAXY*1.2; if (y > VIL_MAXY*1.5 || d > vilR*1.7) unloadCity(c); else readyVil.push(c); }
+      if (c.state === 'ready'){ c.bldMesh.visible = bldOn && y < VIL_MAXY*1.2 && packDist(c) < VIL_SHOW; c.bldMesh.userData.shadow.visible = bldShadowsOn && shadowMode() && camera.position.distanceTo(c.centre) < SHADOW_DIST; if (y > VIL_MAXY*1.5 || d > vilR*1.7) unloadCity(c); else readyVil.push(c); }
       if (d < bestD && y < VIL_MAXY && d < 0.2){ bestD = d; best = c; }
       continue;
     }
     const d = camera.position.distanceTo(c.centre);
     if (d < bestD){ bestD = d; best = c; }
-    if (c.state === 'ready'){ c.bldMesh.visible = bldOn && d < SHOW_DIST; if (c.roadMesh) c.roadMesh.visible = c.bldMesh.visible; if (c.pathMesh) c.pathMesh.visible = c.bldMesh.visible; if (d > UNLOAD_DIST) unloadCity(c); }
+    if (c.state === 'ready'){ c.bldMesh.visible = bldOn && d < SHOW_DIST; c.bldMesh.userData.shadow.visible = bldShadowsOn && shadowMode() && d < SHADOW_DIST + 0.15; if (c.roadMesh) c.roadMesh.visible = c.bldMesh.visible; if (c.pathMesh) c.pathMesh.visible = c.bldMesh.visible; if (d > UNLOAD_DIST) unloadCity(c); }
   }
   if (!loading){
     let pick = null;
-    for (const c of CITY3D) if (c.state === 'idle' && !isVillage(c) && camera.position.distanceTo(c.centre) < LOAD_DIST){ pick = c; break; }
+    // the nearest idle city within LOAD_DIST; if CITY_CAP cities are already loaded, the farthest one makes room for it
+    let pd = LOAD_DIST;
+    for (const c of CITY3D) if (c.state === 'idle' && !isVillage(c)){ const d = camera.position.distanceTo(c.centre); if (d < pd){ pd = d; pick = c; } }
+    if (pick){
+      const ready = CITY3D.filter(c => c.state === 'ready' && !isVillage(c));
+      if (ready.length >= CITY_CAP){
+        ready.sort((a, b) => camera.position.distanceTo(b.centre) - camera.position.distanceTo(a.centre));
+        if (camera.position.distanceTo(ready[0].centre) > pd) unloadCity(ready[0]); else pick = null;
+      }
+    }
     if (!pick && y < VIL_MAXY){
       let bd = vilR;
       for (const c of CITY3D) if (c.state === 'idle' && isVillage(c)){ const d = packDist(c); if (d < bd){ bd = d; pick = c; } }
@@ -1849,6 +1937,7 @@ function applySun(x, z, elDeg, visible){
   const el = THREE.MathUtils.degToRad(elDeg), h = Math.hypot(x, z) || 1;
   uniforms.uSun.value.set(x/h*Math.cos(el), Math.sin(el), z/h*Math.cos(el));
   skyMat.uniforms.uSunVis.value = visible ? 1 : 0;
+  bldShadowsOn = !!visible && !isMobile;
   sunLight.position.copy(uniforms.uSun.value).multiplyScalar(50);
   rimLight.position.set(-uniforms.uSun.value.x*40, 22, -uniforms.uSun.value.z*40);
   const home = shadowPlane.userData.home; shadowPlane.position.set(home.x - x/h*0.45, home.y, home.z - z/h*0.45);
@@ -1955,7 +2044,7 @@ const btnRot = $('t-rot');
 btnRot.addEventListener('click', () => { controls.autoRotate = !controls.autoRotate; setPressed(btnRot, controls.autoRotate); });
 setPressed(btnRot, controls.autoRotate);
 let flyTo = null;
-$('t-reset').addEventListener('click', () => { flyTo = {from:camera.position.clone(), to:HOME.pos.clone(), tFrom:controls.target.clone(), tTo:HOME.target.clone(), t0:performance.now()}; });
+$('t-reset').addEventListener('click', () => { homeIdle = true; flyTo = {from:camera.position.clone(), to:HOME.pos.clone(), tFrom:controls.target.clone(), tTo:HOME.target.clone(), t0:performance.now()}; });
 try { const m = localStorage.getItem('ukr3d.mode'); if (m !== null) setMode(+m); } catch(e){}
 
 // ---------- profiler: frame time, CPU split, draw calls, triangles, texture and geometry memory, and what limits the frame ----------
@@ -1989,7 +2078,7 @@ const Perf = (() => {
     else { snap.verdict = 'Обмежує GPU: пікселі та вершини'; snap.state = 'warn'; }
     return snap;
   }
-  return {frame, read, ft, get index(){ return fi; }, N, snap};
+  return {frame, read, ft, get index(){ return fi; }, get filled(){ return filled; }, N, snap};
 })();
 let chunksDrawnLast = 0;
 const hud = $('hud'), btnProf = $('t-prof'), fmt = (v, d = 1) => v.toLocaleString('uk-UA', {minimumFractionDigits:d, maximumFractionDigits:d});
@@ -2384,7 +2473,7 @@ const Trees = (() => {
   const geoms = [merge(trunkG, ballG), merge(trunkG, coneG)];
   const mats = [new THREE.MeshLambertMaterial({vertexColors:true, flatShading:true}), new THREE.MeshLambertMaterial({vertexColors:true, flatShading:true})];
   const meshes = geoms.map((g, k) => { const m = new THREE.InstancedMesh(g, mats[k], CAP); m.count = 0; m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(m); return m; });
-  let last = null, lastExag = -1, lastSrc = null;
+  let last = null, lastExag = -1, lastSrc = null, lastDem = -1;
   const _m = new THREE.Matrix4(), _q4 = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _c = new THREE.Color(), _y = new THREE.Vector3(0, 1, 0);
   // finest loaded tile with a cover mask whose bbox holds the point: city patch, then fine and coarse regional tiles
   function maskAt(lon, lat){
@@ -2418,14 +2507,14 @@ const Trees = (() => {
       const f = g[py*w + px]/255; if (f < 0.2 || hash(gx + 0.5, gy - 0.5) > f*0.85) continue;
       const kind = hash(gx*3.1, gy*1.7) < 0.17 ? 1 : 0; if (cnt[kind] >= CAP) continue;
       const size = (0.75 + hash(gx*0.7, gy*2.3)*0.65)*SCALE, w0 = toWorld(lon, lat);
-      _p.set(w0.x, sampleH(lon, lat)*SCALE*ex, w0.z); _q4.setFromAxisAngle(_y, hash(gx, gy*0.3)*6.283); _s.set(size, size, size);
+      _p.set(w0.x, (sampleH(lon, lat) + DemOnline.deltaAt(w0.x, w0.z))*SCALE*ex, w0.z); _q4.setFromAxisAngle(_y, hash(gx, gy*0.3)*6.283); _s.set(size, size, size);
       meshes[kind].setMatrixAt(cnt[kind], _m.compose(_p, _q4, _s));
       const t = hash(gx*1.3, gy*0.9);
       _c.setRGB(kind ? 0.07 + t*0.04 : 0.11 + t*0.09, kind ? 0.17 + t*0.05 : 0.21 + t*0.10, kind ? 0.09 : 0.05 + t*0.04);
       meshes[kind].setColorAt(cnt[kind], _c); cnt[kind]++;
     }
     meshes.forEach((m, k) => { m.count = cnt[k]; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; });
-    last = [lon0, lat0]; lastExag = ex; lastSrc = src.tex;
+    last = [lon0, lat0]; lastExag = ex; lastSrc = src.tex; lastDem = DemOnline.version;
   }
   function update(){
     const mode = uniforms.uMode.value, show = camera.position.y < 0.03 && uniforms.uForestVis.value > 0.5 && (mode === MODE.sat || mode === MODE.map);
@@ -2435,7 +2524,7 @@ const Trees = (() => {
     const lon = _q[0], lat = _q[1], src = maskAt(lon, lat);
     if (!src){ meshes.forEach(m => m.count = 0); last = null; return; }
     const moved = !last || Math.hypot((lon - last[0])*111320*Math.cos(lat*Math.PI/180), (lat - last[1])*111320) > 600;
-    if (moved || Math.abs(uniforms.uExag.value - lastExag) > 1e-4 || src.tex !== lastSrc) rebuild(lon, lat, src);
+    if (moved || Math.abs(uniforms.uExag.value - lastExag) > 1e-4 || src.tex !== lastSrc || DemOnline.version !== lastDem) rebuild(lon, lat, src);
   }
   return {update, get count(){ return meshes[0].count + meshes[1].count; }};
 })();
@@ -2508,11 +2597,7 @@ const HdTiles = (() => {
     tiles.set(spec.key, entry);
     inflight++;
     try {
-      const res = await fetch(url, {mode:'cors', signal:ac ? ac.signal : undefined});
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const blob = await res.blob();
-      if (tiles.get(spec.key) !== entry || !enabled) return;
-      const img = await blobImage(blob);
+      const img = await corsImage(url, ac ? ac.signal : undefined);
       if (tiles.get(spec.key) !== entry || !enabled) return;
       const tex = imageTexture(img, 'HD z' + spec.z);
       const g = core.buildGrid(spec.bbox, 16, 16, true);
@@ -2551,7 +2636,7 @@ const HdTiles = (() => {
   function update(){
     hdGroup.visible = enabled && uniforms.uMode.value === MODE.sat;
     if (hdGroup.visible !== holesShown) syncHdHoles();
-    if (!hdGroup.visible || !ready || EMBED) return;
+    if (!hdGroup.visible || !ready) return;   // і у вбудованій карті модулів: вмикає «Максимальна» промальовка
     frameTick++;
     const src = source();
     const z = pickHdZoom(camera.position.y, src.maxZoom, src.minZoom);
@@ -2631,23 +2716,24 @@ let ready = false, startTime = 0, frame = 0, introDone = false, lastNow = perfor
 // (коди 95–99) б'ють блискавки — зигзаг до землі й спалах, що підсвічує хмари навколо.
 const Clouds3D = (() => {
   if (isMobile) return {update(){}, state(){ return null; }, wind(){ return {u:4, v:1, real:false}; }};
-  const CAP = 8000, WIND_SPEEDUP = 6, DEFAULT_WIND = {u:4, v:1};
+  const CAP = 14000, WIND_SPEEDUP = 6, DEFAULT_WIND = {u:4, v:1};
   const plane = new THREE.PlaneGeometry(2, 2), geo = new THREE.InstancedBufferGeometry();
   geo.index = plane.index; geo.setAttribute('position', plane.attributes.position);
   const aPuff = new THREE.InstancedBufferAttribute(new Float32Array(CAP*4), 4), aLight = new THREE.InstancedBufferAttribute(new Float32Array(CAP*2), 2);   // x: brightness, y: cloud base height (scene units) — puffs are cut flat there
-  aPuff.setUsage(THREE.DynamicDrawUsage); aLight.setUsage(THREE.DynamicDrawUsage);
-  geo.setAttribute('aPuff', aPuff); geo.setAttribute('aLight', aLight); geo.instanceCount = 0;
+  const aShape = new THREE.InstancedBufferAttribute(new Float32Array(CAP*4), 4);   // x: stretch (width/height), y: density, z: edge softness (mist), w: spare
+  aPuff.setUsage(THREE.DynamicDrawUsage); aLight.setUsage(THREE.DynamicDrawUsage); aShape.setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('aPuff', aPuff); geo.setAttribute('aLight', aLight); geo.setAttribute('aShape', aShape); geo.instanceCount = 0;
   const mat = new THREE.ShaderMaterial({
     uniforms:{uDrift:{value:new THREE.Vector3()}, uCenter:{value:new THREE.Vector3()}, uRadius:{value:1}, uSun:uniforms.uSun, uNight:uniforms.uNight,
       uFlash:{value:0}, uFlashPos:{value:new THREE.Vector3()}, uFlashR:{value:1}},
     transparent:true, depthWrite:false,
     vertexShader:`#include <common>
       #include <logdepthbuf_pars_vertex>
-      attribute vec4 aPuff; attribute vec2 aLight; uniform vec3 uDrift; uniform vec3 uCenter; uniform float uRadius;
-      varying vec2 vUv; varying float vLight; varying float vFade; varying float vAbove; varying float vSeed; varying vec3 vC;
+      attribute vec4 aPuff; attribute vec2 aLight; attribute vec4 aShape; uniform vec3 uDrift; uniform vec3 uCenter; uniform float uRadius;
+      varying vec2 vUv; varying float vLight; varying float vFade; varying float vAbove; varying float vSeed; varying vec3 vC; varying float vAlpha; varying float vSoft;
       void main(){
-        vUv = position.xy; vLight = aLight.x; vSeed = fract(aPuff.x*917.3 + aPuff.z*311.1);
-        vec3 c = aPuff.xyz + uDrift; vC = c; vec4 mv = viewMatrix * vec4(c, 1.0); mv.xy += position.xy * aPuff.w;
+        vUv = position.xy; vLight = aLight.x; vSeed = fract(aPuff.x*917.3 + aPuff.z*311.1); vAlpha = aShape.y; vSoft = aShape.z;
+        vec3 c = aPuff.xyz + uDrift; vC = c; vec4 mv = viewMatrix * vec4(c, 1.0); mv.xy += position.xy * aPuff.w * vec2(aShape.x, 1.0);   // flat layers are wider than tall
         vAbove = (c.y + position.y*aPuff.w - aLight.y) / aPuff.w;   // height of this point of the billboard over the cloud base, in puff radii
         float d = length(mv.xyz);
         // fade a puff the camera is inside (no white wall) and the ring at the edge of the window (no popping)
@@ -2656,24 +2742,32 @@ const Clouds3D = (() => {
         #include <logdepthbuf_vertex>
       }`,
     fragmentShader:`precision highp float; uniform vec3 uSun; uniform float uNight; uniform float uFlash; uniform vec3 uFlashPos; uniform float uFlashR;
-      varying vec2 vUv; varying float vLight; varying float vFade; varying float vAbove; varying float vSeed; varying vec3 vC;
+      varying vec2 vUv; varying float vLight; varying float vFade; varying float vAbove; varying float vSeed; varying vec3 vC; varying float vAlpha; varying float vSoft;
       #include <logdepthbuf_pars_fragment>
+      float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7)))*43758.5453); }
+      float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0 - 2.0*f);
+        return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y); }
+      float fbm(vec2 p){ return 0.5*vnoise(p) + 0.27*vnoise(p*2.03 + 7.1) + 0.15*vnoise(p*4.11 + 3.7) + 0.08*vnoise(p*8.3 + 1.3); }
       void main(){
         #include <logdepthbuf_fragment>
         float r = length(vUv); if (r > 1.0 || vFade < 0.003) discard;
         // cauliflower rim: the edge wobbles with angle, so a puff reads as a lumpy cumulus and not a soft blob
         float ang = atan(vUv.y, vUv.x), seed = vSeed*6.2832;
         float rim = 0.78 + 0.09*sin(ang*5.0 + seed) + 0.06*sin(ang*9.0 - seed*1.7) + 0.04*sin(ang*15.0 + seed*2.3);
-        float a = 1.0 - smoothstep(rim - 0.22, rim, r);
+        // mist: a noisy, torn edge and uneven density inside; misty layers (high vSoft) fray more and fade wider
+        float n = fbm(vUv*2.6 + vec2(seed*3.1, seed*1.7));
+        rim += (n - 0.5)*(0.25 + 0.35*vSoft);
+        float a = 1.0 - smoothstep(rim - 0.22 - 0.45*vSoft, rim, r);
+        a *= mix(1.0, smoothstep(0.18, 0.75, n), 0.35 + 0.55*vSoft);
         a *= smoothstep(-0.05, 0.25, vAbove);   // flat grey base, as fair-weather cumulus have
         if (a < 0.01) discard;
         float sunSide = dot(normalize(vec2(vUv.x, vUv.y + 0.6)), normalize(vec2(uSun.x, max(uSun.y, 0.15)))) * 0.5 + 0.5;
         float body = clamp(vLight*0.45 + vUv.y*0.35 + sunSide*0.3 + (1.0 - r)*0.15, 0.0, 1.0);
         vec3 col = mix(vec3(0.56, 0.61, 0.70), vec3(1.0, 0.995, 0.97), body);   // grey underside, white sunlit top
-        col *= mix(0.36, 1.0, smoothstep(0.45, 0.74, vLight));   // rain and storm clouds (dimmer puffs) turn slate grey
+        col *= mix(0.24, 1.0, smoothstep(0.40, 0.78, vLight));   // rain and storm clouds (dimmer puffs) turn slate grey, even seen from above
         col = mix(col, vec3(0.22, 0.27, 0.38), uNight*0.8);
         col += vec3(0.80, 0.85, 1.0) * uFlash * exp(-distance(vC, uFlashPos) / uFlashR);   // lightning lights the storm cloud from inside
-        gl_FragColor = vec4(col, a*0.92*vFade);
+        gl_FragColor = vec4(col, a*0.92*vFade*vAlpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`
@@ -2799,9 +2893,9 @@ const Clouds3D = (() => {
     } finally { fetching = false; const b = document.getElementById('t-clouds'); if (b) b.title = cloudSourceText(field, fieldErr); }
   }
   const _p = new THREE.Vector3();
-  function build(lon, lat, half){
+  function build(lon, lat, half, km){
     const weatherAt = field ? (lo, la) => sampleWeather(field, lo, la) : fallbackWeather, exag = uniforms.uExag.value;
-    const clouds = cloudCells(lon, lat, half, drift, weatherAt);
+    const clouds = cloudCells(lon, lat, half, drift, weatherAt, km);
     let n = 0, nr = 0; storms = [];
     for (const c of clouds){
       const kLon = 1/(111.32*Math.cos(c.lat*Math.PI/180)), ground = sampleH(c.lon, c.lat)*exag, base = Math.max(c.base, ground + 300);
@@ -2817,28 +2911,31 @@ const Clouds3D = (() => {
       for (const p of cloudPuffs(c)){
         if (n >= CAP) break;
         const w = toWorld(c.lon + p.east*kLon, c.lat + p.north/111.32);
-        aPuff.array[n*4] = w.x; aPuff.array[n*4 + 1] = (base + p.height)*SCALE; aPuff.array[n*4 + 2] = w.z; aPuff.array[n*4 + 3] = p.radius*1000*SCALE; aLight.array[n*2] = p.light; aLight.array[n*2 + 1] = base*SCALE; n++;
+        aPuff.array[n*4] = w.x; aPuff.array[n*4 + 1] = (base + p.height)*SCALE; aPuff.array[n*4 + 2] = w.z; aPuff.array[n*4 + 3] = p.radius*1000*SCALE; aLight.array[n*2] = p.light; aLight.array[n*2 + 1] = base*SCALE;
+        aShape.array[n*4] = p.stretch; aShape.array[n*4 + 1] = p.alpha; aShape.array[n*4 + 2] = p.soft; n++;
       }
     }
-    geo.instanceCount = n; aPuff.needsUpdate = aLight.needsUpdate = true;
+    geo.instanceCount = n; aPuff.needsUpdate = aLight.needsUpdate = aShape.needsUpdate = true;
     rgeo.instanceCount = nr; aRain.needsUpdate = aRainSeed.needsUpdate = true;
-    built = {lon, lat, half, dLon:drift.lon, dLat:drift.lat, ver:fieldVer, exag, origin:toWorld(lon, lat)};
-    mat.uniforms.uRadius.value = half*CLOUD_CELL_KM*1000*SCALE;
+    built = {lon, lat, half, km, dLon:drift.lon, dLat:drift.lat, ver:fieldVer, exag, origin:toWorld(lon, lat)};
+    mat.uniforms.uRadius.value = half*km*1000*SCALE;
   }
   function update(dt){
     const m = uniforms.uMode.value, dist = camera.position.distanceTo(controls.target);
-    const on = ready && skyMat.uniforms.uClouds.value > 0.5 && (m === MODE.sat || m === MODE.hyp || m === MODE.map) && dist < 3;
+    const on = ready && skyMat.uniforms.uClouds.value > 0.5 && (m === MODE.sat || m === MODE.hyp || m === MODE.map) && dist < 30;   // видно й з висоти всієї країни: де ясно — чисто, де дощ — хмари
     mesh.visible = on; rainMesh.visible = on && rgeo.instanceCount > 0;
     if (!on){ bolt.visible = false; mat.uniforms.uFlash.value = 0; flash = null; return; }
     if (!fetching && performance.now() - fetchedAt > WEATHER_REFRESH_MINUTES*60000) refresh();
     core.inv(controls.target.x, controls.target.z, _q); const lon = _q[0], lat = _q[1];
     const wind = field ? sampleWeather(field, lon, lat) : DEFAULT_WIND;
     drift.lon += wind.u*dt*WIND_SPEEDUP/(111320*Math.cos(lat*Math.PI/180)); drift.lat += wind.v*dt*WIND_SPEEDUP/111320;
-    const half = Math.max(4, Math.min(14, Math.round(dist*KM_PER_UNIT/CLOUD_CELL_KM*0.9)));
-    const {dLat, dLon} = cellDegrees(lat);
-    if (!built || built.half !== half || built.ver !== fieldVer || Math.abs(built.exag - uniforms.uExag.value) > 0.05
+    // клітинка росте з відстанню (5, 10, 20, 40 км): зблизька — окремі хмари, згори — погода всієї країни
+    const span = dist*KM_PER_UNIT*0.9, km = CLOUD_CELL_KM*(span < 14*CLOUD_CELL_KM ? 1 : span < 28*CLOUD_CELL_KM ? 2 : span < 56*CLOUD_CELL_KM ? 4 : 8);
+    const half = Math.max(4, Math.min(14, Math.round(span/km)));
+    const {dLat, dLon} = cellDegrees(lat, km);
+    if (!built || built.half !== half || built.km !== km || built.ver !== fieldVer || Math.abs(built.exag - uniforms.uExag.value) > 0.05
         || Math.abs(lon - built.lon) > dLon || Math.abs(lat - built.lat) > dLat
-        || Math.abs(drift.lon - built.dLon) > dLon*0.5 || Math.abs(drift.lat - built.dLat) > dLat*0.5) build(lon, lat, half);
+        || Math.abs(drift.lon - built.dLon) > dLon*0.5 || Math.abs(drift.lat - built.dLat) > dLat*0.5) build(lon, lat, half, km);
     // between rebuilds the whole layer slides with the wind
     _p.copy(toWorld(built.lon + drift.lon - built.dLon, built.lat + drift.lat - built.dLat)).sub(built.origin);
     mat.uniforms.uDrift.value.set(_p.x, 0, _p.z); mat.uniforms.uCenter.value.copy(controls.target);
@@ -2854,7 +2951,7 @@ const Clouds3D = (() => {
 // Вітер — той самий, що несе хмари: з модуля «Погода» (Open-Meteo), коли там увімкнено онлайн, інакше умовний.
 // Напрям показуємо КУДИ дме, як і в модулі «Погода». Кнопка «Вітер» (ukr3d.wind).
 const WindFlow = (() => {
-  const N = isMobile ? 900 : 2600, LIFE = 3.2, TAIL = 0.45;
+  const N = isMobile ? 700 : 1800, LIFE = 3.2, TAIL = 0.28;   // тонкі ледь помітні штрихи: вітер читається рухом, а не заливає карту
   // each streak is a flat ribbon from its tail to its head, tapering to the tail (1-px lines are lost on a big screen)
   const quad = new THREE.PlaneGeometry(2, 2), g = new THREE.InstancedBufferGeometry();
   g.index = quad.index; g.setAttribute('position', quad.attributes.position);
@@ -2907,11 +3004,11 @@ const WindFlow = (() => {
     if (!seeded || Math.abs(dist - lastDist) > lastDist*0.35){ for (let i = 0; i < N; i++) spawn(i, cx, cz, dist, true); seeded = true; lastDist = dist; }
     const m = uniforms.uMode.value, dark = m === MODE.sat || m === MODE.hyp || m === MODE.neon || m === MODE.wire || m === MODE.dots;
     wmat.uniforms.uColor.value.setRGB(dark ? 0.93 : 0.08, dark ? 0.97 : 0.20, dark ? 1.0 : 0.42);
-    const hw = dist*0.0022;
+    const hw = dist*0.00055;
     for (let i = 0; i < N; i++){
       age[i] += dt; px[i] += vx[i]*dt; pz[i] += vz[i]*dt;
       if (age[i] > life[i] || Math.abs(px[i] - cx) > R*1.15 || Math.abs(pz[i] - cz) > R*1.15) spawn(i, cx, cz, dist, false);
-      const o = i*4, a = Math.sin(Math.PI*Math.min(1, age[i]/life[i]))*(dark ? 0.9 : 0.8);
+      const o = i*4, a = Math.sin(Math.PI*Math.min(1, age[i]/life[i]))*(dark ? 0.32 : 0.28);
       pos[o] = px[i]; pos[o + 1] = py[i]; pos[o + 2] = pz[i]; pos[o + 3] = a;
       tail[o] = px[i] - vx[i]*TAIL; tail[o + 1] = py[i]; tail[o + 2] = pz[i] - vz[i]*TAIL; tail[o + 3] = hw;
     }
@@ -2936,6 +3033,82 @@ WindFlow.set(windOn);
 // Основний рельєф (heights.png) має ~600 м на піксель, тож яри й балки в ньому зливаються. Поблизу камери шейдер бере
 // нахили з 4 найближчих градусних плиток relief/*.jpg (зібрані script/map_relief.py з тих самих Mapzen Terrain Tiles)
 // і малює ними світлотінь; далі ніж RELIEF_FADE — лише основний рельєф. Плитки лежать у застосунку, мережа не потрібна.
+// Онлайн-рельєф (вмикається разом з «Онлайн HD», за замовчуванням вимкнений): довкола цілі огляду квадрат 14 × 14 км
+// поправок «справжня висота з Mapzen Terrain Tiles (~25 м) − вбудована (~600 м)». Тайли висот — картинки PNG
+// (img-src у CSP), читаються лише коли HD увімкнено й камера ближче ~24 км; квадрат перебудовується, коли ціль
+// відходить від його центру на чверть сторони. Поправку додають шейдери рельєфу, будинків, доріг і дерева (map-dem-online-core.js).
+const DemOnline = (() => {
+  const n = DEM_GRID, ACTIVE_DIST = 0.35, MAX_TILES = 48, MAX_INFLIGHT = 6, demSrcEl = $('dem-src');
+  const tiles = new Map();   // key → {h: Float32Array | null, state: 'loading' | 'ready' | 'error', used}
+  const tex = new THREE.DataTexture(new Uint16Array(n*n), n, n, THREE.RedFormat, THREE.HalfFloatType);
+  tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = false; tex.flipY = false;
+  track(tex, n, n, 2, 'онлайн-рельєф');
+  let win = null, target = null, need = [], dirty = false, inflight = 0, version = 0, settled = 0, errors = 0;
+  const _inv = [0, 0], cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(DEM_SOURCE.size, DEM_SOURCE.size) : null;
+  const ctx = cv && cv.getContext('2d', {willReadFrequently:true});
+  function loadTile(key){
+    const [z, x, y] = key.split('/').map(Number), t = {h:null, state:'loading', used:performance.now()};
+    tiles.set(key, t); inflight++;
+    const img = new Image(); img.crossOrigin = 'anonymous'; img.decoding = 'async';
+    img.onload = () => {
+      inflight--;
+      try {
+        const S = DEM_SOURCE.size; ctx.clearRect(0, 0, S, S); ctx.drawImage(img, 0, 0, S, S);
+        const px = ctx.getImageData(0, 0, S, S).data, h = new Float32Array(S*S);
+        for (let i = 0; i < h.length; i++) h[i] = decodeTerrarium(px[i*4], px[i*4 + 1], px[i*4 + 2]);
+        t.h = h; t.state = 'ready';
+      } catch (e) { t.state = 'error'; errors++; console.warn('онлайн-рельєф: тайл', key, e); }
+    };
+    img.onerror = () => { inflight--; t.state = 'error'; errors++; };
+    img.src = DEM_SOURCE.url(z, x, y);
+  }
+  function tilesFor(rect){
+    let lo0 = Infinity, lo1 = -Infinity, la0 = Infinity, la1 = -Infinity;
+    for (let j = 0; j <= 2; j++) for (let i = 0; i <= 2; i++){
+      core.inv(rect.x0 + i/2*rect.size, rect.z0 + j/2*rect.size, _inv);
+      lo0 = Math.min(lo0, _inv[0]); lo1 = Math.max(lo1, _inv[0]); la0 = Math.min(la0, _inv[1]); la1 = Math.max(la1, _inv[1]);
+    }
+    return tilesForBox(lo0, la0, lo1, la1, DEM_SOURCE.zoom).map(t => t.key);
+  }
+  function evict(){
+    if (tiles.size <= MAX_TILES) return;
+    const keep = new Set(need), old = [...tiles.entries()].filter(([k, t]) => !keep.has(k) && t.state !== 'loading').sort((a, b) => a[1].used - b[1].used);
+    while (tiles.size > MAX_TILES && old.length) tiles.delete(old.shift()[0]);
+  }
+  function rebuild(rect){
+    const get = key => { const t = tiles.get(key); if (!t || !t.h) return null; t.used = performance.now(); return t.h; };
+    const res = buildDelta({rect, n, inv:(x, z) => core.inv(x, z, _inv), real:(lon, lat) => sampleMosaic(get, lon, lat), coarse:sampleH});
+    const out = tex.image.data;
+    for (let i = 0; i < out.length; i++) out[i] = THREE.DataUtils.toHalfFloat(res.data[i]);
+    tex.needsUpdate = true;
+    uniforms.uDem.value = tex; uniforms.uDemRect.value.set(rect.x0, rect.z0, rect.size, rect.size);
+    win = {data:res.data, n, rect}; version++;
+  }
+  function update(dt){
+    const want = HdTiles.active && !booting && camera.position.distanceTo(controls.target) < ACTIVE_DIST;
+    if (want && ctx){
+      const tx = controls.target.x, tz = controls.target.z;
+      if (needsRecentre(target, tx, tz)){
+        const size = DEM_WINDOW_M*SCALE;
+        target = {x0:tx - size/2, z0:tz - size/2, size}; need = tilesFor(target); dirty = true; evict();
+      }
+      for (const key of need) if (!tiles.has(key) && inflight < MAX_INFLIGHT) loadTile(key);
+      if (dirty && need.every(k => { const t = tiles.get(k); return t && t.state !== 'loading'; })){ rebuild(target); dirty = false; }
+    }
+    const u = uniforms.uDemOn, goal = want && win ? 1 : 0;
+    if (u.value !== goal){
+      u.value += (goal - u.value)*Math.min(1, (dt || 0.016)*2.5);
+      if (Math.abs(goal - u.value) < 0.01) u.value = goal;
+    }
+    if (u.value !== settled && (u.value === 0 || u.value === 1)){ settled = u.value; version++; }   // дерева перебудовуються, коли рельєф устиг з'явитися чи зникнути
+    if (!HdTiles.active && u.value === 0 && (tiles.size || win)){ tiles.clear(); win = null; target = null; need = []; uniforms.uDem.value = blackTex; }
+    if (demSrcEl) demSrcEl.textContent = u.value > 0 ? ' · поблизу онлайн ~25 м' : '';
+  }
+  return {update, get version(){ return version; },
+    deltaAt:(x, z) => sampleDelta(win, x, z)*uniforms.uDemOn.value,
+    state:() => ({on:uniforms.uDemOn.value, tiles:tiles.size, inflight, errors, rect:win && win.rect, need:need.length})};
+})();
+
 const Relief = (() => {
   if (isMobile) return {update(){}};
   const cache = new Map(), q = [0, 0];   // file → {tex, used} | {pending:true}
@@ -3074,6 +3247,70 @@ function setBirds(v){ birdsOn = v; if (btnBirds) setPressed(btnBirds, v); try { 
 if (btnBirds) btnBirds.addEventListener('click', () => setBirds(!birdsOn));
 setBirds(birdsOn);
 
+// ---------- проста панель: зверху 2D / 3D, під ним «Будівлі», «Погода», «Текстури»; стара смуга кнопок схована ----------
+// Усі дії йдуть через ті самі перемикачі, що й у повній панелі, тож стан і збереження в localStorage спільні.
+// Усе вимкнено — проста кольорова мапа; усе ввімкнено — знімки з рельєфом, будинками й погодою.
+const SimpleUI = (() => {
+  const $b = id => document.getElementById(id), store = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+  const read = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } };
+  document.body.classList.add('simple');
+  const cr = $b('credits'); if (cr && !EMBED) cr.innerHTML = cr.innerHTML.replace(/<br\s*\/?>/g, ' · ');
+  const viewBtns = {'3d':$b('s-3d'), '2d':$b('s-2d')}, btnBld = $b('s-bld'), btnWeather = $b('s-weather'), btnTex = $b('s-tex');
+  let view = '3d', exag3d = targetExag;
+  // встановлює перемикач повної панелі в потрібний стан (клік лише коли стан інший)
+  const want = (id, on) => { const b = $b(id); if (b && (b.getAttribute('aria-pressed') === 'true') !== on) b.click(); };
+  const isOn = b => !!b && b.getAttribute('aria-pressed') === 'true';
+  function setView(v, animate = true){
+    if (v === view && animate) return;
+    view = v;
+    for (const [k, b] of Object.entries(viewBtns)) if (b) setPressed(b, k === v);
+    const t = controls.target, dist = camera.position.distanceTo(t);
+    if (v === '2d'){
+      exag3d = targetExag;
+      controls.minPolarAngle = 0; controls.maxPolarAngle = 0.001; controls.enableRotate = false;
+      controls.mouseButtons.LEFT = THREE.MOUSE.PAN; controls.touches.ONE = THREE.TOUCH.PAN;
+      controls.autoRotate = false; if (btnRot) setPressed(btnRot, false);
+      setExag(1);
+      camera.position.set(t.x, t.y + dist, t.z + dist*1e-4); camera.up.set(0, 1, 0);
+    } else {
+      controls.minPolarAngle = 0; controls.maxPolarAngle = Math.PI*0.47; controls.enableRotate = true;
+      controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE; controls.touches.ONE = THREE.TOUCH.ROTATE;
+      if (animate) setExag(Math.max(2.5, exag3d));
+      const tilt = THREE.MathUtils.degToRad(55);
+      camera.position.set(t.x, t.y + dist*Math.cos(tilt), t.z + dist*Math.sin(tilt));
+    }
+    controls.update();
+    document.body.classList.toggle('flat-view', v === '2d');
+    store('ukr3d.view', v);
+  }
+  function setBuildings(on){
+    if (btnBld) setPressed(btnBld, on);
+    want('t-bld', on);
+    store('ukr3d.simpleBld', on ? '1' : '0');
+  }
+  function setWeather(on){
+    if (btnWeather) setPressed(btnWeather, on);
+    want('t-clouds', on); want('t-wind', on);
+    store('ukr3d.weather', on ? '1' : '0');
+  }
+  function setTextures(on){
+    if (btnTex) setPressed(btnTex, on);
+    const b = $b(on ? 'm-sat' : 'm-map'); if (b) b.click();   // знімки або проста кольорова мапа
+    want('t-forest', on); want('t-fields', on); want('t-grass', on);
+    store('ukr3d.textures', on ? '1' : '0');
+  }
+  for (const [k, b] of Object.entries(viewBtns)) if (b) b.addEventListener('click', () => setView(k));
+  if (btnBld) btnBld.addEventListener('click', () => setBuildings(!isOn(btnBld)));
+  if (btnWeather) btnWeather.addEventListener('click', () => setWeather(!isOn(btnWeather)));
+  if (btnTex) btnTex.addEventListener('click', () => setTextures(!isOn(btnTex)));
+  setBirds(false);   // декорація без перемикача на простій панелі
+  setBuildings(read('ukr3d.simpleBld', '1') === '1');
+  setWeather(read('ukr3d.weather', '0') === '1');
+  setTextures(read('ukr3d.textures', '1') === '1');
+  const v0 = read('ukr3d.view', '3d');
+  return {setView, setBuildings, setWeather, setTextures, start(){ if (v0 === '2d') setView('2d', false); }, state:() => ({view, bld:isOn(btnBld), weather:isOn(btnWeather), tex:isOn(btnTex)})};
+})();
+
 const ease = t => 1 - Math.pow(1-t, 3);
 function tick(now){
   requestAnimationFrame(tick);
@@ -3082,7 +3319,7 @@ function tick(now){
   if (ready && !skipIntro){
     const t = Math.min(1, (now-startTime)/2600);
     if (t < 1){ const k = ease(t); camera.position.lerpVectors(new THREE.Vector3(-2,36,44), HOME.pos, k); uniforms.uExag.value = 0.001 + (targetExag-0.001)*ease(Math.min(1, Math.max(0,(t-0.25)/0.75))); }
-    else { if (!introDone){ introDone = true; camera.position.copy(HOME.pos); } uniforms.uExag.value += (targetExag - uniforms.uExag.value)*0.12; }
+    else { if (!introDone){ introDone = true; camera.position.copy(HOME.pos); SimpleUI.start(); } uniforms.uExag.value += (targetExag - uniforms.uExag.value)*0.12; }
   } else if (ready) uniforms.uExag.value += (targetExag - uniforms.uExag.value)*0.18;
   if (!reduced) uniforms.uTime.value = now * 0.001;
   if (flyTo){
@@ -3102,6 +3339,7 @@ function tick(now){
   updateRegions();
   HdTiles.update();
   Trees.update();
+  DemOnline.update(dt);
   Clouds3D.update(dt);
   WindFlow.update(dt);
   Relief.update();
@@ -3114,10 +3352,17 @@ function tick(now){
   chunksDrawn = 0; renderer.render(scene, camera); chunksDrawnLast = chunksDrawn;
   Perf.frame(frameMs, t1 - t0, performance.now() - t1);
   if (typeof DimapLive !== 'undefined') DimapLive.place();
+  // adaptive resolution: a slow GPU draws fewer pixels (down to 1×), a fast one gets the device ratio back (map-perf-core.js)
+  if (now - ratioAt > 2000 && !document.hidden && !booting){
+    ratioAt = now;
+    const next = adaptPixelRatio(renderer.getPixelRatio(), recentMedian(Perf.ft, Perf.index, Perf.filled, 60), MAX_RATIO);
+    if (next !== renderer.getPixelRatio()){ renderer.setPixelRatio(next); renderer.setSize(innerWidth, innerHeight); dotsMat.uniforms.uDot.value = next*2.4; }   // «Точки» are sized in device pixels
+  }
 }
+let ratioAt = 0;
 requestAnimationFrame(tick);
-window.__ukr = {Trees, Clouds3D, WindFlow, Birds, Relief, REGIONS, CITY3D, camera, controls, renderer, scene, toWorld, chunks, Labels, Measure, HdTiles, seaMesh, layers:Layers, reloadLayer, perf:() => Perf.read(), geo:Geo};   // debug hook
-addEventListener('resize', () => { camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); Labels.material.uniforms.uView.value.set(innerWidth, innerHeight); });
+window.__ukr = {Trees, Clouds3D, WindFlow, Birds, Relief, REGIONS, CITY3D, camera, controls, renderer, scene, toWorld, chunks, Labels, Measure, HdTiles, DemOnline, seaMesh, layers:Layers, reloadLayer, perf:() => Perf.read(), geo:Geo};   // debug hook
+addEventListener('resize', () => { camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); fitHome(); if (homeIdle && !flyTo && SimpleUI.state().view !== '2d') camera.position.copy(HOME.pos); renderer.setSize(innerWidth, innerHeight); Labels.material.uniforms.uView.value.set(innerWidth, innerHeight); });
 
 // ---------- вбудований режим: точки DPI з вікна модуля (ПС / РВ) ----------
 // Модуль надсилає список точок; тут вони малюються одним instanced-викликом як маркери постійного екранного розміру
@@ -3191,7 +3436,7 @@ const Pts = (() => {
   }
   function view(focusId){
     // без вибраної точки базовий ракурс — уся Україна (HOME), а не рамка навколо точок таблиці
-    if (focusId == null){ flyTo = {from:camera.position.clone(), to:HOME.pos.clone(), tFrom:controls.target.clone(), tTo:HOME.target.clone(), t0:performance.now()}; return; }
+    if (focusId == null){ homeIdle = true; flyTo = {from:camera.position.clone(), to:HOME.pos.clone(), tFrom:controls.target.clone(), tTo:HOME.target.clone(), t0:performance.now()}; return; }
     if (!items.length) return;
     let list = items;
     if (focusId != null){ const f = items.find(i => i.id === focusId); if (f) list = [f]; }
@@ -3259,7 +3504,7 @@ const DimapLive = (() => {
   trailMesh.frustumCulled = false; trailMesh.renderOrder = 6; air.add(trailMesh);
   const _w = new THREE.Vector3(), _n = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Vector3();
   let lastT = performance.now();
-  function dropModel(e){ if (!e.model) return; air.remove(e.model.group); e.model.group.traverse(o => { if (o.isMesh){ o.geometry.dispose(); if (o.material && o.material.blending === THREE.AdditiveBlending) o.material.dispose(); } }); e.model = null; }
+  function dropModel(e){ if (!e.model) return; air.remove(e.model.group); e.model.group.traverse(o => { if (o.isMesh && !o.userData.shared){ o.geometry.dispose(); if (o.material && o.material.blending === THREE.AdditiveBlending) o.material.dispose(); } }); e.model = null; }
   function poseOf(e, now){
     const c = coast(e.fix, now), to = {lon:c.lon, lat:c.lat, bearing:e.fix.bearing};
     if (!e.from) return to;
@@ -3267,10 +3512,11 @@ const DimapLive = (() => {
     if (k >= 1){ e.from = null; return to; }
     return blendPose(e.from, to, k);
   }
+  const fidOf = new WeakMap();   // target item → fleet id (items without an id get 't' + index)
   function syncFleet(list){
     const now = Date.now(), seen = new Set();
     list.forEach((item, i) => {
-      const id = String(item.id || 't' + i); seen.add(id);
+      const id = String(item.id || 't' + i); seen.add(id); fidOf.set(item, id);
       let e = fleet.get(id), kind = modelKind(item.kind);
       let bearing = Number(item.bearing) || 0;
       if (item.hasBearing === false){
@@ -3293,9 +3539,10 @@ const DimapLive = (() => {
     for (const [id, e] of fleet) if (!seen.has(id)){ dropModel(e); fleet.delete(id); }
   }
   // per frame: pose, height, heading, bank and a little wobble for every model; trails are rebuilt as camera-facing ribbons
+  const MODEL_NEAR = 15/KM_PER_UNIT, MODEL_FAR = 20/KM_PER_UNIT;   // a 3D model appears closer than ~15 km and goes back to an icon past ~20 km
   function fly(){
     const t = performance.now(), dt = Math.min(0.1, (t - lastT)/1000); lastT = t;
-    const now = Date.now(), sec = t/1000;
+    const now = Date.now(), sec = t/1000, flat = controls.maxPolarAngle < 0.01;
     poses.clear();
     let tv = 0, tp = 0;
     for (const e of fleet.values()){
@@ -3317,6 +3564,10 @@ const DimapLive = (() => {
       g.rotation.z = (bankDeg(e.turn, e.kind) + (e.kind === 'shahed' || e.kind === 'uav' ? Math.sin(sec*1.7 + e.wob)*3 : 0))*Math.PI/180;
       // real sizes are a few metres: from tens of kilometres away a model is drawn at least ~3 % of the camera distance
       const dist = camera.position.distanceTo(_w), frac = e.kind === 'plane' ? 0.05 : e.kind === 'fpv' ? 0.02 : 0.032;
+      // the model only when the camera is close and tilted; from afar and in the top-down 2D view the target is a flat icon (disc with the glyph)
+      e.near = !flat && dist < (e.near ? MODEL_FAR : MODEL_NEAR);
+      g.visible = e.near;
+      if (!e.near){ e.hist.length = 0; continue; }
       const k = Math.max(1, frac*dist/(Math.max(m.span, m.length)*SCALE)); g.scale.setScalar(SCALE*k);
       if (m.spin) m.spin.rotation.z += dt*(reduced ? 6 : 70);
       if (m.flame && !reduced){ const f = 0.85 + 0.3*Math.abs(Math.sin(sec*31 + e.wob*7)); m.flame.scale.set(1, 1, f); }
@@ -3381,7 +3632,7 @@ const DimapLive = (() => {
     targets.forEach(item => {
       // a target: disc in the type colour with the type glyph (it turns with the heading) and a label pill «КР-10» beside it
       const n = document.createElement('div');
-      n.className = 'mk m3d';   // the 3D model flies here; the disc stays hidden and only the label is shown
+      n.className = 'mk';   // an icon; place() adds .m3d while the 3D model is shown (camera close), then the disc hides and only the label stays
       if (item.title) n.title = item.title;
       const disc = document.createElement('div');
       disc.className = 'disc';
@@ -3402,7 +3653,7 @@ const DimapLive = (() => {
     box.hidden = !halos.length && !targets.length;
     place();
   }
-  const poseFor = item => poses.get(String(item.id)) || {lon:item.lng, lat:item.lat, bearing:item.bearing};
+  const poseFor = item => poses.get(fidOf.get(item) || String(item.id)) || {lon:item.lng, lat:item.lat, bearing:item.bearing};
   function place(){
     if (fleet.size || trailGeo.drawRange.count) fly();
     if (!nodes.length) return;
@@ -3452,6 +3703,7 @@ const DimapLive = (() => {
       entry.n.style.left = p.x.toFixed(1) + 'px';
       entry.n.style.top = p.y.toFixed(1) + 'px';
       entry.n.style.transform = 'translate(-50%, -50%)';
+      if (!entry.halo){ const f = fleet.get(fidOf.get(entry.item)); entry.n.classList.toggle('m3d', !!(f && f.near)); }
       if (!entry.halo) entry.svg.style.transform = 'rotate(' + p.rot.toFixed(1) + 'deg)';   // only the glyph turns with the heading; the label stays upright
     });
   }

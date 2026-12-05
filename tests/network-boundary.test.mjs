@@ -192,7 +192,7 @@ test('вікно редактора без мережі, webview без HTTP/she
 });
 
 // Хости, яким CSP дозволяє віддавати зображення (плитки карт) і фрейми — рівно перелік ADR, розділ 5.
-const CSP_IMG_HOSTS = ['https://tile.openstreetmap.org', 'https://server.arcgisonline.com', 'https://clarity.maptiles.arcgis.com', 'https://tiles.planet.com'];
+const CSP_IMG_HOSTS = ['https://tile.openstreetmap.org', 'https://server.arcgisonline.com', 'https://clarity.maptiles.arcgis.com', 'https://tiles.planet.com', 'https://elevation-tiles-prod.s3.amazonaws.com'];   // останній — висоти онлайн-рельєфу 3D-карти (за «Онлайн HD»)
 const CSP_FRAME_HOSTS = ['https://dimap.live'];
 
 function cspDirectives(text) {

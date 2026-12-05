@@ -4,6 +4,7 @@
 
 - `heights.png` — висоти (R·256+G−1000 = метри, B = маска суші): Mapzen Terrain Tiles на основі SRTM (NASA/USGS), ~600 м/піксель. Ці ж висоти читає 3D-рельєф картки «Метеоумови» (`src/dashboard-module-weather-3d.js`).
 - `relief/*.jpg` — детальні нахили й кривизна рельєфу (~100 м/піксель) для ярів і балок: ті самі Mapzen Terrain Tiles (формат terrarium, рівень 11, AWS Open Data), зібрано `script/map_relief.py`.
+- Онлайн-рельєф (не файл у цій папці): з увімкненими HD-знімками карта читає ті самі Mapzen Terrain Tiles (terrarium, рівень 12, ~25 м) з `https://elevation-tiles-prod.s3.amazonaws.com` (AWS Open Data; SRTM — NASA/USGS, громадське надбання; атрибуція — Mapzen, «Terrain Tiles», https://github.com/tilezen/joerd/blob/master/docs/attribution.md). Логіка — `src/map-dem-online-core.js`.
 - `sat.jpg`, `r*_sat.jpg`, `q*_sat.jpg`, `*_sat.jpg` у міських пакетах — Esri World Imagery (© Esri, Maxar, Earthstar Geographics, дані користувачів GIS).
 - `borders.png`, `coast.json`, `oblasts.json`, `cities.json` — кордони й назви: geoBoundaries та © OpenStreetMap contributors (ODbL). Спрощений контур із `coast.json` також вбудовано в `src/dashboard-module-geo.js` (картка «Карта подій» каталогу модулів; генерує `script/dashboard_geo.py`).
 - `oblast-borders.json` — державний кордон і межі областей для 2D-карти дашборда (`src/public/map-borders.js`): geoBoundaries UKR ADM1 (OpenStreetMap, Wambacher; ODbL) і `coast.json`; генерує `script/map_borders.py` з файлу `geoBoundaries-UKR-ADM1_simplified.geojson`.

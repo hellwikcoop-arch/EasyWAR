@@ -112,6 +112,15 @@ body.measuring #stage canvas{cursor:crosshair!important}
 #h-layers small{font-size:10px;flex:none}
 #h-layers small[data-state="error"]{color:var(--warn)}
 body.hud-open #credits{display:none}
+/* Проста панель: замість картки й довгої смуги кнопок — 3D/2D, промальовка, погода */
+.simple-bar{display:none}
+body.simple .simple-bar{display:flex}
+/* Підписи джерел перенесено в пункт «Ліцензії» застосунку; на карті їх немає. */
+body.simple #credits,body.simple.embed #credits{display:none}
+.simple-bar .strip{flex-direction:column;gap:7px;padding:9px 12px}
+.simple-togs{display:flex;gap:6px}
+body.simple .bar:not(.simple-bar),body.simple .card{display:none}
+
 @media (max-width:640px){#hud{left:16px;right:16px;top:auto;bottom:calc(78px + env(safe-area-inset-bottom,0px));width:auto;max-height:min(52vh,420px)}}
 .card{position:fixed;left:16px;top:calc(16px + env(safe-area-inset-top,0px));max-width:min(350px,calc(100vw - 32px));padding:14px 16px;border:1px solid var(--line);border-radius:16px;background:var(--panel);backdrop-filter:blur(16px) saturate(1.2);-webkit-backdrop-filter:blur(16px) saturate(1.2);box-shadow:var(--glass-shadow);pointer-events:none;user-select:none;-webkit-user-select:none}
 h1{font:700 clamp(18px,2.4vw,24px)/1.08 var(--display);margin:0;letter-spacing:-.015em;text-wrap:balance}
@@ -173,3 +182,10 @@ body.hud-open #windbox{display:none}
 @media (max-width:640px){#windbox{top:auto;bottom:calc(132px + env(safe-area-inset-bottom,0px));right:12px;max-width:calc(100vw - 24px)}}
 #dimap-live .mk.m3d .disc{opacity:0}
 #dimap-live .mk.m3d .lbl{left:30px;top:-6px}
+/* підпис цілі на 3D-карті (і значка, і моделі) — лише при наведенні (чи фокусі): постійні підписи закривали карту */
+#dimap-live .mk::before{content:'';position:absolute;inset:-8px;border-radius:50%}
+#dimap-live .mk.m3d::before{inset:-12px}
+#dimap-live .mk .lbl{opacity:0;visibility:hidden;transition:opacity .15s ease,visibility 0s linear .15s}
+#dimap-live .mk:hover .lbl,#dimap-live .mk:focus-within .lbl{opacity:1;visibility:visible;transition:opacity .15s ease}
+/* Підпис джерел у простій панелі — дрібний рядок у правому нижньому куті, і у вбудованій карті теж */
+body.simple.embed .bar{padding-bottom:calc(8px + env(safe-area-inset-bottom,0px))}

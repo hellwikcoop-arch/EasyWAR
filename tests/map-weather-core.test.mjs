@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   WEATHER_GRID, weatherGridPoints, windVector, weatherField, sampleWeather, cellHash, fallbackCover,
-  cellDegrees, cloudCells, cloudPuffs, cloudSourceText, precipFromCode, fallbackWeather, rainStreaks, windText, windFlowSpeed,
+  cellDegrees, cloudCells, cloudPuffs, cloudPresence, cloudBaseFromDew, cloudType, CLOUD_TYPES, cloudSourceText, precipFromCode, fallbackWeather, rainStreaks, windText, windFlowSpeed,
 } from '../src/map-weather-core.js';
 
 const near = (a, b, eps = 1e-6) => Math.abs(a - b) < eps;
@@ -61,7 +61,7 @@ test('хмари в клітинках: детерміновані, густіш
   assert.equal(none.length, 0);
   assert.equal(full.length, 13 * 13);
   assert.ok(half.length > 40 && half.length < 130, `приблизно половина клітинок: ${half.length}`);
-  for (const c of full) { assert.ok(c.base >= 1100 && c.base <= 1800); assert.ok(c.size > 0 && c.size < 7); }
+  for (const c of full) { assert.ok(c.base >= 1100 && c.base <= 1800); assert.ok(c.size > 0 && c.size < 9); assert.ok(['cumulus', 'stratocumulus'].includes(c.type)); }
   // зсув повітря на одну клітинку переносить ту саму хмару на одну клітинку далі
   const { dLon } = cellDegrees(48.5);
   const moved = cloudCells(35 + dLon, 48.5, 6, { lon: dLon, lat: 0 }, () => 0.5);
@@ -70,7 +70,8 @@ test('хмари в клітинках: детерміновані, густіш
 });
 
 test('частинки хмари: від 6 до 18, у межах хмари, вищі — менші й світліші', () => {
-  const [c] = cloudCells(35, 48.5, 0, { lon: 0, lat: 0 }, () => 1);
+  const c = cloudCells(35, 48.5, 4, { lon: 0, lat: 0 }, () => ({ cover: 0.5, low: 0.5, total: 0.5 })).find(x => x.type === 'cumulus');
+  assert.equal(c.type, 'cumulus');
   const puffs = cloudPuffs(c);
   assert.ok(puffs.length >= 6 && puffs.length <= 18);
   for (const p of puffs) {
@@ -175,4 +176,45 @@ test('снігопад: хмари зі снігом сніжать, а не д�
   assert.match(cloudSourceText(f), /сніг у 1 точках/);
   const app = readFileSync(new URL('../src/map-app.js', import.meta.url), 'utf8');
   assert.match(app, /attribute vec4 aRainSeed;/); assert.match(app, /vSnow/, 'карта малює сніг пластівцями');
+});
+
+test('ясно — без хмар, похмуро — суцільно; «ясно» з коду погоди гасить хмарність', () => {
+  assert.equal(cloudPresence(0.1), 0); assert.equal(cloudPresence(1), 1); assert.ok(cloudPresence(0.5) > 0.3 && cloudPresence(0.5) < 0.6);
+  assert.equal(cloudCells(35, 48.5, 8, { lon: 0, lat: 0 }, () => 0.1).length, 0, 'до 12 % неба — жодної хмари');
+  const f = weatherField([
+    { i: 0, j: 0, cloud_cover: 40, cloud_cover_low: 30, weather_code: 0 },
+    { i: 1, j: 0, cloud_cover: 100, cloud_cover_low: 100, weather_code: 61 },
+  ]);
+  assert.ok(f.cover[0] <= 0.0501, 'код 0 «ясно»'); assert.ok(f.rain[1] > 0);
+  const clear = cloudCells(22.5, 44.5, 4, { lon: 0, lat: 0 }, (lo, la) => sampleWeather(f, 22.5, 44.5));
+  const wet = cloudCells(25, 44.5, 4, { lon: 0, lat: 0 }, (lo, la) => sampleWeather(f, 25, 44.5));
+  assert.equal(clear.length, 0, 'там, де ясно, хмар немає');
+  assert.ok(wet.length > 81 * 0.6 && wet.some(c => c.rain > 0), 'де дощ — майже суцільно і дощить');
+});
+
+test('нижня межа хмар — з точки роси, як у прогнозі: 125 м на градус', () => {
+  assert.equal(cloudBaseFromDew(10, 6), 500); assert.equal(cloudBaseFromDew(20, 4), 2000);
+  assert.equal(cloudBaseFromDew(null, 4), null); assert.equal(cloudBaseFromDew(30, -20), 3500); assert.equal(cloudBaseFromDew(5, 5), 250);
+  const f = weatherField(weatherGridPoints().map(p => ({ i: p.i, j: p.j, cloud_cover: 60, cloud_cover_low: 60, temperature: 18, dew_point: 2 })));
+  assert.ok(near(f.base[0], 2000, 1e-3));
+  const cs = cloudCells(30, 48, 6, { lon: 0, lat: 0 }, (lo, la) => sampleWeather(f, lo, la)).filter(c => c.type === 'cumulus');
+  assert.ok(cs.length > 5 && cs.every(c => c.base >= 2000 * 0.88 - 1 && c.base <= 2000 * 1.12 + 1), 'основи купчастих — біля 2000 м');
+});
+
+test('різні хмари: вид за погодою, різні розміри й форми частинок', () => {
+  assert.equal(cloudType({ cover: 1, rain: 0.7, storm: 1 }), 'cumulonimbus');
+  assert.equal(cloudType({ cover: 0.9, rain: 0.5 }), 'nimbostratus');
+  assert.equal(cloudType({ cover: 0.6, low: 0.1, total: 0.9 }, 0.3), 'altostratus');
+  assert.equal(cloudType({ cover: 0.8, low: 0.8, total: 0.8 }, 0.3), 'stratocumulus');
+  assert.equal(cloudType({ cover: 0.4, low: 0.4, total: 0.4 }, 0.3), 'cumulus');
+  for (const t of ['cumulus', 'stratocumulus', 'nimbostratus', 'cumulonimbus', 'altostratus']) assert.ok(CLOUD_TYPES.includes(t));
+  const cs = cloudCells(35, 48.5, 8, { lon: 0, lat: 0 }, () => ({ cover: 0.7, low: 0.5, total: 0.7 }));
+  const sizes = cs.map(c => c.size);
+  assert.ok(Math.max(...sizes) / Math.min(...sizes) > 2.5, 'поруч і великі купи, і дрібні клаптики');
+  const mk = type => ({ ix: 3, iy: 4, size: 4, seed: 0.5, type, rain: type === 'nimbostratus' || type === 'cumulonimbus' ? 0.6 : 0 });
+  const tower = cloudPuffs(mk('cumulonimbus')), veil = cloudPuffs(mk('altostratus')), sheet = cloudPuffs(mk('nimbostratus')), heap = cloudPuffs(mk('cumulus'));
+  assert.ok(Math.max(...tower.map(p => p.height)) > 5000, 'грозова башта вище 5 км');
+  assert.ok(veil.every(p => p.alpha < 0.6 && p.stretch > 2 && p.soft > 0.6), 'вуаль тонка, широка й розмита');
+  assert.ok(sheet.every(p => p.light < 0.65 && p.height < 450), 'дощова пелена низька й темна');
+  assert.ok(heap.every(p => p.stretch < 1.4 && p.alpha === 1), 'купчаста — щільна й округла');
 });
