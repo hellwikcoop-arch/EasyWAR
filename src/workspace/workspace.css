@@ -477,3 +477,4 @@ h5.ws-tables-block-title{font-size:12px;text-transform:none}
 .ws-people-entry details summary{cursor:pointer;color:var(--accent);font-size:12px;margin-bottom:6px}
 .ws-people-emblem{width:72px;height:72px;object-fit:contain;filter:drop-shadow(0 4px 10px rgba(0,0,0,.4))}
 .ws-dash-hero h2.is-person{text-transform:none;letter-spacing:.01em}
+.ws-people-emblem.is-small{width:46px;height:46px}

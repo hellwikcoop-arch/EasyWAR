@@ -67,7 +67,7 @@ export function peopleView({ people = [], links = null, view, emblem = null, rer
         })))
       : null,
     shown.length
-      ? el('div', { class: 'ws-people-grid' }, shown.map(item => personCard(item, () => {
+      ? el('div', { class: 'ws-people-grid' }, shown.map(item => personCard(item, emblem, () => {
         view.person = item.id;
         rerender();
         window.scrollTo?.({ top: 0, behavior: 'smooth' });
@@ -75,7 +75,7 @@ export function peopleView({ people = [], links = null, view, emblem = null, rer
       : el('p', { class: 'ws-dash-empty', text: people.length ? 'За цим пошуком нікого немає.' : 'У формах теки немає записів осіб.' }));
 }
 
-function personCard(person, open) {
+function personCard(person, emblem, open) {
   const meta = [person.rank, person.position].filter(Boolean).join(' · ');
   const tags = [
     person.hours != null ? el('span', { class: 'ws-people-tag', text: `наліт ${hoursText(person.hours)}` }) : null,
@@ -86,7 +86,9 @@ function personCard(person, open) {
     type: 'button', class: `ws-people-card${person.medical && person.medical.tone !== 'good' ? ` tone-${person.medical.tone}` : ''}`,
     title: `Відкрити картку: ${person.name}`, onclick: open,
   },
-  el('span', { class: 'ws-people-avatar', 'aria-hidden': 'true', text: person.initials }),
+  emblem
+    ? el('img', { class: 'ws-people-emblem is-small', src: emblem.src, alt: '', 'aria-hidden': 'true' })
+    : el('span', { class: 'ws-people-avatar', 'aria-hidden': 'true', text: person.initials }),
   el('span', { class: 'ws-people-main' },
     el('strong', { class: 'ws-people-surname', text: person.surname }),
     person.rest ? el('span', { class: 'ws-people-rest', text: person.rest }) : null,
