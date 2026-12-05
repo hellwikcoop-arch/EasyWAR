@@ -9,6 +9,7 @@ import { createEmpty } from '../src/workspace/easyfly/fly-store.js';
 const meData = () => {
   const data = createDemo();
   data.unit.settings = { ...data.unit.settings, mePersonId: 'p01' };
+  data.marks = []; // демо-позначки не заважають перевіркам
   return data;
 };
 const withMark = input => addMark(meData(), input).data;
@@ -87,4 +88,10 @@ test('без «я» — no-me і порожньо', () => {
   assert.equal(yearView(createEmpty(), 2026, '2026-10-20').state, 'no-me');
   assert.deepEqual(dayItems(createEmpty(), '2026-10-20', '2026-10-20'), []);
   assert.deepEqual(upcomingLeaves(createEmpty(), '2026-10-20'), []);
+});
+
+test('демо: дві позначки Сокола-21 після DEMO_TODAY, відпустка на дашборді', () => {
+  const d = createDemo();
+  assert.deepEqual(d.marks.map(m => [m.kind, m.personId]), [['trip', 'p01'], ['vacation', 'p01']]);
+  assert.equal(upcomingLeaves(d, DEMO_TODAY).length, 1);
 });
