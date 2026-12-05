@@ -39,3 +39,12 @@ test('тема: заголовок ДАШБОРД — IBM Plex Mono, число 
   assert.match(css, /\.ef-dash-title\s*{[^}]*font-family:\s*"IBM Plex Mono"/);
   assert.match(css, /\.ef-dash-arc-value\s*{[^}]*font-family:\s*"Playfair Display"/);
 });
+
+test('Календар: екран на логіці calendar-core, ціль дня ≥ 44 px, без мережі', () => {
+  const view = readFileSync(new URL('views/calendar.js', dir), 'utf8');
+  assert.match(view, /from '\.\.\/calendar-core\.js'/);
+  for (const name of ['yearView', 'dayItems', 'addMark', 'updateMark', 'deleteMark']) assert.ok(view.includes(name), name);
+  assert.doesNotMatch(view, /innerHTML/);
+  assert.match(css, /\.ef-cal-day\s*{[^}]*min-height:\s*44px/);
+  assert.doesNotMatch(css, /https?:\/\//);
+});

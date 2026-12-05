@@ -38,10 +38,12 @@ test('маршрути: розбір і побудова, невідоме — �
   assert.equal(navFor({ name: 'chrono' }), 'chrono');
 });
 
-test('навігація: дев\'ять пунктів, телефон — чотири (ДАШБОРД · МІЙ · Польоти · Штурман)', () => {
-  assert.deepEqual(NAV_ITEMS.map(i => i.label), ['Дашборд', 'Зведення', 'Мої пілоти', 'Хронометраж', 'Штурман', 'Сонце і Місяць', 'Імпорт з Excel', 'Нагадування', 'Налаштування']);
-  assert.deepEqual(PHONE_NAV, ['dashboard', 'pilots', 'chrono', 'navigator']);
-  assert.deepEqual(PHONE_NAV.map(r => NAV_ITEMS.find(i => i.route === r).short), ['ДАШБОРД', 'МІЙ', 'Польоти', 'Штурман']);
+test('навігація: десять пунктів, телефон — чотири (ДАШБОРД · Календар · Польоти · Штурман)', () => {
+  assert.deepEqual(NAV_ITEMS.map(i => i.label), ['Дашборд', 'Календар', 'Зведення', 'Мої пілоти', 'Хронометраж', 'Штурман', 'Сонце і Місяць', 'Імпорт з Excel', 'Нагадування', 'Налаштування']);
+  assert.deepEqual(PHONE_NAV, ['dashboard', 'calendar', 'chrono', 'navigator']);
+  assert.deepEqual(PHONE_NAV.map(r => NAV_ITEMS.find(i => i.route === r).short), ['ДАШБОРД', 'Календар', 'Польоти', 'Штурман']);
+  assert.equal(NAV_ITEMS.find(i => i.route === 'pilots').short, undefined);
+  assert.equal(NAV_ITEMS[1].icon, 'kalendar');
   assert.equal(navFor(undefined), 'dashboard');
 });
 
@@ -512,4 +514,13 @@ test('резервна копія міграції: лише для 1 → 2 і �
   assert.equal(migrationBackup({ migratedFrom: 1, raw: '{"version":1}', existing: { value: 'old' } }), null);
   assert.equal(migrationBackup({ migratedFrom: null, raw: '{}', existing: null }), null);
   assert.equal(migrationBackup({ migratedFrom: 1, raw: '', existing: null }), null);
+});
+
+test('маршрут календаря з обраним днем', () => {
+  assert.deepEqual(parseRoute('#/calendar'), { name: 'calendar', params: {} });
+  assert.deepEqual(parseRoute('#/calendar/2026-11-02'), { name: 'calendar', params: { date: '2026-11-02' } });
+  assert.deepEqual(parseRoute('#/calendar/вчора'), { name: 'calendar', params: {} });
+  assert.equal(buildRoute('calendar', { date: '2026-11-02' }), '#/calendar/2026-11-02');
+  assert.equal(buildRoute('calendar'), '#/calendar');
+  assert.equal(navFor({ name: 'calendar', params: { date: '2026-11-02' } }), 'calendar');
 });

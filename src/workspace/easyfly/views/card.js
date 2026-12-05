@@ -51,7 +51,7 @@ export function openPilotForm(ctx, personId = null) {
 export async function confirmDeletePerson(ctx, person) {
   const yes = await confirmDialog({
     title: `Видалити пілота ${person.callsign}?`,
-    message: 'Буде видалено пілота разом із його перевірками й допусками. Записи польотів лишаться без посилання на нього. Якщо файл ще не збережено, дію можна скасувати закриттям файла без збереження.',
+    message: 'Буде видалено пілота разом із його перевірками, допусками й позначками календаря. Записи польотів лишаться без посилання на нього. Якщо файл ще не збережено, дію можна скасувати закриттям файла без збереження.',
     confirmLabel: 'Видалити', danger: true,
   });
   if (!yes) return false;

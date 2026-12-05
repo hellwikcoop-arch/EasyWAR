@@ -26,7 +26,7 @@ const SAVE_DELAY_MS = 400;
 /** Файли екранів: import.meta.glob, щоб Vite бачив їх у збірці; відсутній файл — заглушка. */
 const VIEW_MODULES = import.meta.glob('./views/*.js');
 const VIEW_FILES = {
-  dashboard: 'dashboard', summary: 'summary', pilots: 'pilots', pilot: 'pilot', chrono: 'chrono', navigator: 'navigator',
+  dashboard: 'dashboard', calendar: 'calendar', summary: 'summary', pilots: 'pilots', pilot: 'pilot', chrono: 'chrono', navigator: 'navigator',
   sunmoon: 'sunmoon', import: 'import', reminders: 'reminders', settings: 'settings',
 };
 

@@ -24,8 +24,9 @@ import {
 /** Пункти бічної навігації в порядку з макетів. */
 export const NAV_ITEMS = Object.freeze([
   { route: 'dashboard', label: 'Дашборд', short: 'ДАШБОРД', icon: 'zvedennia' },
+  { route: 'calendar', label: 'Календар', short: 'Календар', icon: 'kalendar' },
   { route: 'summary', label: 'Зведення', icon: 'zvedennia' },
-  { route: 'pilots', label: 'Мої пілоти', short: 'МІЙ', icon: 'moi-piloty' },
+  { route: 'pilots', label: 'Мої пілоти', icon: 'moi-piloty' },
   { route: 'chrono', label: 'Хронометраж', short: 'Польоти', icon: 'khronometrazh' },
   { route: 'navigator', label: 'Штурман', short: 'Штурман', icon: 'shturman' },
   { route: 'sunmoon', label: 'Сонце і Місяць', icon: 'sontse-misiats' },
@@ -34,8 +35,8 @@ export const NAV_ITEMS = Object.freeze([
   { route: 'settings', label: 'Налаштування', icon: 'nalashtuvannia' },
 ]);
 
-/** Нижня навігація телефона («тепле світіння»: ДАШБОРД · МІЙ · Польоти · Штурман); решта — у меню «Ще». */
-export const PHONE_NAV = Object.freeze(['dashboard', 'pilots', 'chrono', 'navigator']);
+/** Нижня навігація телефона («тепле світіння»: ДАШБОРД · Календар · Польоти · Штурман); решта — у меню «Ще». */
+export const PHONE_NAV = Object.freeze(['dashboard', 'calendar', 'chrono', 'navigator']);
 
 /** Вкладки профілю пілота. */
 export const PILOT_TABS = Object.freeze([
@@ -50,7 +51,7 @@ const TAB_IDS = PILOT_TABS.map(tab => tab.id);
 
 /**
  * Розбирає hash усередині контейнера: `#/pilot/p01/admissions` → { name:'pilot', params:{ id, tab } }.
- * `#/navigator/p01` — штурман для пілота p01 (params.pilot). Невідоме — дашборд.
+ * `#/navigator/p01` — штурман для пілота p01 (params.pilot); `#/calendar/2026-11-02` — календар з обраним днем. Невідоме — дашборд.
  */
 export function parseRoute(hash) {
   const text = String(hash ?? '').replace(/^#/, '');
@@ -63,6 +64,7 @@ export function parseRoute(hash) {
     return { name: 'pilot', params: { id: parts[1], tab: TAB_IDS.includes(parts[2]) ? parts[2] : 'checks' } };
   }
   if (name === 'navigator') return { name, params: parts[1] ? { pilot: parts[1] } : {} };
+  if (name === 'calendar') return { name, params: /^\d{4}-\d{2}-\d{2}$/.test(parts[1] || '') ? { date: parts[1] } : {} };
   if (ROUTE_NAMES.includes(name)) return { name, params: {} };
   return { name: 'dashboard', params: {} };
 }
@@ -76,6 +78,7 @@ export function buildRoute(name, params = {}) {
     return `#/pilot/${enc(params.id)}/${tab}`;
   }
   if (name === 'navigator') return params.pilot ? `#/navigator/${enc(params.pilot)}` : '#/navigator';
+  if (name === 'calendar') return params.date ? `#/calendar/${enc(params.date)}` : '#/calendar';
   return ROUTE_NAMES.includes(name) ? `#/${name}` : '#/dashboard';
 }
 

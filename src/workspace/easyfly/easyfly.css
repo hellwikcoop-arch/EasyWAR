@@ -457,3 +457,53 @@ span.ef-dash-chip { cursor: default; }
   .ef-bnav-item { padding: 0 6px; font-size: 11px; letter-spacing: 0; }
   .ef-bnav-item[aria-current="page"] { padding: 0 10px; }
 }
+
+/* ───────── Календар: мій рік ───────── */
+.ef-cal { max-width: 1100px; gap: 12px; }
+.ef-cal-year { display: flex; align-items: center; gap: 2px; }
+.ef-cal-year-btn { width: 44px; height: 44px; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .07); color: var(--ef-text); font-size: 22px; line-height: 1; cursor: pointer; }
+.ef-cal-year-btn:hover { background: rgba(248, 150, 84, .16); }
+.ef-cal-year-num { min-width: 56px; text-align: center; font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 18px; font-weight: 700; }
+.ef-cal-day-card { max-width: 560px; }
+.ef-cal-items { list-style: none; margin: 0; padding: 0; border-top: 1px solid rgba(255, 255, 255, .07); }
+.ef-cal-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 4px; border: 0; border-bottom: 1px solid rgba(255, 255, 255, .05); background: none; color: var(--ef-text); text-align: left; }
+button.ef-cal-item { cursor: pointer; }
+button.ef-cal-item:hover { background: rgba(248, 150, 84, .07); }
+.ef-cal-item-text { display: flex; flex-direction: column; min-width: 0; }
+.ef-cal-item-label { font-size: 13px; font-weight: 500; }
+.ef-cal-item-detail { font-size: 12px; color: var(--ef-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ef-cal-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 11.5px; color: var(--ef-muted); }
+.ef-cal-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.ef-cal-months { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.ef-cal-month { padding: 12px 10px 8px; border-radius: var(--ef-radius-card); background: #141414; border: 1px solid rgba(255, 255, 255, .05); min-width: 0; }
+.ef-cal-month-title { margin: 0 4px 6px; font-size: 13px; font-weight: 600; }
+.ef-cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
+.ef-cal-wd { text-align: center; font-size: 10.5px; color: var(--ef-muted); padding-bottom: 2px; }
+.ef-cal-day { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0; min-height: 44px; padding: 0; border: 1px solid transparent; border-radius: 10px; background: none; color: var(--ef-text); cursor: pointer; }
+.ef-cal-day:hover { background: rgba(248, 150, 84, .1); }
+.ef-cal-day[aria-pressed="true"] { border-color: var(--ef-accent); }
+.ef-cal-today .ef-cal-num { color: var(--ef-on-accent); background: var(--ef-accent); border-radius: 999px; padding: 0 6px; }
+.ef-cal-num { font-size: 12.5px; font-weight: 500; line-height: 18px; }
+.ef-cal-dots { display: flex; gap: 2px; height: 5px; }
+.ef-cal-dot { flex: none; width: 5px; height: 5px; border-radius: 50%; background: var(--ef-muted); }
+.ef-cal-items .ef-cal-dot { width: 8px; height: 8px; }
+.ef-cal-dot-flight { background: var(--ef-accent); }
+.ef-cal-dot-shift { background: #c9a27e; }
+.ef-cal-dot-done { background: var(--ef-good); }
+.ef-cal-dot-due { background: var(--ef-soon); }
+.ef-cal-dot-mark { background: #ffffff; }
+.ef-cal-tone-overdue { background: var(--ef-bad); }
+.ef-cal-tone-valid { background: var(--ef-good); }
+.ef-cal-swatch { width: 12px; height: 12px; border-radius: 4px; }
+.ef-cal-mark-vacation { background: rgba(230, 106, 55, .42); }
+.ef-cal-mark-trip { background: rgba(120, 160, 230, .38); }
+.ef-cal-mark-sick { background: rgba(249, 98, 59, .3); box-shadow: inset 0 0 0 1px rgba(249, 98, 59, .7); }
+.ef-cal-mark-study { background: rgba(143, 214, 162, .3); }
+.ef-cal-mark-personal { background: rgba(200, 170, 255, .3); }
+@media (max-width: 699px) {
+  .ef-cal-months { grid-template-columns: minmax(0, 1fr); }
+}
+.ef-cal .ef-dash-head { flex-wrap: wrap; }
+@media (max-width: 360px) {
+  .ef-cal-year-num { min-width: 44px; font-size: 16px; }
+}
