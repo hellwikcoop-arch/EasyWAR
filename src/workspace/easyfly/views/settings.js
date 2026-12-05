@@ -40,9 +40,13 @@ export function render(ctx) {
   const soon = numberInput(s.soonDays, { min: 1, max: 90 });
   const ovpMonths = numberInput(s.ovpMonths, { min: 1, max: 60 });
   const a205Months = numberInput(s.article205Months, { min: 1, max: 60 });
+  const people = [...ctx.data.persons].sort((x, y) => x.callsign.localeCompare(y.callsign, 'uk'));
+  const me = select([{ value: '', label: 'Не обрано' }, ...people.map(p => ({ value: p.id, label: p.callsign }))], s.mePersonId || '');
   const ovpBlocks = el('input', { type: 'checkbox', id: 'ef-ovp-blocks', checked: s.ovpBlocks });
 
   root.append(el('div', { class: 'ef-settings-grid' },
+    card('Мій позивний',
+      field('Хто я у списку пілотів', me, { hint: '«ДАШБОРД» показує строки й наліт цієї особи.' }).root),
     card('Підписанти друкованих форм', first.root, second.root),
     card('Базування і місцевий час',
       el('div', { class: 'ef-form-grid' },
@@ -76,6 +80,7 @@ export function render(ctx) {
         timezone: tz.value, airfieldLat: lat.value, airfieldLon: lon.value, onbCriterionPercent: onb.value,
         aerobaticsLimit: aero.value, soonDays: soon.value, article205Months: a205Months.value, ovpMonths: ovpMonths.value,
         ovpBlocks: ovpBlocks.checked,
+        mePersonId: me.value,
       },
     }));
     if (!result.ok) { errors.show(result.result.errors); window.scrollTo?.(0, 0); return; }

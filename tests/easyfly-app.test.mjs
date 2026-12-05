@@ -462,3 +462,21 @@ test('navFlights через applyMutation: зміна позначає файл 
   assert.equal(sanitizeNavFlight({ captain: 'ПЕТРЕНКО І.П.', iasChief: { name: 'X' }, board: '1' }).board, '1');
   assert.equal(sanitizeNavFlight({ captain: 'ПЕТРЕНКО І.П.' }).captain, undefined);
 });
+
+test('мій позивний: збереження, очищення, неіснуючий', () => {
+  const d = demo();
+  assert.equal(d.unit.settings.mePersonId, 'p01');
+  assert.equal(validate(d).ok, true);
+  const set = updateUnit(d, { settings: { mePersonId: 'p02' } });
+  assert.equal(set.ok, true);
+  assert.equal(set.data.unit.settings.mePersonId, 'p02');
+  assert.equal(effectiveSettings(set.data).mePersonId, 'p02');
+  const cleared = updateUnit(set.data, { settings: { mePersonId: '' } });
+  assert.equal('mePersonId' in cleared.data.unit.settings, false);
+  assert.equal(effectiveSettings(cleared.data).mePersonId, null);
+  const bad = updateUnit(d, { settings: { mePersonId: 'p999' } });
+  assert.equal(bad.ok, false);
+  assert.match(bad.errors.join(' '), /Пілота не знайдено/);
+  const gone = deletePerson(set.data, 'p02', { confirmed: true });
+  assert.equal(effectiveSettings(gone.data).mePersonId, null);
+});

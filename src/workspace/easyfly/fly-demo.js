@@ -66,6 +66,7 @@ export function createDemo() {
       ovpMonths: 12,
       ovpBlocks: true,
       onbCriterionPercent: 50,
+      mePersonId: 'p01', // «я» для «ДАШБОРД» — Сокіл-21
       timezone: 'Europe/Kyiv',
     },
   };

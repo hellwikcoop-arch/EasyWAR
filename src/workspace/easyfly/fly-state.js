@@ -137,6 +137,8 @@ export function effectiveSettings(data) {
     airfieldLon: Number.isFinite(raw.airfieldLon) ? raw.airfieldLon : null,
     airfield: data.unit?.airfield || '',
     unitName: data.unit?.name || '',
+    // «я» для «ДАШБОРД»: лише якщо така особа ще є в списку
+    mePersonId: raw.mePersonId && personById(data, raw.mePersonId) ? raw.mePersonId : null,
   };
 }
 
@@ -862,6 +864,12 @@ export function updateUnit(data, patch = {}) {
     if (s.ovpMonths !== undefined) { const v = intInRange(s.ovpMonths, 1, 60, 'Строк ОВП (міс.)', errors); if (v !== undefined) unit.settings.ovpMonths = v; }
     if (s.article205Months !== undefined) { const v = intInRange(s.article205Months, 1, 60, 'Строк Статті 205 (міс.)', errors); if (v !== undefined) unit.settings.article205Months = v; }
     if (s.ovpBlocks !== undefined) unit.settings.ovpBlocks = Boolean(s.ovpBlocks);
+    if (s.mePersonId !== undefined) {
+      const id = text(s.mePersonId);
+      if (!id) delete unit.settings.mePersonId;
+      else if (personById(data, id)) unit.settings.mePersonId = id;
+      else errors.push('Пілота не знайдено.');
+    }
     if (s.timezone !== undefined) unit.settings.timezone = text(s.timezone) || 'Europe/Kyiv';
     for (const [key, label, lo, hi] of [['airfieldLat', 'Широта', -90, 90], ['airfieldLon', 'Довгота', -180, 180]]) {
       if (s[key] === undefined) continue;
