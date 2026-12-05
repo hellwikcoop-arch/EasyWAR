@@ -25,7 +25,7 @@ test('розбір фікстури: п’ять типів, шахед окре
   assert.match(titles[0], /13:58/);
   assert.match(titles[2], /Герань-4/);
   assert.equal(view.statusText, '');
-  assert.equal(view.attribution, 'Дані: МУЛЯЖ-ПЛАНШЕТ (неофіційно)');
+  assert.equal(view.attribution, '', 'під картою без технічного підпису джерела (рішення власника)');
   assert.doesNotMatch(JSON.stringify(view), /н\/д/);
 });
 

@@ -4,7 +4,7 @@
 // textContent. Монтує дашборд теки (tables-dashboard.js), який уже прочитав таблиці.
 import { aircraftName } from './tables-aircraft-core.js';
 import { hoursText } from './tables-dashboard-core.js';
-import { filterPeople, letterOf, peopleSections, personModules, personSubunit, personTabs, groupBySubunit, groupByRole, orderItems, ageText, PERSON_TABS, personTitle, rankFull } from './tables-people-core.js';
+import { filterPeople, letterOf, personModules, staffGroups, staffTree, personSubunit, personTabs, groupBySubunit, groupByRole, orderItems, ageText, PERSON_TABS, personTitle, rankFull } from './tables-people-core.js';
 
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -45,11 +45,8 @@ export function peopleView({ people = [], links = null, view, emblem = null, emb
   const person = view.person && people.find(item => item.id === view.person);
   if (person) return personSheet(person, { links, view, emblem: emblemOf(person), art, rerender, onOpenRecord });
 
-  const filtered = filterPeople(people, view);
-  const letters = [...new Set(filtered.map(letterOf))];
-  const shown = view.letter ? filtered.filter(item => letterOf(item) === view.letter) : filtered;
+  const filtered = filterPeople(people, { ...view, section: '' });
   const set = patch => { Object.assign(view, patch); rerender(); };
-  const sections = peopleSections(people);
   const toggle = (key, text) => el('button', {
     type: 'button', class: view[key] ? 'ws-btn ws-primary' : 'ws-btn', text, 'aria-pressed': String(Boolean(view[key])),
     onclick: () => set({ [key]: !view[key], letter: '' }),
@@ -58,40 +55,101 @@ export function peopleView({ people = [], links = null, view, emblem = null, emb
     type: 'search', class: 'ws-input ws-people-search', placeholder: 'Прізвище, звання, посада…', value: view.query, 'aria-label': 'Пошук особи',
     oninput: event => set({ query: event.target.value, letter: '' }),
   });
+  const openPerson = item => () => {
+    view.person = item.id;
+    rerender();
+    window.scrollTo?.({ top: 0, behavior: 'smooth' });
+  };
+
+  // Штат будується з усіх осіб (загони визначаються за порядком рядків), а показуються лише відфільтровані.
+  const groups = staffGroups(people);
+  const shownIds = new Set(filtered.map(item => item.id));
+  const tree = staffTree(people, groups).map(squadron => ({
+    ...squadron,
+    people: squadron.people.filter(item => shownIds.has(item.id)),
+    groups: squadron.groups.map(group => ({ ...group, people: group.people.filter(item => shownIds.has(item.id)) })),
+  }));
+  const squadron = tree.find(item => item.title === view.squadron) ?? null;
+  const unit = squadron?.groups.find(item => item.title === view.unit) ?? null;
+  const searching = Boolean(String(view.query ?? '').trim());
+
+  const crumbs = el('nav', { class: 'ws-people-crumbs', 'aria-label': 'Штат' },
+    el('button', { type: 'button', class: 'ws-people-crumb', text: 'Льотний склад', onclick: () => set({ squadron: '', unit: '', letter: '' }) }),
+    squadron ? el('span', { class: 'ws-people-crumb-sep', text: '›' }) : null,
+    squadron ? el('button', { type: 'button', class: 'ws-people-crumb', text: squadron.title, onclick: () => set({ unit: '', letter: '' }) }) : null,
+    unit ? el('span', { class: 'ws-people-crumb-sep', text: '›' }) : null,
+    unit ? el('strong', { class: 'ws-people-crumb', text: unit.title }) : null);
+
+  const tile = (title, members, sub, onclick, emblemOf2 = null) => {
+    const warn = members.filter(item => item.medical && item.medical.tone !== 'good').length;
+    const mark = emblemOf2 ? emblemOf(members[0] ?? {}) : null;
+    return el('button', { type: 'button', class: `ws-people-tile${members.length ? '' : ' is-empty'}`, onclick, disabled: members.length ? null : 'disabled' },
+      mark?.src ? el('img', { class: 'ws-people-tile-mark', src: mark.src, alt: '' }) : null,
+      el('strong', { class: 'ws-people-tile-title', text: title }),
+      el('span', { class: 'ws-people-tile-count', text: String(members.length) }),
+      sub ? el('small', { class: 'ws-people-tile-sub', text: sub }) : null,
+      warn ? el('small', { class: 'ws-people-tile-warn', text: `ЛЛК/ПМО: уваги потребує ${warn}` }) : null);
+  };
+
+  const leaf = members => {
+    const letters = [...new Set(members.map(letterOf))];
+    const shown = view.letter ? members.filter(item => letterOf(item) === view.letter) : members;
+    return [
+      letters.length > 1
+        ? el('nav', { class: 'ws-people-letters', 'aria-label': 'Перша літера прізвища' },
+          el('button', { type: 'button', class: view.letter ? 'ws-people-letter' : 'ws-people-letter is-on', text: 'Усі', onclick: () => set({ letter: '' }) }),
+          letters.map(letter => el('button', {
+            type: 'button', class: letter === view.letter ? 'ws-people-letter is-on' : 'ws-people-letter', text: letter,
+            'aria-pressed': String(letter === view.letter), onclick: () => set({ letter: letter === view.letter ? '' : letter }),
+          })))
+        : null,
+      shown.length
+        ? el('div', { class: 'ws-people-groups' }, groupByRole(shown).map(role => el('div', { class: 'ws-people-role' },
+          el('h5', { class: 'ws-people-role-title', text: `${role.title} · ${role.people.length}` }),
+          el('div', { class: 'ws-people-grid' }, role.people.map(item => personCard(item, emblemOf(item), art, openPerson(item)))))))
+        : el('p', { class: 'ws-dash-empty', text: 'За цим пошуком нікого немає.' }),
+    ];
+  };
+
+  let content;
+  if (!people.length) {
+    content = [el('p', { class: 'ws-dash-empty', text: 'У формах теки немає записів осіб.' })];
+  } else if (searching && !unit) {
+    // Пошук — по всьому льотному складу (або по ескадрильї), з ескадрильєю й загоном над групою.
+    const scope = squadron ? [squadron] : tree;
+    const blocks = scope.flatMap(item => item.groups.filter(group => group.people.length).map(group => ({ title: `${item.title} · ${group.title}`, people: group.people })));
+    content = blocks.length
+      ? [el('div', { class: 'ws-people-groups' }, blocks.map(block => el('section', { class: 'ws-people-group' },
+        el('h4', { class: 'ws-people-group-title' }, el('span', { text: block.title }), el('small', { text: String(block.people.length) })),
+        el('div', { class: 'ws-people-grid' }, block.people.map(item => personCard(item, emblemOf(item), art, openPerson(item)))))))]
+      : [el('p', { class: 'ws-dash-empty', text: 'За цим пошуком нікого немає.' })];
+  } else if (unit) {
+    content = leaf(unit.people);
+  } else if (squadron) {
+    content = [el('div', { class: 'ws-people-tiles' }, squadron.groups.map(group => tile(group.title, group.people,
+      leaderLine(group.people),
+      () => set({ unit: group.title, letter: '' }))))];
+  } else {
+    content = [el('div', { class: 'ws-people-tiles is-top' }, tree.map(item => tile(item.title, item.people,
+      item.groups.map(group => group.title).join(' · '), () => set({ squadron: item.title, unit: '', letter: '' }), true)))];
+  }
 
   return el('section', { class: 'ws-dash-card ws-people', id: 'ws-dash-people', 'data-person': '' },
     el('header', {}, el('h3', { text: 'Льотний склад' }),
-      el('small', { text: `Картка на кожну людину з усіх таблиць теки (без дублів між формами). Натисніть картку — побачите всі її записи й відкриєте потрібний. Показано ${shown.length} з ${people.length}.` })),
+      el('small', { text: `За штатом: ескадрилья → командування, загони й ланки → льотні посади. Натисніть картку людини — побачите всі її записи. Показано ${filtered.length} з ${people.length}.` })),
     el('div', { class: 'ws-lib-searchbar ws-people-bar' },
       search,
-      sections.length > 1
-        ? el('select', {
-          class: 'ws-input ws-dash-form', 'aria-label': 'Підрозділ',
-          onchange: event => set({ section: event.target.value, letter: '' }),
-        }, el('option', { value: '', text: `Усі підрозділи — ${people.length}` }),
-        sections.map(item => el('option', { value: item.value, text: `${item.value} — ${item.count}`, selected: item.value === view.section })))
-        : null,
       toggle('attention', 'ЛЛК потребує уваги'),
       toggle('linked', 'У кількох таблицях')),
-    letters.length > 1
-      ? el('nav', { class: 'ws-people-letters', 'aria-label': 'Перша літера прізвища' },
-        el('button', { type: 'button', class: view.letter ? 'ws-people-letter' : 'ws-people-letter is-on', text: 'Усі', onclick: () => set({ letter: '' }) }),
-        letters.map(letter => el('button', {
-          type: 'button', class: letter === view.letter ? 'ws-people-letter is-on' : 'ws-people-letter', text: letter,
-          'aria-pressed': String(letter === view.letter), onclick: () => set({ letter: letter === view.letter ? '' : letter }),
-        })))
-      : null,
-    shown.length
-      ? el('div', { class: 'ws-people-groups' }, groupBySubunit(shown).map(group => el('section', { class: 'ws-people-group' },
-        el('h4', { class: 'ws-people-group-title' }, el('span', { text: `Льотний склад · ${group.title}` }), el('small', { text: String(group.people.length) })),
-        groupByRole(group.people).map(role => el('div', { class: 'ws-people-role' },
-          el('h5', { class: 'ws-people-role-title', text: `${role.title} · ${role.people.length}` }),
-          el('div', { class: 'ws-people-grid' }, role.people.map(item => personCard(item, emblemOf(item), art, () => {
-            view.person = item.id;
-            rerender();
-            window.scrollTo?.({ top: 0, behavior: 'smooth' });
-          }))))))))
-      : el('p', { class: 'ws-dash-empty', text: people.length ? 'За цим пошуком нікого немає.' : 'У формах теки немає записів осіб.' }));
+    crumbs,
+    ...content);
+}
+
+/** Підпис плитки загону: його командир («Ком. ланки Тестенко»), інакше — посади. */
+function leaderLine(members) {
+  const leader = members.find(item => /^ком\.?\s*(ав\.?\s*)?(загон|ланк|ае|ве|змае|в\/ч|ескадр)/i.test(String(item.position ?? '').trim()));
+  if (leader) return `${String(leader.position).replace(/\s+/g, ' ').trim()} ${leader.surname ?? ''}`.trim();
+  return [...new Set(members.map(item => item.position).filter(Boolean))].slice(0, 3).join(', ');
 }
 
 /** Маленькі силуети типів, на яких літає особа (до `limit`; тип без силуету пропускається). */

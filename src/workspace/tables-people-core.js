@@ -451,6 +451,8 @@ export function crewRole(position) {
   if (!text) return 'Інші';
   // «Льотчик-штурман» (правий льотчик вертольота) — льотчик, а не штурман.
   if (/^пом|^(ст\.?\s*)?льотчик/.test(text)) return 'Льотчики';
+  // Штурман ланки, загону, ескадрильї, частини — у командуванні разом з командиром.
+  if (/^(ст\.?\s*)?(штурман|шт\.?)\s*(ав\.?\s*|верт\.?\s*)?(ланк|загон|ае|ве|змае|ескадр|в\/ч)|^ст\.?\s*штурман$/.test(text)) return 'Командування';
   if (/штурман|^шт\.?(\s|$)/.test(text)) return 'Штурмани';
   if (/^ком\.?\s*(корабл|верт|екіпаж|літак)/.test(text)) return 'Командири екіпажів';
   if (/^(ком|зк|заст|нач|начальник|командир)/.test(text)) return 'Командування';
@@ -465,7 +467,9 @@ export function crewRole(position) {
 export function groupByRole(people = []) {
   const groups = new Map(CREW_ROLES.map(role => [role, []]));
   for (const person of people) groups.get(crewRole(person.position)).push(person);
-  return [...groups].filter(([, members]) => members.length).map(([title, members]) => ({ title, people: members }));
+  // У вертолітників льотчики — це льотчики-штурмани: так і підписуємо групу.
+  const titleOf = (title, members) => (title === 'Льотчики' && members.every(person => /льотчик-штурман/.test(lower(person.position))) ? 'Льотчики-штурмани' : title);
+  return [...groups].filter(([, members]) => members.length).map(([title, members]) => ({ title: titleOf(title, members), people: members }));
 }
 
 // Порядок граф у картці військовослужбовця: спершу головне, далі решта в порядку таблиць.
@@ -502,3 +506,137 @@ export function ageText(value, today = new Date()) {
 
 /** Буква для алфавітного покажчика: перша літера прізвища. */
 export const letterOf = person => person.surname.charAt(0).toLocaleUpperCase('uk');
+
+/** Ескадрильї верхнього рівня «Льотного складу» в порядку показу (за штатом). */
+export const SQUADRONS = ['Авіаційна ескадрилья', 'Вертолітна ескадрилья', '35 ЗМАЕ', 'Управління бригади', 'Інші'];
+
+/** Ескадрилья особи: 35 ЗМАЕ — за підрозділом, решта — за назвою розділу таблиці. */
+export function squadronOf(person) {
+  if (person?.unit === '35-zmae') return '35 ЗМАЕ';
+  const title = lower(personSubunit(person));
+  if (/^вертолітн\S* ескадр/.test(title)) return 'Вертолітна ескадрилья';
+  if (/^авіаційн\S* ескадр|^saab/.test(title)) return 'Авіаційна ескадрилья';
+  if (/^управління бригади/.test(title)) return 'Управління бригади';
+  return 'Інші';
+}
+
+const COMMANDER_START = /^ком\.?\s*(ав\.?\s*|верт\.?\s*)?(загон|ланк)/;
+const NAVIGATOR_START = /^(шт\.?|штурман)\s*(ав\.?\s*|верт\.?\s*)?(загон|ланк)/;
+// Посади управління ескадрильї: командир, заступники, начальник штабу, старший штурман і штурман ескадрильї.
+const SQUADRON_COMMAND = /^(ком\.?\s*(ае|ве|змае|ескадр|в\/ч)|зк|заст|нач|начальник|ст\.?\s*штурман|штурман\s*(ае|ве|змае|ескадр|в\/ч)$|штурман$)/;
+const kindOf = position => (/ланк/.test(position) ? 'Ланка' : 'Загін');
+const positionOf = person => lower(person?.position).replace(/\s+/g, ' ').trim();
+
+/** Група за назвою розділу: «Управління…» — командування, «Авіаційний загін», «SAAB 340», «Вертолітні ланки». */
+function sectionGroup(section) {
+  const last = String(section ?? '').split(' · ').pop().trim();
+  const text = lower(last);
+  if (/^управління/.test(text)) return { title: 'Командування' };
+  if (/загін|ланк|saab|прз|парашутно/.test(text)) return { title: last, walk: /ланки$/.test(text) };
+  return null;
+}
+
+/**
+ * Загони й ланки за штатом: записи кожної форми (файл · аркуш · розділ) йдуть за рядками, як на папері;
+ * «Ком. загону/ланки» відкриває новий загін чи ланку, а в розділі без командирів (наприклад, «Штурмани») —
+ * «Штурман загону/ланки». K-й загін розділу штурманів — той самий, що K-й загін розділу командирів ескадрильї.
+ * Посади до першого загону (командир ескадрильї, заступники, начальник штабу, штурман ескадрильї) — «Командування».
+ * → Map(id особи → назва групи).
+ */
+export function staffGroups(people = []) {
+  const byId = new Map(people.map(person => [person.id, person]));
+  const lists = new Map();
+  for (const person of people) {
+    for (const entry of person.entries ?? []) {
+      if (!entry.section || entry.section === NO_SECTION) continue;
+      const key = `${entry.formId}\u0000${entry.section}`;
+      if (!lists.has(key)) lists.set(key, { section: entry.section, rows: [] });
+      lists.get(key).rows.push({ row: entry.row, id: person.id });
+    }
+  }
+  const groups = new Map();
+  const assign = (id, title) => { if (title && !groups.has(id)) groups.set(id, title); };
+  // Спершу розділи з командирами загонів, потім решта: штурман іде в загін свого командира, якщо той уже відомий.
+  const ordered = [...lists.values()].sort((a, b) => {
+    const hasCommander = list => list.rows.some(item => COMMANDER_START.test(positionOf(byId.get(item.id))));
+    return Number(hasCommander(b)) - Number(hasCommander(a));
+  });
+  for (const { section, rows } of ordered) {
+    rows.sort((a, b) => a.row - b.row);
+    const named = sectionGroup(section);
+    if (named && !named.walk) {
+      for (const item of rows) assign(item.id, named.title);
+      continue;
+    }
+    const positions = rows.map(item => positionOf(byId.get(item.id)));
+    const start = positions.some(position => COMMANDER_START.test(position)) ? COMMANDER_START : NAVIGATOR_START;
+    // Список за посадами, а не за загонами (кілька командирів чи штурманів загонів підряд): загін знаємо лише
+    // в них самих — K-й за порядком іде в K-й загін, решта лишається нерозподіленою.
+    const byPosition = positions.some((position, index) => index > 0 && start.test(position) && start.test(positions[index - 1]));
+    const counts = new Map();
+    let current = null;
+    rows.forEach((item, index) => {
+      const position = positions[index];
+      if (start.test(position)) {
+        const kind = kindOf(position);
+        counts.set(kind, (counts.get(kind) ?? 0) + 1);
+        current = `${kind} ${counts.get(kind)}`;
+        assign(item.id, current);
+        return;
+      }
+      if (current && !byPosition) assign(item.id, current);
+      else if (!current && SQUADRON_COMMAND.test(position)) assign(item.id, 'Командування');
+    });
+  }
+  return groups;
+}
+
+/** Група тих, чий загін чи ланка з таблиць не визначаються. */
+export const UNASSIGNED = 'Загін чи ланку не вказано';
+
+/** Порядок груп усередині ескадрильї: командування, загони й ланки за номером, решта за назвою, «Без загону» — в кінці. */
+function groupRank(title) {
+  if (title === 'Командування') return [0, 0];
+  const numbered = /^(Загін|Ланка) (\d+)$/.exec(title);
+  if (numbered) return [numbered[1] === 'Загін' ? 1 : 2, Number(numbered[2])];
+  if (title === UNASSIGNED) return [9, 0];
+  return [3, 0];
+}
+
+function mergeNamed(inner) {
+  for (const [kind, word] of [['Загін', /загін/i], ['Ланка', /ланк/i]]) {
+    const numbered = [...inner.keys()].filter(title => new RegExp(`^${kind} \\d+$`).test(title))
+      .sort((a, b) => Number(a.split(' ')[1]) - Number(b.split(' ')[1]));
+    const named = [...inner.keys()].filter(title => word.test(title) && !numbered.includes(title));
+    if (!numbered.length || numbered.length !== named.length) continue;
+    numbered.forEach((title, index) => {
+      inner.get(named[index]).push(...inner.get(title));
+      inner.delete(title);
+    });
+  }
+}
+
+/**
+ * Дерево «Льотного складу» за штатом: [{ title, people, groups: [{ title, people }] }] — ескадрильї в порядку SQUADRONS
+ * (порожніх немає), у кожній — «Командування», загони й ланки, UNASSIGNED. Якщо в ескадрильї є загін, названий
+ * розділом таблиці («Авіаційний загін»), і стільки ж нумерованих загонів, «Загін K» зливається з K-м названим.
+ */
+export function staffTree(people = [], groups = staffGroups(people)) {
+  const tree = new Map(SQUADRONS.map(title => [title, new Map()]));
+  for (const person of people) {
+    const squadron = tree.get(squadronOf(person));
+    const title = groups.get(person.id) ?? UNASSIGNED;
+    if (!squadron.has(title)) squadron.set(title, []);
+    squadron.get(title).push(person);
+  }
+  for (const inner of tree.values()) mergeNamed(inner);
+  return [...tree].filter(([, inner]) => inner.size).map(([title, inner]) => ({
+    title,
+    people: [...inner.values()].flat(),
+    groups: [...inner].map(([name, members]) => ({ title: name, people: members })).sort((a, b) => {
+      const [ka, na] = groupRank(a.title);
+      const [kb, nb] = groupRank(b.title);
+      return ka - kb || na - nb || collator.compare(a.title, b.title);
+    }),
+  }));
+}

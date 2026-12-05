@@ -121,7 +121,7 @@
     var view = model();
     var on = !!(state.enabled || state.fixture);
     api.hud.hidden = !on;
-    api.attr.hidden = !on;
+    api.attr.hidden = !on || !core.ATTR;
     api.box.checked = !!state.enabled;
     if (!on || !view) return;
     var groups = core.alertGroups(view.alerts);

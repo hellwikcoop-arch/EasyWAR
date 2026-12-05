@@ -76,5 +76,8 @@ test('базове положення карти — уся Україна: 2D-�
     assert.ok(w < 22.2 && e > 40.2 && s2 < 44.4 && n > 52.3, `${page}: рамка охоплює країну з Кримом`);
   }
   const app = await readFile(new URL('../src/map-app.js', import.meta.url), 'utf8');
-  assert.match(app, /if \(focusId == null\)\{ flyTo = \{from:camera\.position\.clone\(\), to:HOME\.pos\.clone\(\)/);
+  assert.match(app, /if \(focusId == null\)\{ homeIdle = true; flyTo = \{from:camera\.position\.clone\(\), to:HOME\.pos\.clone\(\)/);
+  // уся Україна з Кримом влазить у будь-яке вікно: у високому чи вузькому кадрі домашня камера відходить назад
+  assert.match(app, /function fitHome\(\)\{/);
+  assert.match(app, /fitHome\(\); if \(homeIdle && !flyTo/);
 });

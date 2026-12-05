@@ -126,7 +126,7 @@ test('Шахед, реактивний Шахед і БпЛА — справжн
     for (const o of out.group.children) if (o !== out.glb && o !== out.flame && o !== out.spin && !o.visible) hiddenBody++;
     assert.ok(shared > 0 && hiddenBody > 0, `${kind}: процедурний корпус схований, копія ділить геометрію`);
   }
-  assert.match(page, /моделі цілей: [^<]*CC BY 4\.0/, 'автори моделей у підписі карти');
+  assert.doesNotMatch(page, /моделі цілей:/, 'під картою без авторів моделей (рішення власника); автори — у CREDITS.md і в GLB');
   assert.match(readFileSync(new URL('../src/map-app.js', import.meta.url), 'utf8'), /o\.isMesh && !o\.userData\.shared\)\{ o\.geometry\.dispose\(\)/, 'карта не звільняє спільну геометрію');
 });
 

@@ -210,7 +210,7 @@
   (`controls.maxPolarAngle < 0.01`) `e.near = false`, група прихована, слід не будується, а `place()` знімає `.m3d` —
   видно диск-значок. Значок шукає модель через `fidOf` (той самий id, що в `syncFleet`, з запасним `'t' + індекс`). Для `shahed`, `jetshahed` і `uav` корпус заступає справжня модель (`FLIGHT_GLB`: `src/public/map-assets/flight/`
   `geran-2.glb`, `geran-3.glb`, `orlan-10.glb` — копії моделей ангара `hangar/models/g_a_dger2/dger3/dorl.js`, CC BY 4.0,
-  автори в `src/models/CREDITS.md` і `#credits` карти); вона вантажиться ліниво один раз, копії ділять геометрію
+  автори в `src/models/CREDITS.md`; з підпису `#credits` карти прибрано за рішенням власника 2026-12-05); вона вантажиться ліниво один раз, копії ділять геометрію
   (`userData.shared`, `dropModel` її не звільняє), факел, слід і диск гвинта лишаються процедурними. Політ — `src/map-flight-core.js` (тест `tests/map-flight-core.test.mjs`): `coast` веде ціль курсом зі
   швидкістю `speedKmh` до `COAST_MAX_S` після точки `fixTime`, `blendPose` за `BLEND_S` переводить на нову точку, крен
   `bankDeg` з кутової швидкості. Модель масштабується щонайменше до ~3 % відстані камери; реактивні цілі й ракети

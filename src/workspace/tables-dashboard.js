@@ -165,7 +165,7 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, folderL
   let pendingFocus = focus;
   const state = { model: null, aircraft: [], links: null, linkField: '', loading: false, error: '', query: '', vacantOnly: false, formId: '', facet: null, updated: '', emblem: '',
     view: view === 'people' ? 'people' : 'stats', people: [],
-    peopleView: { query: '', section: '', letter: '', attention: false, linked: false, person: '' } };
+    peopleView: { query: '', section: '', squadron: '', unit: '', letter: '', attention: false, linked: false, person: '' } };
   const host = el('div', { class: 'ws-dash' });
   root.replaceChildren(host);
 
