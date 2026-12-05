@@ -4,8 +4,11 @@
 // можна відкрити, знайти запис за ПІБ / ключем і внести зміни: спершу «було → стане», потім
 // запис у сам файл з резервною копією в теку `<назва>.easywar-history` поруч. .xls — лише
 // перегляд (підказка зберегти як .xlsx), .docx — новий файл-знімок на дату з шаблону.
+// Перемикач «Файли | Дашборд»: дашборд теки у стилі модуля ПС (tables-dashboard.js, окремий
+// чанк) читає ті самі форми тими самими командами й відкриває запис у формі цієї вкладки.
 // Усі виклики Tauri — через tablesApi (tables-core.js). DOM лише через createElement і textContent.
 import { findInvoke } from './workspace-host.js';
+import { loadDashboardBooks } from './tables-dashboard-core.js';
 import {
   buildChanges, buildWriteRequest, canOpen, errorText, fileChip, filterRecords, formFields, formatLabel,
   groupRecords, isDateText, isPermissionError, journalLine, previewLines, sortRepoFiles, tablesApi, todayText,
@@ -48,8 +51,12 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
     history: null,
     confirmRemove: false,
     blocked: '',     // текст, якщо команди недоступні
+    mode: 'files',   // 'files' — плитки файлів, 'dash' — дашборд теки
   };
   let busy = false;
+  // Дашборд монтується один раз на теку; його вузол переживає перемальовування вкладки.
+  const dashHost = el('div', { class: 'ws-dash-host' });
+  let dashboard = null; // { folderId, view: проміс { refresh } }
 
   const message = el('p', { class: 'ws-lib-message', role: 'status', 'aria-live': 'polite' });
   const say = (text, tone = '') => {
@@ -108,6 +115,49 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
     state.record = null;
     state.preview = null;
     state.view = await api.read(state.folderId, state.file.name, name);
+  }
+
+  /** Відкриває запис із «Бази даних» дашборда у формі вкладки. */
+  async function openRecordFromDashboard(target) {
+    const file = state.files.find(item => item.name === target.fileName);
+    if (!file) throw new Error(`Файл «${target.fileName}» більше не знайдено в теці. Натисніть «Оновити» на дашборді.`);
+    await openFile(file);
+    if (state.sheet !== target.sheet) await openSheet(target.sheet);
+    const record = state.view?.layout.records.find(item => item.row === target.row);
+    if (record) pickRecord(record);
+  }
+
+  function showDashboard() {
+    const folder = state.folders.find(item => item.id === state.folderId);
+    if (!folder) return null;
+    if (dashboard?.folderId !== folder.id) {
+      const folderId = folder.id;
+      dashboard = {
+        folderId,
+        view: import('./tables-dashboard.js').then(module => {
+          const view = module.mountTablesDashboard(dashHost, {
+            folderLabel: folder.label,
+            load: async () => loadDashboardBooks(api, folderId, sortRepoFiles(await api.scan(folderId))),
+            onOpenRecord: record => run(() => openRecordFromDashboard(record)),
+          });
+          view.refresh();
+          return view;
+        }).catch(error => {
+          dashboard = null;
+          dashHost.replaceChildren(el('p', { class: 'ws-lib-note', text: `Не вдалося відкрити дашборд: ${errorText(error)}` }));
+        }),
+      };
+    }
+    return dashHost;
+  }
+
+  function modeSwitch() {
+    if (!state.folderId) return null;
+    const option = (mode, text) => el('button', {
+      type: 'button', class: state.mode === mode ? 'ws-btn ws-primary' : 'ws-btn', text, 'aria-pressed': String(state.mode === mode),
+      onclick: () => { state.mode = mode; render(); },
+    });
+    return el('div', { class: 'ws-tables-mode', role: 'group', 'aria-label': 'Вигляд теки' }, option('files', 'Файли'), option('dash', 'Дашборд'));
   }
 
   function pickRecord(record) {
@@ -258,6 +308,7 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
           const fresh = state.view.layout.records.find(record => record.key === key);
           if (fresh) pickRecord(fresh);
           say(`Записано клітинок: ${outcome.cells.length}. Копія до запису: ${outcome.historyCopy}.`, 'ok');
+          dashboard?.view.then(view => view?.refresh());
         }), { class: 'ws-btn ws-primary' }),
         button('Скасувати', () => { state.preview = null; render(); })));
   }
@@ -331,7 +382,8 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
       return;
     }
     if (!state.file) {
-      body.replaceChildren(folderBar(), fileTiles());
+      const dash = state.mode === 'dash' ? showDashboard() : null;
+      body.replaceChildren(...[folderBar(), modeSwitch(), dash ?? fileTiles()].filter(Boolean));
       return;
     }
     const header = el('div', { class: 'ws-lib-toolbar' },
