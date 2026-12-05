@@ -366,7 +366,7 @@ pub fn accept(member: &MemberIdentity, wraps: &[EpochWrap]) -> Result<Vec<EpochK
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::collective::identity::DeviceIdentity;
+    use crate::identity::DeviceIdentity;
 
     const T0: i64 = 1_761_800_000;
 

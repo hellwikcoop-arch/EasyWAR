@@ -452,11 +452,9 @@ impl SendDenied {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::collective::envelope::{open, sample_payload, Payload};
-    use crate::collective::identity::{DeviceIdentity, MemberIdentity};
-    use crate::collective::replay::{
-        receive, Decision, InMemoryMembership, Journals, RevokedPolicy,
-    };
+    use crate::envelope::{open, sample_payload, Payload};
+    use crate::identity::{DeviceIdentity, MemberIdentity};
+    use crate::replay::{receive, Decision, InMemoryMembership, Journals, RevokedPolicy};
 
     struct World {
         collective: CollectiveId,

@@ -649,8 +649,8 @@ impl MembershipView for InMemoryMembership {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::collective::envelope::{sample_payload, seal, EnvelopeHeader};
-    use crate::collective::identity::{DeviceIdentity, MemberIdentity};
+    use crate::envelope::{sample_payload, seal, EnvelopeHeader};
+    use crate::identity::{DeviceIdentity, MemberIdentity};
 
     struct World {
         collective: CollectiveId,
@@ -992,7 +992,7 @@ mod tests {
     /// перевірене зв'язування, і розгортається саме його ключем обміну.
     #[test]
     fn epoch_wraps_go_only_to_bound_members() {
-        use crate::collective::epoch::{unwrap_epoch_key, wrap_epoch_key};
+        use crate::epoch::{unwrap_epoch_key, wrap_epoch_key};
         let collective = [8; ID_LEN];
         let mut membership = InMemoryMembership::new(collective);
         let alice = MemberIdentity::generate();

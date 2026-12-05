@@ -2,8 +2,8 @@
 //! обгорток), підписане зв'язування ключа обміну з колективом (G12, U1) і ключ пристрою
 //! (Ed25519), запис якого підписує учасник.
 
-use argon2::password_hash::rand_core::OsRng;
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
+use rand_core::OsRng;
 use x25519_dalek::{PublicKey, StaticSecret};
 use zeroize::Zeroizing;
 

@@ -60,6 +60,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         with:
           toolchain: stable
+          targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: src-tauri
@@ -92,11 +93,14 @@ jobs:
           mkdir -p dist
           echo '<!doctype html><title>EasyWAR</title>' > dist/index.html
       - name: Rust format
-        run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+        run: cargo fmt --all --manifest-path src-tauri/Cargo.toml --check
       - name: Rust clippy
         run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets --all-features -- -D warnings
       - name: Rust tests
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      # collective-core має збиратися без файлових частин для Cloudflare Worker.
+      - name: collective-core for wasm32
+        run: cargo build --locked --manifest-path src-tauri/crates/collective-core/Cargo.toml --target wasm32-unknown-unknown --no-default-features
       # The XLSX contract test runs a Rust example against the legacy parser.
       - run: npm run test:unit
       - run: npm run build

@@ -353,11 +353,11 @@ impl PairChannel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::collective::epoch::EpochKey;
-    use crate::collective::identity::{DeviceIdentity, MemberIdentity};
-    use crate::collective::invite::{self, Invitation, InvitationLedger, JoinRequest};
-    use crate::collective::replay::InMemoryMembership;
-    use crate::collective::ID_LEN;
+    use crate::epoch::EpochKey;
+    use crate::identity::{DeviceIdentity, MemberIdentity};
+    use crate::invite::{self, Invitation, InvitationLedger, JoinRequest};
+    use crate::replay::InMemoryMembership;
+    use crate::ID_LEN;
 
     const T0: i64 = 1_761_800_000;
 
@@ -579,8 +579,7 @@ mod tests {
             .flat_map(|wrap| wrap.to_bytes())
             .collect();
         let frame = host.seal(&wraps).unwrap();
-        let received =
-            crate::collective::epoch::EpochWrap::from_bytes(&guest.open(&frame).unwrap()).unwrap();
+        let received = crate::epoch::EpochWrap::from_bytes(&guest.open(&frame).unwrap()).unwrap();
         let opened = invite::accept(&bob, &[received]).unwrap();
         assert_eq!(opened[0].as_bytes(), keys[0].as_bytes());
         assert_eq!(membership.active_members(), 2);

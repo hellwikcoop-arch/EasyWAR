@@ -241,8 +241,9 @@ pub fn open(key: &EpochKey, envelope: &Envelope) -> Result<SignedPayload, Reason
     Ok(signed)
 }
 
-#[cfg(test)]
-pub(crate) fn sample_payload(device: &DeviceIdentity, member_id: MemberId, seq: u64) -> Payload {
+/// Синтетичний payload для тестів (у тестах крейта Tauri — через фічу `test-support`).
+#[cfg(any(test, feature = "test-support"))]
+pub fn sample_payload(device: &DeviceIdentity, member_id: MemberId, seq: u64) -> Payload {
     Payload {
         op: b"{\"row\":\"synthetic\",\"value\":1}".to_vec(),
         author_member_id: member_id,
@@ -259,7 +260,7 @@ pub(crate) fn sample_payload(device: &DeviceIdentity, member_id: MemberId, seq: 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::collective::identity::MemberIdentity;
+    use crate::identity::MemberIdentity;
 
     fn fixture() -> (EpochKey, EnvelopeHeader, SignedPayload) {
         let member = MemberIdentity::generate();

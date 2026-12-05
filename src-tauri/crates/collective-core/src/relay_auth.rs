@@ -724,15 +724,13 @@ impl AuthenticatedRelay {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "fs"))]
 mod tests {
     use super::*;
-    use crate::collective::envelope::{sample_payload, seal, EnvelopeHeader};
-    use crate::collective::epoch::EpochKey;
-    use crate::collective::identity::MemberIdentity;
-    use crate::collective::replay::{
-        receive, Decision, InMemoryMembership, Journals, RevokedPolicy,
-    };
+    use crate::envelope::{sample_payload, seal, EnvelopeHeader};
+    use crate::epoch::EpochKey;
+    use crate::identity::MemberIdentity;
+    use crate::replay::{receive, Decision, InMemoryMembership, Journals, RevokedPolicy};
 
     const NOW: i64 = 1_761_900_000;
 

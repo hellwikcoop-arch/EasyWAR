@@ -2,23 +2,32 @@
 //! Клас операції захований у ciphertext: цю чергу не можна використовувати як
 //! доказ дозволу маршруту. Rust-перевірка класу, членства й права потрібна до send.
 
+#[cfg(feature = "fs")]
 use std::collections::HashSet;
+#[cfg(feature = "fs")]
 use std::ffi::OsString;
+#[cfg(feature = "fs")]
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io;
+#[cfg(feature = "fs")]
+use std::io::Write;
+#[cfg(feature = "fs")]
 use std::path::{Path, PathBuf};
 
+#[cfg(feature = "fs")]
 use fs2::FileExt;
 
 use super::codec::{Reader, Writer};
 use super::envelope::Envelope;
 use super::{sha256, Reason, ID_LEN, KEY_LEN};
 
+#[cfg(feature = "fs")]
 const MAGIC: &[u8; 8] = b"EWRELAY1";
 pub const MAX_TTL_SECONDS: i64 = 24 * 60 * 60;
 pub const MAX_ENVELOPE_BYTES: usize = 1024 * 1024;
 pub const MAX_CAPACITY_BYTES: usize = 100 * 1024 * 1024;
 const MAX_RECORDS: usize = 10_000;
+#[cfg(feature = "fs")]
 const MAX_FILE_BYTES: u64 = (MAX_CAPACITY_BYTES + MAX_RECORDS * 20 + 20) as u64;
 
 #[derive(Debug, thiserror::Error)]
@@ -117,7 +126,9 @@ impl Page {
 /// Один власник файлу одночасно. Доступ до мережі та автентифікація одержувача
 /// навмисно відсутні; викликач має забезпечити їх до будь-якого транспорту.
 pub struct OfflineMailbox {
+    #[cfg(feature = "fs")]
     path: PathBuf,
+    #[cfg(feature = "fs")]
     _lock_file: File,
     capacity_bytes: usize,
     next_seq: u64,
@@ -125,6 +136,7 @@ pub struct OfflineMailbox {
 }
 
 impl OfflineMailbox {
+    #[cfg(feature = "fs")]
     pub fn open(path: impl AsRef<Path>, capacity_bytes: usize) -> Result<Self, MailboxError> {
         if capacity_bytes == 0 || capacity_bytes > MAX_CAPACITY_BYTES {
             return Err(MailboxError::Capacity);
@@ -165,6 +177,7 @@ impl OfflineMailbox {
         Ok(mailbox)
     }
 
+    #[cfg(feature = "fs")]
     fn read_snapshot(&mut self, bytes: &[u8]) -> Result<(), MailboxError> {
         let mut reader = Reader::new(bytes);
         if reader.fixed::<8>().map_err(|_| MailboxError::Corrupt)? != *MAGIC {
@@ -319,6 +332,7 @@ impl OfflineMailbox {
         page
     }
 
+    #[cfg(feature = "fs")]
     fn write_snapshot(&self, next_seq: u64, entries: &[Entry]) -> Result<(), MailboxError> {
         let size = 20
             + entries
@@ -343,14 +357,20 @@ impl OfflineMailbox {
         File::open(parent)?.sync_all()?;
         Ok(())
     }
+
+    /// Без файлової системи (wasm32) черга живе лише в пам'яті: зберігати нічого.
+    #[cfg(not(feature = "fs"))]
+    fn write_snapshot(&self, _next_seq: u64, _entries: &[Entry]) -> Result<(), MailboxError> {
+        Ok(())
+    }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "fs"))]
 mod tests {
     use super::*;
-    use crate::collective::envelope::{open, sample_payload, seal, EnvelopeHeader};
-    use crate::collective::epoch::EpochKey;
-    use crate::collective::identity::{DeviceIdentity, MemberIdentity};
+    use crate::envelope::{open, sample_payload, seal, EnvelopeHeader};
+    use crate::epoch::EpochKey;
+    use crate::identity::{DeviceIdentity, MemberIdentity};
 
     fn sealed(key: &EpochKey, scope: [u8; ID_LEN], class: u8) -> Vec<u8> {
         let member = MemberIdentity::generate();

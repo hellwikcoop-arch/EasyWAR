@@ -131,7 +131,7 @@ test('AC14: статуси для людини розрізняють «збер
 
 test('Rust-допуск перед відправкою повторює коди JS-ядра (send_gate.rs)', async () => {
   const { readFile } = await import('node:fs/promises');
-  const gate = await readFile(new URL('../src-tauri/src/collective/send_gate.rs', import.meta.url), 'utf8');
+  const gate = await readFile(new URL('../src-tauri/crates/collective-core/src/send_gate.rs', import.meta.url), 'utf8');
   // Кожен крок, який JS лише підказує, у Rust перевіряється з власного стану під тим самим кодом.
   const shared = ['class-d-cloud', 'wan-needs-user-choice',
     'wan-not-ready', 'OwnerDecisionRequired', 'no-write-right', 'needs-report-review'];

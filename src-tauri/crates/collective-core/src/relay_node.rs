@@ -27,7 +27,7 @@ use super::relay_auth::{
 };
 use super::replay::{InMemoryMembership, MembershipRecord, MembershipView};
 use super::{random_array, ID_LEN, KEY_LEN};
-use crate::collective_store::fingerprint;
+use crate::fingerprint;
 
 const JOURNAL_MAGIC: &[u8; 8] = b"EWRJRNL1";
 const NODE_KEY_FILE: &str = "node.key";
@@ -509,11 +509,11 @@ impl RelayNode {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::collective::envelope::{sample_payload, seal, EnvelopeHeader};
-    use crate::collective::epoch::EpochKey;
-    use crate::collective::identity::MemberIdentity;
-    use crate::collective::relay::Page;
-    use crate::collective::relay_auth::{member_scope, AckStatus, StoredReceipt};
+    use crate::envelope::{sample_payload, seal, EnvelopeHeader};
+    use crate::epoch::EpochKey;
+    use crate::identity::MemberIdentity;
+    use crate::relay::Page;
+    use crate::relay_auth::{member_scope, AckStatus, StoredReceipt};
 
     const NOW: i64 = 1_761_900_000;
 

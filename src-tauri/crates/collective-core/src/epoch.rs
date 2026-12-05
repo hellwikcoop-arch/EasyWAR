@@ -5,9 +5,9 @@
 //! починається з `v ‖ suite`. Обгортка адресується лише учаснику з перевіреним зв'язуванням
 //! ключа обміну ([`BoundMember`], G12 U2).
 
-use argon2::password_hash::rand_core::OsRng;
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{Key, XChaCha20Poly1305, XNonce};
+use rand_core::OsRng;
 use x25519_dalek::{EphemeralSecret, PublicKey, SharedSecret, StaticSecret};
 use zeroize::Zeroizing;
 
@@ -255,7 +255,7 @@ pub(crate) fn wrap_deterministic(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::collective::hex;
+    use crate::hex;
 
     fn bound(member: &MemberIdentity, collective: CollectiveId) -> BoundMember {
         member

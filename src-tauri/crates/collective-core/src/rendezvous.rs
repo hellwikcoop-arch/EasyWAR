@@ -252,7 +252,7 @@ impl Rendezvous {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::collective::pairing::{PairCode, PairStart, Role};
+    use crate::pairing::{PairCode, PairStart, Role};
 
     const T0: i64 = 1_761_800_000;
 

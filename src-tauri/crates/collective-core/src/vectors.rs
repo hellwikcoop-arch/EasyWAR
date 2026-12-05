@@ -17,7 +17,7 @@ use super::replay::{
 };
 use super::{hkdf, Reason, ID_LEN, KEY_LEN, NONCE_LEN};
 
-const FIXTURE: &str = include_str!("../../../tests/fixtures/collective-crypto-vectors.json");
+const FIXTURE: &str = include_str!("../../../../tests/fixtures/collective-crypto-vectors.json");
 
 fn fixture() -> Value {
     serde_json::from_str(FIXTURE).expect("фікстура — коректний JSON")
