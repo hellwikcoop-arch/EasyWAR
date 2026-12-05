@@ -161,8 +161,29 @@ function personSheet(person, { links, view, emblem, art = {}, rerender, onOpenRe
 const MARK_YES = /^[+✓vV]$/;
 
 /** Модуль особистої картки: графи, матриця «день/ніч × ПМУ/СМУ» або група з підмодулями. */
+/** Клітинка «рівня»: «+» — ✓; місяць чи інша позначка — ✓ і позначка під ним; «-» чи порожньо — риска. */
+function levelCell(value) {
+  if (MARK_YES.test(value)) return el('td', { class: 'is-yes', title: value }, el('b', { text: '✓' }));
+  if (!value || /^[-–—]$/.test(value)) return el('td', { class: 'is-empty', text: '—' });
+  return el('td', { class: 'is-yes', title: value }, el('b', { text: '✓' }), el('small', { text: value }));
+}
+
+function pivotTable(module) {
+  const header = module.header.map((row, level) => el('tr', {},
+    level === 0 ? el('th', { class: 'is-corner', rowspan: String(module.header.length) }) : null,
+    row.map(cell => el('th', {
+      scope: cell.leaf ? 'col' : 'colgroup', colspan: cell.span > 1 ? String(cell.span) : null, rowspan: cell.rowspan > 1 ? String(cell.rowspan) : null,
+      class: cell.leaf ? 'is-leaf' : 'is-group',
+    }, el('span', { text: cell.text })))));
+  return el('div', { class: 'ws-people-pivot-wrap' }, el('table', { class: 'ws-people-pivot' },
+    el('thead', {}, header),
+    el('tbody', {}, module.rows.map((row, r) => el('tr', {}, el('th', { scope: 'row', text: row }), module.cells[r].map(levelCell))))));
+}
+
 function moduleCard(module, nested = false) {
-  const body = module.kind === 'matrix'
+  const body = module.kind === 'pivot'
+    ? pivotTable(module)
+    : module.kind === 'matrix'
     ? el('table', { class: 'ws-people-matrix' },
       el('thead', {}, el('tr', {}, el('th', {}), module.cols.map(col => el('th', { scope: 'col', text: col.toLocaleUpperCase('uk') })))),
       el('tbody', {}, module.rows.map((row, r) => el('tr', {}, el('th', { scope: 'row', text: row }),
@@ -173,7 +194,8 @@ function moduleCard(module, nested = false) {
     : module.kind === 'group'
       ? el('div', { class: 'ws-people-module-parts' }, module.parts.map(part => moduleCard(part, true)))
       : el('dl', { class: 'ws-people-module-items' }, module.items.map(item => el('div', {}, el('dt', { text: item.label }), el('dd', { text: item.value }))));
-  return el(nested ? 'div' : 'article', { class: `ws-people-module is-${module.kind}${nested ? ' is-nested' : ''}` },
+  const wide = module.wide || (module.kind === 'pivot' && module.cols.length > 4);
+  return el(nested ? 'div' : 'article', { class: `ws-people-module is-${module.kind}${nested ? ' is-nested' : ''}${wide ? ' is-wide' : ''}` },
     el('header', {}, el(nested ? 'h5' : 'h4', { text: module.title }),
       !nested && module.sources?.length ? el('small', { text: module.sources.join(' · ') }) : null),
     body);

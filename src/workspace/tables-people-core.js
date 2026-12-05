@@ -173,6 +173,12 @@ function moduleTitle(text) {
  */
 export function entryModules(columns = [], values = {}) {
   const text = entry => [entry.field, ...(entry.extras ?? [])].map(field => cellText(values?.[field.id])).filter(Boolean).join(' · ');
+  const order = new Map((columns ?? []).map((column, index) => [column.id, index]));
+  const firstIndex = block => {
+    if (block.type === 'grid') return Math.min(...block.entries.map(entry => order.get(entry.field.id) ?? 1e9));
+    if (block.type === 'matrix') return Math.min(...Object.values(block.cells).flatMap(row => Object.values(row)).map(entry => order.get(entry.field.id) ?? 1e9));
+    return Math.min(...block.blocks.map(firstIndex));
+  };
   const convert = block => {
     if (block.type === 'matrix') {
       const cells = block.rows.map(row => block.cols.map(col => (block.cells[row]?.[col] ? text(block.cells[row][col]) : '')));
@@ -185,17 +191,104 @@ export function entryModules(columns = [], values = {}) {
     const items = block.entries.map(entry => ({ label: entry.label, value: text(entry) })).filter(item => item.value);
     return items.length ? { kind: 'grid', title: moduleTitle(block.title), items } : null;
   };
+  const { pivots, rest } = dayNightPivots(columns ?? [], values);
+  const placed = [...pivots];
+  for (const block of fieldBlocks(rest)) {
+    const module = convert(block);
+    if (module) placed.push({ module, at: firstIndex(block) });
+  }
+  placed.sort((a, b) => a.at - b.at);
   const modules = [];
   let general = null;
-  for (const block of fieldBlocks((columns ?? []).filter(column => !column.key))) {
-    const module = convert(block);
-    if (!module) continue;
+  for (const { module } of placed) {
     if (module.kind === 'grid' && !module.title) {
       if (!general) modules.push(general = { kind: 'grid', title: 'Загальні дані', items: [] });
       general.items.push(...module.items);
     } else modules.push(module);
   }
   return modules;
+}
+
+// Рядок «день/ніч» у шапці: «ДЕНЬ», «Ніч», а також «ДПМУ» / «НСМУ» (день чи ніч + умови).
+const DN_CODE = /^([дн])(пму|сму|вмп|мін)$/;
+function dayNightRow(segment) {
+  const text = lower(segment).replace(/[.\s]/g, '');
+  if (text === 'день') return 'День';
+  if (text === 'ніч') return 'Ніч';
+  const code = text.match(DN_CODE);
+  return code ? `${code[1] === 'д' ? 'День' : 'Ніч'} ${code[2].toLocaleUpperCase('uk')}` : '';
+}
+
+/**
+ * Графи з «день/ніч» у шапці → наочні таблиці: рядки День/Ніч, стовпці — задачі з багаторівневою
+ * шапкою («Техніка пілотування / ДЕНЬ / Одиночно / з грунт. полоси» → рядок «День», стовпець
+ * «Одиночно › з грунт. полоси»). Таблиця на кожну групу над «день/ніч»; групи з однією назвою
+ * верхнього рівня — частини одного модуля. → { pivots: [{ module, at }], rest: інші графи }.
+ */
+export function dayNightPivots(columns = [], values = {}) {
+  const groups = new Map();
+  const rest = [];
+  columns.forEach((column, index) => {
+    if (column.key) return;
+    if (SECOND_ROW.test(String(column.label ?? ''))) { rest.push(column); return; }
+    const parts = String(column.label ?? '').split(' / ').map(part => part.trim());
+    const at = parts.findIndex((part, i) => i >= 1 && i < parts.length - 1 && dayNightRow(part));
+    if (at < 0) { rest.push(column); return; }
+    const key = parts.slice(0, at).join(' / ');
+    if (!groups.has(key)) groups.set(key, { path: parts.slice(0, at), at: index, rows: [], cols: [], cells: new Map() });
+    const group = groups.get(key);
+    const row = dayNightRow(parts[at]);
+    const col = parts.slice(at + 1);
+    const colKey = col.join(' / ');
+    if (!group.rows.includes(row)) group.rows.push(row);
+    if (!group.cols.some(item => item.join(' / ') === colKey)) group.cols.push(col);
+    group.cells.set(`${row}\u0001${colKey}`, cellText(values?.[column.id]));
+  });
+  // Відділяємо «день/ніч» від ПМУ/СМУ: «День ПМУ» → рядок «День», стовпець «ПМУ» на початку шляху.
+  const byTop = new Map();
+  for (const group of groups.values()) {
+    const cells = group.rows.map(row => group.cols.map(col => group.cells.get(`${row}\u0001${col.join(' / ')}`) ?? ''));
+    if (!cells.some(line => line.some(Boolean))) continue;
+    const pivot = { kind: 'pivot', title: moduleTitle(group.path.slice(1).join(' · ') || group.path[0]), rows: group.rows, header: pivotHeader(group.cols), cols: group.cols.map(col => col.join(' › ')), cells };
+    const top = group.path[0];
+    if (!byTop.has(top)) byTop.set(top, { at: group.at, parts: [] });
+    byTop.get(top).parts.push(pivot);
+  }
+  const pivots = [...byTop].map(([top, { at, parts }]) => ({
+    at,
+    module: parts.length === 1 && parts[0].title === moduleTitle(top)
+      ? parts[0]
+      : { kind: 'group', title: moduleTitle(top), wide: true, parts },
+  }));
+  return { pivots, rest };
+}
+
+/**
+ * Багаторівнева шапка таблиці: [[{ text, span, rowspan }]] за рядками; листок, коротший за
+ * найглибший шлях, тягнеться вниз (rowspan), однакові сусідні префікси зливаються (span).
+ */
+export function pivotHeader(cols) {
+  const depth = Math.max(1, ...cols.map(col => col.length));
+  const rows = [];
+  for (let level = 0; level < depth; level += 1) {
+    const row = [];
+    for (let index = 0; index < cols.length;) {
+      const col = cols[index];
+      if (col.length - 1 < level) { index += 1; continue; }
+      if (col.length - 1 === level) {
+        row.push({ text: col[level], span: 1, rowspan: depth - level, leaf: true });
+        index += 1;
+        continue;
+      }
+      const prefix = col.slice(0, level + 1).join(' / ');
+      let span = 0;
+      while (index + span < cols.length && cols[index + span].length - 1 > level && cols[index + span].slice(0, level + 1).join(' / ') === prefix) span += 1;
+      row.push({ text: col[level], span, rowspan: 1, leaf: false });
+      index += span;
+    }
+    rows.push(row);
+  }
+  return rows;
 }
 
 // Теми для простих граф без групи в шапці. Особисті дані перевіряються першими («рік випуску» ≠ «пуск»).
