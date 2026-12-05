@@ -16,6 +16,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 base64 = "0.22"
 calamine = { version = "=0.39.0", features = ["dates"] }
+cfb = "=0.16.0"
 # Захищена бібліотека «Офісу»: AEAD для вмісту й обгорток ключа, HKDF-підключі, HMAC ідентифікаторів.
 chacha20poly1305 = "0.11"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
@@ -58,3 +59,21 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+# Розробницькі збірки (npm run tauri dev, cargo test, tauri build --debug): криптокрейти входу
+# з оптимізацією. Без неї Argon2id 64 МіБ / 3 проходи триває ≈3,8 с замість ≈0,5 с, а вхід у
+# профіль виводить ключ до трьох разів поспіль (пароль, дані профілю, бібліотека), тож екран
+# входу «зависає» на 4–8 с. sha2 і poly1305 пришвидшують розшифрування бібліотеки після входу.
+# Release-профіль не змінюється (там уже opt-level = 3), результати KDF ті самі; debug-assertions
+# і overflow-checks лишаються як у dev.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.poly1305]
+opt-level = 3

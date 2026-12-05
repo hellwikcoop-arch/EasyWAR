@@ -28,6 +28,7 @@
   <div class="group"><label>Вигляд</label>
     <div class="seg" role="group" aria-label="Режим відображення">
       <button id="m-sat" aria-pressed="true">Супутник</button>
+      <button id="m-map" aria-pressed="false" title="Пласка мапа: ліси, луки, рілля й вода кольорами, як на мапі OpenStreetMap">Мапа</button>
       <button id="m-hyp" aria-pressed="false">Рельєф</button>
       <button id="m-shade" aria-pressed="false">Відмивка</button>
       <button id="m-con" aria-pressed="false">Креслення</button>
@@ -38,7 +39,7 @@
     </div>
   </div>
   <div class="sep"></div>
-  <div class="group"><label for="sun">Сонце</label><input id="sun" type="range" min="0" max="360" step="1" value="240"><span class="val" id="sun-v">240°</span></div>
+  <div class="group"><label for="sun">Сонце</label><input id="sun" type="range" min="0" max="360" step="1" value="240"><span class="val" id="sun-v">240°</span><button class="tog" id="sun-now" aria-pressed="true" title="Справжнє положення сонця зараз — за годинником комп'ютера в центрі огляду">Зараз</button></div>
   <div class="group"><label for="exag">Рельєф</label><input id="exag" type="range" min="1" max="10" step="0.5" value="2.5"><span class="val" id="exag-v">2,5×</span></div>
   <div class="sep"></div>
   <div class="group"><label>Забудова</label>
@@ -48,8 +49,14 @@
   <div class="sep"></div>
   <div class="group">
     <button class="tog" id="t-views" aria-pressed="false" aria-expanded="false" aria-controls="pop3">Ракурси</button>
-    <button class="tog" id="t-hd" aria-pressed="false" aria-expanded="false" aria-controls="pop-hd" title="Опційне довантаження супутникових знімків високої чіткості (Esri)">HD-знімки</button>
-    <button class="tog" id="t-water" aria-pressed="true">Вода</button>
+    <button class="tog" id="t-hd" aria-pressed="false" title="Увімкнути чи вимкнути онлайн-довантаження чітких супутникових знімків Esri при наближенні (без ключів; за замовчуванням вимкнено)">HD-знімки</button><button class="tog hd-opt" id="t-hd-opt" aria-expanded="false" aria-controls="pop-hd" title="Джерело HD-знімків і стан завантаження" aria-label="Налаштування HD-знімків">⚙</button>
+    <button class="tog" id="t-water" aria-pressed="true" title="Море, річки й озера">Вода</button>
+    <button class="tog" id="t-forest" aria-pressed="true" title="Ліси за даними OpenStreetMap">Ліси</button>
+    <button class="tog" id="t-fields" aria-pressed="true" title="Рілля: борозни й колії за напрямком кожного поля (OpenStreetMap)">Поля</button>
+    <button class="tog" id="t-grass" aria-pressed="true" title="Трава на відкритій землі: луки, газони, узбіччя">Трава</button>
+    <button class="tog" id="t-clouds" aria-pressed="true" title="Купчасті хмари на небі, що повільно пливуть за вітром">Хмари</button>
+    <button class="tog" id="t-wind" aria-pressed="false" title="Потік вітру над картою і стрілка: куди дме вітер і з якою швидкістю">Вітер</button>
+    <button class="tog" id="t-birds" aria-pressed="true" title="Зграї птахів над картою зблизька: клини й вільні зграї (декорація)">Птахи</button>
     <button class="tog" id="t-meas" aria-pressed="false" aria-expanded="false" aria-controls="meas-panel" title="Вимірювання відстані, азимута, площі й профілю висот (M)">Вимір</button>
     <button class="tog" id="t-wire" aria-pressed="false">Сітка</button>
     <button class="tog" id="t-cities" aria-pressed="true">Міста</button>
@@ -126,6 +133,7 @@
   <ul id="obl"></ul>
 </div>
 
+<div id="windbox" hidden aria-live="polite"><svg class="wb-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 L18 14 L13 12 L13 22 L11 22 L11 12 L6 14 Z"/></svg><span class="wb-text">Вітер</span></div>
 <aside id="hud" hidden aria-label="Профіль продуктивності">
   <header><h2>Профіль кадру</h2><button class="go" id="h-close" type="button" aria-label="Закрити профіль">×</button></header>
   <p id="h-verdict">—</p>

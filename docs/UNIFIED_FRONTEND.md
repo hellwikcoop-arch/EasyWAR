@@ -133,14 +133,23 @@ module script before `</body>`. `script/import_unified_html.mjs` rewrites
 
 ## Ознайомлення
 
-Після PR #284 (04.12.2026) турів немає: кругла кнопка «?» відкриває довідку поточного
-екрана за запитом (`src/onboarding-shell.js`, стилі вбудовані в той самий файл; тест
-`tests/onboarding-help.test.mjs`). Логіка без DOM — `src/onboarding-core.js` (тест
-`tests/onboarding.test.mjs`): визначення модуля, стан у `localStorage`, демо-записи і
-заборона віддавати їх в експорт. Сторінки Vite підключають `src/onboarding.js`. Ангар не
-проходить через бандлер HTML, тому `hangar/EasyWAR_hangar.html` вантажить сталий
-`onboarding-hangar.js` з кореня збірки. Демо-картка не пишеться в таблицю модуля.
-Файл `src/onboarding-style.js` (стилі турів) видалено 04.12.2026 як невикористаний.
+Допомога — за запитом. `src/onboarding-shell.js` (тест `tests/onboarding-help.test.mjs`)
+додає в шапку кожної сторінки круглу кнопку `.ew-help-trigger` («?»: у `.ew-start-tools`
+лаунчера, в `.appbar-right` дашбордів, у `.appbar`, `.ws-topbar-home`, `.hx-mode` чи `header`
+інших сторінок; у `.appbar` без `.appbar-right` її притискає праворуч `margin-inline-start: auto`)
+і бічну панель `<dialog id="ew-help-dialog">` з кроками для цього модуля. Пропозиція
+«Почати» / «Не зараз» показується лише на лаунчері й запам'ятовується ключем
+`easywar.help.intro.v1:<profileId>` (у веб-збірці — `:browser`); прапорець `dismissed`
+старого туру (`src/onboarding-core.js`, ключ `easywar.onboarding.v1`) теж вимикає її.
+Сторінки Vite підключають `src/onboarding.js`; ангар не проходить через бандлер HTML, тому
+`hangar/EasyWAR_hangar.html` вантажить сталий `onboarding-hangar.js` з кореня збірки
+(`mountGalleryChrome` переносить підписи `.hx-band` під сцену, щоб вони не лягали на
+вкладки й вигляд; тест `tests/gallery-chrome.test.mjs`). Кнопка easyWIKI має
+`data-ew-tour="wiki"` і віддає `window.EW_GUIDES.open`.
+Логіка без DOM — `src/onboarding-core.js` (тест `tests/onboarding.test.mjs`): визначення
+модуля, стан у `localStorage`, демо-записи і заборона віддавати їх в експорт. Демо-картка не
+пишеться в таблицю модуля. Файл `src/onboarding-style.js` (стилі турів) видалено 04.12.2026
+як невикористаний; стилі довідки вбудовані в `src/onboarding-shell.js`.
 
 ## Технологічний шар стартового екрана
 
@@ -236,7 +245,7 @@ ends, and the launcher stays `inert` until sign-in.
 
 ## Робоче середовище (розділи «Офіс» і «Обстановка»)
 
-Кнопка «Робоче середовище» на головному екрані відкриває модуль `workspace` у накладці поверх лаунчера, так само як 3D-довідники; legacy HTML не змінювався. Модуль — окремі сторінки збірки `workspace/index.html` (оболонка з розділом «Офіс» і картками EasyGreen, EasyDoc, EasySlide, розділом «Обстановка» з карткою «Погода» та вкладками «Бібліотека» — зашифроване сховище документів у базі — «Таблиці» — репозиторій таблиць користувача в його теці (`tables.js`, команди `table_repo_*`/`excel_form_*`/`doc_table_*`, файли змінюються на місці з копією в `<назва>.easywar-history`) — і «Файли» (кнопку вкладки сховано з 2026-12-04 атрибутом `hidden`, код і сховище лишаються) — сховище файлів будь-якого типу в теці на диску, зашифрованих ключем бібліотеки, з окремим розділом «Таблиці дашбордів»: таблиці, які дашборди читають і записують у тому самому зашифрованому сховищі замість файла на диску, прив'язка `ewstore:<id>:<назва>` у `local_profile_tables.path`) і `workspace/app.html?app=<id>` (сторінка одного застосунку в `<iframe>` оболонки). Контракт підключення застосунку, команди відкриття й збереження файлів і перелік файлів — у [WORKSPACE.md](WORKSPACE.md).
+Кнопка «Робоче середовище» на головному екрані відкриває модуль `workspace` у накладці поверх лаунчера, так само як 3D-довідники; legacy HTML не змінювався. Модуль — окремі сторінки збірки `workspace/index.html` (оболонка з розділом «Офіс» і картками EasyGreen, EasyDoc, EasySlide, розділом «Обстановка» з карткою «Погода» та вкладками «Бібліотека» — зашифроване сховище документів у базі — «Таблиці» — репозиторій таблиць користувача в його теці (`tables.js`; дашборд теки — окремий чанк `tables-dashboard.js` з діаграмами ядра «Мого дашборда» блоком «Зв'язки між таблицями» (`tables-links-core.js`) і блоком «Типи повітряних суден» (`tables-aircraft-core.js`, силуети `src/brand-art/aircraft/*.png`, плакат шапки `src/brand-art/tables-hero.webp`; картка запису блоками за шапкою форми — `fieldBlocks`/`markFieldIds`/`recordSummary` у `tables-core.js`, таблиця форми «Бази даних» — `formTableModel` у `tables-dashboard-core.js`; вигляд «Особи» — картки осіб `tables-people.js` з моделлю `tables-people-core.js`); плитки теки на самому «Моєму дашборді» — чанк `tables-mine.js`, перехід до вкладки — повідомлення `easywar-workspace-open-tables` головному екрану й адреса `?tab=tables&mode=dash&folder=…`, команди `table_repo_*`/`excel_form_*`/`doc_table_*`, файли змінюються на місці з копією в `<назва>.easywar-history`) — і «Файли» (кнопку вкладки сховано з 2026-12-04 атрибутом `hidden`, код і сховище лишаються) — сховище файлів будь-якого типу в теці на диску, зашифрованих ключем бібліотеки, з окремим розділом «Таблиці дашбордів»: таблиці, які дашборди читають і записують у тому самому зашифрованому сховищі замість файла на диску, прив'язка `ewstore:<id>:<назва>` у `local_profile_tables.path`) і `workspace/app.html?app=<id>` (сторінка одного застосунку в `<iframe>` оболонки). Контракт підключення застосунку, команди відкриття й збереження файлів і перелік файлів — у [WORKSPACE.md](WORKSPACE.md).
 
 - `src/workspace-launcher.js` імпортується в `launcher-tools.js` після `guides-launcher.js`, тож кнопка стоїть крайньою ліворуч; перед закриттям накладки питає `EW_WORKSPACE.requestClose()` (незбережені зміни).
 - Код застосунку — `src/workspace/<id>/app.js` з `mount(container, host)`; оболонка знаходить його через `import.meta.glob`, без змін у самій оболонці. Поки файлу немає, картка відкриває заглушку «у розробці».
@@ -416,7 +425,24 @@ editor.
 - Вкладка «Довідник» Артилерії викликає `ref-wiki.mount(..., { illustrationOnly })`: лише список, 3D-сцена й підпис про походження моделі; повну
   статтю вмикає прапорець `REF_ILLUSTRATION_ONLY = false` в `artillery-app.js`.
 
+## Карта дашборда: кордон, межі областей, шар DIMAP
+
+`src/public/map-borders.js` (класичний скрипт, `window.EWBorders`; тест `tests/map-borders.test.mjs`) читає локальний
+`map-assets/oblast-borders.json` (генерує `script/map_borders.py`) і в `drawMap()` обох сторінок (`air.html`, `rocket.html`)
+малює після сітки групу `.ew-borders`: межі областей і державний кордон. Контури лежать у градусах і накладаються одним
+`transform="matrix(…)"`, бо проєкція карти лінійна; товщина ліній тримається через `vector-effect: non-scaling-stroke`.
+Шар DIMAP (`src/public/dimap-layer-core.js` — логіка, `dimap-layer.js` — DOM) віддає `view.zones` (область і рівень
+тривоги) і малює їх через `EWBorders.paintZones`; поки файл меж не завантажився, лишається пляма в центрі області.
+Тривога рівня `local` несе `place`; `paintZones` шукає район у `map-assets/raion-borders.json` (139 районів, генерує
+`script/map_borders.py --raions`, довантажується один раз із першою такою тривогою) і обводить його, інакше — пунктир
+області. У видимих підписах шар називається «МУЛЯЖ-ПЛАНШЕТ»; назви файлів, класів і команд лишилися `dimap`.
+
 ## Довідник: сцена «Інтерактивної моделі»
+
+Стан на 05.12.2026: у `air.html` і `rocket.html` кнопка `#tab-ref` має підпис «easyWIKI», а `showView('ref')`
+викликає `wikiOpen()` (накладка лаунчера `window.parent.EW_GUIDES.open()`, поза лаунчером — `guides/index.html`)
+і не перемикає вигляд. `#view-ref` і `RefWiki.mount` у ПС/РВ лишились у коді, але з інтерфейсу не відкриваються;
+Артилерія далі показує свій довідник.
 
 Вкладка «Довідник» (ПС і РВіА) складається з ES-модулів у `src/`, які збирає Vite (three — з npm). Усе працює без мережі:
 моделі лежать у `src/models/*.glb`, ландшафт — у `src/public/aircraft-3d/landscape.js`. `aircraft-viewer.html` лишається окремою
@@ -558,6 +584,15 @@ by hand with narrow anchored patches (see `AGENTS.md`), then run
 перебивати підсвітку. У вбудованій карті (`src/map.css`) на вікнах ≤640 і ≤420 px панель шарів піднято над
 підписами джерел.
 
+Компактні шапки (2.3.2). Кінець `src/dashboard-layout.css` (підключений у `air.html` і `rocket.html`) тримає
+спільні правила з `!important`, бо вбудовані стилі сторінок стоять пізніше: `.appbar:has(> .tabs)` — один ряд
+із меншими відступами, від 1240 px і вужче дії `.appbar-right` переносяться окремим рядком праворуч (вкладки не
+займають власного рядка); `html .kpipanel .kh` — заголовок, підзаголовок і «Ефективність» в один рядок, декоративні
+`.kh-c`, `.kh-slogan`, `.kh-tr` приховано; `html .kpipanel .kpi-grid` і `.kc` — єдина сітка плиток
+`repeat(auto-fill, minmax(172px, 1fr))`, однакові відступи, іконка 24 px, число `clamp(24px, 1.9vw, 32px)`
+(для РВ вага правила піднята через `:is(#p-kpis, *)`, бо skin `.rocket-ref24` задає розмір через `#p-kpis`);
+`.pvk-hero`, `.pvk-base-hero`, `.ud-hero` — один рядок з емблемою 44 px, заголовком 20 px і діями.
+
 ### Стартовий екран (лаунчер)
 
 `src/index.html` має `<style id="easywar-start-shared-look">`: картки командувань і родів військ — скляні, з кадрами
@@ -567,6 +602,14 @@ by hand with narrow anchored patches (see `AGENTS.md`), then run
 малюються псевдоелементами `.branch-cards::before/::after`), картки командувань горизонтальні, ряд родів військ —
 ПС, РВ, Артилерія, Армійська авіація. Розмітка, обробники й дані лаунчера не змінюються, тому картки командувань
 і далі розкриваються за кліком, а РВ й Артилерія лишаються окремими картками. Світлої теми лаунчер не має.
+
+Кнопки над відкритим модулем. Лаунчер показує модулі в iframe того самого походження, тому `adoptControls()`
+у `src/index.html` після `openBranch()` і події `load` фрейма вставляє в шапку сторінки (`.appbar-right`, інакше
+`header.appbar`/`.appbar`) кнопку `#ew-launcher-home` «← Рід військ», а для сторінок без власного `#themeBtn`
+(артилерія, власний модуль) ще й `#ew-launcher-theme`; стилі — рядок `ADOPT_CSS`, вставлений у `<style id="ew-launcher-style">`
+сторінки. Коли це вдалося, `body[data-controls-adopted="1"]` ховає плаваючі `#branch-controls` і `#module-label`;
+сторінки без шапки (3D-карта, ангар) лишаються з плаваючими кнопками. `syncThemeButton()` оновлює гліф обох
+перемикачів теми.
 
 ### Довідник: силует і контур літаків
 

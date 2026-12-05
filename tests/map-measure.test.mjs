@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import {
   bearingDeg,
   buildElevationProfile,
@@ -78,4 +79,18 @@ test('searchPlaces: знаходить 3D-міста, населені пунк�
   const hitLviv = searchPlaces('львів', cities3d, cityData);
   assert.equal(hitLviv[0].name, 'Львів');
   assert.equal(hitLviv[0].city3d, null);
+});
+
+test('лінійка 3D-карти: вимір завершується подвійним кліком, Enter або кліком по останній точці, Esc виходить, лінія тонка', () => {
+  const js = readFileSync(new URL('../src/map-app.js', import.meta.url), 'utf8');
+  const measure = js.slice(js.indexOf('const Measure = (() => {'), js.indexOf('const HdTiles = (() => {'));
+  assert.match(measure, /let done = false;/);
+  assert.match(measure, /if \(e\.detail >= 2\)\{ if \(!done\) finish\(\); return; \}/);
+  assert.match(measure, /if \(!done && pts\.length >= 2 && hitsLastPin\(e\)\)\{ finish\(\); return; \}/);
+  assert.match(measure, /else if \(active && e\.key === 'Enter'\)\{ e\.preventDefault\(\); finish\(\); \}/);
+  assert.match(measure, /else if \(active && e\.key === 'Escape'\)\{ e\.preventDefault\(\); toggle\(false\); \}/);
+  assert.doesNotMatch(measure, /document\.addEventListener\('keydown', e => \{\n    if \(EMBED\) return;/);
+  assert.match(measure, /if \(done\)\{ pts\.length = 0; done = false; \}/);
+  assert.match(measure, /if \(!active \|\| done \|\| !preview/);
+  assert.match(measure, /Math\.max\(0\.0012, Math\.min\(0\.02, camera\.position\.distanceTo\(controls\.target\) \* 0\.0009\)\)/);
 });

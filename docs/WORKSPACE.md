@@ -444,6 +444,90 @@ export async function mount(container, host) {
 
 .xls (BIFF8) записати з Rust нема чим — лише читання; .doc не читається.
 
+**Льотний склад.** Вигляд «Льотний склад» (третій у перемикачі вкладки, `mode=people` в адресі) монтує той самий дашборд теки з `view: 'people'`; `peopleModel(records, forms)` (`tables-people-core.js`) зводить записи `dashboardModel` в одну особу за `personKey`, ролі граф (`roleColumns`: посада, звання, дата народження, ЛЛК, загальний наліт) визначає за назвами, медогляд читає `medicalExam` (`tables-dashboard-core.js`): проста дата — ЛЛК на 12 місяців, «амбул. 06.10.25» — ПМО на 6 місяців (правило власника), береться огляд з найпізнішим терміном. DOM — `tables-people.js`; запис відкривається тим самим `onOpenRecord`, нових команд і дозволів немає.
+
+**Відображення запису.** `fieldBlocks` (`tables-core.js`) ділить підписи «Група / рядок / графа»
+на блоки: `grid` (прості поля), `matrix` (два рівні, заповнена ≥ 70 %, до 6 граф), `group`
+(глибше); «(2-й рядок)» — `extras` свого поля. `markFieldIds` — графи-позначки (`mark`, «+»,
+римські місяці, порожні серед позначок групи). `recordSummary` — звання, посада, наліт, ЛЛК для
+списку й шапки. У «Базі даних» дашборда таблицю форми будує `formTableModel`/`formCellText`
+(`tables-dashboard-core.js`): ПІБ першою (закріплена), `tbody` на розділ, двоповерхова шапка.
+Тест — `tests/workspace-tables-view.test.mjs`. `workbook.rs` читає тривалість (і «дату» до
+01.03.1900) як години `г:хх`.
+
+**Дашборд теки** (перемикач «Файли / Дашборд»): `tables-dashboard.js` (окремий чанк, DOM лише
+через `createElement`/`textContent`) і чиста модель `tables-dashboard-core.js` (тест
+`tests/workspace-tables-dashboard.test.mjs`). `loadDashboardBooks` читає теку наявними командами
+(`excel_form_inspect` → `excel_form_read` для кожного аркуша із записами → `excel_form_history`
+для .xlsx); помилка одного файла лишається в «Стані таблиць» і не зупиняє решту. `dashboardModel`
+рахує показники лише з клітинок записів (позначки «+», графи «Наліт», «Залишок/Отримано/Використано»
+у ПММ; числа з комою, одиницями й `год:хв`), діаграми будуються спільним ядром «Мого дашборда»
+(`dashboard-module-charts-core.js` → `chartModel`, `dashboard-module-charts.js` → `mountChart`).
+Особи рахуються без дублів між формами за `personKey` (прізвище + ініціали); наліт особи —
+сума граф одного запису, а між формами — більше значення. «Звання», «клас» і дата «ЛЛК»
+(термін 12 місяців, «скоро» — 30 днів; `now` передається в модель для тестів) беруться з граф
+із такими назвами. `model.forms` — заповнені графи кожної форми для «Бази даних» з вибором форми.
+Клікабельність: `chartFacet(chartId, category)` перетворює клік по діаграмі на фільтр
+(`section`, `vacant`/`people`, `kind`, `rank`, `class`, `mark`, `key`), `matchesFacet` і
+`filterDashboardRecords({ facet })` застосовують його до «Бази даних», `facetCountText` дає
+«записів N · осіб M». Категорію кліку UI бере з `title` стовпчика/підпису (`ewmc-bar`,
+`ewmc-tick`, легенда кільця) делегуванням, без змін у спільному рендерері. Вакантна посада:
+`plan_changes` дозволяє ключову графу лише для `record.vacant`, `buildChanges` бере ПІБ лише
+непорожнім; відбиток шапки не змінюється, після запису запис стає зайнятим.
+Новий запис рядками (`rows.rs`, `WriteRequest.newRecord`): `row`/`recordKey` — запис-зразок
+(останній у розділі), `insert_rows` вставляє `rows` рядків після нього: зсуває `<row>`/`<c r>`,
+посилання в `<f>`, `<formula*>`, `xm:f/sqref`, формулах інших аркушів і `definedName` (область
+друку), `mergeCell`, `dimension`, `sqref`, `hyperlink`, `autoFilter`, `rowBreaks`; копіює
+стилі, висоту, об'єднання й формули зразка (відносні посилання +дельта), без значень.
+Відмова (ProtectedCell) для аркушів із `drawing`, `legacyDrawing`, `tablePart`, формулами
+`shared`/`array`. Далі `prepare_new_record` пише «№ з/п» (`FormLayout.numberColumn`; суцільна
+нумерація після зразка +1) і ключові графи, перерозпізнає форму (відбиток той самий, записів +1)
+і планує решту граф звичайним `plan_changes`. Команди й дозволи ті самі.
+Дії над записом (`WriteRequest.action`: `edit` за замовчуванням, `vacate`, `delete`; без нових
+команд і дозволів). `vacate` (`prepare_vacate`, лише форми з `numberColumn`): перша ключова графа
+→ «вакант», решта ключових і редаговані графи, крім «Посада…»/«Штатн…», очищаються; перевірка —
+запис на тому ж рядку став вакантним, відбиток і кількість записів ті самі. `delete`
+(`prepare_delete`, `rows::delete_rows`): рядки запису прибираються, нижчі `<row>` перенумеровуються,
+посилання звужуються як у Excel (`RowDelete::range`), об'єднання/`sqref`/гіперпосилання/розриви
+у видалених рядках прибираються (лічильники контейнерів оновлюються); якщо формула, умовне
+форматування, `definedName` чи формула іншого аркуша посилається лише на видалені рядки —
+відмова (ProtectedCell, щоб не було #REF!). «№ з/п» наступних записів із суцільною нумерацією
+−1; перевірка — записів −1, ключі нижчих записів на `row − rows`.
+Масове внесення (`WriteRequest.batch: Vec<BatchItem{row, recordKey, changes}>`, `prepare_batch`;
+без нових команд і дозволів): до `BATCH_LIMIT` = 200 записів одним запитом, кожен перевіряється
+`plan_changes` (ключ, редагована графа, без формул і об'єднань), повтор клітинки — відмова; лише з
+`action = edit` і без `newRecord`. Один атомарний запис, одна копія в історії, у журнал іде
+«Масове внесення: записів N». UI — `bulkFields`/`bulkRows`/`buildBatchRequest` у `tables-core.js`.
+Повернення з історії (`WriteRequest.restore` — ім'я копії з `list_history`; `files::history_copy_path`
+відкидає порожні імена, `.`/`..`, шляхи й інше розширення, відсутня копія — `HistoryCopyMissing`;
+`prepare_restore`): той самий формат, однакові байти — `NothingToWrite`; перегляд — різниця клітинок
+поточного аркуша й копії (до `RESTORE_PREVIEW_LIMIT` = 300 рядків, `written_as = "restore"`, кількість
+записів). `Prepared.replacement` записує байти копії як є (без `verify_written`), поточний файл перед
+тим лягає в історію звичайним порядком; у журнал іде «Повернуто з історії: <копія>». Без нових команд
+і дозволів. UI — `buildRestoreRequest`/`copyLabel` у `tables-core.js`, кнопки в «Історії записів».
+Зв'язки між таблицями: `src/workspace/tables-links-core.js` (`linksModel` з тих самих книг, що й
+`dashboardModel`): ключ особи — `personKey`; спільні графи `linkFieldsOf` (звання, дата народження,
+«Загальний наліт», «Наліт за/у РРРР»; графи з «/» — наліт на типі — пропускаються); `linkValue`
+нормалізує (дата → дд.мм.рррр, число, звання без пробілів і крапок). Повертає `linked`, `conflicts`
+(варіанти значень із записами, `suspect` для неможливої дати народження), `duplicates`, `pairs`, `fields`.
+Картка `linksCard` додається до смуги показників у `tables-dashboard.js`; блок `#ws-dash-links`.
+Типи повітряних суден: `src/workspace/tables-aircraft-core.js` — `AIRCRAFT` (11 типів, шаблони назв кирилицею й
+латиницею), `aircraftHours` (тип і наліт одразу після нього через пробіли/тире), `aircraftFieldsOf` (графи з «тип»,
+крім ПММ), `aircraftModel` (особи за `personKey`, наліт особи — найбільший). Запис дашборда отримує `aircraft`, фільтр —
+`aircraftFacet`. Блок `#ws-dash-aircraft`; силуети `src/brand-art/aircraft/*.png` фарбуються акцентом через CSS mask,
+для типів без силуету — іконка (Мі-9 бере силует Мі-8). Плакат шапки — `src/brand-art/tables-hero.webp` (від власника).
+Знаки підрозділів у шапці: `EMBLEMS` у `tables-dashboard.js`, файли `src/brand-art/emblems/*.webp`; вибір на теку —
+у даних профілю, ключ `tables.emblems` (`{ id теки: id знака }`, `emblemStore` у `tables.js`). Коли знак вибрано, шапка отримує клас `is-unit is-<id>` і змінну `--unit-art` з фоном `emblems/<id>-hero.webp`.
+Нових команд, дозволів і міграцій дашборд не потребує.
+Плитки на «Мій дашборд»: `src/workspace/tables-mine.js` (окремий чанк, підвантажує
+`dashboard-module-catalog.js` у `renderHost`, якщо профіль відкрито) читає теки тими самими
+командами й будує `dashboardModel`; `tables-mine-core.js` відбирає картки (`MINE_KPIS`), тримає
+прочитане 5 хвилин і будує перехід. Клік → `postMessage({ type: 'easywar-workspace-open-tables',
+folderId, focus })` головному екрану; `workspace-launcher.js` приймає його лише з `iframe.module-frame`
+того самого походження й відкриває `workspace/index.html?tab=tables&mode=dash&folder=…&focus=…`
+(`tablesDeepLink` → `mountTables({ initial })` → `mountTablesDashboard({ focus })`, дія картки
+виконується один раз). Команди виконуються в тому самому головному вікні, нових дозволів нема.
+
 ## Файли (локальне зашифроване сховище файлів профілю)
 
 Рішення власника 29.10.2026: окрема тека на диску, а не розширення бібліотеки (бібліотека

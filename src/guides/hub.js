@@ -14,21 +14,35 @@ const plural = (n, one, few, many) => {
   return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
 };
 
+// Мініатюри карток: знімки ангара й гаража (src/guides/hub-thumbs, 480×270 webp), колаж емблем для бригад.
+const THUMB_BY_MODE = { hangar: 'hangar', enemy: 'enemy', 'enemy-air': 'enemy-air' };
+const thumbFor = link => THUMB_BY_MODE[link.mode] || (link.mode === 'garage' && link.cat ? `garage-${link.cat}` : null);
+const thumb = name => {
+  const img = el('img', 'thumb');
+  img.src = new URL(`./hub-thumbs/${name}.webp`, import.meta.url).href;
+  img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; img.draggable = false;
+  return img;
+};
+
 const cards = document.getElementById('cards');
 for (const link of HUB_LINKS) {
   const card = el('a', 'card');
   card.href = hangarHref(link, '../');
+  const t = thumbFor(link);
+  if (t) card.append(thumb(t));
   card.append(el('h2', '', link.title), el('p', 'count', link.count), el('p', 'note', link.note));
   cards.append(card);
 }
 
 const uav = el('a', 'card');
 uav.href = './uav/index.html';
+// Без мініатюри: знімок довідника БпАК стилістично відрізняється від ангара (власник, 2026-12-05).
 uav.append(el('h2', '', 'БпАК'), el('p', 'count', 'Окремий довідник'), el('p', 'note', 'Bayraktar TB2, tailsitter-дрони й SH-60B. У ангарі цих моделей немає.'));
 cards.append(uav);
 
 const brigades = el('a', 'card');
 brigades.href = './brigades/index.html';
+brigades.append(thumb('brigades'));
 brigades.append(el('h2', '', 'Довідник бригад'), el('p', 'count', `${BRIGADES.length} ${plural(BRIGADES.length, 'частина', 'частини', 'частин')}`), el('p', 'note', 'Емблеми, назви, тип частини, рід військ і призначення. Пошук за номером чи назвою.'));
 cards.append(brigades);
 

@@ -179,6 +179,16 @@ fn convert(data: &Data) -> GridCell {
             kind: CellKind::Bool,
             number: None,
         },
+        Data::DateTime(value) if value.is_duration() || value.as_f64() < 61.0 => {
+            // Тривалість у форматі [г]:хх (наліт годинами) або «дата» до 01.03.1900:
+            // у формах це завжди години, а не 31.12.1899.
+            let serial = value.as_f64();
+            GridCell {
+                text: hours_text(serial),
+                kind: CellKind::Text,
+                number: Some(serial),
+            }
+        }
         Data::DateTime(value) => {
             let serial = value.as_f64();
             let text = value
@@ -270,6 +280,12 @@ pub fn read_sheet(bytes: &[u8], sheet: &str) -> Result<SheetGrid, ExcelFormError
     Ok(grid)
 }
 
+/// Доба Excel у годинах «г:хх»: 1.5 → «36:00», 0.25 → «6:00».
+fn hours_text(serial: f64) -> String {
+    let minutes = (serial * 24.0 * 60.0).round() as i64;
+    format!("{}:{:02}", minutes / 60, minutes.rem_euclid(60))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -306,5 +322,12 @@ mod tests {
             read_sheet(b"hello", "БР"),
             Err(ExcelFormError::InvalidWorkbook(_))
         ));
+    }
+
+    #[test]
+    fn durations_read_as_hours() {
+        assert_eq!(super::hours_text(1.5), "36:00");
+        assert_eq!(super::hours_text(0.25), "6:00");
+        assert_eq!(super::hours_text(2.0 + 1.0 / 48.0), "48:30");
     }
 }

@@ -260,3 +260,18 @@ html[data-theme=light] .ewmq-rows.warn{color:#7a4a00}html[data-theme=light] .ewm
 @media(max-width:900px){.ewmq-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:640px){.ewmq-grid{grid-template-columns:1fr}}
 .ewmc-catalog-tools .ewmc-quick-open,.ewmq-card [data-action=quick-create]:not(:disabled){border-color:var(--accent,#28b8ff);background:color-mix(in srgb,var(--accent,#28b8ff) 18%,transparent)}
+/* «Мій дашборд»: смуга «Таблиці Excel» (src/workspace/tables-mine.js) */
+.ewmc-tables{display:grid;gap:12px;margin:0 0 18px;padding:14px 16px;border:1px solid var(--line,#26364a);border-radius:15px;background:color-mix(in srgb,var(--surface-2,#142238) 92%,#2ee6a5 8%)}
+.ewmc-tables[hidden]{display:none}
+.ewmc-tables-bar{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.ewmc-tables-folder{display:grid;gap:8px}
+.ewmc-tables-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}.ewmc-tables-head h3{margin:0;font-size:14px}.ewmc-tables-head small{color:var(--muted,#9fb0c4);font-size:11px}
+.ewmc-tables-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.ewmc-tables-tile{display:grid;gap:3px;min-width:0;padding:10px 12px;border:1px solid var(--line,#26364a);border-left:3px solid var(--tile,#2f8cff);border-radius:12px;background:var(--surface,#101a2a);color:var(--ink,#eef6ff);text-align:left;font:inherit;cursor:pointer;transition:border-color .15s,transform .15s}
+.ewmc-tables-tile:hover,.ewmc-tables-tile:focus-visible{transform:translateY(-1px);border-color:var(--tile,#2f8cff);outline:none}
+.ewmc-tables-tile.tone-blue{--tile:#2f8cff}.ewmc-tables-tile.tone-green{--tile:#38e6a5}.ewmc-tables-tile.tone-amber{--tile:#ffc83d}.ewmc-tables-tile.tone-red{--tile:#ff5c7a}
+.ewmc-tables-label{color:var(--muted,#9fb0c4);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
+.ewmc-tables-value{font-size:22px;line-height:1.1}
+.ewmc-tables-tnote{color:var(--muted,#9fb0c4);font-size:10.5px;line-height:1.35;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.ewmc-tables-tile.is-alert .ewmc-tables-tnote,.ewmc-tables-note.is-alert{color:#ff8fa3}
+.ewmc-tables-note{margin:0;color:var(--muted,#9fb0c4);font-size:12px}

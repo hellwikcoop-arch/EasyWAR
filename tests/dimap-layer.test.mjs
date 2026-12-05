@@ -12,7 +12,9 @@ const fixture = JSON.parse(await read('../tests/fixtures/dimap-polling.json'));
 test('розбір фікстури: п’ять типів, шахед окремо від реактивного, бита точка відкинута', () => {
   const view = core.present(fixture);
   assert.equal(view.targets.length, 5);
-  assert.equal(JSON.stringify(view.targets.map(item => item.glyph)), JSON.stringify(['delta', 'fpv', 'double', 'plane', 'kab']));
+  assert.equal(JSON.stringify(view.targets.map(item => item.glyph)), JSON.stringify(['shahed', 'fpv', 'jetshahed', 'plane', 'kab']));
+  // кожен силует має і контур, і тонкі лінії деталей
+  for (const item of view.targets) { assert.match(item.d, /^M[\d.,\- LQZMa]+Z$/); assert.ok(item.detail && item.detail.length > 20, item.glyph); }
   assert.notEqual(view.targets[0].d, view.targets[2].d);
   assert.equal(view.targets[0].traj.length, 4);
   assert.equal(view.targets[4].traj.length, 3);
@@ -23,7 +25,7 @@ test('розбір фікстури: п’ять типів, шахед окре
   assert.match(titles[0], /13:58/);
   assert.match(titles[2], /Герань-4/);
   assert.equal(view.statusText, '');
-  assert.equal(view.attribution, 'Дані: DIMAP (неофіційно)');
+  assert.equal(view.attribution, 'Дані: МУЛЯЖ-ПЛАНШЕТ (неофіційно)');
   assert.doesNotMatch(JSON.stringify(view), /н\/д/);
 });
 
@@ -45,9 +47,9 @@ test('область має центр, район громада і місто 
   assert.equal(trimmed.alerts.length, 0);
 });
 
-test('порожній знімок каже «Немає даних DIMAP» і не підставляє н/д', () => {
+test('порожній знімок каже «Немає даних МУЛЯЖ-ПЛАНШЕТ» і не підставляє н/д', () => {
   const view = core.present({});
-  assert.equal(view.statusText, 'Немає даних DIMAP');
+  assert.equal(view.statusText, 'Немає даних МУЛЯЖ-ПЛАНШЕТ');
   assert.equal(view.updatedLabel, '');
   assert.equal(view.targets.length, 0);
   const kyiv = core.formatKyiv(Date.parse('2026-11-21T12:00:00Z'));
@@ -93,8 +95,8 @@ test('широка карта не відкидає ціль правіше ст
   const fallback = core.viewSize('', 0, 0);
   assert.equal(fallback.w, 900);
   assert.equal(fallback.h, 470);
-  assert.equal(core.noticeFor('профіль не відкрито'), 'Відкрийте профіль, щоб увімкнути шар DIMAP.');
-  assert.equal(core.noticeFor('мережеві виклики дозволені лише головному вікну'), 'Шар DIMAP запитує службу лише з вікна дашборда.');
+  assert.equal(core.noticeFor('профіль не відкрито'), 'Відкрийте профіль, щоб увімкнути шар МУЛЯЖ-ПЛАНШЕТ.');
+  assert.equal(core.noticeFor('мережеві виклики дозволені лише головному вікну'), 'Шар МУЛЯЖ-ПЛАНШЕТ запитує службу лише з вікна дашборда.');
 });
 
 test('обидві карти дашборда підключають шар і не відкривають сайт окремим вікном', async () => {
@@ -113,4 +115,50 @@ test('обидві карти дашборда підключають шар і 
   assert.match(ui, /core\.insideMap\(m\.x, m\.y, box\)/);
   assert.match(ui, /core\.viewSize\(svg\.getAttribute\('viewBox'\)/);
   assert.doesNotMatch(ui, /\bfetch\s*\(|\bXMLHttpRequest\b|> 930|> 500/);
+});
+
+test('легенда маркерів бере лише наявні типи, тривоги групуються за видом і кольором', () => {
+  const view = core.present(fixture);
+  const legend = core.legendFor(view.targets);
+  assert.equal(legend.length, 5);
+  assert.equal(legend[0].label, 'Шахед');
+  assert.ok(legend.every(item => item.d && item.fill && item.count === 1));
+  const twice = core.legendFor(view.targets.concat(view.targets[0]));
+  assert.equal(twice.length, 5);
+  assert.equal(twice[0].count, 2);
+  const groups = core.alertGroups(view.alerts);
+  assert.equal(groups[0].label, 'Повітряна');
+  assert.equal(groups[0].color, 'red');
+  assert.deepStrictEqual([...groups[0].places], ['Харківська область', 'Тестова громада']);
+  assert.ok(groups.length < view.alerts.length);
+  assert.equal(core.alertGroups([]).length, 0);
+  const districts = core.alertGroups([{ place: 'Тестовий район', typeName: 'Повітряна тривога', color: 'red', fill: 'x' }, { place: 'Другий район', typeName: 'Повітряна тривога', color: 'red', fill: 'x' }]);
+  assert.deepStrictEqual([...districts[0].places], ['Тестовий', 'Другий']);
+  assert.equal(districts[0].unit, 'райони');
+  assert.equal(groups[1].unit, 'район');
+  assert.equal(view.targets[0].typeLabel, 'Шахед');
+  assert.equal(core.layoutMarkers(view.targets, (lng, lat) => ({ x: lng, y: lat }))[0].typeLabel, 'Шахед');
+});
+
+test('області з тривогою: обласна тривога дає суцільний контур, районна несе назву району', () => {
+  const view = core.present({ type: 'polling_update', data: { alerts: { alerts: [
+    { id: 'a1', region: 'Харківська область', kind: 'oblast', color: 'red' },
+    { id: 'a2', region: 'Сумська область', district: 'Тестовий район', kind: 'district', color: 'red' },
+    { id: 'a3', region: 'Харківська область', district: 'Інший район', kind: 'district', color: 'yellow' },
+    { id: 'a4', region: 'м. Київ', kind: 'city', color: 'red' },
+    { id: 'a5', region: 'Невідома земля', kind: 'oblast', color: 'red' },
+  ] } } });
+  const zones = view.zones.map(z => [z.name, z.level, z.place || ''].join('/'));
+  assert.deepEqual([...zones], ['Харківська/oblast/', 'Сумська/local/Тестовий район', 'Харківська/local/Інший район', 'м. Київ/local/м. Київ']);
+  const bare = core.present({ type: 'polling_update', data: { alerts: { alerts: [{ id: 'b1', region: 'Бахмутський район', kind: 'district', color: 'red' }] } } });
+  assert.deepEqual({ ...bare.zones[0] }, { name: '', level: 'local', place: 'Бахмутський район' });
+});
+
+test('для польоту на 3D-карті ціль несе швидкість, час спостереження і чи був курс у повідомленні', () => {
+  const view = core.present(fixture);
+  assert.equal(view.targets[0].speed, 180);
+  assert.ok(Number.isFinite(view.targets[0].seenMs));
+  assert.equal(typeof view.targets[0].hasBearing, 'boolean');
+  const bare = core.present({ type: 'polling_update', data: { targets: [{ id: 'x', kind: 'shahed', lat: 50, lng: 30 }] } });
+  if (bare.targets.length) { assert.equal(bare.targets[0].hasBearing, false); assert.equal(bare.targets[0].speed, null); }
 });

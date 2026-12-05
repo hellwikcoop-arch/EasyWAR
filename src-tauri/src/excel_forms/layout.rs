@@ -78,6 +78,8 @@ pub struct FormLayout {
     pub records: Vec<FormRecord>,
     pub fingerprint: String,
     pub formula_cells: usize,
+    /// Графа «№ з/п» (1 = A) у формах з особами: з неї починається кожен запис.
+    pub number_column: Option<u32>,
     pub notes: Vec<String>,
 }
 
@@ -458,6 +460,7 @@ pub fn detect(grid: &SheetGrid, print_last_row: Option<u32>) -> FormLayout {
             records: Vec::new(),
             fingerprint: String::new(),
             formula_cells: grid.formulas.len(),
+            number_column: None,
             notes: vec![
                 "EasyWAR не знайшов шапки з графою «П.І.Б.» / «Прізвище» або «Військова частина»: аркуш доступний лише для перегляду.".to_owned(),
             ],
@@ -581,6 +584,8 @@ pub fn detect(grid: &SheetGrid, print_last_row: Option<u32>) -> FormLayout {
         header_last_row: frame.header_last,
         fingerprint: fingerprint(grid, &frame, last_col),
         formula_cells: grid.formulas.len(),
+        number_column: matches!(frame.kind, FormKind::Roster | FormKind::Training)
+            .then_some(frame.first_col),
         fields,
         records,
         notes,

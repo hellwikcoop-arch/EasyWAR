@@ -7,10 +7,12 @@
 //! запис, що «поїхав», — відмова без запису.
 
 pub mod commands;
+pub mod doc_binary;
 pub mod docx;
 pub mod files;
 pub mod layout;
 pub mod plan;
+pub mod rows;
 pub mod store;
 pub mod workbook;
 pub mod xlsx_patch;
@@ -30,6 +32,8 @@ pub use plan::{FieldChange, PlannedCell};
 pub enum ExcelFormError {
     #[error("файл не читається як книга Excel: {0}")]
     InvalidWorkbook(String),
+    #[error("файл не читається як документ Word: {0}")]
+    InvalidDocument(String),
     #[error("аркуш «{0}» не знайдено")]
     SheetNotFound(String),
     #[error("файл відкрито в Excel. Закрийте його й повторіть")]
@@ -62,6 +66,8 @@ pub enum ExcelFormError {
     VerificationFailed(String),
     #[error("недопустима назва файла")]
     InvalidFileName,
+    #[error("копії «{0}» немає в історії файла (її могли видалити як застарілу)")]
+    HistoryCopyMissing(String),
     #[error("файл уже існує: {0}")]
     AlreadyExists(String),
     #[error("помилка файлу: {0}")]
@@ -79,7 +85,7 @@ pub enum RepoFormat {
 }
 
 const XLS_HINT: &str = "Файл у форматі Excel 97–2003 (.xls): EasyWAR може лише показати його. Щоб вносити дані, відкрийте його в Excel і збережіть як «Книга Excel (.xlsx)» у цій самій теці.";
-const DOC_HINT: &str = "Документ Word 97–2003 (.doc): EasyWAR його не читає. Відкрийте його в Word і збережіть як «Документ Word (.docx)» у цій самій теці.";
+const DOC_HINT: &str = "Документ Word 97–2003 (.doc): EasyWAR читає його текст і таблиці, а знімок за дату чи копію зберігає новим файлом .docx (лише текст і таблиці, без оформлення). Сам .doc не змінюється.";
 
 impl RepoFormat {
     pub fn from_name(name: &str) -> Option<Self> {
@@ -287,6 +293,43 @@ pub struct WriteRequest {
     pub expected_digest: String,
     pub expected_fingerprint: String,
     pub changes: Vec<FieldChange>,
+    /// Новий запис: вставити рядки одразу після запису `row` (він — зразок оформлення)
+    /// і заповнити їх `changes`. Ключові графи (ПІБ) обов'язкові.
+    #[serde(default)]
+    pub new_record: bool,
+    /// Дія над записом: звичайна правка, «Звільнити посаду» чи «Видалити запис».
+    #[serde(default)]
+    pub action: RecordAction,
+    /// Масове внесення: ті самі перевірки для кожного запису, один запис у файл і одна
+    /// копія в історії. Коли не порожній, `row`/`recordKey`/`changes` ігноруються.
+    #[serde(default)]
+    pub batch: Vec<BatchItem>,
+    /// «Повернути з історії»: назва копії з `<назва>.easywar-history/`. Файл стає таким, як
+    /// копія (уся книга); поточний вміст спершу ляже в історію, тож повернення теж можна відкотити.
+    #[serde(default)]
+    pub restore: String,
+}
+
+#[derive(Clone, Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchItem {
+    pub row: u32,
+    pub record_key: String,
+    pub changes: Vec<FieldChange>,
+}
+
+/// Найбільше записів в одному масовому внесенні.
+pub const BATCH_LIMIT: usize = 200;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RecordAction {
+    #[default]
+    Edit,
+    /// ПІБ → «вакант», особисті графи порожні; «Посада» й «№ з/п» лишаються.
+    Vacate,
+    /// Рядки запису видаляються зі зсувом угору, «№ з/п» нижчих записів — на 1 менше.
+    Delete,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -297,9 +340,15 @@ pub struct WritePreview {
 
 struct Prepared {
     bytes: Vec<u8>,
+    /// Що латати правками: вихідна книга або книга з уже вставленими рядками нового запису.
+    base: Vec<u8>,
     planned: Vec<PlannedCell>,
     edits: Vec<xlsx_patch::CellEdit>,
     layout: FormLayout,
+    /// Запис змінює рядки чи ключ сам по собі — порожні `edits` не означають «нічого».
+    new_record: bool,
+    /// Повернення з історії: ці байти записуються замість латання `base`.
+    replacement: Option<Vec<u8>>,
 }
 
 fn prepare(path: &Path, request: &WriteRequest) -> Result<Prepared, ExcelFormError> {
@@ -320,9 +369,23 @@ fn prepare(path: &Path, request: &WriteRequest) -> Result<Prepared, ExcelFormErr
     if files::sha256_hex(&bytes) != request.expected_digest {
         return Err(ExcelFormError::FileChanged);
     }
+    if !request.restore.is_empty() {
+        return prepare_restore(path, bytes, format, request);
+    }
     let (grid, layout) = detect_sheet(&bytes, format, &request.sheet)?;
     if layout.kind == FormKind::Unknown || layout.fingerprint != request.expected_fingerprint {
         return Err(ExcelFormError::StructureChanged);
+    }
+    if request.new_record {
+        return prepare_new_record(bytes, format, request, &layout);
+    }
+    if !request.batch.is_empty() {
+        return prepare_batch(bytes, request, layout, &grid);
+    }
+    match request.action {
+        RecordAction::Edit => {}
+        RecordAction::Vacate => return prepare_vacate(bytes, format, request, &layout, &grid),
+        RecordAction::Delete => return prepare_delete(bytes, format, request, &layout, &grid),
     }
     let raw = xlsx_patch::sheet_raw_cells(&bytes, &request.sheet)?;
     let (planned, edits) = plan::plan_changes(
@@ -334,10 +397,536 @@ fn prepare(path: &Path, request: &WriteRequest) -> Result<Prepared, ExcelFormErr
         &request.changes,
     )?;
     Ok(Prepared {
+        base: bytes.clone(),
         bytes,
         planned,
         edits,
         layout,
+        new_record: false,
+        replacement: None,
+    })
+}
+
+/// Найбільше клітинок у «було → стане» повернення; решта — одним рядком «ще клітинок».
+const RESTORE_PREVIEW_LIMIT: usize = 300;
+
+/// Підпис клітинки: запис і графа форми, якщо клітинка в записі, інакше номер рядка.
+fn cell_label(layout: &FormLayout, row: u32, col: u32) -> String {
+    let record = layout
+        .records
+        .iter()
+        .find(|record| (record.row..record.row + record.rows.max(1)).contains(&row));
+    let field = record.and_then(|record| {
+        layout
+            .fields
+            .iter()
+            .find(|field| field.column == col && record.row + field.row_offset == row)
+    });
+    match (record, field) {
+        (Some(record), Some(field)) if !record.key.is_empty() => {
+            format!("{} · {}", record.key, field.label)
+        }
+        (_, Some(field)) => field.label.clone(),
+        _ => format!("Рядок {row}"),
+    }
+}
+
+/// Повернення з історії: уся книга стає такою, як копія; «було → стане» — по аркушу форми.
+fn prepare_restore(
+    path: &Path,
+    bytes: Vec<u8>,
+    format: RepoFormat,
+    request: &WriteRequest,
+) -> Result<Prepared, ExcelFormError> {
+    let copy = read_bytes(&files::history_copy_path(path, &request.restore)?)?;
+    if workbook::detect_format(&copy) != workbook::detect_format(&bytes) {
+        return Err(ExcelFormError::InvalidWorkbook(
+            "копія в історії не є книгою Excel".to_owned(),
+        ));
+    }
+    if files::sha256_hex(&copy) == files::sha256_hex(&bytes) {
+        return Err(ExcelFormError::NothingToWrite);
+    }
+    let (current, layout_now) = detect_sheet(&bytes, format, &request.sheet)?;
+    let (restored, layout_then) = detect_sheet(&copy, format, &request.sheet)?;
+    let mut keys: Vec<(u32, u32)> = current
+        .cells
+        .keys()
+        .chain(restored.cells.keys())
+        .copied()
+        .collect();
+    keys.sort_unstable();
+    keys.dedup();
+    let changed: Vec<(u32, u32)> = keys
+        .into_iter()
+        .filter(|&(row, col)| current.text(row, col).trim() != restored.text(row, col).trim())
+        .collect();
+    let mut planned = Vec::new();
+    if layout_now.records.len() != layout_then.records.len() || current.max_row != restored.max_row
+    {
+        planned.push(PlannedCell {
+            reference: "рядки".to_owned(),
+            field_id: String::new(),
+            label: "Записів у формі · рядків на аркуші".to_owned(),
+            before: format!("{} · {}", layout_now.records.len(), current.max_row),
+            after: format!("{} · {}", layout_then.records.len(), restored.max_row),
+            written_as: "row".to_owned(),
+            warning: None,
+        });
+    }
+    for &(row, col) in changed.iter().take(RESTORE_PREVIEW_LIMIT) {
+        planned.push(PlannedCell {
+            reference: xlsx_patch::cell_reference(row, col),
+            field_id: String::new(),
+            label: cell_label(&layout_then, row, col),
+            before: current.text(row, col).trim().to_owned(),
+            after: restored.text(row, col).trim().to_owned(),
+            written_as: "restore".to_owned(),
+            warning: None,
+        });
+    }
+    if changed.len() > RESTORE_PREVIEW_LIMIT {
+        planned.push(PlannedCell {
+            reference: "…".to_owned(),
+            field_id: String::new(),
+            label: format!("Ще клітинок: {}", changed.len() - RESTORE_PREVIEW_LIMIT),
+            before: String::new(),
+            after: String::new(),
+            written_as: "row".to_owned(),
+            warning: None,
+        });
+    }
+    if planned.is_empty() {
+        planned.push(PlannedCell {
+            reference: "книга".to_owned(),
+            field_id: String::new(),
+            label: "Інші аркуші або оформлення".to_owned(),
+            before: "як зараз".to_owned(),
+            after: "як у копії".to_owned(),
+            written_as: "row".to_owned(),
+            warning: None,
+        });
+    }
+    Ok(Prepared {
+        base: bytes.clone(),
+        bytes,
+        planned,
+        edits: Vec::new(),
+        layout: layout_then,
+        new_record: true,
+        replacement: Some(copy),
+    })
+}
+
+fn int_of(text: &str) -> Option<i64> {
+    let value: f64 = text.trim().replace(',', ".").parse().ok()?;
+    (value.fract() == 0.0 && value.abs() < 1e9).then_some(value as i64)
+}
+
+/// Новий запис після запису-зразка: вставка рядків, «№ з/п» (з перенумерацією
+/// наступних записів, якщо нумерація суцільна), ключові графи, далі — звичайний план.
+fn prepare_new_record(
+    bytes: Vec<u8>,
+    format: RepoFormat,
+    request: &WriteRequest,
+    layout: &FormLayout,
+) -> Result<Prepared, ExcelFormError> {
+    let index = layout
+        .records
+        .iter()
+        .position(|record| record.row == request.row)
+        .ok_or_else(|| ExcelFormError::RecordNotFound(request.record_key.clone()))?;
+    let template = &layout.records[index];
+    if layout::normalize_key(&template.key) != layout::normalize_key(&request.record_key) {
+        return Err(ExcelFormError::RecordMoved {
+            expected: request.record_key.clone(),
+            found: template.key.clone(),
+        });
+    }
+    let key_fields: Vec<&FormField> = layout.fields.iter().filter(|field| field.key).collect();
+    let mut key_edits = Vec::new();
+    for field in &key_fields {
+        let value = request
+            .changes
+            .iter()
+            .find(|change| change.field_id == field.id)
+            .map(|change| change.value.trim().to_owned())
+            .unwrap_or_default();
+        if value.is_empty() {
+            return Err(ExcelFormError::InvalidValue(format!(
+                "для нового запису заповніть «{}»",
+                field.label
+            )));
+        }
+        key_edits.push((*field, value));
+    }
+    let insert = rows::RowInsert {
+        after: template.row + template.rows - 1,
+        count: template.rows,
+        template_first: template.row,
+    };
+    let new_row = insert.after + 1;
+    let inserted = rows::insert_rows(&bytes, &request.sheet, &insert)?;
+    let mut planned = vec![PlannedCell {
+        reference: if insert.count > 1 {
+            format!("рядки {}–{}", new_row, new_row + insert.count - 1)
+        } else {
+            format!("рядок {new_row}")
+        },
+        field_id: String::new(),
+        label: "Новий запис".to_owned(),
+        before: String::new(),
+        after: format!("вставлено після «{}», оформлення як у нього", template.key),
+        written_as: "row".to_owned(),
+        warning: None,
+    }];
+    let mut first_edits = Vec::new();
+    if let Some(num_col) = layout.number_column {
+        let grid = workbook::read_sheet(&bytes, &request.sheet)?;
+        let mut number = int_of(grid.text(template.row, num_col)).unwrap_or(0) + 1;
+        first_edits.push((new_row, num_col, number, String::new()));
+        // Суцільна нумерація: наступні записи з тим самим номером зсуваються на +1.
+        for record in &layout.records[index + 1..] {
+            let current = grid.text(record.row, num_col).trim().to_owned();
+            if int_of(&current) != Some(number) {
+                break;
+            }
+            number += 1;
+            first_edits.push((record.row + insert.count, num_col, number, current));
+        }
+    }
+    let mut edits: Vec<xlsx_patch::CellEdit> = Vec::new();
+    for (row, col, number, before) in &first_edits {
+        edits.push(xlsx_patch::CellEdit {
+            row: *row,
+            col: *col,
+            value: xlsx_patch::CellWrite::Number(*number as f64),
+        });
+        planned.push(PlannedCell {
+            reference: xlsx_patch::cell_reference(*row, *col),
+            field_id: String::new(),
+            label: "№ з/п".to_owned(),
+            before: before.clone(),
+            after: number.to_string(),
+            written_as: "number".to_owned(),
+            warning: None,
+        });
+    }
+    for (field, value) in &key_edits {
+        let row = new_row + field.row_offset;
+        edits.push(xlsx_patch::CellEdit {
+            row,
+            col: field.column,
+            value: xlsx_patch::CellWrite::Text(value.clone()),
+        });
+        planned.push(PlannedCell {
+            reference: xlsx_patch::cell_reference(row, field.column),
+            field_id: field.id.clone(),
+            label: field.label.clone(),
+            before: String::new(),
+            after: value.clone(),
+            written_as: "text".to_owned(),
+            warning: None,
+        });
+    }
+    let base = xlsx_patch::patch_xlsx(&inserted, &request.sheet, &edits)?;
+    let (grid, new_layout) = detect_sheet(&base, format, &request.sheet)?;
+    let key = key_edits
+        .iter()
+        .map(|(_, value)| value.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect::<Vec<_>>()
+        .join(" — ");
+    let found = new_layout
+        .records
+        .iter()
+        .find(|record| record.row == new_row);
+    if new_layout.fingerprint != layout.fingerprint
+        || new_layout.records.len() != layout.records.len() + 1
+        || found
+            .is_none_or(|record| layout::normalize_key(&record.key) != layout::normalize_key(&key))
+    {
+        return Err(ExcelFormError::VerificationFailed(
+            "після вставки рядків форма розпізнається інакше — нічого не записано".to_owned(),
+        ));
+    }
+    let rest: Vec<FieldChange> = request
+        .changes
+        .iter()
+        .filter(|change| !key_fields.iter().any(|field| field.id == change.field_id))
+        .cloned()
+        .collect();
+    let raw = xlsx_patch::sheet_raw_cells(&base, &request.sheet)?;
+    let (more_planned, more_edits) =
+        plan::plan_changes(&new_layout, &grid, &raw, new_row, &key, &rest)?;
+    planned.extend(more_planned);
+    Ok(Prepared {
+        bytes,
+        base,
+        planned,
+        edits: more_edits,
+        layout: new_layout,
+        new_record: true,
+        replacement: None,
+    })
+}
+
+/// Масове внесення: кожен запис плануюється звичайним `plan_changes`, правки — разом.
+fn prepare_batch(
+    bytes: Vec<u8>,
+    request: &WriteRequest,
+    layout: FormLayout,
+    grid: &workbook::SheetGrid,
+) -> Result<Prepared, ExcelFormError> {
+    if request.batch.len() > BATCH_LIMIT {
+        return Err(ExcelFormError::InvalidValue(format!(
+            "за раз — не більше {BATCH_LIMIT} записів"
+        )));
+    }
+    if request.new_record || request.action != RecordAction::Edit {
+        return Err(ExcelFormError::InvalidValue(
+            "масово можна лише вносити значення".to_owned(),
+        ));
+    }
+    let raw = xlsx_patch::sheet_raw_cells(&bytes, &request.sheet)?;
+    let mut planned = Vec::new();
+    let mut edits: Vec<xlsx_patch::CellEdit> = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for item in &request.batch {
+        let (item_planned, item_edits) = plan::plan_changes(
+            &layout,
+            grid,
+            &raw,
+            item.row,
+            &item.record_key,
+            &item.changes,
+        )?;
+        for edit in &item_edits {
+            if !seen.insert((edit.row, edit.col)) {
+                return Err(ExcelFormError::InvalidValue(format!(
+                    "клітинка {} у пакеті двічі",
+                    xlsx_patch::cell_reference(edit.row, edit.col)
+                )));
+            }
+        }
+        let name = item
+            .record_key
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        planned.extend(item_planned.into_iter().map(|mut cell| {
+            cell.label = format!("{name} · {}", cell.label);
+            cell
+        }));
+        edits.extend(item_edits);
+    }
+    Ok(Prepared {
+        base: bytes.clone(),
+        bytes,
+        planned,
+        edits,
+        layout,
+        new_record: false,
+        replacement: None,
+    })
+}
+
+/// Запис за рядком і ключем, як його бачить користувач (захист від зсуву рядків).
+fn locate_record<'a>(
+    layout: &'a FormLayout,
+    request: &WriteRequest,
+) -> Result<(usize, &'a layout::FormRecord), ExcelFormError> {
+    let index = layout
+        .records
+        .iter()
+        .position(|record| record.row == request.row)
+        .ok_or_else(|| ExcelFormError::RecordNotFound(request.record_key.clone()))?;
+    let record = &layout.records[index];
+    if layout::normalize_key(&record.key) != layout::normalize_key(&request.record_key) {
+        return Err(ExcelFormError::RecordMoved {
+            expected: request.record_key.clone(),
+            found: record.key.clone(),
+        });
+    }
+    Ok((index, record))
+}
+
+/// Графа описує посаду, а не людину: лишається при звільненні посади.
+fn describes_post(field: &FormField) -> bool {
+    let label = field.label.to_lowercase();
+    let label = label.trim();
+    label.starts_with("посада") || label.starts_with("штатн")
+}
+
+/// «Звільнити посаду»: ПІБ → «вакант», особисті графи запису очищаються.
+fn prepare_vacate(
+    bytes: Vec<u8>,
+    format: RepoFormat,
+    request: &WriteRequest,
+    layout: &FormLayout,
+    grid: &workbook::SheetGrid,
+) -> Result<Prepared, ExcelFormError> {
+    if layout.number_column.is_none() {
+        return Err(ExcelFormError::InvalidValue(
+            "у цій формі немає посад — запис можна лише видалити".to_owned(),
+        ));
+    }
+    let (_, record) = locate_record(layout, request)?;
+    if record.vacant {
+        return Err(ExcelFormError::NothingToWrite);
+    }
+    let key_fields: Vec<&FormField> = layout.fields.iter().filter(|field| field.key).collect();
+    let mut planned = Vec::new();
+    let mut edits = Vec::new();
+    for (position, field) in key_fields.iter().enumerate() {
+        let row = record.row + field.row_offset;
+        if field.row_offset >= record.rows || grid.is_formula(row, field.column) {
+            continue;
+        }
+        let after = if position == 0 { "вакант" } else { "" };
+        let before = grid.text(row, field.column).trim().to_owned();
+        if before == after {
+            continue;
+        }
+        edits.push(xlsx_patch::CellEdit {
+            row,
+            col: field.column,
+            value: if after.is_empty() {
+                xlsx_patch::CellWrite::Empty
+            } else {
+                xlsx_patch::CellWrite::Text(after.to_owned())
+            },
+        });
+        planned.push(PlannedCell {
+            reference: xlsx_patch::cell_reference(row, field.column),
+            field_id: field.id.clone(),
+            label: field.label.clone(),
+            before,
+            after: after.to_owned(),
+            written_as: if after.is_empty() { "empty" } else { "text" }.to_owned(),
+            warning: None,
+        });
+    }
+    let clear: Vec<FieldChange> = layout
+        .fields
+        .iter()
+        .filter(|field| field.editable && !describes_post(field) && field.row_offset < record.rows)
+        .filter(|field| {
+            let row = record.row + field.row_offset;
+            !grid.text(row, field.column).trim().is_empty() && !grid.is_formula(row, field.column)
+        })
+        .map(|field| FieldChange {
+            field_id: field.id.clone(),
+            value: String::new(),
+        })
+        .collect();
+    let raw = xlsx_patch::sheet_raw_cells(&bytes, &request.sheet)?;
+    let (more_planned, more_edits) =
+        plan::plan_changes(layout, grid, &raw, request.row, &request.record_key, &clear)?;
+    planned.extend(more_planned);
+    edits.extend(more_edits);
+    let patched = xlsx_patch::patch_xlsx(&bytes, &request.sheet, &edits)?;
+    let (_, new_layout) = detect_sheet(&patched, format, &request.sheet)?;
+    if new_layout.fingerprint != layout.fingerprint
+        || new_layout.records.len() != layout.records.len()
+        || !new_layout
+            .records
+            .iter()
+            .any(|found| found.row == record.row && found.vacant)
+    {
+        return Err(ExcelFormError::VerificationFailed(
+            "після звільнення посади форма розпізнається інакше — нічого не записано".to_owned(),
+        ));
+    }
+    Ok(Prepared {
+        base: bytes.clone(),
+        bytes,
+        planned,
+        edits,
+        layout: new_layout,
+        new_record: true,
+        replacement: None,
+    })
+}
+
+/// «Видалити запис»: рядки запису видаляються, «№ з/п» нижчих записів — на 1 менше.
+fn prepare_delete(
+    bytes: Vec<u8>,
+    format: RepoFormat,
+    request: &WriteRequest,
+    layout: &FormLayout,
+    grid: &workbook::SheetGrid,
+) -> Result<Prepared, ExcelFormError> {
+    let (index, record) = locate_record(layout, request)?;
+    let delete = rows::RowDelete {
+        first: record.row,
+        count: record.rows,
+    };
+    let removed = rows::delete_rows(&bytes, &request.sheet, &delete)?;
+    let mut planned = vec![PlannedCell {
+        reference: if record.rows > 1 {
+            format!("рядки {}–{}", record.row, record.row + record.rows - 1)
+        } else {
+            format!("рядок {}", record.row)
+        },
+        field_id: String::new(),
+        label: "Видалений запис".to_owned(),
+        before: record.key.clone(),
+        after: "рядки видалено, нижчі записи піднято".to_owned(),
+        written_as: "row".to_owned(),
+        warning: None,
+    }];
+    let mut edits = Vec::new();
+    if let Some(num_col) = layout.number_column {
+        // Суцільна нумерація: наступні записи з номером на 1 більшим зсуваються на −1.
+        if let Some(mut number) = int_of(grid.text(record.row, num_col)) {
+            for next in &layout.records[index + 1..] {
+                let current = grid.text(next.row, num_col).trim().to_owned();
+                if int_of(&current) != Some(number + 1) {
+                    break;
+                }
+                let row = next.row - record.rows;
+                edits.push(xlsx_patch::CellEdit {
+                    row,
+                    col: num_col,
+                    value: xlsx_patch::CellWrite::Number(number as f64),
+                });
+                planned.push(PlannedCell {
+                    reference: xlsx_patch::cell_reference(row, num_col),
+                    field_id: String::new(),
+                    label: "№ з/п".to_owned(),
+                    before: current,
+                    after: number.to_string(),
+                    written_as: "number".to_owned(),
+                    warning: None,
+                });
+                number += 1;
+            }
+        }
+    }
+    let (_, new_layout) = detect_sheet(&removed, format, &request.sheet)?;
+    let shifted_ok = layout.records[index + 1..]
+        .iter()
+        .zip(&new_layout.records[index..])
+        .all(|(old, new)| {
+            new.row == old.row - record.rows
+                && layout::normalize_key(&new.key) == layout::normalize_key(&old.key)
+        });
+    if new_layout.fingerprint != layout.fingerprint
+        || new_layout.records.len() + 1 != layout.records.len()
+        || !shifted_ok
+    {
+        return Err(ExcelFormError::VerificationFailed(
+            "після видалення рядків форма розпізнається інакше — нічого не записано".to_owned(),
+        ));
+    }
+    Ok(Prepared {
+        bytes,
+        base: removed,
+        planned,
+        edits,
+        layout: new_layout,
+        new_record: true,
+        replacement: None,
     })
 }
 
@@ -375,7 +964,11 @@ fn verify_written(
             "змінилася шапка або кількість записів".to_owned(),
         ));
     }
-    for cell in &prepared.planned {
+    for cell in prepared
+        .planned
+        .iter()
+        .filter(|cell| cell.written_as != "row")
+    {
         let (row, col) = xlsx_patch::parse_reference(&cell.reference)
             .ok_or_else(|| ExcelFormError::VerificationFailed(cell.reference.clone()))?;
         if grid.text(row, col).trim() != cell.after {
@@ -395,11 +988,17 @@ pub fn write_form(path: &Path, request: &WriteRequest) -> Result<WriteOutcome, E
     files::ensure_not_open(path)?;
     let _lock = files::lock_for_write(path)?;
     let prepared = prepare(path, request)?;
-    if prepared.edits.is_empty() {
+    if prepared.edits.is_empty() && !prepared.new_record {
         return Err(ExcelFormError::NothingToWrite);
     }
-    let new_bytes = xlsx_patch::patch_xlsx(&prepared.bytes, &request.sheet, &prepared.edits)?;
-    verify_written(&new_bytes, request, &prepared)?;
+    let new_bytes = match &prepared.replacement {
+        Some(copy) => copy.clone(),
+        None => {
+            let patched = xlsx_patch::patch_xlsx(&prepared.base, &request.sheet, &prepared.edits)?;
+            verify_written(&patched, request, &prepared)?;
+            patched
+        }
+    };
     let digest_before = files::sha256_hex(&prepared.bytes);
     let digest_after = files::sha256_hex(&new_bytes);
     let note = serde_json::json!({
@@ -409,6 +1008,7 @@ pub fn write_form(path: &Path, request: &WriteRequest) -> Result<WriteOutcome, E
         "cells": prepared.planned.iter().map(|cell| cell.reference.clone()).collect::<Vec<_>>(),
         "digestBefore": digest_before,
         "digestAfter": digest_after,
+        "restoredFrom": request.restore,
     });
     let copy = files::save_history_copy(path, &prepared.bytes, &note)?;
     files::ensure_not_open(path)?;
@@ -464,6 +1064,32 @@ pub struct DocView {
     pub file_name: String,
     pub digest: String,
     pub table: docx::DocTable,
+    /// Прочитано з Word 97–2003 (`.doc`): знімки й копії стають файлами `.docx`.
+    pub from_doc: bool,
+}
+
+/// Байти `.docx` для читання й знімків: `.docx` як є, `.doc` — перетворений у пам'яті.
+/// Повертає (байти оригіналу, байти `.docx`, чи це `.doc`).
+fn document_bytes(path: &Path, name: &str) -> Result<(Vec<u8>, Vec<u8>, bool), ExcelFormError> {
+    let original = read_bytes(path)?;
+    match RepoFormat::from_name(name) {
+        Some(RepoFormat::Docx) => Ok((original.clone(), original, false)),
+        Some(RepoFormat::Doc) => {
+            let converted = doc_binary::doc_to_docx(&original)?;
+            Ok((original, converted, true))
+        }
+        _ => Err(ExcelFormError::InvalidFileName),
+    }
+}
+
+/// Назва файла з розширенням `.docx` замість `.doc`.
+fn docx_name(name: &str) -> String {
+    match name.rfind('.') {
+        Some(dot) if dot > 0 && name[dot..].eq_ignore_ascii_case(".doc") => {
+            format!("{}.docx", &name[..dot])
+        }
+        _ => name.to_owned(),
+    }
 }
 
 pub fn read_document(path: &Path) -> Result<DocView, ExcelFormError> {
@@ -471,16 +1097,12 @@ pub fn read_document(path: &Path) -> Result<DocView, ExcelFormError> {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    match RepoFormat::from_name(&name) {
-        Some(RepoFormat::Docx) => {}
-        Some(RepoFormat::Doc) => return Err(ExcelFormError::ReadOnlyFormat(DOC_HINT.to_owned())),
-        _ => return Err(ExcelFormError::InvalidFileName),
-    }
-    let bytes = read_bytes(path)?;
+    let (original, bytes, from_doc) = document_bytes(path, &name)?;
     Ok(DocView {
         file_name: name,
-        digest: files::sha256_hex(&bytes),
+        digest: files::sha256_hex(&original),
         table: docx::read_table(&bytes)?,
+        from_doc,
     })
 }
 
@@ -497,22 +1119,50 @@ pub fn document_snapshot(
     date: NaiveDate,
     edits: &[docx::DocCellEdit],
 ) -> Result<DocSnapshotOutcome, ExcelFormError> {
-    let view = read_document(path)?;
-    let bytes = read_bytes(path)?;
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let (_, bytes, _) = document_bytes(path, &name)?;
+    docx::read_table(&bytes)?;
     let (out, date_replaced) = docx::snapshot(&bytes, Some(date), edits)?;
-    let target_name = files::dated_file_name(&view.file_name, date);
-    let target = path
-        .parent()
-        .ok_or(ExcelFormError::InvalidFileName)?
-        .join(&target_name);
-    if target.exists() {
-        return Err(ExcelFormError::AlreadyExists(target_name));
-    }
-    files::atomic_write(&target, &out)?;
+    let target_name = docx_name(&files::dated_file_name(&name, date));
+    write_new_document(path, &target_name, &out)?;
     Ok(DocSnapshotOutcome {
         file_name: target_name,
         date_replaced,
     })
+}
+
+/// Копія `.doc` у форматі `.docx` поруч з оригіналом (текст і таблиці); `.doc` не змінюється.
+pub fn document_convert(path: &Path) -> Result<DocSnapshotOutcome, ExcelFormError> {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if RepoFormat::from_name(&name) != Some(RepoFormat::Doc) {
+        return Err(ExcelFormError::ReadOnlyFormat(
+            "у .docx перетворюється лише документ Word 97–2003 (.doc)".to_owned(),
+        ));
+    }
+    let (_, bytes, _) = document_bytes(path, &name)?;
+    let target_name = docx_name(&name);
+    write_new_document(path, &target_name, &bytes)?;
+    Ok(DocSnapshotOutcome {
+        file_name: target_name,
+        date_replaced: false,
+    })
+}
+
+fn write_new_document(path: &Path, target_name: &str, bytes: &[u8]) -> Result<(), ExcelFormError> {
+    let target = path
+        .parent()
+        .ok_or(ExcelFormError::InvalidFileName)?
+        .join(target_name);
+    if target.exists() {
+        return Err(ExcelFormError::AlreadyExists(target_name.to_owned()));
+    }
+    files::atomic_write(&target, bytes)
 }
 
 #[cfg(test)]
@@ -539,7 +1189,283 @@ mod tests {
                     value: (*value).into(),
                 })
                 .collect(),
+            new_record: false,
+            action: RecordAction::Edit,
+            batch: vec![],
+            restore: String::new(),
         }
+    }
+
+    #[test]
+    fn new_person_gets_rows_number_and_key_after_the_template() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("БР.xlsx");
+        fs::write(&path, synthetic::roster_workbook()).unwrap();
+        let view = read_form(&path, "БР").unwrap();
+        let template = view.layout.records[0].clone();
+        let key_field = view
+            .layout
+            .fields
+            .iter()
+            .find(|field| field.key)
+            .unwrap()
+            .id
+            .clone();
+        let mut add = request(
+            &view.layout,
+            &view.digest,
+            template.row,
+            &template.key,
+            &[(key_field.as_str(), "Новенко Олег Олегович"), ("G", "12")],
+        );
+        add.new_record = true;
+        let preview = preview_write(&path, &add).unwrap();
+        assert_eq!(preview.cells[0].written_as, "row");
+        assert_eq!(files::sha256_hex(&fs::read(&path).unwrap()), view.digest);
+        write_form(&path, &add).unwrap();
+        let after = read_form(&path, "БР").unwrap();
+        assert_eq!(after.layout.fingerprint, view.layout.fingerprint);
+        assert_eq!(after.layout.records.len(), view.layout.records.len() + 1);
+        let added = &after.layout.records[1];
+        assert_eq!(added.row, template.row + template.rows);
+        assert_eq!(added.key, "Новенко Олег Олегович");
+        assert_eq!(added.section, template.section);
+        assert_eq!(added.values["G"], "12");
+        // Записи нижче зсунулися й не загубилися.
+        for (old, new) in view.layout.records[1..]
+            .iter()
+            .zip(&after.layout.records[2..])
+        {
+            assert_eq!(new.key, old.key);
+            assert_eq!(new.row, old.row + template.rows);
+        }
+        // Без ПІБ новий запис не створюється.
+        let fresh = read_form(&path, "БР").unwrap();
+        let mut empty = request(
+            &fresh.layout,
+            &fresh.digest,
+            template.row,
+            &template.key,
+            &[("G", "1")],
+        );
+        empty.new_record = true;
+        assert!(matches!(
+            preview_write(&path, &empty),
+            Err(ExcelFormError::InvalidValue(_))
+        ));
+    }
+
+    #[test]
+    fn vacate_keeps_the_post_and_clears_the_person() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("БР.xlsx");
+        fs::write(&path, synthetic::roster_workbook()).unwrap();
+        let view = read_form(&path, "БР").unwrap();
+        let person = view.layout.records[1].clone();
+        let mut vacate = request(&view.layout, &view.digest, person.row, &person.key, &[]);
+        vacate.action = RecordAction::Vacate;
+        let preview = preview_write(&path, &vacate).unwrap();
+        assert!(preview
+            .cells
+            .iter()
+            .any(|cell| cell.after == "вакант" && cell.before == "Пробний Петро"));
+        write_form(&path, &vacate).unwrap();
+        let after = read_form(&path, "БР").unwrap();
+        let record = &after.layout.records[1];
+        assert!(record.vacant);
+        assert_eq!(record.key, "вакант");
+        assert_eq!(after.layout.records.len(), view.layout.records.len());
+        let grid = workbook::read_sheet(&fs::read(&path).unwrap(), "БР").unwrap();
+        assert_eq!(grid.text(person.row, 2), "Штурман");
+        assert_eq!(grid.text(person.row, 1), "2");
+        assert!(grid.text(person.row, 4).trim().is_empty());
+        assert!(grid.text(person.row, 7).trim().is_empty());
+        // Вже вакантну посаду звільняти нічого.
+        let fresh = read_form(&path, "БР").unwrap();
+        let mut again = request(&fresh.layout, &fresh.digest, person.row, "вакант", &[]);
+        again.action = RecordAction::Vacate;
+        assert!(matches!(
+            preview_write(&path, &again),
+            Err(ExcelFormError::NothingToWrite)
+        ));
+    }
+
+    #[test]
+    fn delete_removes_rows_and_renumbers_the_section() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("БР.xlsx");
+        fs::write(&path, synthetic::roster_workbook()).unwrap();
+        let view = read_form(&path, "БР").unwrap();
+        let vacant = view
+            .layout
+            .records
+            .iter()
+            .find(|record| record.vacant)
+            .unwrap()
+            .clone();
+        let below = view
+            .layout
+            .records
+            .iter()
+            .find(|record| record.row > vacant.row)
+            .unwrap()
+            .clone();
+        let mut delete = request(&view.layout, &view.digest, vacant.row, &vacant.key, &[]);
+        delete.action = RecordAction::Delete;
+        let preview = preview_write(&path, &delete).unwrap();
+        assert_eq!(preview.cells[0].written_as, "row");
+        assert!(preview
+            .cells
+            .iter()
+            .any(|cell| cell.label == "№ з/п" && cell.before == "2" && cell.after == "1"));
+        write_form(&path, &delete).unwrap();
+        let after = read_form(&path, "БР").unwrap();
+        assert_eq!(after.layout.records.len(), view.layout.records.len() - 1);
+        assert!(after.layout.records.iter().all(|record| !record.vacant));
+        let moved = after
+            .layout
+            .records
+            .iter()
+            .find(|record| record.key == below.key && record.row == below.row - vacant.rows)
+            .unwrap();
+        assert_eq!(moved.values["E"], below.values["E"]);
+        assert_eq!(moved.values["G"], below.values["G"]);
+        let grid = workbook::read_sheet(&fs::read(&path).unwrap(), "БР").unwrap();
+        assert_eq!(grid.text(moved.row, 1), "1");
+        // Запис, потрібний формулі, не видаляється, файл не змінюється.
+        let fresh = read_form(&path, "БР").unwrap();
+        let first = fresh.layout.records[0].clone();
+        let mut refused = request(&fresh.layout, &fresh.digest, first.row, &first.key, &[]);
+        refused.action = RecordAction::Delete;
+        assert!(matches!(
+            write_form(&path, &refused),
+            Err(ExcelFormError::ProtectedCell(_))
+        ));
+        assert_eq!(files::sha256_hex(&fs::read(&path).unwrap()), fresh.digest);
+    }
+
+    #[test]
+    fn restore_brings_back_history_copy_and_keeps_current_in_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("БР.xlsx");
+        let original = synthetic::roster_workbook();
+        fs::write(&path, &original).unwrap();
+        let view = read_form(&path, "БР").unwrap();
+        let person = view
+            .layout
+            .records
+            .iter()
+            .find(|record| !record.vacant)
+            .unwrap()
+            .clone();
+        let edit = request(
+            &view.layout,
+            &view.digest,
+            person.row,
+            &person.key,
+            &[("G", "777")],
+        );
+        let outcome = write_form(&path, &edit).unwrap();
+        let after = read_form(&path, "БР").unwrap();
+
+        // Чужі назви копій не приймаються.
+        for bad in ["../БР.xlsx", ".lock", "manifest.jsonl", "немає.xlsx"] {
+            let mut wrong = request(&after.layout, &after.digest, 0, "", &[]);
+            wrong.restore = bad.into();
+            assert!(preview_write(&path, &wrong).is_err(), "{bad}");
+        }
+
+        let mut back = request(&after.layout, &after.digest, 0, "", &[]);
+        back.restore = outcome.history_copy.clone();
+        let preview = preview_write(&path, &back).unwrap();
+        let cell = preview
+            .cells
+            .iter()
+            .find(|cell| cell.before == "777")
+            .expect("клітинка наліту в «було → стане»");
+        assert!(cell.label.contains("Наліт за 2026"));
+        write_form(&path, &back).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), original);
+        assert_eq!(files::list_history(&path).unwrap().len(), 2);
+
+        // Файл змінився після перегляду — нічого не записується.
+        let mut stale = request(&after.layout, &after.digest, 0, "", &[]);
+        stale.restore = outcome.history_copy;
+        assert!(matches!(
+            write_form(&path, &stale),
+            Err(ExcelFormError::FileChanged)
+        ));
+    }
+
+    #[test]
+    fn batch_writes_one_field_for_several_people_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("БР.xlsx");
+        fs::write(&path, synthetic::roster_workbook()).unwrap();
+        let view = read_form(&path, "БР").unwrap();
+        let people: Vec<_> = view
+            .layout
+            .records
+            .iter()
+            .filter(|record| !record.vacant)
+            .cloned()
+            .collect();
+        assert!(people.len() >= 2);
+        let mut bulk = request(&view.layout, &view.digest, 0, "", &[]);
+        bulk.batch = people
+            .iter()
+            .enumerate()
+            .map(|(index, record)| BatchItem {
+                row: record.row,
+                record_key: record.key.clone(),
+                changes: vec![FieldChange {
+                    field_id: "G".into(),
+                    value: format!("{}", 50 + index),
+                }],
+            })
+            .collect();
+        let preview = preview_write(&path, &bulk).unwrap();
+        assert_eq!(preview.cells.len(), people.len());
+        assert!(preview.cells[0].label.ends_with("· Наліт за 2026"));
+        let outcome = write_form(&path, &bulk).unwrap();
+        assert_eq!(outcome.cells.len(), people.len());
+        let after = read_form(&path, "БР").unwrap();
+        for (index, record) in people.iter().enumerate() {
+            let fresh = after
+                .layout
+                .records
+                .iter()
+                .find(|found| found.row == record.row)
+                .unwrap();
+            assert_eq!(fresh.values["G"], format!("{}", 50 + index));
+        }
+        assert_eq!(files::list_history(&path).unwrap().len(), 1);
+        // Один застарілий ключ — нічого не записується.
+        let fresh = read_form(&path, "БР").unwrap();
+        let mut stale = request(&fresh.layout, &fresh.digest, 0, "", &[]);
+        stale.batch = vec![
+            BatchItem {
+                row: people[0].row,
+                record_key: people[0].key.clone(),
+                changes: vec![FieldChange {
+                    field_id: "G".into(),
+                    value: "1".into(),
+                }],
+            },
+            BatchItem {
+                row: people[1].row,
+                record_key: "Інша Особа".into(),
+                changes: vec![FieldChange {
+                    field_id: "G".into(),
+                    value: "1".into(),
+                }],
+            },
+        ];
+        assert!(matches!(
+            write_form(&path, &stale),
+            Err(ExcelFormError::RecordMoved { .. })
+        ));
+        assert_eq!(files::sha256_hex(&fs::read(&path).unwrap()), fresh.digest);
     }
 
     #[test]
@@ -678,15 +1604,17 @@ mod tests {
             expected_digest: String::new(),
             expected_fingerprint: String::new(),
             changes: vec![],
+            new_record: false,
+            action: RecordAction::Edit,
+            batch: vec![],
+            restore: String::new(),
         };
         assert!(matches!(
             write_form(&xls, &request),
             Err(ExcelFormError::ReadOnlyFormat(_))
         ));
-        assert!(matches!(
-            read_document(&dir.path().join("Комісування.doc")),
-            Err(ExcelFormError::ReadOnlyFormat(_))
-        ));
+        // Не CFB-файл з розширенням .doc не читається (помилку показує інтерфейс).
+        assert!(read_document(&dir.path().join("Комісування.doc")).is_err());
     }
 
     #[test]

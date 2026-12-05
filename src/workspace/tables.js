@@ -4,11 +4,15 @@
 // можна відкрити, знайти запис за ПІБ / ключем і внести зміни: спершу «було → стане», потім
 // запис у сам файл з резервною копією в теку `<назва>.easywar-history` поруч. .xls — лише
 // перегляд (підказка зберегти як .xlsx), .docx — новий файл-знімок на дату з шаблону.
+// Перемикач «Файли | Дашборд»: дашборд теки у стилі модуля ПС (tables-dashboard.js, окремий
+// чанк) читає ті самі форми тими самими командами й відкриває запис у формі цієї вкладки.
 // Усі виклики Tauri — через tablesApi (tables-core.js). DOM лише через createElement і textContent.
 import { findInvoke } from './workspace-host.js';
+import { createProfileStore } from './profile-store.js';
+import { loadDashboardBooks } from './tables-dashboard-core.js';
 import {
-  buildChanges, buildWriteRequest, canOpen, errorText, fileChip, filterRecords, formFields, formatLabel,
-  groupRecords, isDateText, isPermissionError, journalLine, previewLines, sortRepoFiles, tablesApi, todayText,
+  buildChanges, buildWriteRequest, canOpen, editorFor, errorText, openedInEditorText, fieldBlocks, fileChip, filterRecords, formFields, formatLabel, markFieldIds, recordSummary,
+  buildBatchRequest, buildRestoreRequest, copyLabel, bulkFields, bulkRows, draftKey, groupRecords, isDateText, newRecordDraft, recordActions, sectionTemplates, isPermissionError, journalLine, previewLines, sortRepoFiles, tablesApi, todayText,
 } from './tables-core.js';
 
 const BUSY_TEXT = 'Зачекайте: попередня дія ще виконується.';
@@ -27,11 +31,13 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
+const flatText = value => String(value ?? '').replace(/\s+/g, ' ').trim();
 const button = (text, onclick, extra = {}) => el('button', { type: 'button', class: 'ws-btn', text, onclick, ...extra });
 
 /** Монтує вкладку в `root`. → { activate() } — перечитати теки, коли вкладку відкрито. */
-export function mountTables(root, { invoke = findInvoke(window) } = {}) {
+export function mountTables(root, { invoke = findInvoke(window), initial = null } = {}) {
   const api = tablesApi(invoke);
+  const profile = createProfileStore({ invoke });
   const state = {
     folders: [],
     folderId: '',
@@ -48,8 +54,15 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
     history: null,
     confirmRemove: false,
     blocked: '',     // текст, якщо команди недоступні
+    // Першим відкривається «Льотний склад»; 'dash' — дашборд теки, 'files' — плитки файлів.
+    mode: ['files', 'dash', 'people'].includes(initial?.mode) ? initial.mode : 'people',
+    restore: null,   // «Повернути з історії»: { copy, preview, request } до підтвердження
+    bulk: null,      // масове внесення: { fieldId, section, checked: Set(row), values: { row: текст }, one }
   };
   let busy = false;
+  // Дашборд монтується один раз на теку; його вузол переживає перемальовування вкладки.
+  const dashHost = el('div', { class: 'ws-dash-host' });
+  let dashboard = null; // { folderId, view: проміс { refresh } }
 
   const message = el('p', { class: 'ws-lib-message', role: 'status', 'aria-live': 'polite' });
   const say = (text, tone = '') => {
@@ -76,8 +89,14 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
     }
   }
 
+  // Тека й картка з плитки «Мого дашборда»: беруться один раз, при першому читанні тек.
+  let pendingFolder = initial?.folderId ?? '';
+  let pendingFocus = initial?.focus ?? '';
+
   async function loadFolders() {
     state.folders = await api.folders();
+    if (pendingFolder && state.folders.some(folder => folder.id === pendingFolder)) state.folderId = pendingFolder;
+    pendingFolder = '';
     if (!state.folders.some(folder => folder.id === state.folderId)) state.folderId = state.folders[0]?.id ?? '';
     await loadFiles();
   }
@@ -87,7 +106,7 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
   }
 
   function closeFile() {
-    Object.assign(state, { file: null, book: null, sheet: '', view: null, doc: null, record: null, draft: {}, preview: null, history: null, query: '' });
+    Object.assign(state, { file: null, book: null, sheet: '', view: null, doc: null, record: null, draft: {}, preview: null, history: null, query: '', bulk: null, restore: null });
   }
 
   async function openFile(file) {
@@ -104,16 +123,87 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
   }
 
   async function openSheet(name) {
+    if (state.sheet !== name) state.bulk = null;
     state.sheet = name;
     state.record = null;
     state.preview = null;
+    state.restore = null;
     state.view = await api.read(state.folderId, state.file.name, name);
+  }
+
+  /** Відкриває запис із «Бази даних» дашборда у формі вкладки. */
+  async function openRecordFromDashboard(target) {
+    const file = state.files.find(item => item.name === target.fileName);
+    if (!file) throw new Error(`Файл «${target.fileName}» більше не знайдено в теці. Натисніть «Оновити» на дашборді.`);
+    await openFile(file);
+    if (state.sheet !== target.sheet) await openSheet(target.sheet);
+    const records = state.view?.layout.records ?? [];
+    const record = (target.row != null ? records.find(item => item.row === target.row) : null)
+      ?? records.find(item => item.key === target.key);
+    if (record) pickRecord(record);
+  }
+
+  /** «+ Додати особу» з дашборда: форма нового запису після останнього запису розділу. */
+  async function addRecordFromDashboard(target) {
+    await openRecordFromDashboard(target);
+    const template = sectionTemplates(state.view?.layout).get(target.section);
+    if (template && state.view?.writable) pickRecord(newRecordDraft(template));
+  }
+
+  async function openFileFromDashboard(name) {
+    const file = state.files.find(item => item.name === name);
+    if (!file) throw new Error(`Файл «${name}» більше не знайдено в теці. Натисніть «Оновити» на дашборді.`);
+    await openFile(file);
+  }
+
+  function showDashboard() {
+    const folder = state.folders.find(item => item.id === state.folderId);
+    if (!folder) return null;
+    if (dashboard?.folderId !== folder.id) {
+      const folderId = folder.id;
+      dashboard = {
+        folderId,
+        view: import('./tables-dashboard.js').then(module => {
+          const view = module.mountTablesDashboard(dashHost, {
+            emblem: emblemStore(profile, folderId),
+            folderLabel: folder.label,
+            focus: pendingFocus,
+            view: state.mode === 'people' ? 'people' : 'stats',
+            onView: next => { state.mode = next === 'people' ? 'people' : 'dash'; render(); },
+            load: async () => loadDashboardBooks(api, folderId, sortRepoFiles(await api.scan(folderId))),
+            onOpenRecord: record => run(() => openRecordFromDashboard(record)),
+            onOpenFile: name => run(() => openFileFromDashboard(name)),
+            onAddRecord: target => run(() => addRecordFromDashboard(target)),
+          });
+          pendingFocus = '';
+          view.refresh();
+          return view;
+        }).catch(error => {
+          dashboard = null;
+          dashHost.replaceChildren(el('p', { class: 'ws-lib-note', text: `Не вдалося відкрити дашборд: ${errorText(error)}` }));
+        }),
+      };
+    }
+    dashboard.view?.then(view => view?.setView(state.mode === 'people' ? 'people' : 'stats'));
+    return dashHost;
+  }
+
+  function modeSwitch() {
+    if (!state.folderId) return null;
+    const option = (mode, text) => el('button', {
+      type: 'button', class: state.mode === mode ? 'ws-btn ws-primary' : 'ws-btn', text, 'aria-pressed': String(state.mode === mode),
+      onclick: () => { state.mode = mode; render(); },
+    });
+    return el('div', { class: 'ws-tables-mode', role: 'group', 'aria-label': 'Вигляд теки' }, option('people', 'Льотний склад'), option('dash', 'Дашборд'), option('files', 'Файли'));
   }
 
   function pickRecord(record) {
     state.record = record;
     state.preview = null;
-    state.draft = Object.fromEntries(formFields(state.view.layout).filter(field => !field.key).map(field => [field.id, record.values?.[field.id] ?? '']));
+    // Вакантна посада: ключові графи (ПІБ) порожні — їх заповнюють, щоб призначити нову особу.
+    state.draft = Object.fromEntries(formFields(state.view.layout)
+      .filter(field => !field.key || record.vacant)
+      .map(field => [field.id, field.key ? '' : record.values?.[field.id] ?? '']));
     render();
   }
 
@@ -169,7 +259,18 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
         el('span', { class: 'ws-lib-meta', text: formatLabel(file.format) }),
         el('span', { class: `ws-tables-chip ws-tables-chip-${chip.tone}`, text: chip.label }),
         file.readOnlyReason ? el('span', { class: 'ws-lib-meta', text: file.readOnlyReason }) : null,
-        canOpen(file) ? button('Відкрити', () => run(() => openFile(file))) : null);
+        canOpen(file) ? button('Відкрити', () => run(() => openFile(file))) : null,
+        editorButton(file));
+    }));
+  }
+
+  /** «Відкрити в EasyGreen / EasyDoc»: файл відкривається у вікні редактора «Офісу». */
+  function editorButton(file) {
+    const editor = editorFor(file);
+    if (!editor) return null;
+    return button(`Відкрити в ${editor}`, () => run(async () => {
+      await api.openInEditor(state.folderId, file.name);
+      say(openedInEditorText(file));
     }));
   }
 
@@ -198,29 +299,81 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
     });
     const filtered = filterRecords(layout.records, state.query);
     const groups = groupRecords({ records: filtered });
+    const templates = state.view.writable ? sectionTemplates(layout) : new Map();
+    const addText = layout.kind === 'fuel' ? '+ Додати рядок' : '+ Додати особу';
     return el('div', { class: 'ws-tables-records' }, search,
       groups.map(group => el('section', {},
         el('h3', { class: 'ws-lib-title', text: group.title }),
-        el('ul', { class: 'ws-lib-list' }, group.records.map(record => el('li', {},
-          button(record.vacant ? `${record.key || 'Вакантна посада'} (вакант)` : record.key,
-            () => pickRecord(record),
-            { class: state.record?.row === record.row ? 'ws-btn ws-primary' : 'ws-btn' })))))));
+        el('ul', { class: 'ws-lib-list' }, group.records.map(record => el('li', {}, recordButton(layout, record)))),
+        templates.has(group.title)
+          ? button(addText, () => pickRecord(newRecordDraft(templates.get(group.title))), {
+            class: state.record?.isNew && state.record.row === templates.get(group.title).row ? 'ws-btn ws-primary ws-tables-add' : 'ws-btn ws-tables-add',
+            title: `Нові рядки з'являться у файлі після «${templates.get(group.title).key}»`,
+          })
+          : null)));
+  }
+
+  /** Рядок списку: ПІБ і під ним звання · посада (вакантна посада — приглушено). */
+  function recordButton(layout, record) {
+    const summary = recordSummary(layout, record);
+    const name = record.vacant ? `${record.key || 'Вакантна посада'} (вакант)` : flatText(record.key);
+    const meta = [summary.rank, summary.position].filter(Boolean).join(' · ');
+    const active = !state.record?.isNew && state.record?.row === record.row;
+    return el('button', {
+      type: 'button', class: `ws-btn ws-tables-person${active ? ' ws-primary' : ''}${record.vacant ? ' is-vacant' : ''}`,
+      'aria-label': meta ? `${name}, ${meta}` : name, onclick: () => pickRecord(record),
+    }, el('span', { class: 'ws-tables-person-name', text: name }), meta ? el('span', { class: 'ws-tables-person-meta', text: meta }) : null);
   }
 
   function recordForm() {
     const { view, record } = state;
     if (!record) return el('p', { class: 'ws-lib-note', text: 'Оберіть запис ліворуч.' });
     const fields = formFields(view.layout);
-    const inputs = fields.map(field => {
-      const value = field.key ? record.values?.[field.id] ?? '' : state.draft[field.id] ?? '';
-      return el('label', { class: 'ws-tables-field' },
-        el('span', { text: `${field.label} (${field.columnLetter}${record.row + field.rowOffset})` }),
-        el('input', {
-          class: 'ws-input', value, readOnly: field.key || !view.writable, disabled: !view.writable && !field.key,
-          placeholder: field.kind === 'date' ? 'дд.мм.рррр' : '',
-          oninput: event => { state.draft[field.id] = event.target.value; state.preview = null; },
-        }));
-    });
+    const marks = markFieldIds(view.layout);
+    const isMark = field => marks.has(field.id);
+    const cell = field => (record.isNew ? field.columnLetter : `${field.columnLetter}${record.row + field.rowOffset}`);
+    const input = (field, label) => {
+      const assign = field.key && record.vacant && view.writable;
+      const value = field.key && !assign ? record.values?.[field.id] ?? '' : state.draft[field.id] ?? '';
+      return el('input', {
+        class: `ws-input${isMark(field) ? ' is-mark' : ''}${field.kind === 'number' ? ' is-number' : ''}`,
+        value, readOnly: (field.key && !assign) || !view.writable, disabled: !view.writable && !field.key,
+        'aria-label': `${label} (${cell(field)})`, title: `${field.label} · клітинка ${cell(field)}`,
+        placeholder: assign ? (view.layout.kind === 'fuel' ? 'обов\'язково' : 'ПІБ нової особи') : field.kind === 'date' ? 'дд.мм.рррр' : '',
+        oninput: event => { state.draft[field.id] = event.target.value; state.preview = null; },
+      });
+    };
+    const entryNode = entry => el('label', { class: `ws-tables-field${isMark(entry.field) ? ' is-mark' : ''}${entry.field.key ? ' is-key' : ''}` },
+      el('span', {}, entry.label, el('small', { class: 'ws-tables-cell', text: cell(entry.field) })),
+      input(entry.field, entry.label),
+      entry.extras.map(extra => input(extra, `${entry.label}, 2-й рядок`)));
+    const blockNode = (block, level) => {
+      const title = block.title ? el(level ? 'h5' : 'h4', { class: 'ws-tables-block-title', text: block.title }) : null;
+      if (block.type === 'matrix') {
+        return el('div', { class: 'ws-tables-block is-matrix', role: 'group', 'aria-label': block.title }, title,
+          el('div', { class: 'ws-tables-matrix-wrap' }, el('table', { class: 'ws-tables-matrix' },
+            el('thead', {}, el('tr', {}, el('th', {}), block.cols.map(col => el('th', { scope: 'col', text: col })))),
+            el('tbody', {}, block.rows.map(row => el('tr', {}, el('th', { scope: 'row', text: row }),
+              block.cols.map(col => {
+                const entry = block.cells[row]?.[col];
+                return el('td', {}, entry ? input(entry.field, `${block.title} / ${row} / ${col}`) : null);
+              })))))));
+      }
+      if (block.type === 'group') {
+        return el('div', { class: `ws-tables-block is-group is-wide level-${Math.min(level, 2)}`, role: 'group', 'aria-label': block.title }, title,
+          el('div', { class: 'ws-tables-subblocks' }, block.blocks.map(child => blockNode(child, level + 1))));
+      }
+      const wide = level === 0 && block.entries.length > 4;
+      return el('div', { class: `ws-tables-block is-grid${wide ? ' is-wide' : ''}${block.entries.every(entry => isMark(entry.field)) ? ' is-marks' : ''}`, role: block.title ? 'group' : null, 'aria-label': block.title || null }, title,
+        el('div', { class: 'ws-tables-grid' }, block.entries.map(entryNode)));
+    };
+    const inputs = el('div', { class: 'ws-tables-blocks' }, fieldBlocks(fields).map(block => blockNode(block, 0)));
+    const summary = record.isNew ? null : recordSummary(view.layout, record);
+    const facts = summary
+      ? el('div', { class: 'ws-tables-summary' },
+        el('span', { class: 'ws-tables-summary-meta', text: [summary.rank, summary.position, (record.section ?? []).join(' · ')].filter(Boolean).join(' · ') }),
+        summary.facts.map(fact => el('span', { class: 'ws-tables-fact' }, el('small', { text: fact.label }), el('strong', { text: fact.value }))))
+      : null;
     const changes = buildChanges(view.layout, record, state.draft);
     const actions = view.writable
       ? el('div', { class: 'ws-lib-actions' },
@@ -233,15 +386,41 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
             state.preview = await api.preview(state.folderId, state.file.name, buildWriteRequest(view, record, next));
           }), { class: 'ws-btn ws-primary' }))
       : el('p', { class: 'ws-lib-notice', text: view.readOnlyReason || 'Файл відкрито лише для перегляду.' });
+    const fuel = view.layout.kind === 'fuel';
+    const recordTools = recordActions(view, record);
+    const tools = recordTools.length
+      ? el('div', { class: 'ws-lib-actions ws-tables-record-tools' }, recordTools.map(action => button(
+          action === 'vacate' ? 'Звільнити посаду' : fuel ? 'Видалити рядок' : 'Видалити запис',
+          () => run(async () => {
+            const request = buildWriteRequest(view, record, [], action);
+            state.preview = Object.assign(await api.preview(state.folderId, state.file.name, request), { action });
+          }),
+          { class: action === 'delete' ? 'ws-btn ws-danger' : 'ws-btn' })))
+      : null;
     return el('div', { class: 'ws-tables-form' },
-      el('h3', { class: 'ws-lib-title', text: record.key || 'Вакантна посада' }),
-      inputs, actions, state.preview ? previewBlock(changes) : null);
+      el('h3', { class: 'ws-lib-title', text: record.isNew
+        ? `${view.layout.kind === 'fuel' ? 'Новий рядок' : 'Нова особа'} · ${(record.section ?? []).join(' · ') || 'Без розділу'}`
+        : record.vacant ? `Вакантна посада${record.values?.B ? ` · ${record.values.B}` : ''}` : flatText(record.key) }),
+      facts,
+      record.isNew
+        ? el('p', { class: 'ws-lib-notice', text: `У файлі з'являться нові рядки одразу після «${record.key}», з тим самим оформленням (межі, об'єднання, висота). «№ з/п» проставиться сам, наступні номери розділу зсунуться. Ключові графи обов'язкові.` })
+        : record.vacant && view.writable
+          ? el('p', { class: 'ws-lib-notice', text: 'Щоб призначити нову особу, впишіть її ПІБ і решту граф, потім «Переглянути зміни» → «Записати у файл». Рядок посади у файлі лишається тим самим.' })
+          : null,
+      inputs, actions, tools, state.preview ? previewBlock(changes) : null);
   }
 
   function previewBlock(changes) {
     const lines = previewLines(state.preview);
-    return el('div', { class: 'ws-tables-preview', role: 'region', 'aria-label': 'Було → стане' },
-      el('strong', { text: 'Було → стане' }),
+    const action = state.preview.action ?? null;
+    const title = action === 'delete' ? 'Видалення: було → стане' : action === 'vacate' ? 'Звільнення посади: було → стане' : action === 'batch' ? 'Масове внесення: було → стане' : 'Було → стане';
+    return el('div', { class: 'ws-tables-preview', role: 'region', 'aria-label': title },
+      el('strong', { text: title }),
+      action === 'delete'
+        ? el('p', { class: 'ws-lib-notice', text: 'Рядки запису буде видалено з файла, записи нижче піднімуться, «№ з/п» розділу зменшиться на 1. Повернути можна з копії в теці історії.' })
+        : action === 'vacate'
+          ? el('p', { class: 'ws-lib-notice', text: 'У графі ПІБ стане «вакант», особисті графи очистяться; посада й «№ з/п» лишаються.' })
+          : null,
       el('ul', { class: 'ws-lib-list' }, lines.map(line => el('li', {},
         el('span', { text: `${line.reference} · ${line.label}: ` }),
         el('span', { class: 'ws-tables-before', text: line.before }),
@@ -252,12 +431,27 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
       el('p', { class: 'ws-lib-meta', text: 'Перед записом EasyWAR збереже копію файла в теку історії поруч із ним. Якщо файл відкрито в Excel, запис не відбудеться.' }),
       el('div', { class: 'ws-lib-actions' },
         button('Записати у файл', () => run(async () => {
-          const outcome = await api.write(state.folderId, state.file.name, buildWriteRequest(state.view, state.record, changes));
-          const key = state.record.key;
+          if (action === 'batch') {
+            const outcome = await api.write(state.folderId, state.file.name, state.preview.request);
+            await openSheet(state.sheet);
+            state.bulk = { ...state.bulk, checked: new Set(), values: {}, one: '' };
+            say(`Внесено масово, клітинок: ${outcome.cells.length}. Копія до запису: ${outcome.historyCopy}.`, 'ok');
+            dashboard?.view.then(view => view?.refresh());
+            return;
+          }
+          const outcome = await api.write(state.folderId, state.file.name, action
+            ? buildWriteRequest(state.view, state.record, [], action)
+            : buildWriteRequest(state.view, state.record, changes));
+          const { row } = state.record;
+          const key = action ? null : state.record.isNew || state.record.vacant ? draftKey(state.view.layout, state.draft) || state.record.key : state.record.key;
           await openSheet(state.sheet);
-          const fresh = state.view.layout.records.find(record => record.key === key);
+          const records = state.view.layout.records;
+          const fresh = action === 'delete' ? null : records.find(record => key && record.key === key) ?? records.find(record => record.row === row);
           if (fresh) pickRecord(fresh);
-          say(`Записано клітинок: ${outcome.cells.length}. Копія до запису: ${outcome.historyCopy}.`, 'ok');
+          say(action === 'delete'
+            ? `Запис видалено з файла. Копія до запису: ${outcome.historyCopy}.`
+            : `Записано клітинок: ${outcome.cells.length}. Копія до запису: ${outcome.historyCopy}.`, 'ok');
+          dashboard?.view.then(view => view?.refresh());
         }), { class: 'ws-btn ws-primary' }),
         button('Скасувати', () => { state.preview = null; render(); })));
   }
@@ -266,6 +460,13 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
     if (!state.book?.writable) return null;
     const date = el('input', { class: 'ws-input', value: todayText(), 'aria-label': 'Дата копії', size: 10 });
     return el('div', { class: 'ws-lib-toolbar' },
+      state.view?.writable
+        ? button(state.bulk ? 'До записів' : 'Масове внесення', () => {
+          state.bulk = state.bulk ? null : { fieldId: '', section: '', checked: new Set(), values: {}, one: '' };
+          state.preview = null;
+          render();
+        }, { class: state.bulk ? 'ws-btn ws-primary' : 'ws-btn' })
+        : null,
       el('span', { class: 'ws-lib-meta', text: 'Копія файла на дату:' }), date,
       button('Створити копію', () => run(async () => {
         if (!isDateText(date.value)) {
@@ -281,16 +482,55 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
       })));
   }
 
+  // «Повернути з історії»: «було → стане» по аркушу форми, потім запис цілої копії у файл.
+  const canRestore = () => Boolean(state.view?.writable && state.book?.writable);
+  function restoreButton(copy, text) {
+    if (!copy || !canRestore()) return null;
+    return button(text, () => run(async () => {
+      const request = buildRestoreRequest(state.view, copy);
+      state.restore = { copy, request, preview: await api.preview(state.folderId, state.file.name, request) };
+    }), { class: 'ws-btn ws-tables-restore' });
+  }
+
+  function restorePreview() {
+    const { copy, preview, request } = state.restore;
+    const lines = previewLines(preview);
+    return el('div', { class: 'ws-tables-preview', role: 'region', 'aria-label': 'Повернення з історії: було → стане' },
+      el('strong', { text: `Повернути файл до копії ${copyLabel(copy)}: було → стане` }),
+      el('p', { class: 'ws-lib-notice', text: 'Уся книга стане такою, як ця копія (усі аркуші). Нижче — що зміниться на аркуші, який відкрито. Поточний стан файла спершу ляже в історію, тож і повернення можна відкотити.' }),
+      el('ul', { class: 'ws-lib-list' }, lines.map(line => el('li', {},
+        el('span', { text: `${line.reference} · ${line.label}: ` }),
+        el('span', { class: 'ws-tables-before', text: line.before }),
+        el('span', { text: ' → ' }),
+        el('span', { class: 'ws-tables-after', text: line.after })))),
+      el('div', { class: 'ws-lib-actions' },
+        button('Повернути файл', () => run(async () => {
+          const outcome = await api.write(state.folderId, state.file.name, request);
+          state.restore = null;
+          await openSheet(state.sheet);
+          state.history = await api.history(state.folderId, state.file.name);
+          say(`Файл повернуто до копії ${copyLabel(copy)}. Стан перед поверненням збережено: ${copyLabel(outcome.historyCopy)}.`, 'ok');
+          dashboard?.view.then(view => view?.refresh());
+        }), { class: 'ws-btn ws-primary' }),
+        button('Скасувати', () => { state.restore = null; render(); })));
+  }
+
   function historyBlock() {
     if (!state.history) return null;
     const { copies, journal } = state.history;
+    const known = new Set(copies.map(copy => copy.fileName));
     return el('div', { class: 'ws-tables-history' },
+      state.restore ? restorePreview() : null,
       el('strong', { text: 'Журнал записів' }),
       journal.length
-        ? el('ul', { class: 'ws-lib-list' }, journal.map(entry => el('li', { class: 'ws-lib-meta', text: journalLine(entry) })))
+        ? el('ul', { class: 'ws-lib-list' }, journal.map(entry => el('li', { class: 'ws-lib-meta ws-tables-history-row' },
+          el('span', { text: journalLine(entry) }),
+          known.has(entry.historyCopy) ? restoreButton(entry.historyCopy, 'Повернути стан до цього запису') : null)))
         : el('p', { class: 'ws-lib-meta', text: 'Записів через EasyWAR ще не було.' }),
       el('strong', { text: `Резервні копії (${copies.length})` }),
-      el('ul', { class: 'ws-lib-list' }, copies.slice(0, 10).map(copy => el('li', { class: 'ws-lib-meta', text: copy.fileName }))));
+      el('ul', { class: 'ws-lib-list' }, copies.slice(0, 10).map(copy => el('li', { class: 'ws-lib-meta ws-tables-history-row' },
+        el('span', { text: copyLabel(copy.fileName) }),
+        restoreButton(copy.fileName, 'Повернути')))));
   }
 
   function documentView() {
@@ -325,24 +565,105 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
       table);
   }
 
+  function bulkPanel() {
+    const { view } = state;
+    const layout = view.layout;
+    const bulk = state.bulk;
+    const fields = bulkFields(layout);
+    if (!fields.some(field => field.id === bulk.fieldId)) bulk.fieldId = fields[0]?.id ?? '';
+    if (!fields.length) return el('p', { class: 'ws-lib-note', text: 'У цій формі немає граф, які можна вносити масово.' });
+    const fieldSelect = el('select', {
+      class: 'ws-input', 'aria-label': 'Графа для масового внесення',
+      onchange: event => { bulk.fieldId = event.target.value; bulk.values = {}; state.preview = null; render(); },
+    }, fields.map(field => el('option', { value: field.id, text: `${field.label} (${field.columnLetter})`, selected: field.id === bulk.fieldId })));
+    const sectionSelect = el('select', {
+      class: 'ws-input', 'aria-label': 'Розділ',
+      onchange: event => { bulk.section = event.target.value; state.preview = null; render(); },
+    }, [el('option', { value: '', text: 'Усі розділи', selected: !bulk.section }),
+      ...groupRecords(layout).map(group => el('option', { value: group.title, text: group.title, selected: group.title === bulk.section }))]);
+    const rows = bulkRows(layout, bulk.fieldId, bulk.section);
+    const field = fields.find(item => item.id === bulk.fieldId);
+    const inputs = new Map();
+    const boxes = new Map();
+    const one = el('input', {
+      class: 'ws-input', value: bulk.one ?? '', 'aria-label': 'Одне значення для позначених',
+      placeholder: field?.kind === 'date' ? 'дд.мм.рррр — одне для всіх позначених' : 'Одне значення для всіх позначених',
+      oninput: event => { bulk.one = event.target.value; },
+    });
+    const table = el('table', { class: 'ws-tables-bulk' },
+      el('thead', {}, el('tr', {}, ['', layout.kind === 'fuel' ? 'Запис' : 'ПІБ', 'Розділ', 'Зараз', 'Стане'].map(text => el('th', { text })))),
+      el('tbody', {}, rows.map(({ record, section, current }) => {
+        const box = el('input', {
+          type: 'checkbox', checked: bulk.checked.has(record.row), 'aria-label': `Позначити ${record.key}`,
+          onchange: event => { if (event.target.checked) bulk.checked.add(record.row); else bulk.checked.delete(record.row); state.preview = null; },
+        });
+        const input = el('input', {
+          class: 'ws-input', value: bulk.values[record.row] ?? current, 'aria-label': `Нове значення: ${record.key}`,
+          oninput: event => {
+            bulk.values[record.row] = event.target.value;
+            bulk.checked.add(record.row);
+            box.checked = true;
+            state.preview = null;
+          },
+        });
+        boxes.set(record.row, box);
+        inputs.set(record.row, input);
+        return el('tr', {}, el('td', {}, box), el('td', { text: record.key }), el('td', { class: 'ws-lib-meta', text: section }),
+          el('td', { text: current || '—' }), el('td', {}, input));
+      })));
+    return el('div', { class: 'ws-tables-bulk-panel' },
+      el('h3', { class: 'ws-lib-title', text: 'Масове внесення' }),
+      el('p', { class: 'ws-lib-notice', text: 'Оберіть графу й розділ, позначте осіб і впишіть значення (одне для всіх або своє кожному). Порожнє поле означає «не змінювати». Усе запишеться у файл одним записом з однією копією в історії.' }),
+      el('div', { class: 'ws-lib-toolbar' }, fieldSelect, sectionSelect),
+      el('div', { class: 'ws-lib-toolbar' }, one,
+        button('Заповнити позначені', () => {
+          for (const [row, box] of boxes) {
+            if (!box.checked) continue;
+            bulk.values[row] = bulk.one ?? '';
+            inputs.get(row).value = bulk.one ?? '';
+          }
+          state.preview = null;
+        }),
+        button('Позначити всіх', () => { for (const [row, box] of boxes) { box.checked = true; bulk.checked.add(row); } }),
+        button('Зняти позначки', () => { for (const [row, box] of boxes) { box.checked = false; bulk.checked.delete(row); } })),
+      rows.length ? table : el('p', { class: 'ws-lib-note', text: 'У розділі немає записів з особами.' }),
+      el('div', { class: 'ws-lib-actions' },
+        button('Переглянути зміни', () => run(async () => {
+          const entries = rows.filter(({ record }) => bulk.checked.has(record.row))
+            .map(({ record, current }) => ({ record, value: bulk.values[record.row] ?? current }));
+          const request = buildBatchRequest(view, bulk.fieldId, entries);
+          if (!request.batch.length) {
+            say('Змін немає: позначте осіб і впишіть нові значення.');
+            return;
+          }
+          state.preview = Object.assign(await api.preview(state.folderId, state.file.name, request), { action: 'batch', request });
+        }), { class: 'ws-btn ws-primary' }),
+        button('Закрити', () => { state.bulk = null; state.preview = null; render(); })),
+      state.preview?.action === 'batch' ? previewBlock([]) : null);
+  }
+
   function render() {
     if (state.blocked) {
       body.replaceChildren(el('p', { class: 'ws-lib-note', text: `${state.blocked} Вкладка запрацює після оновлення застосунку з дозволами репозиторію таблиць.` }));
       return;
     }
     if (!state.file) {
-      body.replaceChildren(folderBar(), fileTiles());
+      const dash = state.mode === 'dash' || state.mode === 'people' ? showDashboard() : null;
+      body.replaceChildren(...[folderBar(), modeSwitch(), dash ?? fileTiles()].filter(Boolean));
       return;
     }
     const header = el('div', { class: 'ws-lib-toolbar' },
       button('← До тек', () => { closeFile(); render(); }),
       el('strong', { class: 'ws-lib-title', text: state.file.name }),
-      el('span', { class: `ws-tables-chip ws-tables-chip-${fileChip(state.file).tone}`, text: fileChip(state.file).label }));
+      el('span', { class: `ws-tables-chip ws-tables-chip-${fileChip(state.file).tone}`, text: fileChip(state.file).label }),
+      editorButton(state.file));
     if (state.doc) {
       body.replaceChildren(header, documentView());
       return;
     }
-    const content = state.view
+    const content = state.view && state.bulk
+      ? bulkPanel()
+      : state.view
       ? el('div', { class: 'ws-tables-split' }, recordList(), recordForm())
       : el('p', { class: 'ws-lib-note', text: 'У книзі немає аркушів.' });
     body.replaceChildren(...[header, sheetTabs(), fileTools(), historyBlock(), content].filter(Boolean));
@@ -351,5 +672,22 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
   render();
   return {
     activate: () => run(loadFolders),
+  };
+}
+
+// Знак підрозділу в шапці дашборда: { [id теки]: id знака } у даних профілю (`tables.emblems`).
+const EMBLEMS_KEY = 'tables.emblems';
+function emblemStore(profile, folderId) {
+  if (!profile.available) return null;
+  const readAll = async () => {
+    try { return JSON.parse((await profile.read(EMBLEMS_KEY))?.value || '{}') || {}; } catch { return {}; }
+  };
+  return {
+    load: async () => (await readAll())[folderId] || '',
+    save: async id => {
+      const all = await readAll();
+      if (id) all[folderId] = id; else delete all[folderId];
+      await profile.write(EMBLEMS_KEY, JSON.stringify(all));
+    },
   };
 }
