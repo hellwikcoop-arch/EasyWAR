@@ -115,6 +115,8 @@ body.hud-open #credits{display:none}
 /* Проста панель: замість картки й довгої смуги кнопок — 3D/2D, промальовка, погода */
 .simple-bar{display:none}
 body.simple .simple-bar{display:flex}
+.simple-bar .strip{flex-direction:column;gap:7px;padding:9px 12px}
+.simple-togs{display:flex;gap:6px}
 body.simple .bar:not(.simple-bar),body.simple .card{display:none}
 body.simple #credits{top:auto;bottom:calc(14px + env(safe-area-inset-bottom,0px));right:12px;max-width:230px;padding:0;border:0;background:none;backdrop-filter:none;-webkit-backdrop-filter:none;font-size:8.5px;line-height:1.35;opacity:.6}
 
