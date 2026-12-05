@@ -156,10 +156,16 @@ html:not([data-theme="light"]) .snav-b.on .nb { color: var(--nav-ink); backgroun
 .appbar:has(> .tabs) > .tabs { flex: 1 1 auto !important; min-width: 0 !important; flex-wrap: nowrap; gap: 2px; }
 .appbar:has(> .tabs) > .tabs .tab { padding: 9px 11px 7px !important; }
 .appbar:has(> .tabs) > .appbar-right { min-width: 0 !important; flex-wrap: nowrap; gap: 6px !important; }
+/* Дії не накладаються на вкладки: шапка переносить рядок на будь-якій ширині, а блок дій
+   тримається правого краю (один рядок, коли все вміщається; інакше — рядок дій під вкладками,
+   як у РВ). Нижче 1240px дії займають увесь другий рядок і самі переносяться. */
+html .appbar:has(> .tabs) { flex-wrap: wrap !important; }
+html .appbar:has(> .tabs) > .appbar-right { margin-left: auto !important; flex: 0 1 auto; }
 @media (max-width: 1240px) {
-  .appbar:has(> .tabs) { flex-wrap: wrap !important; }
   .appbar:has(> .tabs) > .tabs { flex-wrap: wrap !important; }
-  .appbar:has(> .tabs) > .appbar-right { flex: 1 1 100% !important; flex-wrap: wrap !important; justify-content: flex-end; max-width: 100%; }
+  html .appbar:has(> .tabs) > .appbar-right { flex: 1 1 100% !important; flex-wrap: wrap !important; justify-content: flex-end; max-width: 100%; }
+  /* Довга назва файлу не виштовхує «Рід військ» у третій рядок (РВ на 1000px). */
+  html .appbar:has(> .tabs) .filechip { max-width: 230px !important; }
 }
 @media (max-width: 720px) {
   .appbar:has(> .tabs) > .appbar-right { justify-content: flex-start; }
@@ -356,3 +362,11 @@ html[data-theme="light"] .pl2.rcard .rc-media.art { background: #e9ecdf; }
 html[data-theme="light"] .mx-ban.art { background: #f1f2ea; }
 html[data-theme="light"] .mx-ban.art::before { background: linear-gradient(90deg, rgba(241, 242, 234, .96) 0, rgba(241, 242, 234, .6) 30%, transparent 55%); }
 html[data-theme="light"] .mx-ban.art .mx-ov b, html[data-theme="light"] .mx-ban.art .mx-il { color: #1b1f17; }
+
+/* ---------- Перемикач «3D рельєф / 2D карта» над картою операцій: на постері блакитна «кнопка»
+   з білим текстом не читалась; натиснута — білий текст на суцільному акценті, інша — звичайне чорнило. ---------- */
+html .m3-toggle button { color: var(--ink) !important; }
+html .m3-toggle button[aria-pressed="true"] { color: #fff !important; background: var(--accent) !important; box-shadow: none !important; text-shadow: 0 1px 2px rgba(0, 0, 0, .45); }
+html .m3-toggle.has-thumb button[aria-pressed="true"] { background: transparent !important; }
+html .m3-toggle .seg-thumb { background: var(--accent) !important; box-shadow: none !important; }
+html[data-theme="light"] .m3-toggle button[aria-pressed="true"] { color: var(--accent-ink, #fff) !important; text-shadow: none; }

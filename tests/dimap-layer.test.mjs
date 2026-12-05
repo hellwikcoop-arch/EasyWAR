@@ -114,3 +114,26 @@ test('обидві карти дашборда підключають шар і 
   assert.match(ui, /core\.viewSize\(svg\.getAttribute\('viewBox'\)/);
   assert.doesNotMatch(ui, /\bfetch\s*\(|\bXMLHttpRequest\b|> 930|> 500/);
 });
+
+test('легенда маркерів бере лише наявні типи, тривоги групуються за видом і кольором', () => {
+  const view = core.present(fixture);
+  const legend = core.legendFor(view.targets);
+  assert.equal(legend.length, 5);
+  assert.equal(legend[0].label, 'Шахед');
+  assert.ok(legend.every(item => item.d && item.fill && item.count === 1));
+  const twice = core.legendFor(view.targets.concat(view.targets[0]));
+  assert.equal(twice.length, 5);
+  assert.equal(twice[0].count, 2);
+  const groups = core.alertGroups(view.alerts);
+  assert.equal(groups[0].label, 'Повітряна');
+  assert.equal(groups[0].color, 'red');
+  assert.deepStrictEqual([...groups[0].places], ['Харківська область', 'Тестова громада']);
+  assert.ok(groups.length < view.alerts.length);
+  assert.equal(core.alertGroups([]).length, 0);
+  const districts = core.alertGroups([{ place: 'Тестовий район', typeName: 'Повітряна тривога', color: 'red', fill: 'x' }, { place: 'Другий район', typeName: 'Повітряна тривога', color: 'red', fill: 'x' }]);
+  assert.deepStrictEqual([...districts[0].places], ['Тестовий', 'Другий']);
+  assert.equal(districts[0].unit, 'райони');
+  assert.equal(groups[1].unit, 'район');
+  assert.equal(view.targets[0].typeLabel, 'Шахед');
+  assert.equal(core.layoutMarkers(view.targets, (lng, lat) => ({ x: lng, y: lat }))[0].typeLabel, 'Шахед');
+});

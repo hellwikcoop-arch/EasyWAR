@@ -15,8 +15,13 @@
     failed: false,
     notice: '',
     timer: 0,
-    api: null
+    api: null,
+    open: true,
+    pick: null
   };
+  var HUD_KEY = 'ew.dimap.hud';
+  function hudOpenSaved() { try { return localStorage.getItem(HUD_KEY) !== '0'; } catch (e) { return true; } }
+  function hudOpenSave(on) { try { localStorage.setItem(HUD_KEY, on ? '1' : '0'); } catch (e) { /* без сховища */ } }
 
   function invokeFn() {
     var w = root;
@@ -76,7 +81,10 @@
       });
       tracks.forEach(function (t) {
         wash.appendChild(svgEl('path', {
-          d: t.d, fill: 'none', stroke: t.stroke, 'stroke-opacity': '0.55', 'stroke-width': '1.4', 'stroke-linejoin': 'round', 'stroke-linecap': 'round'
+          d: t.d, fill: 'none', stroke: 'rgba(0,0,0,.6)', 'stroke-width': '3.6', 'stroke-linejoin': 'round', 'stroke-linecap': 'round'
+        }));
+        wash.appendChild(svgEl('path', {
+          d: t.d, fill: 'none', stroke: t.stroke, 'stroke-opacity': '0.9', 'stroke-width': '1.8', 'stroke-dasharray': '5 3', 'stroke-linejoin': 'round', 'stroke-linecap': 'round'
         }));
       });
       svg.insertBefore(wash, svg.firstChild);
@@ -85,11 +93,19 @@
     var g = svgEl('g', { class: 'dimap-layer dimap-targets' });
     marks.forEach(function (m) {
       if (!core.insideMap(m.x, m.y, box)) return;
-      var item = svgEl('g', { class: 'dimap-target', transform: 'translate(' + m.x.toFixed(1) + ' ' + m.y.toFixed(1) + ') rotate(' + m.rot.toFixed(1) + ')' });
-      item.appendChild(svgEl('path', { d: m.d, fill: m.fill, stroke: 'rgba(0,0,0,.75)', 'stroke-width': '0.8', 'stroke-linejoin': 'round' }));
+      var picked = state.pick === m.id;
+      var item = svgEl('g', { class: 'dimap-target' + (picked ? ' is-picked' : ''), transform: 'translate(' + m.x.toFixed(1) + ' ' + m.y.toFixed(1) + ') rotate(' + m.rot.toFixed(1) + ') scale(' + (picked ? 1.9 : 1.45) + ')', tabindex: '0', role: 'button' });
+      // світла обводка під темною: значок читається і на супутнику, і на темній підкладці
+      item.appendChild(svgEl('path', { d: m.d, fill: 'none', stroke: 'rgba(255,255,255,.9)', 'stroke-width': '2.6', 'stroke-linejoin': 'round' }));
+      item.appendChild(svgEl('path', { d: m.d, fill: m.fill, stroke: 'rgba(0,0,0,.8)', 'stroke-width': '0.9', 'stroke-linejoin': 'round' }));
       var title = svgEl('title', {});
       title.textContent = m.title;
       item.appendChild(title);
+      (function (mark) {
+        var pick = function (ev) { ev.stopPropagation(); if (ev.type === 'keydown' && ev.key !== 'Enter' && ev.key !== ' ') return; ev.preventDefault(); state.pick = state.pick === mark.id ? null : mark.id; state.pickText = state.pick ? (mark.typeLabel && mark.typeLabel !== mark.name ? mark.typeLabel + ' · ' : '') + mark.title : ''; publish(); };
+        item.addEventListener('click', pick);
+        item.addEventListener('keydown', pick);
+      })(m);
       g.appendChild(item);
     });
     svg.appendChild(g);
@@ -104,18 +120,48 @@
     api.attr.hidden = !on;
     api.box.checked = !!state.enabled;
     if (!on || !view) return;
+    var groups = core.alertGroups(view.alerts);
+    var legend = core.legendFor(view.targets);
+    var nAlerts = view.alerts.length, nTargets = view.targets.length;
+    api.head.textContent = 'DIMAP · ' + (nTargets ? nTargets + ' ' + plural(nTargets, 'ціль', 'цілі', 'цілей') : 'цілей немає') + ' · ' + (nAlerts ? nAlerts + ' ' + plural(nAlerts, 'тривога', 'тривоги', 'тривог') : 'тривог немає');
+    api.toggle.setAttribute('aria-expanded', String(state.open));
+    api.toggle.title = state.open ? 'Згорнути список DIMAP' : 'Розгорнути список DIMAP';
+    api.body.hidden = !state.open;
+    api.legend.textContent = '';
+    legend.forEach(function (item) {
+      var li = el('li', { title: item.count + ' на карті' });
+      var ic = svgEl('svg', { viewBox: '-10 -10 20 20', width: '14', height: '14', 'aria-hidden': 'true' });
+      ic.appendChild(svgEl('path', { d: item.d, fill: item.fill, stroke: 'rgba(0,0,0,.8)', 'stroke-width': '1' }));
+      li.appendChild(ic);
+      li.appendChild(el('span', { class: 'rg', text: item.label + (item.count > 1 ? ' · ' + item.count : '') }));
+      api.legend.appendChild(li);
+    });
+    api.legend.hidden = !legend.length;
     api.list.textContent = '';
-    view.alerts.forEach(function (alert) {
+    groups.forEach(function (group) {
       var li = el('li');
-      li.appendChild(el('i', { style: 'background:' + alert.fill }));
-      li.appendChild(el('span', { class: 'rg', text: alert.label }));
+      li.appendChild(el('i', { style: 'background:' + group.fill }));
+      var txt = el('span', { class: 'rg' });
+      txt.appendChild(el('b', { text: group.label + ' · ' + group.places.length + (group.unit ? ' ' + group.unit : '') }));
+      txt.appendChild(document.createTextNode(': ' + group.places.join(', ')));
+      li.appendChild(txt);
       api.list.appendChild(li);
     });
+    api.list.hidden = !groups.length;
+    api.detail.textContent = state.pick ? state.pickText || '' : '';
+    api.detail.hidden = !state.pick;
     api.status.textContent = view.statusText || '';
     api.status.hidden = !view.statusText;
     api.when.textContent = view.updatedLabel ? 'Оновлено ' + view.updatedLabel : '';
     api.when.hidden = !view.updatedLabel;
     api.attr.textContent = core.ATTR;
+  }
+
+  function plural(n, one, few, many) {
+    var m10 = n % 10, m100 = n % 100;
+    if (m10 === 1 && m100 !== 11) return one;
+    if (m10 >= 2 && m10 <= 4 && (m100 < 10 || m100 >= 20)) return few;
+    return many;
   }
 
   function publish() {
@@ -216,16 +262,29 @@
       api.head.insertBefore(note, sw.nextSibling);
     }
     var hud = el('div', { class: 'dimap-hud', hidden: '' });
-    var list = el('ul');
+    state.open = hudOpenSaved();
+    var toggle = el('button', { type: 'button', class: 'hd', 'aria-expanded': String(state.open) });
+    var head = el('span', { class: 'hd-t' });
+    toggle.appendChild(head);
+    toggle.appendChild(el('span', { class: 'hd-c', 'aria-hidden': 'true' }));
+    var body = el('div', { class: 'bd' });
+    var legend = el('ul', { class: 'lg', 'aria-label': 'Умовні позначення DIMAP' });
+    var list = el('ul', { class: 'al', 'aria-label': 'Тривоги DIMAP' });
+    var detail = el('p', { class: 'st dt', hidden: '' });
     var status = el('p', { class: 'st' });
     var when = el('p', { class: 'st' });
-    hud.appendChild(list);
-    hud.appendChild(status);
-    hud.appendChild(when);
+    body.appendChild(legend);
+    body.appendChild(list);
+    body.appendChild(detail);
+    body.appendChild(status);
+    body.appendChild(when);
+    hud.appendChild(toggle);
+    hud.appendChild(body);
     var attr = el('div', { class: 'dimap-attr', hidden: '' });
     api.wrap.appendChild(hud);
     api.wrap.appendChild(attr);
-    state.api = { wrap: api.wrap, head: api.head, post: api.post, redraw: api.redraw, visible: api.visible, hud: hud, list: list, status: status, when: when, attr: attr, box: box, note: note };
+    toggle.addEventListener('click', function () { state.open = !state.open; hudOpenSave(state.open); renderHud(); });
+    state.api = { wrap: api.wrap, post: api.post, redraw: api.redraw, visible: api.visible, hud: hud, toggle: toggle, head: head, body: body, legend: legend, list: list, detail: detail, status: status, when: when, attr: attr, box: box, note: note };
     box.addEventListener('change', function () { setEnabled(box.checked); });
     document.addEventListener('visibilitychange', function () { if (state.enabled && !state.fixture) schedule(0); });
     if (state.fixture || root.__EW_DIMAP_FIXTURE__) useFixture(state.fixture || root.__EW_DIMAP_FIXTURE__);

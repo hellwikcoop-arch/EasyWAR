@@ -6208,11 +6208,13 @@ function drawMap() {
     for (const it of labs) { const x = sx((it.center[0] - ORG.lon) * ORG.kx), y = sy(-(it.center[1] - ORG.lat) * ORG.ky); if (x > 20 && x < MW - 20 && y > 14 && y < MH - 14) svg.append(h('svg:text', { x: x.toFixed(1), y: y.toFixed(1), style: 'font: 700 13px var(--sans); fill: #fff; paint-order: stroke; stroke: rgba(0,0,0,.8); stroke-width: 3.5px; text-anchor: middle; dominant-baseline: middle; pointer-events: none' }, it.name)); }
     { const al = Math.max(0, ...labs.map(i => i._a || 0)); if (al < 0.999) for (let q = nLb; q < svg.childNodes.length; q++) svg.childNodes[q].setAttribute('opacity', al.toFixed(3)); }
   }
-  // зони ураження
+  // зони ураження (підписи ліній розводяться по вертикалі, щоб не накладались)
+  const zlab = [];
   for (const [on, k, col, name, lk] of [[ZONE.on62, ZONE.k62, '#3aa9f0', 'ATACMS'], [ZONE.on39, ZONE.k39, '#f5a524', 'GMLRS'], [ZONE.onN && ZONE.kN > 0, ZONE.kN, '#a78bfa', 'M26', 'nf']]) {
     const ls = ZONE.lines[lk || k], aZ = lfx('zl' + name + k, !!(on && ls && ls.length)); if (!ls || !ls.length || aZ <= 0.002) continue; const nZ = svg.childNodes.length; let d = '', best = null, bd = Infinity;
     for (const l of ls) l.forEach((c, i) => { const x = sx((c[0] - ORG.lon) * ORG.kx), y = sy(-(c[1] - ORG.lat) * ORG.ky); d += (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1); if (x > 70 && x < MW - 70 && y > 30 && y < MH - 30) { const q = (x - MW * 0.72) ** 2 + (y - MH * 0.4) ** 2; if (q < bd) { bd = q; best = [x, y]; } } });
     svg.append(h('svg:path', { d, style: 'fill: none; stroke: rgba(0,0,0,.55); stroke-width: 4.4; stroke-linejoin: round; stroke-linecap: round; pointer-events: none' }), h('svg:path', { d, style: 'fill: none; stroke: ' + col + '; stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round; pointer-events: none' }));
+    if (best) { let ly = best[1] - 8; for (let guard = 0; guard < 6 && zlab.some(([ax, ay]) => Math.abs(ax - best[0]) < 130 && Math.abs(ay - ly) < 15); guard++) ly -= 16; zlab.push([best[0], ly]); best = [best[0], ly + 8]; }
     if (best) svg.append(h('svg:text', { x: best[0].toFixed(1), y: (best[1] - 8).toFixed(1), style: 'font: 700 12.5px var(--sans); fill: ' + col + '; paint-order: stroke; stroke: rgba(0,0,0,.85); stroke-width: 3.5px; text-anchor: middle; pointer-events: none' }, name + ' · ' + k + ' км'));
     fxApply(nZ, aZ);
   }

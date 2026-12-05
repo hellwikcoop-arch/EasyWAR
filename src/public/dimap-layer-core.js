@@ -215,6 +215,7 @@
       var seenMs = asMillis(item.lastSeenMs != null ? item.lastSeenMs : item.lastSeen);
       targets.push({
         id: cleanText(item.id, 64) || ('t' + i),
+        kind: kind, typeLabel: TYPE_LABEL[kind] || 'Ціль',
         lat: lat, lng: lng, bearing: rotation(item.bearing),
         fill: style.fill, glyph: style.glyph, d: GLYPH[style.glyph],
         name: name, title: tooltip(name, speed, formatKyiv(seenMs)),
@@ -234,7 +235,7 @@
       var typeName = cleanText(alert.typeName, 40);
       var placeName = cleanText(alert.city || alert.district || region, 80) || region;
       var id = cleanText(alert.id, 64) || ('a' + a);
-      alerts.push({ id: id, region: region, color: color, fill: alertFill(color), kind: kindAlert, label: typeName ? placeName + ' · ' + typeName : placeName });
+      alerts.push({ id: id, region: region, color: color, fill: alertFill(color), kind: kindAlert, place: placeName, typeName: typeName, label: typeName ? placeName + ' · ' + typeName : placeName });
       if (LOCAL_KIND[kindAlert]) continue;
       var place = oblastByName(region);
       if (!place) continue;
@@ -257,13 +258,49 @@
     };
   }
 
+  /* Легенда маркерів: лише ті типи, що є в знімку, у порядку появи; однакові значки (БпЛА/дрон) зливаються. */
+  function legendFor(targets) {
+    var out = [];
+    var seen = {};
+    for (var i = 0; i < (targets || []).length; i++) {
+      var t = targets[i];
+      var key = t.glyph + '|' + t.fill;
+      if (seen[key]) { seen[key].count++; continue; }
+      seen[key] = { glyph: t.glyph, d: t.d, fill: t.fill, label: t.typeLabel || 'Ціль', count: 1 };
+      out.push(seen[key]);
+    }
+    return out;
+  }
+
+  /* Тривоги згортаються в групи за видом (повітряна, артилерійська…) і кольором; місця — списком через кому. */
+  function alertGroups(alerts) {
+    var out = [];
+    var at = {};
+    for (var i = 0; i < (alerts || []).length; i++) {
+      var a = alerts[i];
+      var name = a.typeName || 'Тривога';
+      var key = name + '|' + a.color;
+      if (!at[key]) { at[key] = { label: name, color: a.color, fill: a.fill, places: [], districts: 0 }; out.push(at[key]); }
+      // «Бахмутський район» → «Бахмутський»: слово «район» у списку з десятків назв лише займає місце
+      var place = a.place, m = /^(.+?)\s+район$/i.exec(place);
+      if (m) { place = m[1]; }
+      if (at[key].places.indexOf(place) < 0) { at[key].places.push(place); if (m) at[key].districts++; }
+    }
+    for (var g = 0; g < out.length; g++) {
+      var grp = out[g], n = grp.places.length;
+      grp.unit = grp.districts === n && n ? (n % 10 === 1 && n % 100 !== 11 ? 'район' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'райони' : 'районів') : '';
+    }
+    out.sort(function (x, y) { return (ALERT_RANK[x.color] == null ? 9 : ALERT_RANK[x.color]) - (ALERT_RANK[y.color] == null ? 9 : ALERT_RANK[y.color]) || y.places.length - x.places.length; });
+    return out;
+  }
+
   function layoutMarkers(targets, project) {
     var out = [];
     for (var i = 0; i < (targets || []).length; i++) {
       var t = targets[i];
       var p = project(t.lng, t.lat);
       if (!p || !isFinite(p.x) || !isFinite(p.y)) continue;
-      out.push({ id: t.id, x: p.x, y: p.y, rot: rotation(t.bearing), d: t.d, fill: t.fill, title: t.title });
+      out.push({ id: t.id, x: p.x, y: p.y, rot: rotation(t.bearing), d: t.d, fill: t.fill, title: t.title, name: t.name, typeLabel: t.typeLabel });
     }
     return out;
   }
@@ -333,6 +370,8 @@
     rotation: rotation,
     formatKyiv: formatKyiv,
     present: present,
+    legendFor: legendFor,
+    alertGroups: alertGroups,
     layoutMarkers: layoutMarkers,
     layoutTracks: layoutTracks,
     layoutHalos: layoutHalos,
