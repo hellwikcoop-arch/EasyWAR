@@ -31,6 +31,8 @@ pub use plan::{FieldChange, PlannedCell};
 pub enum ExcelFormError {
     #[error("файл не читається як книга Excel: {0}")]
     InvalidWorkbook(String),
+    #[error("файл не читається як документ Word: {0}")]
+    InvalidDocument(String),
     #[error("аркуш «{0}» не знайдено")]
     SheetNotFound(String),
     #[error("файл відкрито в Excel. Закрийте його й повторіть")]

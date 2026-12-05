@@ -29,8 +29,8 @@ const AIRCRAFT_ART = {
 const RECORD_LIMIT = 200;
 // Знаки підрозділів для шапки дашборда теки (вибір на кожну теку зберігає tables.js у даних профілю).
 const EMBLEMS = [
-  { id: '35-zmae', label: '35 ЗМАЕ ССО', src: new URL('../brand-art/emblems/35-zmae.webp', import.meta.url).href },
-  { id: '456-brtra', label: '456 бр ТрА', src: new URL('../brand-art/emblems/456-brtra.webp', import.meta.url).href },
+  { id: '35-zmae', label: '35 ЗМАЕ ССО', src: new URL('../brand-art/emblems/35-zmae.webp', import.meta.url).href, hero: new URL('../brand-art/emblems/35-zmae-hero.webp', import.meta.url).href },
+  { id: '456-brtra', label: '456 бр ТрА', src: new URL('../brand-art/emblems/456-brtra.webp', import.meta.url).href, hero: new URL('../brand-art/emblems/456-brtra-hero.webp', import.meta.url).href },
 ];
 // Іконки карток: контури 24×24 (stroke), як на картках ПС.
 const ICONS = {
@@ -202,7 +202,7 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, folderL
       },
     }, el('option', { value: '', text: 'Без знака' }),
     EMBLEMS.map(item => el('option', { value: item.id, text: item.label, selected: item.id === emblem?.id })));
-    return el('header', { class: 'ws-dash-hero has-art' },
+    return el('header', { class: `ws-dash-hero has-art${emblem ? ` is-unit is-${emblem.id}` : ''}`, style: emblem ? `--unit-art:url("${emblem.hero}")` : null },
       el('div', { class: 'ws-dash-hero-main' },
         emblem ? el('img', { class: 'ws-dash-emblem', src: emblem.src, alt: `Знак: ${emblem.label}` }) : null,
         el('div', {}, emblem ? el('span', { class: 'ws-dash-unit', text: emblem.label }) : null, el('h2', { text: 'Основні показники' }), el('p', { text: sub }))),
