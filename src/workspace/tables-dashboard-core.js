@@ -6,6 +6,7 @@
 // не перераховує підсумки у файлах: усі числа — лише з клітинок записів.
 // Перевірка — tests/workspace-tables-dashboard.test.mjs (лише синтетичні дані).
 import { aircraftFieldsOf, aircraftName, recordAircraft } from './tables-aircraft-core.js';
+import { markFieldIds } from './tables-core.js';
 
 const collator = new Intl.Collator('uk', { sensitivity: 'base', numeric: true });
 
@@ -590,4 +591,45 @@ export async function loadDashboardBooks(api, folderId, files) {
     }
   }
   return books;
+}
+
+const SECOND_ROW_LABEL = /\s*\(2-й рядок\)\s*$/;
+
+/**
+ * Таблиця обраної форми для «Бази даних», як на папері: ПІБ першою графою, записи групами за
+ * розділом (рядок-заголовок замість графи «Розділ»), «(2-й рядок)» — другим рядком тієї самої
+ * клітинки, підпис «Група / графа» — двоповерховою шапкою. Числа вирівнюються праворуч,
+ * позначки («+», «VII») — по центру.
+ * → { columns: [{ id, ids, label, group, sub, align, key }], groups: [{ title, records }], twoRows }
+ */
+export function formTableModel(columns, records) {
+  const list = columns ?? [];
+  const marks = markFieldIds({ fields: list, records: records ?? [] });
+  const merged = [];
+  for (const column of list) {
+    const base = String(column.label ?? '').replace(SECOND_ROW_LABEL, '');
+    const parent = SECOND_ROW_LABEL.test(column.label ?? '') && merged.findLast(item => item.label === base);
+    if (parent) { parent.ids.push(column.id); continue; }
+    const path = base.split(' / ').map(part => part.trim()).filter(Boolean);
+    merged.push({
+      id: column.id, ids: [column.id], label: base, key: Boolean(column.key),
+      group: path.length > 1 ? path[0] : '', sub: path.length > 1 ? path.slice(1).join(' · ') : base,
+      align: marks.has(column.id) ? 'mark' : column.kind === 'number' ? 'num' : 'text',
+    });
+  }
+  const ordered = [...merged.filter(column => column.key), ...merged.filter(column => !column.key)];
+  const groups = [];
+  for (const record of records ?? []) {
+    const title = record.section || 'Без розділу';
+    let group = groups[groups.length - 1];
+    if (!group || group.title !== title) groups.push(group = { title, records: [] });
+    group.records.push(record);
+  }
+  return { columns: ordered, groups, twoRows: ordered.some(column => column.group) };
+}
+
+/** Текст клітинки таблиці форми: значення графи й її «2-го рядка» через перенос. */
+export function formCellText(column, record, keyColumns = 1) {
+  const text = column.ids.map(id => cellText(record?.values?.[id])).filter(Boolean).join('\n');
+  return text || (column.key && keyColumns === 1 ? cellText(record?.key) : '');
 }
