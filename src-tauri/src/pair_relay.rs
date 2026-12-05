@@ -320,7 +320,10 @@ impl ServerOptions {
         }
         let hosts_anyone = options.open || !options.collectives.is_empty();
         if hosts_anyone != options.data_dir.is_some() {
-            return Err("для Relay потрібні разом --data і хоча б один --collective".to_owned());
+            return Err(
+                "для Relay потрібні разом --data і хоча б один --collective (або --collective '*')"
+                    .to_owned(),
+            );
         }
         Ok(options)
     }
