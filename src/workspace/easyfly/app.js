@@ -61,7 +61,8 @@ export async function mount(container, host) {
     go(name, params = {}, options = {}) {
       route = typeof name === 'string' && name.startsWith('#') ? parseRoute(name) : parseRoute(buildRoute(name, params));
       closeMore();
-      renderView({ resetScroll: true, focus: options.focus || '[data-ef-focus]' });
+      // options.keepScroll — лишити прокрутку (вибір дня в Календарі), options.focus — куди повернути фокус.
+      renderView({ resetScroll: !options.keepScroll, focus: options.focus || '[data-ef-focus]' });
     },
     /**
      * Змінює дані: fn(копія) повертає результат редуктора { ok, data } або змінює копію. При ok

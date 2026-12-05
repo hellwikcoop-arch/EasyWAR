@@ -95,3 +95,11 @@ test('демо: дві позначки Сокола-21 після DEMO_TODAY, �
   assert.deepEqual(d.marks.map(m => [m.kind, m.personId]), [['trip', 'p01'], ['vacation', 'p01']]);
   assert.equal(upcomingLeaves(d, DEMO_TODAY).length, 1);
 });
+
+test('рецензія: прострочений строк червоний і в сітці року', () => {
+  const d = withNewMe({}, { medical: [{ kind: 'ВЛК', date: '2026-04-10' }] });
+  const cell = yearView(d, 2026, '2026-10-20').months[9].weeks.flat().find(x => x?.date === '2026-10-10');
+  assert.equal(cell.dueTone, 'overdue');
+  const plain = yearView(d, 2026, '2026-10-20').months[9].weeks.flat().find(x => x?.date === '2026-10-11');
+  assert.equal(plain.dueTone, null);
+});

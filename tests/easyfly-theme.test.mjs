@@ -48,3 +48,12 @@ test('Календар: екран на логіці calendar-core, ціль д�
   assert.match(css, /\.ef-cal-day\s*{[^}]*min-height:\s*44px/);
   assert.doesNotMatch(css, /https?:\/\//);
 });
+
+test('рецензія: після вибору дня чи року фокус лишається на натиснутій кнопці', () => {
+  const view = readFileSync(new URL('views/calendar.js', dir), 'utf8');
+  assert.match(view, /'data-date': day\.date/);
+  assert.match(view, /focus: `\[data-date="\$\{day\.date\}"\]`/);
+  assert.match(view, /focus: '\.ef-cal-year-btn\[data-dir="prev"\]'/);
+  assert.match(view, /focus: '\.ef-cal-year-btn\[data-dir="next"\]'/);
+  assert.match(view, /ef-cal-tone-\$\{day\.dueTone\}/);
+});

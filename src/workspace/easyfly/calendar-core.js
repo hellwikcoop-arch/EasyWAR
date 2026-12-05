@@ -95,8 +95,10 @@ export function yearView(data, year, today) {
   const from = `${year}-01-01`, to = `${year}-12-31`;
   const byDate = new Map();
   for (const e of collectEvents(data, from, to, today)) {
-    const day = byDate.get(e.date) || { categories: new Set(), markKind: null };
+    const day = byDate.get(e.date) || { categories: new Set(), markKind: null, dueTone: null };
     day.categories.add(e.category);
+    // Найгірший стан строків дня: прострочено > скоро > чинний.
+    if (e.category === 'due' && e.tone && TONES.indexOf(e.tone) > TONES.indexOf(day.dueTone)) day.dueTone = e.tone;
     byDate.set(e.date, day);
   }
   // Тип позначки дня — найраніше розпочата позначка, що його покриває.
@@ -115,6 +117,7 @@ export function yearView(data, year, today) {
         today: date === today,
         categories: info ? CATEGORIES.filter(c => info.categories.has(c)) : [],
         markKind: info?.categories.has('mark') ? kindOf(date) : null,
+        dueTone: info?.dueTone ?? null,
       });
     }
     while (cells.length % 7) cells.push(null);

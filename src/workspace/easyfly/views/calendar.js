@@ -64,12 +64,12 @@ function dayCell(ctx, day, selected) {
   if (day.today) cls.push('ef-cal-today');
   const label = `${formatDate(day.date)}${day.today ? ', сьогодні' : ''}: ${count ? day.categories.map(c => CATEGORY_WORDS[c]).join(', ') : 'без подій'}`;
   return el('button', {
-    type: 'button', class: cls.join(' '), 'aria-label': label, 'aria-pressed': String(day.date === selected),
-    onClick: () => ctx.go('calendar', { date: day.date }),
+    type: 'button', class: cls.join(' '), 'aria-label': label, 'aria-pressed': String(day.date === selected), 'data-date': day.date,
+    onClick: () => ctx.go('calendar', { date: day.date }, { keepScroll: true, focus: `[data-date="${day.date}"]` }),
   },
   el('span', { class: 'ef-cal-num', text: String(Number(day.date.slice(8))) }),
   el('span', { class: 'ef-cal-dots', 'aria-hidden': 'true' },
-    day.categories.filter(c => c !== 'mark').map(c => el('span', { class: `ef-cal-dot ef-cal-dot-${c}` }))));
+    day.categories.filter(c => c !== 'mark').map(c => el('span', { class: `ef-cal-dot ef-cal-dot-${c}${c === 'due' && day.dueTone ? ` ef-cal-tone-${day.dueTone}` : ''}` }))));
 }
 
 function monthBlock(ctx, month, selected) {
@@ -109,9 +109,9 @@ export function render(ctx) {
   root.append(el('header', { class: 'ef-dash-head' },
     el('h1', { class: 'ef-dash-title', 'data-ef-focus': '', tabindex: '-1', text: 'КАЛЕНДАР' }),
     view.state === 'ok' ? el('div', { class: 'ef-cal-year' },
-      el('button', { type: 'button', class: 'ef-cal-year-btn', 'aria-label': 'Попередній рік', onClick: () => ctx.go('calendar', { date: shiftYear(selected, year - 1) }) }, '‹'),
+      el('button', { type: 'button', class: 'ef-cal-year-btn', 'data-dir': 'prev', 'aria-label': 'Попередній рік', onClick: () => ctx.go('calendar', { date: shiftYear(selected, year - 1) }, { focus: '.ef-cal-year-btn[data-dir="prev"]' }) }, '‹'),
       el('span', { class: 'ef-cal-year-num', 'aria-live': 'polite', text: String(year) }),
-      el('button', { type: 'button', class: 'ef-cal-year-btn', 'aria-label': 'Наступний рік', onClick: () => ctx.go('calendar', { date: shiftYear(selected, year + 1) }) }, '›')) : null));
+      el('button', { type: 'button', class: 'ef-cal-year-btn', 'data-dir': 'next', 'aria-label': 'Наступний рік', onClick: () => ctx.go('calendar', { date: shiftYear(selected, year + 1) }, { focus: '.ef-cal-year-btn[data-dir="next"]' }) }, '›')) : null));
 
   if (view.state === 'no-me') {
     root.append(el('section', { class: 'ef-dash-card ef-dash-pick' },
