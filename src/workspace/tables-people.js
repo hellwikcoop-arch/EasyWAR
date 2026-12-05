@@ -145,7 +145,7 @@ function personSheet(person, { links, view, emblem, art = {}, rerender, onOpenRe
       person.medical
         ? stat(person.medical.kind, person.medical.status === person.medical.kind ? 'дійсна' : person.medical.status.replace(`${person.medical.kind} `, ''), {
           tone: person.medical.tone,
-          note: `пройдено ${person.medical.text} · наступна до ${person.medical.due}${person.medical.pmo ? ` · ПМО ${person.medical.pmo.passed ? 'з' : 'до'} ${person.medical.pmo.due}` : ''}`,
+          note: `пройдено ${person.medical.text} · наступна ЛЛК до ${person.medical.due}${person.medical.pmo ? ` · ПМО до ${person.medical.pmo.due}` : ''}`,
         })
         : stat('ЛЛК', '—', { note: 'дати в таблицях немає' }),
       stat('Класність', person.klass || '—'),

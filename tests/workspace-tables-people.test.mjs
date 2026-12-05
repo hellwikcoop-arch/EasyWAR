@@ -43,7 +43,8 @@ test('medicalExam: дата в графі — пройдена ЛЛК; наст�
   assert.equal(amb.ambulatory, true);
   const state = medicalState(amb, now);
   assert.equal(state.due, '06.01.2027', 'амбулаторна ЛЛК 06.01.26 → наступна 06.01.27');
-  assert.deepEqual(state.pmo, { due: '06.07.2026', passed: true }, 'ПМО через півроку');
+  assert.deepEqual(state.pmo, { due: '06.07.2027', passed: false }, 'ПМО 06.07.26 минув → наступний через 12 міс.');
+  assert.deepEqual(medicalState(amb, new Date(Date.UTC(2026, 2, 1, 12))).pmo, { due: '06.07.2026', passed: false }, 'до першого ПМО — через півроку після ЛЛК');
   assert.equal(state.status, 'ЛЛК', 'до 06.01.27 ще 32 дні');
   assert.equal(medicalState(medicalExam('амбул 12.03.25'), now).status, 'ЛЛК прострочено');
   assert.equal(medicalExam('немає'), null);
