@@ -160,6 +160,7 @@ const COMMANDS: &[&str] = &[
     "excel_form_history",
     "doc_table_read",
     "doc_table_snapshot",
+    "table_repo_open_in_editor",
 ];
 
 fn main() {

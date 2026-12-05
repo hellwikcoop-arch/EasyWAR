@@ -142,6 +142,7 @@
     "allow-excel-form-copy-for-date",
     "allow-excel-form-history",
     "allow-doc-table-read",
-    "allow-doc-table-snapshot"
+    "allow-doc-table-snapshot",
+    "allow-table-repo-open-in-editor"
   ]
 }
