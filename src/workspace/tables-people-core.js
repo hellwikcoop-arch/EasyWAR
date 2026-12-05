@@ -415,6 +415,19 @@ export function rankFull(text) {
   return RANKS.find(([pattern]) => pattern.test(key))?.[1] ?? raw;
 }
 
+// Зірки на погонах офіцерів: молодші — лише зірки, старші — зірки над поздовжньою смужкою.
+const INSIGNIA = {
+  'молодший лейтенант': [1, 0], 'лейтенант': [2, 0], 'старший лейтенант': [3, 0], 'капітан': [4, 0],
+  'майор': [1, 1], 'підполковник': [2, 1], 'полковник': [3, 1],
+};
+
+/** Знак звання для картки: { stars, senior, title }; сержанти, старшини й невідомі звання — null. */
+export function rankInsignia(text) {
+  const title = rankFull(text);
+  const found = INSIGNIA[title];
+  return found ? { stars: found[0], senior: Boolean(found[1]), title } : null;
+}
+
 /** Звання, прізвище, ім'я та по батькові для шапки відкритої картки. */
 export function personTitle(person) {
   return [rankFull(person.rank), person.surname, person.rest].filter(Boolean).join(' ');

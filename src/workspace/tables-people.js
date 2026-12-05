@@ -4,7 +4,7 @@
 // textContent. Монтує дашборд теки (tables-dashboard.js), який уже прочитав таблиці.
 import { aircraftName } from './tables-aircraft-core.js';
 import { hoursText } from './tables-dashboard-core.js';
-import { filterPeople, groupLeader, letterOf, personModules, staffGroups, staffTree, personSubunit, personTabs, groupBySubunit, groupByRole, orderItems, ageText, PERSON_TABS, personTitle, rankFull } from './tables-people-core.js';
+import { filterPeople, groupLeader, letterOf, personModules, staffGroups, staffTree, personSubunit, personTabs, groupBySubunit, groupByRole, orderItems, ageText, PERSON_TABS, personTitle, rankFull, rankInsignia } from './tables-people-core.js';
 
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -163,6 +163,44 @@ function aircraftBadges(person, art, limit) {
     types.map(id => el('span', { class: 'ws-people-craft-art', style: `--art:url("${art[id]}")`, role: 'img', 'aria-label': aircraftName(id) })));
 }
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const STAR_POINTS = Array.from({ length: 10 }, (_, index) => {
+  const angle = -Math.PI / 2 + index * Math.PI / 5;
+  const radius = index % 2 ? 0.4 : 1;
+  return `${(radius * Math.cos(angle)).toFixed(3)},${(radius * Math.sin(angle)).toFixed(3)}`;
+}).join(' ');
+
+/** Зірки звання, як на погонах: у ряд, у старших офіцерів — більші й над золотою смужкою. */
+function rankStars(rank) {
+  const insignia = rankInsignia(rank);
+  if (!insignia) return null;
+  const size = insignia.senior ? 6.5 : 5;
+  const gap = insignia.senior ? 15 : 12;
+  const width = gap * insignia.stars;
+  const height = insignia.senior ? 20 : 12;
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+  svg.setAttribute('class', `ws-people-rank${insignia.senior ? ' is-senior' : ''}`);
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', insignia.title);
+  const label = document.createElementNS(SVG_NS, 'title');
+  label.textContent = insignia.title;
+  svg.append(label);
+  for (let index = 0; index < insignia.stars; index += 1) {
+    const star = document.createElementNS(SVG_NS, 'polygon');
+    star.setAttribute('points', STAR_POINTS);
+    star.setAttribute('transform', `translate(${gap * index + gap / 2} ${size + 0.5}) scale(${size})`);
+    svg.append(star);
+  }
+  if (insignia.senior) {
+    const bar = document.createElementNS(SVG_NS, 'rect');
+    bar.setAttribute('x', '1'); bar.setAttribute('y', String(height - 3.5));
+    bar.setAttribute('width', String(width - 2)); bar.setAttribute('height', '2.5'); bar.setAttribute('rx', '1');
+    svg.append(bar);
+  }
+  return svg;
+}
+
 function personCard(person, emblem, art, open) {
   const meta = [person.rank, person.position].filter(Boolean).join(' · ');
   const tags = [
@@ -181,7 +219,8 @@ function personCard(person, emblem, art, open) {
     el('span', { class: 'ws-people-head' }, el('strong', { class: 'ws-people-surname', text: person.surname }), aircraftBadges(person, art, 2)),
     person.rest ? el('span', { class: 'ws-people-rest', text: person.rest }) : null,
     meta ? el('span', { class: 'ws-people-meta', text: meta }) : null),
-  el('span', { class: 'ws-people-tags' }, tags));
+  el('span', { class: 'ws-people-tags' }, tags),
+  rankStars(person.rank));
 }
 
 function personSheet(person, { links, view, emblem, art = {}, rerender, onOpenRecord }) {
