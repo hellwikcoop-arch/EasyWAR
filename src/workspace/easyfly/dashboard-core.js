@@ -3,6 +3,7 @@
 import {
   DASH, STATUS, article205State, checkStates, formatDate, lastFlightDate, medicalState, ovpState, personItems, pluralDays,
 } from './fly-core.js';
+import { mePerson, pluralFlights } from './calendar-core.js';
 import { CHECK_GROUPS, coreCtx, effectiveSettings, logbookView, monthLabel, shiftReport, worstStatus } from './fly-state.js';
 
 /** Капсули «Чергових перевірок» у порядку артборда Glow-Today. */
@@ -17,16 +18,8 @@ export const DASH_CAPSULES = Object.freeze([
 
 const KNOWN = [STATUS.VALID, STATUS.SOON, STATUS.OVERDUE];
 
-/** Особа «я» або null (не обрано чи вже видалена). */
-export function mePerson(data) {
-  const id = data?.unit?.settings?.mePersonId;
-  return (id && data.persons.find(p => p.id === id)) || null;
-}
-
-function pluralFlights(n) {
-  const d = n % 10, h = n % 100;
-  return d === 1 && h !== 11 ? 'політ' : d >= 2 && d <= 4 && (h < 12 || h > 14) ? 'польоти' : 'польотів';
-}
+// «Я» і відмінювання польотів — спільні з Календарем.
+export { mePerson } from './calendar-core.js';
 
 const shortDate = iso => formatDate(iso).slice(0, 5);
 
