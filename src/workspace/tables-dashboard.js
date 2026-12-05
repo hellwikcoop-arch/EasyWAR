@@ -6,10 +6,26 @@
 import { mountChart } from '../dashboard-module-charts.js';
 import { chartModel } from '../dashboard-module-charts-core.js';
 import '../dashboard-module-catalog.css';
+import { aircraftModel } from './tables-aircraft-core.js';
 import { filterConflicts, LINK_CONFLICT_LIMIT, linksCard, linksModel } from './tables-links-core.js';
-import { chartFacet, dashboardModel, facetCountText, filterDashboardRecords, formColumnsText, updatedText } from './tables-dashboard-core.js';
+import { aircraftFacet, chartFacet, dashboardModel, personKey, facetCountText, filterDashboardRecords, formColumnsText, updatedText } from './tables-dashboard-core.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
+
+// Силуети типів від власника (src/brand-art/aircraft/); тип без силуету — загальна іконка.
+// Силуети за `art` типу (Vite бере лише статичні URL).
+const AIRCRAFT_ART = {
+  'mi-8': new URL('../brand-art/aircraft/mi-8.png', import.meta.url).href,
+  'mi-24': new URL('../brand-art/aircraft/mi-24.png', import.meta.url).href,
+  'mi-2': new URL('../brand-art/aircraft/mi-2.png', import.meta.url).href,
+  'an-26': new URL('../brand-art/aircraft/an-26.png', import.meta.url).href,
+  'an-24': new URL('../brand-art/aircraft/an-24.png', import.meta.url).href,
+  'an-28': new URL('../brand-art/aircraft/an-28.png', import.meta.url).href,
+  'an-30': new URL('../brand-art/aircraft/an-30.png', import.meta.url).href,
+  'saab-340': new URL('../brand-art/aircraft/saab-340.png', import.meta.url).href,
+  'l-39': new URL('../brand-art/aircraft/l-39.png', import.meta.url).href,
+  'yak-52': new URL('../brand-art/aircraft/yak-52.png', import.meta.url).href,
+};
 const RECORD_LIMIT = 200;
 
 // Іконки карток: контури 24×24 (stroke), як на картках ПС.
@@ -18,6 +34,7 @@ const ICONS = {
   people: ['M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z', 'M3 20c.6-3.4 3-5 6-5s5.4 1.6 6 5', 'M16 4.5a3 3 0 0 1 0 6', 'M18 15c1.8.6 2.8 2.2 3 5'],
   vacant: ['M12 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z', 'M5 20c.6-3.4 3.3-5 7-5s6.4 1.6 7 5', 'M4 4l16 16'],
   check: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M8 12.5l2.6 2.6L16 9.5'],
+  heli: ['M3 6h14', 'M10 6v3', 'M5 13a5 4 0 0 1 5-4h3a4 4 0 0 1 4 4v1H5z', 'M17 12h4l1-3', 'M8 17v2', 'M14 17v2', 'M6 19h10'],
   plane: ['M21 15.5l-8-4.5V5.5a1.5 1.5 0 0 0-3 0V11l-8 4.5v2l8-2.5V19l-2.5 1.5V22l4-1 4 1v-1.5L13 19v-4l8 2.5z'],
   medical: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M12 8v8', 'M8 12h8'],
   link: ['M10 14a4 4 0 0 0 5.7 0l3.6-3.6a4 4 0 0 0-5.7-5.7L12 6.3', 'M14 10a4 4 0 0 0-5.7 0l-3.6 3.6a4 4 0 0 0 5.7 5.7L12 17.7'],
@@ -140,7 +157,7 @@ function chartCard(chart, onPick) {
 export function mountTablesDashboard(root, { folderLabel = '', focus = '', load, onOpenRecord, onOpenFile, onAddRecord } = {}) {
   // Картка, з якої прийшли з «Мого дашборда»: її дія виконується один раз після першого читання.
   let pendingFocus = focus;
-  const state = { model: null, links: null, linkField: '', loading: false, error: '', query: '', vacantOnly: false, formId: '', facet: null, updated: '' };
+  const state = { model: null, aircraft: [], links: null, linkField: '', loading: false, error: '', query: '', vacantOnly: false, formId: '', facet: null, updated: '' };
   const host = el('div', { class: 'ws-dash' });
   root.replaceChildren(host);
 
@@ -153,6 +170,7 @@ export function mountTablesDashboard(root, { folderLabel = '', focus = '', load,
       const books = await load();
       state.model = dashboardModel(books);
       state.links = linksModel(books);
+      state.aircraft = aircraftModel(books, record => personKey(record.key));
       state.updated = updatedText();
     } catch (error) {
       state.error = String(error?.message ?? error ?? 'Не вдалося прочитати теку.');
@@ -170,7 +188,7 @@ export function mountTablesDashboard(root, { folderLabel = '', focus = '', load,
     const sub = totals
       ? `Тека «${folderLabel}» · таблиць ${totals.files} · форм ${totals.forms} · ${state.updated}`
       : `Тека «${folderLabel}»`;
-    return el('header', { class: 'ws-dash-hero' },
+    return el('header', { class: 'ws-dash-hero has-art' },
       el('div', {}, el('h2', { text: 'Основні показники' }), el('p', { text: sub })),
       el('div', { class: 'ws-dash-hero-side' },
         el('span', { class: 'ws-dash-motto', text: 'Дані — з ваших таблиць' }),
@@ -256,6 +274,20 @@ export function mountTablesDashboard(root, { folderLabel = '', focus = '', load,
   function renderLinks() {
     const old = host.querySelector('#ws-dash-links');
     if (old && state.links) old.replaceWith(linksBlock(state.links));
+  }
+
+  function aircraftBlock(types) {
+    return el('section', { class: 'ws-dash-card ws-dash-base', id: 'ws-dash-aircraft' },
+      el('header', {}, el('h3', { text: 'Типи повітряних суден' }),
+        el('small', { text: 'З граф «Наліт по типах» і «Тип літака / вертольоту»: скільки осіб літає на типі й їхній наліт на ньому. Клік — ці особи в «Базі даних».' })),
+      el('div', { class: 'ws-dash-types' }, types.map(type => clickable(el('article', { class: `ws-dash-type${AIRCRAFT_ART[type.art] ? '' : ' no-art'}`, 'aria-label': `${type.name}: осіб ${type.people}` },
+        AIRCRAFT_ART[type.art]
+          ? el('span', { class: 'ws-dash-type-art', style: `--art:url("${AIRCRAFT_ART[type.art]}")`, 'aria-hidden': 'true' })
+          : el('span', { class: 'ws-dash-type-art is-icon', 'aria-hidden': 'true' }, icon(type.kind === 'heli' ? 'heli' : 'plane')),
+        el('h4', { text: type.name }),
+        el('strong', { text: String(type.people) }), el('small', { text: 'осіб' }),
+        el('p', { text: type.withHours ? `наліт на типі ${type.hours.toLocaleString('uk-UA')} год` : 'нальоту не вказано' })),
+      () => pick(aircraftFacet(type.id)), `Показати осіб, що літають на ${type.name}`))));
   }
 
   function allCards() {
@@ -387,6 +419,7 @@ export function mountTablesDashboard(root, { folderLabel = '', focus = '', load,
       parts.push(el('p', { class: 'ws-lib-note', text: 'У таблицях теки EasyWAR не знайшов форм із записами (особовий список, рівень підготовки, ПММ). Діаграми з’являться, коли такі форми будуть у теці.' }));
     }
     const charts = model.charts.map(chart => chartCard(chart, pick));
+    if (state.aircraft.length) parts.push(aircraftBlock(state.aircraft));
     if (charts.length) parts.push(el('div', { class: 'ws-dash-grid' }, charts.map(item => item.card)));
     if (model.attention.length) parts.push(el('div', { class: 'ws-dash-pair' }, attentionBlock(model), journalBlock(model)), filesBlock(model));
     else parts.push(el('div', { class: 'ws-dash-pair' }, filesBlock(model), journalBlock(model)));
