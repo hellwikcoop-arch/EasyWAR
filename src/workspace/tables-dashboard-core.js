@@ -5,6 +5,7 @@
 // стан таблиць, журнал записів і плоский список записів для «Бази даних». Нічого не записує й
 // не перераховує підсумки у файлах: усі числа — лише з клітинок записів.
 // Перевірка — tests/workspace-tables-dashboard.test.mjs (лише синтетичні дані).
+import { aircraftFieldsOf, aircraftName, recordAircraft } from './tables-aircraft-core.js';
 
 const collator = new Intl.Collator('uk', { sensitivity: 'base', numeric: true });
 
@@ -204,6 +205,7 @@ export function dashboardModel(books = [], { now = new Date() } = {}) {
         .map(field => ({ id: field.id, label: field.label, kind: field.kind, key: Boolean(field.key) })),
     });
     const flightFields = flightFieldsOf(layout);
+    const typeFields = personal ? aircraftFieldsOf(layout) : [];
     const markFields = (layout.fields ?? []).filter(field => !field.key && field.kind === 'mark');
     const isFuel = layout.kind === 'fuel';
     const leftFields = isFuel ? fieldsMatching(layout, FUEL_LEFT) : [];
@@ -227,6 +229,7 @@ export function dashboardModel(books = [], { now = new Date() } = {}) {
         marks: record.vacant ? [] : markFields.filter(field => isMarked(record.values?.[field.id])).map(field => field.label.replace(/ \(2-й рядок\)$/, '')),
         fuel: isFuel,
         person: !isFuel && !record.vacant ? personKey(record.key) : '',
+        aircraft: typeFields.length ? recordAircraft(layout, record, typeFields).map(item => item.id) : [],
       });
       if (record.vacant) {
         vacant += 1;
@@ -483,7 +486,7 @@ export function dashboardModel(books = [], { now = new Date() } = {}) {
 /** Записи «Бази даних»: пошук за ПІБ / розділом / файлом, лише зайняті або всі. */
 /**
  * Відповідність запису «фільтру з кліку» (картка чи стовпчик діаграми):
- * { type: 'section' | 'kind' | 'rank' | 'class' | 'mark' | 'key' | 'people' | 'fuel', value }.
+ * { type: 'section' | 'kind' | 'rank' | 'class' | 'mark' | 'key' | 'people' | 'fuel' | 'aircraft', value }.
  */
 export function matchesFacet(record, facet) {
   if (!facet?.type) return true;
@@ -497,11 +500,17 @@ export function matchesFacet(record, facet) {
     case 'key': return record.key === value;
     case 'people': return !record.vacant && !record.fuel;
     case 'fuel': return Boolean(record.fuel);
+    case 'aircraft': return (record.aircraft ?? []).includes(value);
     default: return true;
   }
 }
 
 /** Що робить клік по стовпчику / сектору діаграми: фільтр «Бази даних». */
+/** Фільтр «Бази даних» за типом повітряного судна (картка блоку «Типи повітряних суден»). */
+export function aircraftFacet(id) {
+  return { type: 'aircraft', value: id, label: `Тип: ${aircraftName(id)}` };
+}
+
 export function chartFacet(chartId, category) {
   if (!category || category === 'Інші (згруповано)') return null;
   switch (chartId) {

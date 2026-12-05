@@ -500,6 +500,11 @@ export async function mount(container, host) {
 нормалізує (дата → дд.мм.рррр, число, звання без пробілів і крапок). Повертає `linked`, `conflicts`
 (варіанти значень із записами, `suspect` для неможливої дати народження), `duplicates`, `pairs`, `fields`.
 Картка `linksCard` додається до смуги показників у `tables-dashboard.js`; блок `#ws-dash-links`.
+Типи повітряних суден: `src/workspace/tables-aircraft-core.js` — `AIRCRAFT` (11 типів, шаблони назв кирилицею й
+латиницею), `aircraftHours` (тип і наліт одразу після нього через пробіли/тире), `aircraftFieldsOf` (графи з «тип»,
+крім ПММ), `aircraftModel` (особи за `personKey`, наліт особи — найбільший). Запис дашборда отримує `aircraft`, фільтр —
+`aircraftFacet`. Блок `#ws-dash-aircraft`; силуети `src/brand-art/aircraft/*.png` фарбуються акцентом через CSS mask,
+для типів без силуету — іконка. Плакат шапки — `src/brand-art/tables-hero.webp` (від власника).
 Нових команд, дозволів і міграцій дашборд не потребує.
 Плитки на «Мій дашборд»: `src/workspace/tables-mine.js` (окремий чанк, підвантажує
 `dashboard-module-catalog.js` у `renderHost`, якщо профіль відкрито) читає теки тими самими
