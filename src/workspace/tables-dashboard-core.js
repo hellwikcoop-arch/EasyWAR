@@ -53,6 +53,24 @@ export function numberText(value, digits = 1) {
 }
 
 const FLIGHT = /наліт/;
+const FLIGHT_TOTAL = /загальн\S*\s+наліт/;
+const FLIGHT_YEAR = /наліт\D*(20\d\d)/;
+
+/**
+ * Графи нальоту однієї форми без подвійного рахунку: спершу «Загальний наліт»; якщо його нема —
+ * графи за найпізніший рік; інакше решта граф «Наліт», крім «по типах», «ВНЗ», «середній».
+ * У формах ПММ наліт — текстова довідка, його не рахуємо.
+ */
+export function flightFieldsOf(layout) {
+  if (layout?.kind === 'fuel') return [];
+  const all = fieldsMatching(layout, FLIGHT);
+  const total = all.filter(field => FLIGHT_TOTAL.test(String(field.label ?? '').toLocaleLowerCase('uk')));
+  if (total.length) return total;
+  const year = field => Number(String(field.label ?? '').toLocaleLowerCase('uk').match(FLIGHT_YEAR)?.[1] ?? 0);
+  const latest = Math.max(0, ...all.map(year));
+  if (latest) return all.filter(field => year(field) === latest);
+  return all.filter(field => !/тип|внз|середн/.test(String(field.label ?? '').toLocaleLowerCase('uk')));
+}
 const FUEL_LEFT = /залишок|наявн/;
 const FUEL_IN = /отриман|надійшл|прибул/;
 const FUEL_OUT = /використ|витрач|видан/;
@@ -122,11 +140,12 @@ export function dashboardModel(books = []) {
   let markedCells = 0;
   let flightHours = 0;
   let flightCells = 0;
+  const flightPeople = new Set();
   let fuelTotal = 0;
   let fuelCells = 0;
 
   for (const { book, view, layout } of forms) {
-    const flightFields = fieldsMatching(layout, FLIGHT);
+    const flightFields = flightFieldsOf(layout);
     const markFields = (layout.fields ?? []).filter(field => !field.key && field.kind === 'mark');
     const isFuel = layout.kind === 'fuel';
     const leftFields = isFuel ? fieldsMatching(layout, FUEL_LEFT) : [];
@@ -156,6 +175,7 @@ export function dashboardModel(books = []) {
         if (value == null) continue;
         flightHours += value;
         flightCells += 1;
+        flightPeople.add(`${book.file?.name}|${layout.sheet}|${record.row}`);
         add(flight, section, value);
       }
       for (const field of markFields) {
@@ -214,8 +234,8 @@ export function dashboardModel(books = []) {
   }
   if (flightCells) {
     kpis.push({
-      id: 'flight', label: 'Наліт', sub: 'Сума граф «Наліт»', icon: 'plane', tone: 'blue',
-      value: hoursText(flightHours), note: `Клітинок з нальотом: ${flightCells}`,
+      id: 'flight', label: 'Наліт', sub: 'Загальний наліт осіб, год', icon: 'plane', tone: 'blue',
+      value: flightHours >= 10000 ? `${numberText(flightHours, 0)} год` : hoursText(flightHours), note: `Осіб: ${flightPeople.size} · у середньому ${hoursText(flightHours / flightPeople.size)}`,
     });
   }
   if (fuelCells) {
@@ -241,7 +261,7 @@ export function dashboardModel(books = []) {
   }
   if (flight.size) {
     charts.push({
-      id: 'flight', title: 'Наліт за розділами', sub: 'Години з граф «Наліт», сума', wide: true,
+      id: 'flight', title: 'Наліт за розділами', sub: 'Загальний наліт осіб розділу, год', wide: true,
       module: horizontal('Розділ', 'Години'), rows: topRows(flight),
     });
   }

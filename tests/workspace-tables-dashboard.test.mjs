@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
-  dashboardModel, filterDashboardRecords, hoursText, isMarked, loadDashboardBooks, numberText, parseQuantity,
+  dashboardModel, filterDashboardRecords, flightFieldsOf, hoursText, isMarked, loadDashboardBooks, numberText, parseQuantity,
 } from '../src/workspace/tables-dashboard-core.js';
 import { chartModel } from '../src/dashboard-module-charts-core.js';
 
@@ -180,4 +180,12 @@ test('вигляд дашборда: лише textContent, спільні діа
   assert.match(tables, /'Дашборд'/);
   // Нових команд Tauri дашборд не потребує: лише ті, що вже дозволені для вкладки.
   assert.doesNotMatch(view, /invoke\(/);
+});
+
+test('наліт без подвійного рахунку: «Загальний наліт», інакше найпізніший рік; ПММ не рахуємо', () => {
+  const f = (id, label) => ({ id, label, kind: 'number', key: false, editable: true });
+  const ids = layout => flightFieldsOf(layout).map(field => field.id);
+  assert.deepEqual(ids({ kind: 'roster', fields: [f('I', 'Загальний наліт'), f('J', 'Наліт за ВНЗ'), f('L', 'Наліт за 2026'), f('M', 'Наліт по типах')] }), ['I']);
+  assert.deepEqual(ids({ kind: 'training', fields: [f('H', 'наліт у 2025 році'), f('I', 'наліт у 2026 році')] }), ['I']);
+  assert.deepEqual(ids({ kind: 'fuel', fields: [f('G', 'Загальний наліт за в/ч')] }), []);
 });
