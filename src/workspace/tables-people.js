@@ -56,7 +56,7 @@ export function peopleView({ people = [], links = null, view, rerender, onOpenRe
         }, el('option', { value: '', text: `Усі розділи — ${people.length}` }),
         sections.map(item => el('option', { value: item.value, text: `${item.value} — ${item.count}`, selected: item.value === view.section })))
         : null,
-      toggle('attention', 'ЛЛК потребує уваги'),
+      toggle('attention', 'ЛЛК / ПМО потребує уваги'),
       toggle('linked', 'У кількох таблицях')),
     letters.length > 1
       ? el('nav', { class: 'ws-people-letters', 'aria-label': 'Перша літера прізвища' },
@@ -102,7 +102,7 @@ function personSheet(person, { links, view, rerender, onOpenRecord }) {
     person.klass && ['Класність', person.klass],
     person.birth && ['Дата народження', person.birth],
     person.hours != null && ['Загальний наліт', `${hoursText(person.hours)} год`],
-    person.medical && ['ЛЛК', `${person.medical.text} · до ${person.medical.due}`],
+    person.medical && [person.medical.kind, `${person.medical.text} · чинна до ${person.medical.due}`],
     person.aircraft.length && ['Типи ПС', person.aircraft.map(aircraftName).join(', ')],
     person.sections.length && ['Розділ', person.sections.join('; ')],
   ].filter(Boolean);
