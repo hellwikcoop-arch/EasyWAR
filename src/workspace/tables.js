@@ -54,7 +54,8 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
     history: null,
     confirmRemove: false,
     blocked: '',     // текст, якщо команди недоступні
-    mode: ['dash', 'people'].includes(initial?.mode) ? initial.mode : 'files', // 'files' — плитки файлів, 'dash' — дашборд теки, 'people' — картки осіб
+    // Першим відкривається «Льотний склад»; 'dash' — дашборд теки, 'files' — плитки файлів.
+    mode: ['files', 'dash', 'people'].includes(initial?.mode) ? initial.mode : 'people',
     restore: null,   // «Повернути з історії»: { copy, preview, request } до підтвердження
     bulk: null,      // масове внесення: { fieldId, section, checked: Set(row), values: { row: текст }, one }
   };
@@ -193,7 +194,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
       type: 'button', class: state.mode === mode ? 'ws-btn ws-primary' : 'ws-btn', text, 'aria-pressed': String(state.mode === mode),
       onclick: () => { state.mode = mode; render(); },
     });
-    return el('div', { class: 'ws-tables-mode', role: 'group', 'aria-label': 'Вигляд теки' }, option('files', 'Файли'), option('dash', 'Дашборд'), option('people', 'Льотний склад'));
+    return el('div', { class: 'ws-tables-mode', role: 'group', 'aria-label': 'Вигляд теки' }, option('people', 'Льотний склад'), option('dash', 'Дашборд'), option('files', 'Файли'));
   }
 
   function pickRecord(record) {
