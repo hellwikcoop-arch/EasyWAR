@@ -2716,23 +2716,24 @@ let ready = false, startTime = 0, frame = 0, introDone = false, lastNow = perfor
 // (коди 95–99) б'ють блискавки — зигзаг до землі й спалах, що підсвічує хмари навколо.
 const Clouds3D = (() => {
   if (isMobile) return {update(){}, state(){ return null; }, wind(){ return {u:4, v:1, real:false}; }};
-  const CAP = 8000, WIND_SPEEDUP = 6, DEFAULT_WIND = {u:4, v:1};
+  const CAP = 14000, WIND_SPEEDUP = 6, DEFAULT_WIND = {u:4, v:1};
   const plane = new THREE.PlaneGeometry(2, 2), geo = new THREE.InstancedBufferGeometry();
   geo.index = plane.index; geo.setAttribute('position', plane.attributes.position);
   const aPuff = new THREE.InstancedBufferAttribute(new Float32Array(CAP*4), 4), aLight = new THREE.InstancedBufferAttribute(new Float32Array(CAP*2), 2);   // x: brightness, y: cloud base height (scene units) — puffs are cut flat there
-  aPuff.setUsage(THREE.DynamicDrawUsage); aLight.setUsage(THREE.DynamicDrawUsage);
-  geo.setAttribute('aPuff', aPuff); geo.setAttribute('aLight', aLight); geo.instanceCount = 0;
+  const aShape = new THREE.InstancedBufferAttribute(new Float32Array(CAP*4), 4);   // x: stretch (width/height), y: density, z: edge softness (mist), w: spare
+  aPuff.setUsage(THREE.DynamicDrawUsage); aLight.setUsage(THREE.DynamicDrawUsage); aShape.setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('aPuff', aPuff); geo.setAttribute('aLight', aLight); geo.setAttribute('aShape', aShape); geo.instanceCount = 0;
   const mat = new THREE.ShaderMaterial({
     uniforms:{uDrift:{value:new THREE.Vector3()}, uCenter:{value:new THREE.Vector3()}, uRadius:{value:1}, uSun:uniforms.uSun, uNight:uniforms.uNight,
       uFlash:{value:0}, uFlashPos:{value:new THREE.Vector3()}, uFlashR:{value:1}},
     transparent:true, depthWrite:false,
     vertexShader:`#include <common>
       #include <logdepthbuf_pars_vertex>
-      attribute vec4 aPuff; attribute vec2 aLight; uniform vec3 uDrift; uniform vec3 uCenter; uniform float uRadius;
-      varying vec2 vUv; varying float vLight; varying float vFade; varying float vAbove; varying float vSeed; varying vec3 vC;
+      attribute vec4 aPuff; attribute vec2 aLight; attribute vec4 aShape; uniform vec3 uDrift; uniform vec3 uCenter; uniform float uRadius;
+      varying vec2 vUv; varying float vLight; varying float vFade; varying float vAbove; varying float vSeed; varying vec3 vC; varying float vAlpha; varying float vSoft;
       void main(){
-        vUv = position.xy; vLight = aLight.x; vSeed = fract(aPuff.x*917.3 + aPuff.z*311.1);
-        vec3 c = aPuff.xyz + uDrift; vC = c; vec4 mv = viewMatrix * vec4(c, 1.0); mv.xy += position.xy * aPuff.w;
+        vUv = position.xy; vLight = aLight.x; vSeed = fract(aPuff.x*917.3 + aPuff.z*311.1); vAlpha = aShape.y; vSoft = aShape.z;
+        vec3 c = aPuff.xyz + uDrift; vC = c; vec4 mv = viewMatrix * vec4(c, 1.0); mv.xy += position.xy * aPuff.w * vec2(aShape.x, 1.0);   // flat layers are wider than tall
         vAbove = (c.y + position.y*aPuff.w - aLight.y) / aPuff.w;   // height of this point of the billboard over the cloud base, in puff radii
         float d = length(mv.xyz);
         // fade a puff the camera is inside (no white wall) and the ring at the edge of the window (no popping)
@@ -2741,24 +2742,32 @@ const Clouds3D = (() => {
         #include <logdepthbuf_vertex>
       }`,
     fragmentShader:`precision highp float; uniform vec3 uSun; uniform float uNight; uniform float uFlash; uniform vec3 uFlashPos; uniform float uFlashR;
-      varying vec2 vUv; varying float vLight; varying float vFade; varying float vAbove; varying float vSeed; varying vec3 vC;
+      varying vec2 vUv; varying float vLight; varying float vFade; varying float vAbove; varying float vSeed; varying vec3 vC; varying float vAlpha; varying float vSoft;
       #include <logdepthbuf_pars_fragment>
+      float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7)))*43758.5453); }
+      float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0 - 2.0*f);
+        return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y); }
+      float fbm(vec2 p){ return 0.5*vnoise(p) + 0.27*vnoise(p*2.03 + 7.1) + 0.15*vnoise(p*4.11 + 3.7) + 0.08*vnoise(p*8.3 + 1.3); }
       void main(){
         #include <logdepthbuf_fragment>
         float r = length(vUv); if (r > 1.0 || vFade < 0.003) discard;
         // cauliflower rim: the edge wobbles with angle, so a puff reads as a lumpy cumulus and not a soft blob
         float ang = atan(vUv.y, vUv.x), seed = vSeed*6.2832;
         float rim = 0.78 + 0.09*sin(ang*5.0 + seed) + 0.06*sin(ang*9.0 - seed*1.7) + 0.04*sin(ang*15.0 + seed*2.3);
-        float a = 1.0 - smoothstep(rim - 0.22, rim, r);
+        // mist: a noisy, torn edge and uneven density inside; misty layers (high vSoft) fray more and fade wider
+        float n = fbm(vUv*2.6 + vec2(seed*3.1, seed*1.7));
+        rim += (n - 0.5)*(0.25 + 0.35*vSoft);
+        float a = 1.0 - smoothstep(rim - 0.22 - 0.45*vSoft, rim, r);
+        a *= mix(1.0, smoothstep(0.18, 0.75, n), 0.35 + 0.55*vSoft);
         a *= smoothstep(-0.05, 0.25, vAbove);   // flat grey base, as fair-weather cumulus have
         if (a < 0.01) discard;
         float sunSide = dot(normalize(vec2(vUv.x, vUv.y + 0.6)), normalize(vec2(uSun.x, max(uSun.y, 0.15)))) * 0.5 + 0.5;
         float body = clamp(vLight*0.45 + vUv.y*0.35 + sunSide*0.3 + (1.0 - r)*0.15, 0.0, 1.0);
         vec3 col = mix(vec3(0.56, 0.61, 0.70), vec3(1.0, 0.995, 0.97), body);   // grey underside, white sunlit top
-        col *= mix(0.36, 1.0, smoothstep(0.45, 0.74, vLight));   // rain and storm clouds (dimmer puffs) turn slate grey
+        col *= mix(0.24, 1.0, smoothstep(0.40, 0.78, vLight));   // rain and storm clouds (dimmer puffs) turn slate grey, even seen from above
         col = mix(col, vec3(0.22, 0.27, 0.38), uNight*0.8);
         col += vec3(0.80, 0.85, 1.0) * uFlash * exp(-distance(vC, uFlashPos) / uFlashR);   // lightning lights the storm cloud from inside
-        gl_FragColor = vec4(col, a*0.92*vFade);
+        gl_FragColor = vec4(col, a*0.92*vFade*vAlpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`
@@ -2884,9 +2893,9 @@ const Clouds3D = (() => {
     } finally { fetching = false; const b = document.getElementById('t-clouds'); if (b) b.title = cloudSourceText(field, fieldErr); }
   }
   const _p = new THREE.Vector3();
-  function build(lon, lat, half){
+  function build(lon, lat, half, km){
     const weatherAt = field ? (lo, la) => sampleWeather(field, lo, la) : fallbackWeather, exag = uniforms.uExag.value;
-    const clouds = cloudCells(lon, lat, half, drift, weatherAt);
+    const clouds = cloudCells(lon, lat, half, drift, weatherAt, km);
     let n = 0, nr = 0; storms = [];
     for (const c of clouds){
       const kLon = 1/(111.32*Math.cos(c.lat*Math.PI/180)), ground = sampleH(c.lon, c.lat)*exag, base = Math.max(c.base, ground + 300);
@@ -2902,28 +2911,31 @@ const Clouds3D = (() => {
       for (const p of cloudPuffs(c)){
         if (n >= CAP) break;
         const w = toWorld(c.lon + p.east*kLon, c.lat + p.north/111.32);
-        aPuff.array[n*4] = w.x; aPuff.array[n*4 + 1] = (base + p.height)*SCALE; aPuff.array[n*4 + 2] = w.z; aPuff.array[n*4 + 3] = p.radius*1000*SCALE; aLight.array[n*2] = p.light; aLight.array[n*2 + 1] = base*SCALE; n++;
+        aPuff.array[n*4] = w.x; aPuff.array[n*4 + 1] = (base + p.height)*SCALE; aPuff.array[n*4 + 2] = w.z; aPuff.array[n*4 + 3] = p.radius*1000*SCALE; aLight.array[n*2] = p.light; aLight.array[n*2 + 1] = base*SCALE;
+        aShape.array[n*4] = p.stretch; aShape.array[n*4 + 1] = p.alpha; aShape.array[n*4 + 2] = p.soft; n++;
       }
     }
-    geo.instanceCount = n; aPuff.needsUpdate = aLight.needsUpdate = true;
+    geo.instanceCount = n; aPuff.needsUpdate = aLight.needsUpdate = aShape.needsUpdate = true;
     rgeo.instanceCount = nr; aRain.needsUpdate = aRainSeed.needsUpdate = true;
-    built = {lon, lat, half, dLon:drift.lon, dLat:drift.lat, ver:fieldVer, exag, origin:toWorld(lon, lat)};
-    mat.uniforms.uRadius.value = half*CLOUD_CELL_KM*1000*SCALE;
+    built = {lon, lat, half, km, dLon:drift.lon, dLat:drift.lat, ver:fieldVer, exag, origin:toWorld(lon, lat)};
+    mat.uniforms.uRadius.value = half*km*1000*SCALE;
   }
   function update(dt){
     const m = uniforms.uMode.value, dist = camera.position.distanceTo(controls.target);
-    const on = ready && skyMat.uniforms.uClouds.value > 0.5 && (m === MODE.sat || m === MODE.hyp || m === MODE.map) && dist < 3;
+    const on = ready && skyMat.uniforms.uClouds.value > 0.5 && (m === MODE.sat || m === MODE.hyp || m === MODE.map) && dist < 30;   // видно й з висоти всієї країни: де ясно — чисто, де дощ — хмари
     mesh.visible = on; rainMesh.visible = on && rgeo.instanceCount > 0;
     if (!on){ bolt.visible = false; mat.uniforms.uFlash.value = 0; flash = null; return; }
     if (!fetching && performance.now() - fetchedAt > WEATHER_REFRESH_MINUTES*60000) refresh();
     core.inv(controls.target.x, controls.target.z, _q); const lon = _q[0], lat = _q[1];
     const wind = field ? sampleWeather(field, lon, lat) : DEFAULT_WIND;
     drift.lon += wind.u*dt*WIND_SPEEDUP/(111320*Math.cos(lat*Math.PI/180)); drift.lat += wind.v*dt*WIND_SPEEDUP/111320;
-    const half = Math.max(4, Math.min(14, Math.round(dist*KM_PER_UNIT/CLOUD_CELL_KM*0.9)));
-    const {dLat, dLon} = cellDegrees(lat);
-    if (!built || built.half !== half || built.ver !== fieldVer || Math.abs(built.exag - uniforms.uExag.value) > 0.05
+    // клітинка росте з відстанню (5, 10, 20, 40 км): зблизька — окремі хмари, згори — погода всієї країни
+    const span = dist*KM_PER_UNIT*0.9, km = CLOUD_CELL_KM*(span < 14*CLOUD_CELL_KM ? 1 : span < 28*CLOUD_CELL_KM ? 2 : span < 56*CLOUD_CELL_KM ? 4 : 8);
+    const half = Math.max(4, Math.min(14, Math.round(span/km)));
+    const {dLat, dLon} = cellDegrees(lat, km);
+    if (!built || built.half !== half || built.km !== km || built.ver !== fieldVer || Math.abs(built.exag - uniforms.uExag.value) > 0.05
         || Math.abs(lon - built.lon) > dLon || Math.abs(lat - built.lat) > dLat
-        || Math.abs(drift.lon - built.dLon) > dLon*0.5 || Math.abs(drift.lat - built.dLat) > dLat*0.5) build(lon, lat, half);
+        || Math.abs(drift.lon - built.dLon) > dLon*0.5 || Math.abs(drift.lat - built.dLat) > dLat*0.5) build(lon, lat, half, km);
     // between rebuilds the whole layer slides with the wind
     _p.copy(toWorld(built.lon + drift.lon - built.dLon, built.lat + drift.lat - built.dLat)).sub(built.origin);
     mat.uniforms.uDrift.value.set(_p.x, 0, _p.z); mat.uniforms.uCenter.value.copy(controls.target);

@@ -119,3 +119,8 @@ test('проста панель: зверху 2D / 3D, під ним «Буді�
   assert.match(app, /\$b\(on \? 'm-sat' : 'm-map'\)/, 'без текстур — проста кольорова мапа');
   assert.doesNotMatch(app.slice(app.indexOf('const SimpleUI')), /HdTiles\.setEnabled/, 'панель не вмикає мережу сама');
 });
+
+test('проста панель: підписів джерел на карті немає (вони в «Ліцензіях»)', () => {
+  const css = readFileSync(new URL('../src/map.css', import.meta.url), 'utf8');
+  assert.match(css, /body\.simple #credits,body\.simple\.embed #credits\{display:none\}/);
+});
