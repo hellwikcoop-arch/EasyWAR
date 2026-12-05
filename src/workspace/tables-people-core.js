@@ -4,6 +4,7 @@
 // dashboardModel (tables-dashboard-core.js). Нічого не записує. Перевірка —
 // tests/workspace-tables-people.test.mjs (лише синтетичні дані).
 import { medicalExam, parseQuantity } from './tables-dashboard-core.js';
+import { fieldBlocks } from './tables-core.js';
 
 const collator = new Intl.Collator('uk', { sensitivity: 'base', numeric: true });
 const lower = text => String(text ?? '').replace(/\s+/g, ' ').trim().toLocaleLowerCase('uk');
@@ -119,7 +120,7 @@ export function peopleModel(records = [], forms = [], { now = new Date() } = {})
     person.entries.push({
       key: record.key, fileName: record.fileName, sheet: record.sheet, row: record.row, writable: Boolean(record.writable),
       formId: record.formId, form: form?.label ?? `${record.fileName} · ${record.sheet}`, kindLabel: record.kindLabel ?? '',
-      section: record.section ?? '', facts,
+      section: record.section ?? '', facts, modules: entryModules(form?.columns ?? [], record.values),
     });
   }
   // Підрозділ форми: аркуш, де хоч один розділ або назва аркуша його називає (аркуш «БР» з
@@ -152,6 +153,207 @@ export function peopleModel(records = [], forms = [], { now = new Date() } = {})
       forms: new Set(person.entries.map(entry => entry.formId)).size,
     };
   }).sort((a, b) => collator.compare(a.surname, b.surname) || collator.compare(a.rest, b.rest));
+}
+
+// Назва модуля: без грифів, ВЕЛИКІ літери — звичайним реченням.
+function moduleTitle(text) {
+  const clean = String(text ?? '').replace(/для службового користування|\bдск\b/giu, '').replace(/\s+/g, ' ').trim();
+  const letters = clean.replace(/[^a-zа-яіїєґ]/giu, '');
+  const sentence = letters && letters === letters.toLocaleUpperCase('uk') && letters.length > 6
+    ? clean.charAt(0) + clean.slice(1).toLocaleLowerCase('uk')
+    : clean;
+  return sentence.charAt(0).toLocaleUpperCase('uk') + sentence.slice(1);
+}
+
+/**
+ * Модулі запису для особистої картки: графи форми згруповано за шапкою (fieldBlocks), порожні
+ * пропущено. → [{ kind: 'grid', title, items: [{ label, value }] } |
+ *   { kind: 'matrix', title, rows, cols, cells: [[value]] } | { kind: 'group', title, parts: [модуль] }].
+ * Прості графи без групи зведено в один модуль «Загальні дані».
+ */
+export function entryModules(columns = [], values = {}) {
+  const text = entry => [entry.field, ...(entry.extras ?? [])].map(field => cellText(values?.[field.id])).filter(Boolean).join(' · ');
+  const order = new Map((columns ?? []).map((column, index) => [column.id, index]));
+  const firstIndex = block => {
+    if (block.type === 'grid') return Math.min(...block.entries.map(entry => order.get(entry.field.id) ?? 1e9));
+    if (block.type === 'matrix') return Math.min(...Object.values(block.cells).flatMap(row => Object.values(row)).map(entry => order.get(entry.field.id) ?? 1e9));
+    return Math.min(...block.blocks.map(firstIndex));
+  };
+  const convert = block => {
+    if (block.type === 'matrix') {
+      const cells = block.rows.map(row => block.cols.map(col => (block.cells[row]?.[col] ? text(block.cells[row][col]) : '')));
+      return cells.some(line => line.some(Boolean)) ? { kind: 'matrix', title: moduleTitle(block.title), rows: block.rows, cols: block.cols, cells } : null;
+    }
+    if (block.type === 'group') {
+      const parts = block.blocks.map(convert).filter(Boolean);
+      return parts.length ? { kind: 'group', title: moduleTitle(block.title), parts } : null;
+    }
+    const items = block.entries.map(entry => ({ label: entry.label, value: text(entry) })).filter(item => item.value);
+    return items.length ? { kind: 'grid', title: moduleTitle(block.title), items } : null;
+  };
+  const { pivots, rest } = dayNightPivots(columns ?? [], values);
+  const placed = [...pivots];
+  for (const block of fieldBlocks(rest)) {
+    const module = convert(block);
+    if (module) placed.push({ module, at: firstIndex(block) });
+  }
+  placed.sort((a, b) => a.at - b.at);
+  const modules = [];
+  let general = null;
+  for (const { module } of placed) {
+    if (module.kind === 'grid' && !module.title) {
+      if (!general) modules.push(general = { kind: 'grid', title: 'Загальні дані', items: [] });
+      general.items.push(...module.items);
+    } else modules.push(module);
+  }
+  return modules;
+}
+
+// Рядок «день/ніч» у шапці: «ДЕНЬ», «Ніч», а також «ДПМУ» / «НСМУ» (день чи ніч + умови).
+const DN_CODE = /^([дн])(пму|сму|вмп|мін)$/;
+function dayNightRow(segment) {
+  const text = lower(segment).replace(/[.\s]/g, '');
+  if (text === 'день') return 'День';
+  if (text === 'ніч') return 'Ніч';
+  const code = text.match(DN_CODE);
+  return code ? `${code[1] === 'д' ? 'День' : 'Ніч'} ${code[2].toLocaleUpperCase('uk')}` : '';
+}
+
+/**
+ * Графи з «день/ніч» у шапці → наочні таблиці: рядки День/Ніч, стовпці — задачі з багаторівневою
+ * шапкою («Техніка пілотування / ДЕНЬ / Одиночно / з грунт. полоси» → рядок «День», стовпець
+ * «Одиночно › з грунт. полоси»). Таблиця на кожну групу над «день/ніч»; групи з однією назвою
+ * верхнього рівня — частини одного модуля. → { pivots: [{ module, at }], rest: інші графи }.
+ */
+export function dayNightPivots(columns = [], values = {}) {
+  const groups = new Map();
+  const rest = [];
+  columns.forEach((column, index) => {
+    if (column.key) return;
+    if (SECOND_ROW.test(String(column.label ?? ''))) { rest.push(column); return; }
+    const parts = String(column.label ?? '').split(' / ').map(part => part.trim());
+    const at = parts.findIndex((part, i) => i >= 1 && i < parts.length - 1 && dayNightRow(part));
+    if (at < 0) { rest.push(column); return; }
+    const key = parts.slice(0, at).join(' / ');
+    if (!groups.has(key)) groups.set(key, { path: parts.slice(0, at), at: index, rows: [], cols: [], cells: new Map() });
+    const group = groups.get(key);
+    const row = dayNightRow(parts[at]);
+    const col = parts.slice(at + 1);
+    const colKey = col.join(' / ');
+    if (!group.rows.includes(row)) group.rows.push(row);
+    if (!group.cols.some(item => item.join(' / ') === colKey)) group.cols.push(col);
+    group.cells.set(`${row}\u0001${colKey}`, cellText(values?.[column.id]));
+  });
+  // Відділяємо «день/ніч» від ПМУ/СМУ: «День ПМУ» → рядок «День», стовпець «ПМУ» на початку шляху.
+  const byTop = new Map();
+  for (const group of groups.values()) {
+    const cells = group.rows.map(row => group.cols.map(col => group.cells.get(`${row}\u0001${col.join(' / ')}`) ?? ''));
+    if (!cells.some(line => line.some(Boolean))) continue;
+    const pivot = { kind: 'pivot', title: moduleTitle(group.path.slice(1).join(' · ') || group.path[0]), rows: group.rows, header: pivotHeader(group.cols), cols: group.cols.map(col => col.join(' › ')), cells };
+    const top = group.path[0];
+    if (!byTop.has(top)) byTop.set(top, { at: group.at, parts: [] });
+    byTop.get(top).parts.push(pivot);
+  }
+  const pivots = [...byTop].map(([top, { at, parts }]) => ({
+    at,
+    module: parts.length === 1 && parts[0].title === moduleTitle(top)
+      ? parts[0]
+      : { kind: 'group', title: moduleTitle(top), wide: true, parts },
+  }));
+  return { pivots, rest };
+}
+
+/**
+ * Багаторівнева шапка таблиці: [[{ text, span, rowspan }]] за рядками; листок, коротший за
+ * найглибший шлях, тягнеться вниз (rowspan), однакові сусідні префікси зливаються (span).
+ */
+export function pivotHeader(cols) {
+  const depth = Math.max(1, ...cols.map(col => col.length));
+  const rows = [];
+  for (let level = 0; level < depth; level += 1) {
+    const row = [];
+    for (let index = 0; index < cols.length;) {
+      const col = cols[index];
+      if (col.length - 1 < level) { index += 1; continue; }
+      if (col.length - 1 === level) {
+        row.push({ text: col[level], span: 1, rowspan: depth - level, leaf: true });
+        index += 1;
+        continue;
+      }
+      const prefix = col.slice(0, level + 1).join(' / ');
+      let span = 0;
+      while (index + span < cols.length && cols[index + span].length - 1 > level && cols[index + span].slice(0, level + 1).join(' / ') === prefix) span += 1;
+      row.push({ text: col[level], span, rowspan: 1, leaf: false });
+      index += span;
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+
+// Теми для простих граф без групи в шапці. Особисті дані перевіряються першими («рік випуску» ≠ «пуск»).
+const THEMES = [
+  ['Служба', /посада|призначен|звання|вислуга|контракт|штат|підрозділ/],
+  ['Льотна підготовка', /наліт|клас|тип |тип$|типах|вертоль|літак|стрибк|парашут|^(ллк|влк)|відпустк|допуск|інструктор|рівень|керівник/],
+  ['Бойова робота й нагороди', /удар|бойов|виліт|нагород|орден|медал|сбп|пуск/],
+  ['Особисті дані', /народж|освіт|заклад|випуск|сімейн|житл|телефон|адрес/],
+];
+const OTHER = 'Інше';
+const ROW_NUMBER = /^№\s*(з|за)\s*\/?\s*(п|сп)(?![а-яіїєґ])/;
+// Значення однакові, якщо збігаються без пробілів, крапок і регістру («Ком. ланки» = «Ком.ланки»).
+// Ключ графи для зведення між таблицями: «наліт у 2025 році» = «Наліт за 2025».
+const LABEL_FILLER = new Set(['у', 'в', 'за', 'році', 'рік', 'р.']);
+const labelKey = label => lower(label).replace(/[(),]/g, ' ').split(/\s+/).filter(word => word && !LABEL_FILLER.has(word)).join(' ');
+const longWords = label => new Set(lower(label).split(/[^a-zа-яіїєґ]+/u).filter(word => word.length >= 6));
+const sameValue = (a, b) => lower(a).replace(/[\s.,]/g, '') === lower(b).replace(/[\s.,]/g, '');
+
+/**
+ * Модулі особистої картки з усіх записів людини. Прості графи розкладено за темами (Служба,
+ * Льотна підготовка, …) і зведено між таблицями: та сама графа з тим самим значенням — один раз,
+ * з іншим — обидва значення через « / » (виправляються вручну). Групи з шапки (матриці рівня
+ * підготовки тощо) — окремими модулями. Кожен модуль: `sources` — форми, звідки він.
+ */
+export function personModules(person) {
+  const themed = new Map();
+  const grouped = [];
+  for (const entry of person.entries ?? []) {
+    for (const module of entry.modules ?? []) {
+      if (module.kind === 'grid' && module.title === 'Загальні дані') {
+        for (const item of module.items) {
+          const label = lower(item.label);
+          if (ROW_NUMBER.test(label)) continue;
+          const theme = [...THEMES.slice(3), ...THEMES.slice(0, 3)].find(([, pattern]) => pattern.test(label))?.[0] ?? OTHER;
+          if (!themed.has(theme)) themed.set(theme, { kind: 'grid', title: theme, items: [], byLabel: new Map(), sources: [] });
+          const target = themed.get(theme);
+          if (!target.sources.includes(entry.form)) target.sources.push(entry.form);
+          // Та сама графа під іншою назвою: той самий ключ або те саме значення й спільне довге слово
+          // («Освіта, рік випуску» = «Навчальний заклад, рік випуску»).
+          const words = longWords(item.label);
+          const known = target.byLabel.get(labelKey(item.label))
+            ?? target.items.find(other => sameValue(other.value, item.value) && [...longWords(other.label)].some(word => words.has(word)));
+          if (!known) {
+            const copy = { label: item.label, value: item.value };
+            target.byLabel.set(labelKey(item.label), copy);
+            target.items.push(copy);
+          } else if (!known.value.split(' / ').some(value => sameValue(value, item.value))) {
+            known.value = `${known.value} / ${item.value}`;
+          }
+        }
+      } else {
+        grouped.push({ ...module, sources: [entry.form] });
+      }
+    }
+  }
+  const pick = name => {
+    const module = themed.get(name);
+    if (!module) return [];
+    const { byLabel, ...rest } = module;
+    return [rest];
+  };
+  return [
+    ...pick('Служба'), ...pick('Льотна підготовка'), ...grouped,
+    ...pick('Бойова робота й нагороди'), ...pick('Особисті дані'), ...pick(OTHER),
+  ];
 }
 
 /** Розділи для фільтра карток: [{ value, count }] за кількістю осіб. */

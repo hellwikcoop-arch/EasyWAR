@@ -206,7 +206,10 @@
   висота польоту не множиться на `uExag`), пунктир до точки на землі й траєкторія на тій самій висоті у SVG `.tracks`.
   Поверх мітки летить процедурна 3D-модель (`src/map-flight-models.js`: `shahed`, `jetshahed`, `cruise`,
   `ballistic`, `kab`, `plane`, `uav`, `fpv`; розміри в метрах, ніс у +Z), диск мітки прихований (`.mk.m3d`), лишається
-  підпис. Політ — `src/map-flight-core.js` (тест `tests/map-flight-core.test.mjs`): `coast` веде ціль курсом зі
+  підпис. Для `shahed`, `jetshahed` і `uav` корпус заступає справжня модель (`FLIGHT_GLB`: `src/public/map-assets/flight/`
+  `geran-2.glb`, `geran-3.glb`, `orlan-10.glb` — копії моделей ангара `hangar/models/g_a_dger2/dger3/dorl.js`, CC BY 4.0,
+  автори в `src/models/CREDITS.md` і `#credits` карти); вона вантажиться ліниво один раз, копії ділять геометрію
+  (`userData.shared`, `dropModel` її не звільняє), факел, слід і диск гвинта лишаються процедурними. Політ — `src/map-flight-core.js` (тест `tests/map-flight-core.test.mjs`): `coast` веде ціль курсом зі
   швидкістю `speedKmh` до `COAST_MAX_S` після точки `fixTime`, `blendPose` за `BLEND_S` переводить на нову точку, крен
   `bankDeg` з кутової швидкості. Модель масштабується щонайменше до ~3 % відстані камери; реактивні цілі й ракети
   лишають слід — стрічку з точок сопла (`trailMesh`, до 60 цілей по 48 точок). Шар передає `speed`, `seenMs`, `hasBearing`

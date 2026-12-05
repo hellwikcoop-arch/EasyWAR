@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { medicalExam } from '../src/workspace/tables-dashboard-core.js';
-import { filterPeople, letterOf, medicalState, personTitle, rankFull, peopleModel, peopleSections, roleColumns, splitName, unitOfText, personSubunit } from '../src/workspace/tables-people-core.js';
+import { filterPeople, letterOf, medicalState, personTitle, rankFull, peopleModel, peopleSections, roleColumns, splitName, unitOfText, personSubunit, entryModules, personModules, dayNightPivots, pivotHeader } from '../src/workspace/tables-people-core.js';
 
 const forms = [
   { id: 'a.xlsx|БР', label: 'a.xlsx · БР', columns: [
@@ -129,6 +129,52 @@ test('підпис підрозділу над ім\'ям — ескадриль
   assert.equal(personSubunit({ sections: ['Вертолітна ескадрилья · Льотчики-штурмани', 'Без розділу'] }), 'Вертолітна ескадрилья');
   assert.equal(personSubunit({ sections: ['Без розділу'] }), '');
   const view = readFileSync(new URL('../src/workspace/tables-people.js', import.meta.url), 'utf8');
-  assert.ok(view.includes("['Підрозділ',") && !view.includes("['Розділ',"));
+  assert.ok(view.includes("'aria-label': 'Підрозділ'") && !view.includes("'Розділ'"));
   assert.ok(view.includes('ws-person-rank'), 'звання дрібніше, ПІБ в одному рядку');
+});
+
+test('особиста картка модулями: теми, матриця рівня, зведення між таблицями', () => {
+  const columns = [
+    { id: 'k', label: 'ПІБ', key: true }, { id: 'n', label: '№ з/п' }, { id: 'p', label: 'Посада' }, { id: 'y', label: 'наліт у 2025 році' },
+    { id: 'd1', label: 'РІВЕНЬ ПІДГОТОВКИ Для службового користування / день / ПМУ' }, { id: 'd2', label: 'РІВЕНЬ ПІДГОТОВКИ Для службового користування / день / СМУ' },
+    { id: 'n1', label: 'РІВЕНЬ ПІДГОТОВКИ Для службового користування / ніч / ПМУ' }, { id: 'n2', label: 'РІВЕНЬ ПІДГОТОВКИ Для службового користування / ніч / СМУ' },
+    { id: 'e', label: 'Порожня група / графа' },
+  ];
+  const modules = entryModules(columns, { k: 'Тестенко', n: '3', p: 'льотчик', y: '40', d1: '+', d2: 'IV', n1: '', n2: '' });
+  assert.deepEqual(modules.map(item => [item.kind, item.title]), [['grid', 'Загальні дані'], ['pivot', 'Рівень підготовки']]);
+  assert.deepEqual(modules[1].rows, ['День', 'Ніч']);
+  assert.deepEqual(modules[1].cols, ['ПМУ', 'СМУ']);
+  assert.deepEqual(modules[1].cells, [['+', 'IV'], ['', '']]);
+  const person = { entries: [
+    { form: 'А · БР', modules },
+    { form: 'Б · Рівень', modules: [{ kind: 'grid', title: 'Загальні дані', items: [{ label: 'Наліт за 2025', value: '40' }, { label: 'Посада', value: 'старший льотчик' }] }] },
+  ] };
+  const result = personModules(person);
+  assert.deepEqual(result.map(item => item.title), ['Служба', 'Льотна підготовка', 'Рівень підготовки']);
+  assert.deepEqual(result[0].items, [{ label: 'Посада', value: 'льотчик / старший льотчик' }]);
+  assert.deepEqual(result[1].items, [{ label: 'наліт у 2025 році', value: '40' }], '«наліт у 2025 році» = «Наліт за 2025», № з/п пропущено');
+  assert.deepEqual(result[1].sources, ['А · БР', 'Б · Рівень']);
+});
+
+test('день/ніч зводиться в таблицю з галочками: ДПМУ/НСМУ, групи задач, багаторівневий заголовок', () => {
+  const columns = [
+    { id: 'k', label: 'ПІБ', key: true },
+    { id: 'a', label: 'ПІДГОТОВКА ПО ЗАДАЧАХ / Техніка пілотування / ДПМУ / Зліт' },
+    { id: 'b', label: 'ПІДГОТОВКА ПО ЗАДАЧАХ / Техніка пілотування / НПМУ / Зліт' },
+    { id: 'c', label: 'ПІДГОТОВКА ПО ЗАДАЧАХ / Бойове застосування / ДПМУ / Стрільба / НАР' },
+    { id: 'd', label: 'ПІДГОТОВКА ПО ЗАДАЧАХ / Бойове застосування / ДПМУ / Стрільба / ГШ' },
+    { id: 'x', label: 'Посада' },
+  ];
+  const { pivots, rest } = dayNightPivots(columns, { a: '+', b: '', c: '+', d: '-' });
+  assert.deepEqual(rest.map(col => col.id), ['x'], 'ключ (ПІБ) не дублюється');
+  assert.equal(pivots.length, 1);
+  const group = pivots[0].module;
+  assert.equal(group.kind, 'group');
+  assert.equal(group.wide, true);
+  assert.deepEqual(group.parts.map(part => [part.kind, part.title]), [['pivot', 'Техніка пілотування'], ['pivot', 'Бойове застосування']]);
+  assert.deepEqual(group.parts[0].rows, ['День ПМУ', 'Ніч ПМУ']);
+  assert.deepEqual(group.parts[0].cells, [['+'], ['']]);
+  const header = pivotHeader([['Стрільба', 'НАР'], ['Стрільба', 'ГШ']]);
+  assert.deepEqual(header[0].map(cell => [cell.text, cell.span]), [['Стрільба', 2]]);
+  assert.deepEqual(header[1].map(cell => cell.text), ['НАР', 'ГШ']);
 });
