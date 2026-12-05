@@ -358,3 +358,6 @@ p.ws-lib-hint{margin:0}
 .ws-dash-type small{grid-area:unit;color:var(--muted);font-size:12px}
 .ws-dash-type p{grid-area:note;margin:2px 0 0;color:var(--muted);font-size:12px}
 .ws-dash-type.is-clickable:hover{border-color:color-mix(in srgb,var(--accent) 55%,var(--line-2))}
+.ws-dash-hero-main{display:flex;align-items:center;gap:16px}
+.ws-dash-emblem{width:auto;height:96px;filter:drop-shadow(0 4px 14px rgba(0,0,0,.55))}
+.ws-dash-emblem-pick{width:auto;min-width:130px;font-size:12px}
