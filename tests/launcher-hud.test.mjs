@@ -115,3 +115,8 @@ test('лаунчер: українські підписи, без фейково
   assert.match(js, /ОФЛАЙН · ДАНІ ЛИШЕ НА ЦЬОМУ ПК/);
   assert.match(js, /Анімація: увімк\./);
 });
+
+test('лаунчер: ССО розмивається разом з іншими картками, коли захоплено модуль', async () => {
+  const css = await read('launcher-hud.css');
+  assert.match(css, /#view-start\.hud-ready\.hud-locked \.orb-card\[data-hud="sso"\] \{[^}]*filter: blur\([^)]+\) !important/);
+});

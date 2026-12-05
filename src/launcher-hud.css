@@ -286,6 +286,8 @@ body:has(#view-start.hud-ready) #ew-checklist ol {
 }
 .hud-file[data-tone="bound"] { color: #dbeafe; }
 #view-start.hud-ready .orb-card[data-hud="sso"] { opacity: .56 !important; filter: none !important; pointer-events: auto !important; cursor: pointer; }
+/* Коли захоплено іншу картку, ССО гасне разом з рештою (правило вище інакше скасовує розмиття). */
+#view-start.hud-ready.hud-locked .orb-card[data-hud="sso"] { filter: blur(2.2px) !important; }
 
 .orb-col.left .orb-card { animation: hud-in-left .7s var(--hud-ease) backwards; }
 .orb-col.right .orb-card { animation: hud-in-right .7s var(--hud-ease) backwards; }
