@@ -120,3 +120,11 @@ test('лаунчер: ССО розмивається разом з іншими
   const css = await read('launcher-hud.css');
   assert.match(css, /#view-start\.hud-ready\.hud-locked \.orb-card\[data-hud="sso"\] \{[^}]*filter: blur\([^)]+\) !important/);
 });
+
+test('лаунчер: 3D-нахил колонок лише в широкому розкладі й вимикається з анімацією', async () => {
+  const css = await read('launcher-hud.css');
+  assert.match(css, /@media \(min-width: 1041px\) \{[^@]*\.orbital \{ perspective: \d+px/);
+  assert.match(css, /\.orb-col\.left \{ transform: rotateY\(\d+deg\)/);
+  assert.match(css, /\.orb-col\.right \{ transform: rotateY\(-\d+deg\)/);
+  assert.match(css, /html\[data-motion="off"\] #view-start\.hud-ready \.orb-col \{ transform: none; \}/);
+});

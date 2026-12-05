@@ -361,6 +361,19 @@ body:has(#view-start.hud-ready) #ew-checklist ol {
   box-shadow: 0 12px 30px rgba(0, 0, 0, .35);
 }
 
+/* 3D-нахил: колонки карток злегка розвернуті до радара, як панелі кабіни.
+   Лише у широкому розкладі; вимикається разом з анімацією. */
+@media (min-width: 1041px) {
+  #view-start.hud-ready .orbital { perspective: 1600px; perspective-origin: 50% 45%; padding-inline: clamp(18px, 3vw, 56px); box-sizing: border-box; }
+  #view-start.hud-ready .orb-col { transition: transform .5s var(--hud-ease); }
+  #view-start.hud-ready .orb-col.left { transform: rotateY(8deg); transform-origin: 100% 50%; }
+  #view-start.hud-ready .orb-col.right { transform: rotateY(-8deg); transform-origin: 0% 50%; }
+}
+@media (min-width: 1041px) and (prefers-reduced-motion: reduce) {
+  html:not([data-motion="full"]) #view-start.hud-ready .orb-col { transform: none; }
+}
+html[data-motion="off"] #view-start.hud-ready .orb-col { transform: none; }
+
 @media (max-width: 1040px) {
   .orbital { grid-template-columns: 1fr 1fr; }
   .orb-center { grid-column: 1 / -1; order: -1; }
