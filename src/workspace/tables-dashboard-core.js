@@ -90,7 +90,7 @@ const PMO_MONTHS = 6;
 /**
  * Медичний огляд з графи «ЛЛК»: «18.12.2025» — ЛЛК (ВЛК), чинна 12 місяців; «амбул. 06.10.26» —
  * амбулаторний поглиблений медичний огляд (ПМО), чинний 6 місяців (правило власника). Дата може
- * стояти всередині тексту. Повертає { date, kind: 'ЛЛК'|'ПМО', months, due } або null.
+ * стояти всередині тексту. Повертає { date, kind: 'ВЛК'|'ПМО', months, due } або null.
  */
 export function medicalExam(text) {
   const raw = String(text ?? '');
@@ -98,7 +98,7 @@ export function medicalExam(text) {
   if (!date) return null;
   const pmo = /амбул|пмо/i.test(raw);
   const months = pmo ? PMO_MONTHS : MEDICAL_MONTHS;
-  return { date, kind: pmo ? 'ПМО' : 'ЛЛК', months, due: addMonths(date, months) };
+  return { date, kind: pmo ? 'ПМО' : 'ВЛК', months, due: addMonths(date, months) };
 }
 const SOON_DAYS = 30;
 
@@ -388,7 +388,7 @@ export function dashboardModel(books = [], { now = new Date() } = {}) {
 
   if (medicalChecked) {
     kpis.push({
-      id: 'medical', label: 'ЛЛК', sub: `ЛЛК — ${MEDICAL_MONTHS} міс., ПМО — ${PMO_MONTHS} міс.`, icon: 'medical',
+      id: 'medical', label: 'ЛЛК', sub: `ВЛК — ${MEDICAL_MONTHS} міс., ПМО — ${PMO_MONTHS} міс.`, icon: 'medical',
       tone: medicalExpired ? 'red' : medicalSoon ? 'amber' : 'green',
       value: String(medicalExpired), note: `Спливає за ${SOON_DAYS} днів: ${medicalSoon} · осіб з датою: ${medicalChecked}`,
       alert: medicalExpired > 0,
