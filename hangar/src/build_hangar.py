@@ -61,6 +61,7 @@ s=rep(s,"window.addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey
 s=rep(s,"function frame(now){\n","function frame(now){\n  if(window.__GAR){last=now;requestAnimationFrame(frame);return;}\n")
 # model files -> bundled blobs
 s=re.sub(r"sc\.src='aircraft-3d/([\w]+\.js)'",r"sc.src=__MDL('\1')",s)
+s=rep(s,'const camera=new T.PerspectiveCamera(30,1,0.1,400);','const camera=new T.PerspectiveCamera(30,1,0.1,400);window.__SC=()=>({scene,camera});')
 s=rep(s,'let yaw=-1.0, el=.07, zoom=.72, yawV=0;','let yaw=-1.0, el=.07, zoom=.72, yawV=0;window.__CAM=(y,e,z)=>{if(y!=null)yaw=y;if(e!=null)el=e;if(z!=null)zoom=z;yawV=0;return [yaw,el,zoom];};')
 GEAR_SU25="gear:{lift:.82,legs:[{x:3.55,z:-.18,r:.33,w:.22,sr:.06,st:.42,top:.55,fork:1,doors:[[1.1,.62,-.1,.24,0]]},{x:-1.15,z:-1.45,r:.42,w:.3,sr:.08,st:.5,side:1,top:.6,doors:[[1.4,.7,0,-.22,0]],brace:[.35,1.0,.5]},{x:-1.15,z:1.45,r:.42,w:.3,sr:.08,st:.5,side:-1,top:.6,doors:[[1.4,.7,0,.22,0]],brace:[.35,1.0,.5]}]}"
 GEAR_GRIPEN="gear:{lift:1.02,legs:[{x:3.7,r:.23,w:.16,sr:.055,st:.38,top:.5,twin:1,doors:[[.9,.55,-.15,.2,0],[.9,.55,-.15,-.2,0]]},{x:-1.55,z:-1.2,r:.3,w:.2,sr:.065,st:.45,side:1,top:.55,doors:[[1.0,.62,0,.18,0]],brace:[.3,.9,.45]},{x:-1.55,z:1.2,r:.3,w:.2,sr:.065,st:.45,side:-1,top:.55,doors:[[1.0,.62,0,-.18,0]],brace:[.3,.9,.45]}]}"
@@ -83,9 +84,15 @@ _h=open(S+'hangar_index.html').read()
 _a="st?ST_DEF[AIR.cur].name+' · ПС ЗСУ'"
 assert _h.count(_a)==1,'ttl'
 _h=_h.replace(_a,"st?ST_DEF[AIR.cur].name+(ST_DEF[AIR.cur].en?' · ПКС РФ':' · ПС ЗСУ')")
+_h=_h.replace('Ка-52 · ПС ЗС РФ','Ка-52 · ПКС РФ')
+_a2="ST_DEF[AIR.cur].name+(ST_DEF[AIR.cur].en?' · ПКС РФ':' · ПС ЗСУ')";assert _h.count(_a2)==1,'ttl'
+_h=_h.replace(_a2,"ST_DEF[AIR.cur].name+(ST_DEF[AIR.cur].sub?' · '+ST_DEF[AIR.cur].sub:ST_DEF[AIR.cur].en?' · ПКС РФ':' · ПС ЗСУ')")
+_q='  O.ready=true;}';assert _h.count(_q)==1,'stscale'
+_h=_h.replace(_q,open(S+'hangar_dr_stand.js').read()+_q)
+_h=_h.replace(_q,'  if(D.en&&D.len>26){O.pv.scale.setScalar(26/D.len);sc.traverse(o=>{if(o.isMesh)(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{if(m.metalness!=null){m.metalness=Math.min(m.metalness,.25);m.roughness=Math.max(m.roughness,.55);if(m.metalnessMap){m.metalnessMap=null;}m.needsUpdate=true;}});});}   // великі літаки ворога — масштаб вітрини, щоб вмістились в ангар\n'+_q)
 open(S+'hangar_index.html','w').write(_h)
 _h=open(S+'hangar_index.html').read()
 _a="const dist=(IM?50:SM?47:MM?40:XM?36:44)*zoom*Math.pow(aspectK,.85);\n  const ty=(HM?3.0:IM?3.4:SM?1.9:XM?1.6:1.4)+C.lift*.55;"
 assert _h.count(_a)==1,'cam'
-_h=_h.replace(_a,"const _sd=ST_DEF[AIR.cur],_k=_sd&&_sd.en?Math.max(1,_sd.len/18):1;const dist=(IM?50:SM?47:MM?40:XM?36:44)*zoom*Math.pow(aspectK,.85)*_k;\n  const ty=(HM?3.0:IM?3.4:SM?1.9:XM?1.6:1.4)*(_k>1?Math.pow(_k,1.1):1)+C.lift*.55;")
+_h=_h.replace(_a,"const _sd=ST_DEF[AIR.cur],_k=_sd&&_sd.en?(_sd.dr?Math.max(.2,_sd.vs/7.5):Math.max(1,Math.min(_sd.len,26)/18)):1;const _d0=(IM?50:SM?47:MM?40:XM?36:44)*zoom*Math.pow(aspectK,.85)*_k,_hz=Math.cos(el)*_d0,_f=_hz>32?32/_hz:1,dist=_d0*_f;{const fv=_f<1?2*Math.atan(Math.tan(15*D2R)/_f)/D2R:30;if(Math.abs(camera.fov-fv)>.01){camera.fov=fv;camera.updateProjectionMatrix();}}\n  const ty=(_sd&&_sd.dr)?(_sd.stand+_sd.H*.55+C.lift*.55):(HM?3.0:IM?3.4:SM?1.9:XM?1.6:1.4)*(_k>1?Math.pow(_k,1.1):1)+C.lift*.55;")
 open(S+'hangar_index.html','w').write(_h)

@@ -267,3 +267,114 @@ export function buildBatchRequest(view, fieldId, entries) {
     batch,
   };
 }
+
+const SECOND_ROW = /\s*\(2-й рядок\)\s*$/;
+const pathOf = label => String(label ?? '').replace(SECOND_ROW, '').split(' / ').map(part => part.trim()).filter(Boolean);
+
+/**
+ * Поля форми блоками, як у шапці паперової форми. Підпис «Група / рядок / графа» ділиться
+ * на рівні; «(2-й рядок)» стає продовженням свого поля (`extras`). Повертає блоки:
+ * - `{ type: 'grid', title, entries }` — прості поля поспіль;
+ * - `{ type: 'matrix', title, rows, cols, cells }` — група «день/ніч × ПМУ/СМУ/мін»
+ *   (`cells[row][col]` — запис поля), коли таблиця заповнена щонайменше на 70 % і граф до 6;
+ * - `{ type: 'group', title, blocks }` — глибша група.
+ * Запис поля: `{ field, label, extras }`, `label` — останній рівень підпису.
+ */
+export function fieldBlocks(fields) {
+  const entries = [];
+  for (const field of fields ?? []) {
+    const parent = SECOND_ROW.test(field.label ?? '') && entries.findLast(entry => entry.field.label === String(field.label).replace(SECOND_ROW, ''));
+    if (parent) parent.extras.push(field);
+    else entries.push({ field, path: pathOf(field.label), extras: [] });
+  }
+  return blocksOf(entries, 0);
+}
+
+function blocksOf(entries, depth) {
+  const blocks = [];
+  let singles = null;
+  for (let index = 0; index < entries.length;) {
+    const entry = entries[index];
+    if (entry.path.length - depth <= 1) {
+      if (!singles) blocks.push(singles = { type: 'grid', title: '', entries: [] });
+      singles.entries.push(leaf(entry, depth));
+      index += 1;
+      continue;
+    }
+    singles = null;
+    const head = entry.path[depth];
+    const members = [];
+    while (index < entries.length && entries[index].path.length - depth > 1 && entries[index].path[depth] === head) members.push(entries[index++]);
+    blocks.push(groupBlock(head, members, depth + 1));
+  }
+  return blocks;
+}
+
+function leaf(entry, depth) {
+  return { field: entry.field, label: entry.path.slice(depth).join(' / ') || entry.field.label, extras: entry.extras };
+}
+
+function groupBlock(title, members, depth) {
+  if (members.every(entry => entry.path.length - depth === 1)) {
+    return { type: 'grid', title, entries: members.map(entry => leaf(entry, depth)) };
+  }
+  if (members.every(entry => entry.path.length - depth === 2)) {
+    const rows = [...new Set(members.map(entry => entry.path[depth]))];
+    const cols = [...new Set(members.map(entry => entry.path[depth + 1]))];
+    if (rows.length > 1 && cols.length > 1 && cols.length <= 6 && members.length >= rows.length * cols.length * 0.7) {
+      const cells = {};
+      for (const entry of members) (cells[entry.path[depth]] ??= {})[entry.path[depth + 1]] = leaf(entry, depth + 1);
+      return { type: 'matrix', title, rows, cols, cells };
+    }
+  }
+  return { type: 'group', title, blocks: blocksOf(members, depth) };
+}
+
+const findField = (fields, pattern) => (fields ?? []).find(field => pattern.test(String(field.label ?? '')) && !SECOND_ROW.test(field.label ?? ''));
+const flat = value => String(value ?? '').replace(/\s+/g, ' ').trim();
+
+/**
+ * Короткий опис запису для списку й шапки форми: звання, посада, наліт, ЛЛК.
+ * → { rank, position, facts: [{ label, value }] } (порожні значення пропущено).
+ */
+export function recordSummary(layout, record) {
+  const fields = layout?.fields ?? [];
+  const value = pattern => {
+    const field = findField(fields, pattern);
+    return field ? flat(record?.values?.[field.id]) : '';
+  };
+  const facts = [
+    { label: 'Загальний наліт', value: value(/^загальний наліт/i) },
+    { label: 'ЛЛК', value: value(/^(ллк|влк)(\s|$)/i) },
+    { label: 'Дата народження', value: value(/^дата народження/i) },
+  ].filter(fact => fact.value);
+  return { rank: value(/звання/i), position: value(/^посада/i), facts };
+}
+
+// Позначка: «+», «-», «V», місяць римськими (IV, VIII) або один-два знаки, крім двозначного числа.
+const isMarkValue = value => /^[+\-–—✓vV]$/.test(value) || /^[IVX]{1,4}$/.test(value) || (value.length <= 2 && !/^\d{2}$/.test(value));
+
+/**
+ * Графи-позначки: тип `mark` або графи, де в усіх записах лише коротка позначка
+ * («+», «-», «1», «V», місяць римськими «VII») чи порожньо, а хоча б в одному щось стоїть. → Set id полів.
+ */
+export function markFieldIds(layout) {
+  const ids = new Set();
+  const empty = [];
+  for (const field of layout?.fields ?? []) {
+    if (field.key) continue;
+    if (field.kind === 'mark') { ids.add(field.id); continue; }
+    if (field.kind === 'date' || field.kind === 'number') continue;
+    const values = (layout.records ?? []).map(record => flat(record.values?.[field.id])).filter(Boolean);
+    if (!values.length) empty.push(field);
+    else if (values.every(isMarkValue)) ids.add(field.id);
+  }
+  // Порожня графа серед позначок тієї самої групи (на будь-якому рівні підпису) — теж позначка.
+  const ancestors = field => {
+    const path = pathOf(field.label);
+    return path.slice(0, -1).map((_, index) => path.slice(0, index + 1).join(' / '));
+  };
+  const markGroups = new Set((layout?.fields ?? []).filter(field => ids.has(field.id)).flatMap(ancestors));
+  for (const field of empty) if (ancestors(field).some(group => markGroups.has(group))) ids.add(field.id);
+  return ids;
+}

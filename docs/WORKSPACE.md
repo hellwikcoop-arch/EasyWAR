@@ -444,6 +444,17 @@ export async function mount(container, host) {
 
 .xls (BIFF8) записати з Rust нема чим — лише читання; .doc не читається.
 
+**Льотний склад.** Вигляд «Льотний склад» (третій у перемикачі вкладки, `mode=people` в адресі) монтує той самий дашборд теки з `view: 'people'`; `peopleModel(records, forms)` (`tables-people-core.js`) зводить записи `dashboardModel` в одну особу за `personKey`, ролі граф (`roleColumns`: посада, звання, дата народження, ЛЛК, загальний наліт) визначає за назвами, медогляд читає `medicalExam` (`tables-dashboard-core.js`): проста дата — ЛЛК на 12 місяців, «амбул. 06.10.25» — ПМО на 6 місяців (правило власника), береться огляд з найпізнішим терміном. DOM — `tables-people.js`; запис відкривається тим самим `onOpenRecord`, нових команд і дозволів немає.
+
+**Відображення запису.** `fieldBlocks` (`tables-core.js`) ділить підписи «Група / рядок / графа»
+на блоки: `grid` (прості поля), `matrix` (два рівні, заповнена ≥ 70 %, до 6 граф), `group`
+(глибше); «(2-й рядок)» — `extras` свого поля. `markFieldIds` — графи-позначки (`mark`, «+»,
+римські місяці, порожні серед позначок групи). `recordSummary` — звання, посада, наліт, ЛЛК для
+списку й шапки. У «Базі даних» дашборда таблицю форми будує `formTableModel`/`formCellText`
+(`tables-dashboard-core.js`): ПІБ першою (закріплена), `tbody` на розділ, двоповерхова шапка.
+Тест — `tests/workspace-tables-view.test.mjs`. `workbook.rs` читає тривалість (і «дату» до
+01.03.1900) як години `г:хх`.
+
 **Дашборд теки** (перемикач «Файли / Дашборд»): `tables-dashboard.js` (окремий чанк, DOM лише
 через `createElement`/`textContent`) і чиста модель `tables-dashboard-core.js` (тест
 `tests/workspace-tables-dashboard.test.mjs`). `loadDashboardBooks` читає теку наявними командами
