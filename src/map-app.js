@@ -925,22 +925,40 @@ function updateChunks(){
 // ---------- procedural atmospheric sky dome ----------
 const skyMat = new THREE.ShaderMaterial({
   uniforms:{
-    uBg:uniforms.uBg, uSun:uniforms.uSun, uNight:uniforms.uNight, uAtmo:uniforms.uAtmo,
+    uBg:uniforms.uBg, uSun:uniforms.uSun, uNight:uniforms.uNight, uTime:uniforms.uTime,
+    uSkyMix:{value:1}, uClouds:{value:1},   // uSkyMix: 1 — gradient sky (photo views and «Мапа»), 0 — flat page background; uClouds: cumulus layer on/off
     uHorizon:{value:new THREE.Color('#162442')}, uZenith:{value:new THREE.Color('#070b16')}
   },
   side:THREE.BackSide, depthWrite:false, depthTest:false,
   vertexShader:`varying vec3 vDir; void main(){ vDir = normalize(position); vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; }`,
   fragmentShader:`precision highp float;
-    uniform vec3 uBg; uniform vec3 uSun; uniform float uNight; uniform float uAtmo; uniform vec3 uHorizon; uniform vec3 uZenith;
+    uniform vec3 uBg; uniform vec3 uSun; uniform float uNight; uniform float uTime; uniform float uSkyMix; uniform float uClouds; uniform vec3 uHorizon; uniform vec3 uZenith;
     varying vec3 vDir;
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0 - 2.0*f);
+      return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y); }
+    float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int k = 0; k < 5; k++){ s += a*vnoise(p); p = p*2.03 + vec2(17.1, 9.3); a *= 0.5; } return s; }
     void main(){
       vec3 d = normalize(vDir);
       float h = clamp(d.y * 1.45 + 0.14, 0.0, 1.0);
       vec3 sky = mix(uHorizon, uZenith, pow(h, 0.65));
+      sky = mix(sky, uZenith, smoothstep(-0.005, 0.07, d.y) * uClouds * 0.85);   // the camera never tilts far up: bring the blue down to the visible band
       float sunAmt = max(dot(d, normalize(uSun)), 0.0);
       vec3 sunGlow = mix(vec3(1.0, 0.88, 0.68), vec3(0.32, 0.56, 0.96), uNight);
-      sky += sunGlow * (pow(sunAmt, 14.0)*0.16 + pow(sunAmt, 96.0)*0.22) * uAtmo;
-      vec3 col = mix(uBg, sky, uAtmo);
+      sky += sunGlow * (pow(sunAmt, 14.0)*0.16 + pow(sunAmt, 96.0)*0.22) * uSkyMix;
+      // Fair-weather cumulus: fbm on a flat cloud deck seen from below (direction projected onto a plane), drifting slowly with the wind.
+      // Puffs are bright on top and sun side, grey-blue underneath, thin out toward the horizon and fade at night.
+      if (uClouds > 0.5 && d.y > -0.02){
+        vec2 cp = d.xz / (d.y + 0.10) * 1.6 + vec2(uTime*0.012, uTime*0.004);
+        float n = fbm(cp), cov = smoothstep(0.50, 0.74, n);
+        float puff = smoothstep(0.50, 0.90, fbm(cp*2.1 + 3.7));   // brighter cauliflower tops inside each cloud
+        float horizonFade = smoothstep(-0.005, 0.03, d.y);
+        float lightSide = 0.55 + 0.45*max(dot(normalize(vec3(d.x, 0.0, d.z) + 1e-4), normalize(vec3(uSun.x, 0.0, uSun.z) + 1e-4)), 0.0);
+        vec3 cloudCol = mix(vec3(0.62, 0.67, 0.77), vec3(1.0, 0.99, 0.96), clamp(puff*0.75 + lightSide*0.45 - (1.0 - cov)*0.25, 0.0, 1.0));   // grey bases, white tops
+        cloudCol = mix(cloudCol, vec3(0.20, 0.25, 0.36), uNight*0.85);
+        sky = mix(sky, cloudCol, cov * horizonFade * 0.92);
+      }
+      vec3 col = mix(uBg, sky, uSkyMix);
       gl_FragColor = vec4(col, 1.0);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -1749,8 +1767,10 @@ function applyTheme(){
   uniforms.uInk.value = new THREE.Color(s ? s.ink : css('--grid')); uniforms.uPaper.value = new THREE.Color(s ? s.paper : css('--bg'));
   uniforms.uNight.value = dark ? 1 : 0;
   uniforms.uAtmo.value = photo ? 1 : 0;
-  skyMat.uniforms.uHorizon.value.set(dark ? (army ? '#142616' : '#142342') : '#c8daee');
-  skyMat.uniforms.uZenith.value.set(dark ? (army ? '#070f08' : '#060a14') : '#e9f0f8');
+  const mapView = uniforms.uMode.value === MODE.map;
+  skyMat.uniforms.uSkyMix.value = photo || mapView ? 1 : 0;   // небо з хмарами — у фотовиглядах і «Мапі»; інші вигляди лишаються на рівному тлі
+  skyMat.uniforms.uHorizon.value.set(dark ? (army ? '#142616' : '#142342') : '#b9d3ec');   // ACES tone mapping washes blues out: the light sky is set deeper than it reads on screen
+  skyMat.uniforms.uZenith.value.set(dark ? (army ? '#070f08' : '#060a14') : '#3a78cc');
   seaMesh.visible = waterOn && (photo || uniforms.uMode.value === MODE.neon || uniforms.uMode.value === MODE.con || uniforms.uMode.value === MODE.map);
   renderer.toneMappingExposure = photo ? (dark ? 1.06 : 1.04) : 1.0;
   renderer.setClearColor(uniforms.uBg.value, 1); shadowMat.color = new THREE.Color(css('--shadow').replace(/rgba\(([^,]+,[^,]+,[^,]+),[^)]*\)/, 'rgb($1)')); shadowMat.opacity = parseFloat(css('--shadow').split(',')[3]) || 0.5;
@@ -1850,6 +1870,11 @@ const btnForest = $('t-forest');
 if (btnForest) btnForest.addEventListener('click', () => { const on = uniforms.uForestVis.value < 0.5; uniforms.uForestVis.value = on ? 1 : 0; setPressed(btnForest, on); });
 const btnFields = $('t-fields');
 if (btnFields) btnFields.addEventListener('click', () => { const on = uniforms.uFieldVis.value < 0.5; uniforms.uFieldVis.value = on ? 1 : 0; setPressed(btnFields, on); });
+const btnClouds = $('t-clouds');
+const setClouds = on => { skyMat.uniforms.uClouds.value = on ? 1 : 0; if (btnClouds) setPressed(btnClouds, on); try { localStorage.setItem('ukr3d.clouds', on ? '1' : '0'); } catch (e) {} };
+let cloudsSaved = null; try { cloudsSaved = localStorage.getItem('ukr3d.clouds'); } catch (e) {}
+setClouds(cloudsSaved !== '0');
+if (btnClouds) btnClouds.addEventListener('click', () => setClouds(skyMat.uniforms.uClouds.value < 0.5));
 const btnGrass = $('t-grass');
 if (btnGrass) btnGrass.addEventListener('click', () => { const on = uniforms.uGrassVis.value < 0.5; uniforms.uGrassVis.value = on ? 1 : 0; setPressed(btnGrass, on); });
 $('t-wire').addEventListener('click', e => { wireOn = !wireOn; syncOverlays(); setPressed(e.currentTarget, wireOn); });

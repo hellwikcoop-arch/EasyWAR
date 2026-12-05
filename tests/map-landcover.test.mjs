@@ -111,3 +111,14 @@ test('об’ємні дерева: інстанси листяних і хво�
   assert.match(js, /show = camera\.position\.y < 0\.03 && uniforms\.uForestVis\.value > 0\.5 && \(mode === MODE\.sat \|\| mode === MODE\.map\)/);
   assert.match(js, /HdTiles\.update\(\);\n  Trees\.update\(\);/);
 });
+
+test('3D-карта: купчасті хмари на куполі неба — у фотовиглядах і «Мапі», кнопка «Хмари» запам’ятовується', () => {
+  const js = readFileSync(new URL('../src/map-app.js', import.meta.url), 'utf8');
+  const html = readFileSync(new URL('../src/map.html', import.meta.url), 'utf8');
+  assert.match(js, /uSkyMix:\{value:1\}, uClouds:\{value:1\}/);
+  assert.match(js, /float fbm\(vec2 p\)/);
+  assert.match(js, /vec2 cp = d\.xz \/ \(d\.y \+ 0\.10\) \* 1\.6 \+ vec2\(uTime\*0\.012, uTime\*0\.004\);/, 'хмари пливуть із часом');
+  assert.match(js, /skyMat\.uniforms\.uSkyMix\.value = photo \|\| mapView \? 1 : 0;/);
+  assert.match(js, /localStorage\.setItem\('ukr3d\.clouds', on \? '1' : '0'\)/);
+  assert.match(html, /<button class="tog" id="t-clouds" aria-pressed="true"[^>]*>Хмари<\/button>/);
+});
