@@ -4,7 +4,7 @@
 // textContent. Монтує дашборд теки (tables-dashboard.js), який уже прочитав таблиці.
 import { aircraftName } from './tables-aircraft-core.js';
 import { hoursText } from './tables-dashboard-core.js';
-import { filterPeople, letterOf, peopleSections, personModules, personSubunit, personTitle, rankFull } from './tables-people-core.js';
+import { filterPeople, letterOf, peopleSections, personModules, personSubunit, personTabs, PERSON_TABS, personTitle, rankFull } from './tables-people-core.js';
 
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -150,7 +150,7 @@ function personSheet(person, { links, view, emblem, art = {}, rerender, onOpenRe
         el('ul', {}, conflicts.map(item => el('li', {}, el('b', { text: `${item.label}: ` }),
           item.variants.map(variant => `${variant.text} (${variant.entries.map(entry => entry.fileName).join(', ')})`).join(' / ')))))
       : null,
-    el('div', { class: 'ws-people-modules' }, personModules(person).map(module => moduleCard(module))),
+    personTabsNode(person, view, rerender),
     el('div', { class: 'ws-people-sources' },
       el('span', { class: 'ws-people-stat-label', text: 'Звідки дані' }),
       person.entries.map(entry => el('span', { class: 'ws-people-source' },
@@ -178,6 +178,22 @@ function pivotTable(module) {
   return el('div', { class: 'ws-people-pivot-wrap' }, el('table', { class: 'ws-people-pivot' },
     el('thead', {}, header),
     el('tbody', {}, module.rows.map((row, r) => el('tr', {}, el('th', { scope: 'row', text: row }), module.cells[r].map(levelCell))))));
+}
+
+// Під показниками — вкладки «Особисті дані», «Підготовка», «Служба»; за замовчуванням «Підготовка».
+function personTabsNode(person, view, rerender) {
+  const tabs = personTabs(personModules(person));
+  const names = PERSON_TABS.filter(name => tabs[name].length);
+  if (!names.length) return null;
+  const active = names.includes(view.personTab) ? view.personTab : (names.includes('Підготовка') ? 'Підготовка' : names[0]);
+  return el('div', { class: 'ws-people-tabs-wrap' },
+    el('div', { class: 'ws-people-tabs', role: 'tablist', 'aria-label': 'Розділи картки' },
+      names.map(name => el('button', {
+        type: 'button', role: 'tab', class: name === active ? 'ws-people-tab is-on' : 'ws-people-tab',
+        'aria-selected': String(name === active), text: `${name} · ${tabs[name].length}`,
+        onclick: () => { view.personTab = name; rerender(); },
+      }))),
+    el('div', { class: 'ws-people-modules', role: 'tabpanel', 'aria-label': active }, tabs[active].map(module => moduleCard(module))));
 }
 
 function moduleCard(module, nested = false) {
