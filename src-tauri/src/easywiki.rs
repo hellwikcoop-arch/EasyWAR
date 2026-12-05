@@ -364,7 +364,10 @@ pub fn content_type(path: &str) -> &'static str {
 
 /// CSP сторінки ангара: вбудовані скрипти й blob-URL моделей потрібні самій сторінці;
 /// мережа, кадри й об'єкти заборонені. Застосунок цей заголовок не змінює.
-pub const PAGE_CSP: &str = "default-src 'self' 'unsafe-inline' blob: data:; img-src 'self' data: blob:; \
+/// `'wasm-unsafe-eval'` обов'язковий: сторінка розпаковує meshopt-моделі через WebAssembly,
+/// без нього CSP блокує декодер і моделі не з'являються. `'unsafe-eval'` не дозволено.
+pub const PAGE_CSP: &str = "default-src 'self' 'unsafe-inline' blob: data:; \
+     script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; img-src 'self' data: blob:; \
      connect-src 'self' blob: data:; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'";
 
 pub fn remove(root: &Path) -> Result<(), Error> {
@@ -594,6 +597,7 @@ mod tests {
         assert_eq!(content_type(ONBOARDING), "text/javascript; charset=utf-8");
         assert!(base_url().ends_with("localhost/"));
         assert!(PAGE_CSP.contains("frame-src 'none'") && !PAGE_CSP.contains("https:"));
+        assert!(PAGE_CSP.contains("'wasm-unsafe-eval'") && !PAGE_CSP.contains("'unsafe-eval'"));
     }
 
     trait ReplaceName {
