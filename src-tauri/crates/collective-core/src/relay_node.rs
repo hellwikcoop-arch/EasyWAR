@@ -96,6 +96,9 @@ pub enum NodeDenied {
     ConflictingEnvelope,
     /// Помилка диска на вузлі.
     Storage,
+    /// У журналі є імена учасників (`SetName`): на вузол вони не потрапляють (рішення 3,
+    /// 05.12.2026 — на ретрансляторі лише шифротекст і мінімум службових полів).
+    NamesRefused,
 }
 
 const RELAY_CODES: [(RelayDenied, &str); 12] = [
@@ -113,7 +116,7 @@ const RELAY_CODES: [(RelayDenied, &str); 12] = [
     (RelayDenied::ReceiptMismatch, "receipt-mismatch"),
 ];
 
-const NODE_CODES: [(NodeDenied, &str); 9] = [
+const NODE_CODES: [(NodeDenied, &str); 10] = [
     (NodeDenied::NotHosted, "not-hosted"),
     (NodeDenied::Malformed, "bad-request"),
     (NodeDenied::JournalInvalid, "journal-invalid"),
@@ -123,6 +126,7 @@ const NODE_CODES: [(NodeDenied, &str); 9] = [
     (NodeDenied::InvalidExpiry, "invalid-expiry"),
     (NodeDenied::ConflictingEnvelope, "conflicting-envelope"),
     (NodeDenied::Storage, "storage"),
+    (NodeDenied::NamesRefused, "names-refused"),
 ];
 
 impl NodeDenied {
@@ -158,7 +162,10 @@ impl NodeDenied {
     pub fn http_status(self) -> u16 {
         match self {
             NodeDenied::NotHosted => 404,
-            NodeDenied::Malformed | NodeDenied::JournalInvalid | NodeDenied::InvalidExpiry => 400,
+            NodeDenied::Malformed
+            | NodeDenied::JournalInvalid
+            | NodeDenied::InvalidExpiry
+            | NodeDenied::NamesRefused => 400,
             NodeDenied::JournalDiverged | NodeDenied::ConflictingEnvelope => 409,
             NodeDenied::Capacity => 507,
             NodeDenied::Storage => 500,
@@ -180,6 +187,7 @@ impl NodeDenied {
             NodeDenied::InvalidExpiry => "недійсний строк зберігання пакета",
             NodeDenied::ConflictingEnvelope => "під цим номером на вузлі вже інший пакет",
             NodeDenied::Storage => "помилка диска на вузлі",
+            NodeDenied::NamesRefused => "вузол не приймає імен учасників",
         }
     }
 }
@@ -348,6 +356,15 @@ impl<S: NodeStore> RelayNode<S> {
         request: &JournalRequest,
         now: i64,
     ) -> Result<u64, NodeDenied> {
+        // Імена учасників на вузол не приймаються навіть від чинного учасника (рішення 3).
+        if request.records.iter().any(|bytes| {
+            matches!(
+                MembershipRecord::from_bytes(bytes),
+                Ok(MembershipRecord::SetName(_))
+            )
+        }) {
+            return Err(NodeDenied::NamesRefused);
+        }
         let membership = rebuild(collective_id, &request.records)?;
         if !self.is_allowed(&collective_id, &membership) {
             // Колектив поза списком і чужий засновник — однакова відповідь: вузол не підказує,
@@ -601,6 +618,7 @@ mod tests {
             only_listed_collectives_and_the_founder_start_a_journal,
             journal_grows_only_from_members_and_never_diverges,
             node_keeps_packets_up_to_seven_days,
+            journal_with_member_names_is_refused,
         );
     }
 
@@ -918,6 +936,58 @@ mod tests {
         let gone = NOW + RELAY_MAX_TTL_SECONDS;
         let page = Page::from_bytes(&relay.handle("fetch", &fetch(gone), gone).unwrap()).unwrap();
         assert!(page.envelopes.is_empty());
+    }
+
+    /// Рішення 3 (05.12.2026): імена учасників на вузол не потрапляють. Журнал із записом
+    /// `SetName` відхиляється окремим кодом і нічого не змінює; той самий журнал без імен
+    /// (самопідписані записи окремі) перевіряється й приймається.
+    fn journal_with_member_names_is_refused<S: NodeStore>(make: impl Fn() -> S) {
+        let mut world = World::new();
+        let name = world
+            .founder
+            .identity
+            .name_record(world.collective, "Синтетик Засновник", NOW - 5)
+            .unwrap();
+        world.membership.set_name(&name).unwrap();
+        let with_names = world.records(5);
+        assert!(matches!(
+            MembershipRecord::from_bytes(&with_names[4]),
+            Ok(MembershipRecord::SetName(_))
+        ));
+        let request = |records: Vec<Vec<u8>>| {
+            world.body(
+                JournalRequest::sign(
+                    &world.collective,
+                    world.founder.id(),
+                    &world.founder.device,
+                    records,
+                    NOW,
+                )
+                .to_bytes(),
+            )
+        };
+        let mut relay = node(&make, &world);
+        assert_eq!(
+            relay.handle("journal", &request(with_names.clone()), NOW),
+            Err(NodeDenied::NamesRefused)
+        );
+        assert_eq!(relay.hosted_len(), 0);
+        assert_eq!(NodeDenied::NamesRefused.code(), "names-refused");
+        // Без імені журнал дійсний (ім'я — окремий самопідписаний запис).
+        assert_eq!(
+            relay
+                .handle("journal", &request(world.records(4)), NOW)
+                .unwrap(),
+            4u64.to_be_bytes()
+        );
+        // І продовження з іменем після прийняття — так само відхиляється, журнал вузла цілий.
+        assert_eq!(
+            relay.handle("journal", &request(with_names), NOW),
+            Err(NodeDenied::NamesRefused)
+        );
+        drop(relay);
+        let relay = node(&make, &world);
+        assert_eq!(relay.hosted_len(), 1);
     }
 
     #[test]

@@ -239,6 +239,11 @@ impl<S: MailboxStore> Mailbox<S> {
         Ok(RemoveResult::Removed)
     }
 
+    /// Скільки чинних на `now` конвертів у черзі — усіх адресатів разом.
+    pub fn len(&self, now: i64) -> Result<usize, MailboxError> {
+        Ok(self.store.live_usage(now)?.0)
+    }
+
     /// Cursor — локальний монотонний номер. Повторне читання без ACK є безпечним;
     /// лише одержувач із ключем епохи може перевірити й застосувати пакет.
     pub fn fetch(
@@ -319,7 +324,25 @@ mod tests {
         remove_needs_the_same_digest,
         cursor_pages_only_the_requested_recipient,
         seven_day_expiry_is_accepted_and_longer_rejected,
+        len_counts_every_recipient,
     );
+
+    /// Локальна черга відправки тримає конверти різним адресатам (власнику таблиці й усім):
+    /// `len` рахує чинні конверти всіх адресатів.
+    fn len_counts_every_recipient<S: MailboxStore>(open_mailbox: impl Fn(usize) -> Mailbox<S>) {
+        let key = EpochKey::generate();
+        let mut mailbox = open_mailbox(1 << 16);
+        assert_eq!(mailbox.len(100).unwrap(), 0);
+        for scope in [[0; ID_LEN], [2; ID_LEN], [3; ID_LEN]] {
+            mailbox.put(&sealed(&key, scope, b'C'), 150, 100).unwrap();
+        }
+        mailbox
+            .put(&sealed(&key, [2; ID_LEN], b'C'), 120, 100)
+            .unwrap();
+        assert_eq!(mailbox.len(100).unwrap(), 4);
+        // Прострочене не рахується.
+        assert_eq!(mailbox.len(130).unwrap(), 3);
+    }
 
     fn store_fetch_and_end_to_end_open<S: MailboxStore>(
         open_mailbox: impl Fn(usize) -> Mailbox<S>,
