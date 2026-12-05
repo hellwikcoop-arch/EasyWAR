@@ -89,3 +89,15 @@ test('HD-тайли вирізають базову поверхню й груб
   assert.match(js, /localStorage\.setItem\('ukr3d\.hdOn', '1'\)/);
   assert.match(js, /localStorage\.getItem\('ukr3d\.hdOn'\) === '1'\) setEnabled\(true, false\)/);
 });
+
+test('HD-тайли вантажаться картинкою (img-src), а не fetch: connect-src застосунку не пускає хости тайлів', () => {
+  const js = readFileSync(new URL('../src/map-app.js', import.meta.url), 'utf8');
+  const hd = js.slice(js.indexOf('const HdTiles = (() => {'), js.indexOf('const HdTiles = (() => {') + 12000);
+  assert.match(hd, /await corsImage\(url,/);
+  assert.doesNotMatch(hd, /\bfetch\(url/);
+  const conf = readFileSync(new URL('../src-tauri/tauri.conf.json', import.meta.url), 'utf8');
+  for (const id of Object.keys(HD_SOURCES)){
+    const host = new URL(HD_SOURCES[id].tileUrl(10, 600, 340)).origin;
+    assert.ok(conf.includes(host), `img-src має дозволяти ${host}`);
+  }
+});

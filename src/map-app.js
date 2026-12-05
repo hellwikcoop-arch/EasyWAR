@@ -462,6 +462,18 @@ function loadBlob(src, onProgress){
   });
 }
 function blobImage(blob){ return new Promise((res, rej) => { const img = new Image(), url = URL.createObjectURL(blob); img.onload = () => { URL.revokeObjectURL(url); res(img); }; img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('Не вдалося розпакувати зображення')); }; img.src = url; }); }
+// Online tile as a picture (img-src in the CSP), not via fetch: the desktop webview's connect-src allows no tile hosts.
+// crossOrigin keeps the canvas/WebGL upload clean; abort drops the request by clearing src.
+function corsImage(url, signal){
+  return new Promise((res, rej) => {
+    const img = new Image(); img.crossOrigin = 'anonymous'; img.decoding = 'async';
+    const stop = () => { img.onload = img.onerror = null; img.src = ''; const e = new Error('скасовано'); e.name = 'AbortError'; rej(e); };
+    if (signal){ if (signal.aborted) return stop(); signal.addEventListener('abort', stop, {once:true}); }
+    img.onload = () => { if (signal) signal.removeEventListener('abort', stop); res(img); };
+    img.onerror = () => { if (signal) signal.removeEventListener('abort', stop); rej(new Error('тайл недоступний')); };
+    img.src = url;
+  });
+}
 const loadImage = (src, onProgress) => loadBlob(src, onProgress).then(blobImage);
 async function fetchJson(src){ const r = await fetch(ASSET(src)); if (!r.ok) throw new Error(src + ': ' + r.status); return r.json(); }
 const Geo = (() => {
@@ -2567,11 +2579,7 @@ const HdTiles = (() => {
     tiles.set(spec.key, entry);
     inflight++;
     try {
-      const res = await fetch(url, {mode:'cors', signal:ac ? ac.signal : undefined});
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const blob = await res.blob();
-      if (tiles.get(spec.key) !== entry || !enabled) return;
-      const img = await blobImage(blob);
+      const img = await corsImage(url, ac ? ac.signal : undefined);
       if (tiles.get(spec.key) !== entry || !enabled) return;
       const tex = imageTexture(img, 'HD z' + spec.z);
       const g = core.buildGrid(spec.bbox, 16, 16, true);
