@@ -89,3 +89,7 @@
 .ec-preview-list li[data-kind="deleted"] strong{color:var(--danger)}
 .ec-preview-list li[data-kind="new"] strong{color:var(--accent)}
 .ec-secure,.ec-coll-panel,.ec-sections,.ec-section,.ec-grid-wrap{min-width:0;max-width:100%}
+.ec-relay-state{margin:0;padding:12px 14px;display:grid;gap:4px;list-style:none;border:1px solid var(--line,var(--accent));border-radius:8px;background:var(--raised);font-size:14px}
+.ec-relay-state[data-state=on]{border-color:var(--accent)}
+.ec-relay-url{font-family:var(--mono,ui-monospace,monospace);overflow-wrap:anywhere}
+.ec-relay-fp{display:block;padding:10px 12px;border-radius:8px;background:var(--raised);font-family:var(--mono,ui-monospace,monospace);font-size:15px;overflow-wrap:anywhere;user-select:all}

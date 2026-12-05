@@ -2247,6 +2247,130 @@ async fn collective_sync_import(
         .map_err(|error| error.to_string())
 }
 
+// --- Колективи: ретранслятор (Cloudflare, E2E-шифрування; рішення власника 05.12.2026) ---
+//
+// Лише вікно редактора. Вузол бачить шифротекст і службові поля; ключ вузла закріплюється за
+// відбитком, який засновник звірив з оператором. Пароль потрібен лише обміну (`relay_sync`).
+
+/// Запитати в вузла його ключ: єдине, що робить крок «Перевірити». Нічого не закріплює.
+#[tauri::command]
+async fn collective_relay_probe(
+    webview: tauri::Webview,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    url: String,
+) -> Result<collective_sync::RelayProbe, String> {
+    office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
+    active_profile_id(&session)?;
+    collectives
+        .relay_probe(&url)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Закріпити вузол за звіреним відбитком (засновник).
+#[tauri::command]
+async fn collective_relay_connect(
+    webview: tauri::Webview,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    collective: String,
+    url: String,
+    node_fingerprint: String,
+) -> Result<collective_sync::RelayStatus, String> {
+    office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
+    let profile_id = active_profile_id(&session)?;
+    collectives
+        .relay_connect(&profile_id, &collective, &url, &node_fingerprint)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Рядок `EWRELAY1.` для інших учасників: адреса й закріплений ключ вузла.
+#[tauri::command]
+async fn collective_relay_share(
+    webview: tauri::Webview,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    collective: String,
+) -> Result<String, String> {
+    office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
+    let profile_id = active_profile_id(&session)?;
+    collectives
+        .relay_share(&profile_id, &collective)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Закріпити вузол із рядка засновника (учасник); мережі немає.
+#[tauri::command]
+async fn collective_relay_join(
+    webview: tauri::Webview,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    collective: String,
+    text: String,
+) -> Result<collective_sync::RelayStatus, String> {
+    office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
+    let profile_id = active_profile_id(&session)?;
+    collectives
+        .relay_join(&profile_id, &collective, &text)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Вимкнути ретранслятор колективу на цьому вузлі (черга й журнал лишаються).
+#[tauri::command]
+async fn collective_relay_disable(
+    webview: tauri::Webview,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    collective: String,
+) -> Result<(), String> {
+    office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
+    let profile_id = active_profile_id(&session)?;
+    collectives
+        .relay_disable(&profile_id, &collective)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Стан ретранслятора колективу: `null`, якщо не налаштовано.
+#[tauri::command]
+async fn collective_relay_status(
+    webview: tauri::Webview,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    collective: String,
+) -> Result<Option<collective_sync::RelayStatus>, String> {
+    office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
+    let profile_id = active_profile_id(&session)?;
+    collectives
+        .relay_status(&profile_id, &collective)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Обмін через ретранслятор: надсилає чергу, забирає нові конверти. Мережеві відмови — у коді
+/// відповіді, а не помилка команди.
+#[tauri::command]
+async fn collective_relay_sync(
+    webview: tauri::Webview,
+    profiles: tauri::State<'_, LocalProfileStore>,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    password: String,
+    collective: String,
+) -> Result<collective_sync::RelaySyncOutcome, String> {
+    office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
+    let profile_id = active_profile_id(&session)?;
+    let password = collective_password(&profiles, &profile_id, password).await?;
+    collectives
+        .relay_sync(&profile_id, password, &collective, Utc::now().timestamp())
+        .await
+        .map_err(|error| error.to_string())
+}
+
 // --- Захищена бібліотека «Офісу» (office_library, контракт library_*) -------------------
 //
 // Усі команди — лише з головного вікна (capability `default.json`). Крім стану, створення,
@@ -5100,6 +5224,13 @@ pub fn run() {
             collective_table_read,
             collective_sync_export,
             collective_sync_import,
+            collective_relay_probe,
+            collective_relay_connect,
+            collective_relay_share,
+            collective_relay_join,
+            collective_relay_disable,
+            collective_relay_status,
+            collective_relay_sync,
             clear_profile_database,
             read_profile_database,
             write_profile_database,

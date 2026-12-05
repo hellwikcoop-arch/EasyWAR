@@ -180,3 +180,50 @@ export function syncImportText(got) {
   if (got.rejected) parts.push(`не пройшли перевірку й не збережені: ${got.rejected}`);
   return `Пакет прийнято: ${parts.join(', ')}.`;
 }
+
+// --- Ретранслятор колективу -----------------------------------------------------------------
+const RELAY_SHARE_PREFIX = 'EWRELAY1.';
+const pad2 = value => String(value).padStart(2, '0');
+
+/** Місцевий час «dd.mm.yyyy hh:mm» для позначки з Rust (RFC 3339). */
+function relayTime(value) {
+  const date = new Date(value);
+  if (!value || Number.isNaN(date.getTime())) return null;
+  return `${pad2(date.getDate())}.${pad2(date.getMonth() + 1)}.${date.getFullYear()} ${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
+
+/** Стан секції «Ретранслятор»: `null` — вимкнено, інакше рядки про адресу, обмін і чергу. */
+export function relaySummary(status) {
+  if (!status?.url) return { state: 'off', lines: [] };
+  return {
+    state: 'on',
+    lines: [
+      status.url,
+      `Останній обмін: ${relayTime(status.lastSyncAt) ?? 'ще не було'}`,
+      `У черзі: ${Number(status.outbox) || 0}`,
+    ],
+  };
+}
+
+/**
+ * Підсумок обміну. «Очікують» і «пропущено» — не помилки: перші чекають журнал чи таблицю,
+ * другі прийдуть із пакетом оновлення. Тільки `rejected` — відхилені перевіркою.
+ */
+export function relaySyncText(outcome) {
+  if (!outcome?.allowed) return outcome?.message || `Обмін не відбувся (${outcome?.code ?? 'невідомо'}).`;
+  let text = `Надіслано ${outcome.sent ?? 0}, отримано ${outcome.received ?? 0}`;
+  if (outcome.rejected > 0) text += `, відхилено ${outcome.rejected}`;
+  if (outcome.pending > 0) text += `, очікують перевірки ${outcome.pending}`;
+  if (outcome.skipped > 0) text += `, пропущено ${outcome.skipped} (прийдуть із пакетом оновлення)`;
+  return text;
+}
+
+/** Чи вставлено рядок ретранслятора від засновника (`EWRELAY1.`). */
+export function isRelayShareText(text) {
+  return String(text ?? '').replace(/\s+/g, '').startsWith(RELAY_SHARE_PREFIX);
+}
+
+/** Транспорт «Доповісти»: `relay`, коли ретранслятор увімкнено (рішення все одно за Rust). */
+export function relayTransport(status) {
+  return status?.url ? 'relay' : 'lan';
+}

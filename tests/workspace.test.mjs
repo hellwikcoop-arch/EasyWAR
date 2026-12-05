@@ -546,6 +546,13 @@ test('host.collectives: команди обміну передають лише 
   await host.collectives.reportPrepare({ collective: 'ABCDEFGHIJ', table: 'KLMNOPQRST',
     transport: 'lan', explicitWan: 'так', reviewed: true, operation: '{"row":"synthetic"}' });
   await host.collectives.reportConfirm('пароль-профілю', '00112233445566778899aabbccddeeff');
+  await host.collectives.relayProbe('https://r.example.workers.dev');
+  await host.collectives.relayConnect('ABCDEFGHIJ', 'https://r.example.workers.dev', 'AB CD');
+  await host.collectives.relayShare('ABCDEFGHIJ');
+  await host.collectives.relayJoin('ABCDEFGHIJ', 'EWRELAY1.x');
+  await host.collectives.relayDisable('ABCDEFGHIJ');
+  await host.collectives.relayStatus('ABCDEFGHIJ');
+  await host.collectives.relaySync('пароль-профілю', 'ABCDEFGHIJ');
   assert.deepEqual(calls, [
     ['collective_detail', { collective: 'ABCDEFGHIJ' }],
     ['collective_table_set', { collective: 'ABCDEFGHIJ', table: null, title: 'Облік', class: 'C', purpose: 'after-fact', columns: null }],
@@ -561,6 +568,13 @@ test('host.collectives: команди обміну передають лише 
     ['collective_report_prepare', { collective: 'ABCDEFGHIJ', table: 'KLMNOPQRST',
       transport: 'lan', explicitWan: false, operation: '{"row":"synthetic"}' }],
     ['collective_report_confirm', { password: 'пароль-профілю', intent: '00112233445566778899aabbccddeeff' }],
+    ['collective_relay_probe', { url: 'https://r.example.workers.dev' }],
+    ['collective_relay_connect', { collective: 'ABCDEFGHIJ', url: 'https://r.example.workers.dev', nodeFingerprint: 'AB CD' }],
+    ['collective_relay_share', { collective: 'ABCDEFGHIJ' }],
+    ['collective_relay_join', { collective: 'ABCDEFGHIJ', text: 'EWRELAY1.x' }],
+    ['collective_relay_disable', { collective: 'ABCDEFGHIJ' }],
+    ['collective_relay_status', { collective: 'ABCDEFGHIJ' }],
+    ['collective_relay_sync', { password: 'пароль-профілю', collective: 'ABCDEFGHIJ' }],
   ], 'явний вибір WAN — лише true; прапорець reviewed з JS не передається (SEC-003)');
   assert.equal(host.collectives.report, undefined, 'однокрокового «Доповісти» більше немає');
 });

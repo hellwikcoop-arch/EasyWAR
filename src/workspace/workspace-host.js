@@ -247,6 +247,21 @@ export function createHost({
       reportConfirm: (password, intent) => invoke('collective_report_confirm', {
         password: String(password ?? ''), intent: String(intent ?? ''),
       }),
+      // Ретранслятор колективу (Cloudflare, лише зашифровані конверти). «Перевірити» лише питає
+      // вузол про ключ; закріплює його «Підключити» за відбитком, який засновник звірив.
+      relayProbe: url => invoke('collective_relay_probe', { url: String(url ?? '') }),
+      relayConnect: (collective, url, nodeFingerprint) => invoke('collective_relay_connect', {
+        collective: String(collective ?? ''), url: String(url ?? ''), nodeFingerprint: String(nodeFingerprint ?? ''),
+      }),
+      relayShare: collective => invoke('collective_relay_share', { collective: String(collective ?? '') }),
+      relayJoin: (collective, text) => invoke('collective_relay_join', {
+        collective: String(collective ?? ''), text: String(text ?? ''),
+      }),
+      relayDisable: collective => invoke('collective_relay_disable', { collective: String(collective ?? '') }),
+      relayStatus: collective => invoke('collective_relay_status', { collective: String(collective ?? '') }),
+      relaySync: (password, collective) => invoke('collective_relay_sync', {
+        password: String(password ?? ''), collective: String(collective ?? ''),
+      }),
     })
     : null;
 
