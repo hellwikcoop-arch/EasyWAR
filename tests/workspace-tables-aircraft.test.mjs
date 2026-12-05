@@ -72,6 +72,10 @@ test('Таблиці: силуети й плакат є у файлах і пі�
   const ui = read('src/workspace/tables-dashboard.js');
   assert.match(ui, /id: 'ws-dash-aircraft'/);
   assert.match(ui, /brand-art\/aircraft\//);
+  for (const art of new Set(AIRCRAFT.map(type => type.art).filter(Boolean))) {
+    assert.ok(ui.includes(`'${art}': new URL('../brand-art/aircraft/${art}.png'`), `силует ${art} підключено`);
+  }
+  assert.ok(AIRCRAFT.every(type => type.art), 'у кожного типу є силует');
   assert.doesNotMatch(ui, /innerHTML/);
   const css = read('src/workspace/workspace.css');
   assert.match(css, /\.ws-dash-hero\.has-art\{[^}]*tables-hero\.webp/);

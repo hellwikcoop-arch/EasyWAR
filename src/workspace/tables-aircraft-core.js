@@ -11,15 +11,15 @@ const HOURS = '(?:[\\s\u2010-\u2015-]{1,4}(\\d+(?:[.,]\\d+)?)(?![\\d]))?';
 export const AIRCRAFT = [
   { id: 'mi-8', name: 'Мі-8', kind: 'heli', art: 'mi-8', pattern: `(?:м[іи]|mi)${L}8(?![\\d])(?:мсб|мт|amtsh|мтв)?` },
   { id: 'mi-24', name: 'Мі-24', kind: 'heli', art: 'mi-24', pattern: `(?:м[іи]|mi)${L}24(?![\\d])` },
-  { id: 'mi-2', name: 'Мі-2', kind: 'heli', art: null, pattern: `(?:м[іи]|mi)${L}2(?![\\d])(?:мсб)?` },
-  { id: 'mi-9', name: 'Мі-9', kind: 'heli', art: null, pattern: `(?:м[іи]|mi)${L}9(?![\\d])` },
+  { id: 'mi-2', name: 'Мі-2', kind: 'heli', art: 'mi-2', pattern: `(?:м[іи]|mi)${L}2(?![\\d])(?:мсб)?` },
+  { id: 'mi-9', name: 'Мі-9', kind: 'heli', art: 'mi-8', pattern: `(?:м[іи]|mi)${L}9(?![\\d])` },
   { id: 'an-26', name: 'Ан-26', kind: 'plane', art: 'an-26', pattern: `(?:ан|an)${L}26(?![\\d])` },
-  { id: 'an-24', name: 'Ан-24', kind: 'plane', art: null, pattern: `(?:ан|an)${L}24(?![\\d])` },
-  { id: 'an-30', name: 'Ан-30', kind: 'plane', art: null, pattern: `(?:ан|an)${L}30(?![\\d])` },
-  { id: 'an-28', name: 'Ан-28', kind: 'plane', art: null, pattern: `(?:ан|an)${L}28(?![\\d])` },
+  { id: 'an-24', name: 'Ан-24', kind: 'plane', art: 'an-24', pattern: `(?:ан|an)${L}24(?![\\d])` },
+  { id: 'an-30', name: 'Ан-30', kind: 'plane', art: 'an-30', pattern: `(?:ан|an)${L}30(?![\\d])` },
+  { id: 'an-28', name: 'Ан-28', kind: 'plane', art: 'an-28', pattern: `(?:ан|an)${L}28(?![\\d])` },
   { id: 'saab-340', name: 'SAAB 340', kind: 'plane', art: 'saab-340', pattern: `saab${L}340` },
   { id: 'l-39', name: 'Л-39', kind: 'plane', art: 'l-39', pattern: `(?:л|l)${L}39(?![\\d])` },
-  { id: 'yak-52', name: 'Як-52', kind: 'plane', art: null, pattern: `(?:як|yak)${L}52(?![\\d])` },
+  { id: 'yak-52', name: 'Як-52', kind: 'plane', art: 'yak-52', pattern: `(?:як|yak)${L}52(?![\\d])` },
 ].map(item => ({ ...item, re: new RegExp(`(?<![a-zа-яіїєґ])${item.pattern}${HOURS}`, 'giu') }));
 
 const lower = text => String(text ?? '').replace(/\s+/g, ' ').trim().toLocaleLowerCase('uk');

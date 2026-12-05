@@ -13,12 +13,18 @@ import { aircraftFacet, chartFacet, dashboardModel, personKey, facetCountText, f
 const SVG = 'http://www.w3.org/2000/svg';
 
 // Силуети типів від власника (src/brand-art/aircraft/); тип без силуету — загальна іконка.
+// Силуети за `art` типу (Vite бере лише статичні URL).
 const AIRCRAFT_ART = {
   'mi-8': new URL('../brand-art/aircraft/mi-8.png', import.meta.url).href,
   'mi-24': new URL('../brand-art/aircraft/mi-24.png', import.meta.url).href,
+  'mi-2': new URL('../brand-art/aircraft/mi-2.png', import.meta.url).href,
   'an-26': new URL('../brand-art/aircraft/an-26.png', import.meta.url).href,
+  'an-24': new URL('../brand-art/aircraft/an-24.png', import.meta.url).href,
+  'an-28': new URL('../brand-art/aircraft/an-28.png', import.meta.url).href,
+  'an-30': new URL('../brand-art/aircraft/an-30.png', import.meta.url).href,
   'saab-340': new URL('../brand-art/aircraft/saab-340.png', import.meta.url).href,
   'l-39': new URL('../brand-art/aircraft/l-39.png', import.meta.url).href,
+  'yak-52': new URL('../brand-art/aircraft/yak-52.png', import.meta.url).href,
 };
 const RECORD_LIMIT = 200;
 
@@ -274,9 +280,9 @@ export function mountTablesDashboard(root, { folderLabel = '', focus = '', load,
     return el('section', { class: 'ws-dash-card ws-dash-base', id: 'ws-dash-aircraft' },
       el('header', {}, el('h3', { text: 'Типи повітряних суден' }),
         el('small', { text: 'З граф «Наліт по типах» і «Тип літака / вертольоту»: скільки осіб літає на типі й їхній наліт на ньому. Клік — ці особи в «Базі даних».' })),
-      el('div', { class: 'ws-dash-types' }, types.map(type => clickable(el('article', { class: `ws-dash-type${AIRCRAFT_ART[type.id] ? '' : ' no-art'}`, 'aria-label': `${type.name}: осіб ${type.people}` },
-        AIRCRAFT_ART[type.id]
-          ? el('span', { class: 'ws-dash-type-art', style: `--art:url("${AIRCRAFT_ART[type.id]}")`, 'aria-hidden': 'true' })
+      el('div', { class: 'ws-dash-types' }, types.map(type => clickable(el('article', { class: `ws-dash-type${AIRCRAFT_ART[type.art] ? '' : ' no-art'}`, 'aria-label': `${type.name}: осіб ${type.people}` },
+        AIRCRAFT_ART[type.art]
+          ? el('span', { class: 'ws-dash-type-art', style: `--art:url("${AIRCRAFT_ART[type.art]}")`, 'aria-hidden': 'true' })
           : el('span', { class: 'ws-dash-type-art is-icon', 'aria-hidden': 'true' }, icon(type.kind === 'heli' ? 'heli' : 'plane')),
         el('h4', { text: type.name }),
         el('strong', { text: String(type.people) }), el('small', { text: 'осіб' }),
