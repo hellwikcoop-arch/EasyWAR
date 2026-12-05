@@ -153,6 +153,23 @@ fn prune_history(dir: &Path, extension: &str) -> Result<(), ExcelFormError> {
     Ok(())
 }
 
+/// Копія до відкриття файла в редакторі «Офісу»: як `save_history_copy`, але нічого не
+/// пише, якщо найновіша копія в історії вже має ті самі байти (повторний перегляд не
+/// витісняє старіші копії). → шлях нової копії або `None`.
+pub fn save_history_copy_if_changed(
+    path: &Path,
+    bytes: &[u8],
+    note: &serde_json::Value,
+) -> Result<Option<PathBuf>, ExcelFormError> {
+    if let Some(latest) = list_history(path)?.first() {
+        let latest = history_copy_path(path, &latest.file_name)?;
+        if fs::read(&latest).is_ok_and(|previous| previous == bytes) {
+            return Ok(None);
+        }
+    }
+    save_history_copy(path, bytes, note).map(Some)
+}
+
 pub fn list_history(path: &Path) -> Result<Vec<HistoryEntry>, ExcelFormError> {
     let dir = history_dir(path)?;
     if !dir.exists() {
@@ -261,6 +278,24 @@ pub fn dated_file_name(file_name: &str, date: NaiveDate) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn history_copy_before_editor_is_not_repeated() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Синтетична.xlsx");
+        fs::write(&path, b"one").unwrap();
+        let note = serde_json::json!({ "action": "editor" });
+        assert!(save_history_copy_if_changed(&path, b"one", &note)
+            .unwrap()
+            .is_some());
+        assert!(save_history_copy_if_changed(&path, b"one", &note)
+            .unwrap()
+            .is_none());
+        assert!(save_history_copy_if_changed(&path, b"two", &note)
+            .unwrap()
+            .is_some());
+        assert_eq!(list_history(&path).unwrap().len(), 2);
+    }
 
     #[test]
     fn dated_names() {

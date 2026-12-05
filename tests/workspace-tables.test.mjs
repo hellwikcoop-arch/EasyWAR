@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
-  buildBatchRequest, bulkFields, bulkRows, buildChanges, buildWriteRequest, canOpen, draftKey, newRecordDraft, recordActions, sectionTemplates, errorText, fileChip, filterRecords, formFields, groupRecords,
+  buildBatchRequest, bulkFields, bulkRows, buildChanges, buildWriteRequest, canOpen, editorFor, openedInEditorText, draftKey, newRecordDraft, recordActions, sectionTemplates, errorText, fileChip, filterRecords, formFields, groupRecords,
   isDateText, isPermissionError, journalLine, previewLines, sortRepoFiles, tablesApi, todayText, buildRestoreRequest, copyLabel } from '../src/workspace/tables-core.js';
 
 const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -72,7 +72,14 @@ test('позначка стану файла й можливість відкр�
   assert.deepEqual(fileChip({ format: 'xlsx', writable: true }), { label: 'Внесення даних', tone: 'ok' });
   assert.equal(fileChip({ format: 'docx', writable: false }).label, 'Знімок за датою');
   assert.equal(fileChip({ format: 'xls', writable: false }).tone, 'view');
-  assert.equal(fileChip({ format: 'doc', writable: false }).tone, 'blocked');
+  assert.deepEqual(fileChip({ format: 'doc', writable: false }), { label: 'Перегляд в EasyDoc', tone: 'view' });
+  assert.equal(editorFor({ format: 'xlsx' }), 'EasyGreen');
+  assert.equal(editorFor({ format: 'xls' }), 'EasyGreen');
+  assert.equal(editorFor({ format: 'docx' }), 'EasyDoc');
+  assert.equal(editorFor({ format: 'doc' }), 'EasyDoc');
+  assert.equal(editorFor({ format: 'pdf' }), null);
+  assert.match(openedInEditorText({ name: 'Д_1.doc', format: 'doc' }), /EasyDoc.*Сам файл не змінюється/);
+  assert.match(openedInEditorText({ name: 'ПММ.xlsx', format: 'xlsx' }), /EasyGreen.*Повернути/);
   assert.equal(canOpen({ format: 'doc' }), false);
   assert.equal(canOpen({ format: 'xls' }), true);
 });
