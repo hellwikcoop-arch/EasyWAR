@@ -28,6 +28,10 @@ pub use file::{FileMailboxStore, FileNodeStore};
 #[cfg(any(test, feature = "test-support"))]
 pub mod contract;
 
+/// Скільки байтів конвертів вузол віддає в одній сторінці `fetch` (завжди принаймні один
+/// конверт, щоб курсор просувався). Тримає відповідь і пам'ять Durable Object у межах.
+pub const PAGE_MAX_BYTES: usize = 4 * 1024 * 1024;
+
 /// Найдовший строк зберігання пакета на вузлі Relay: 7 діб.
 pub const RELAY_MAX_TTL_SECONDS: i64 = 7 * 24 * 60 * 60;
 
@@ -102,6 +106,38 @@ pub trait NodeStore {
     ) -> Result<Self::Mailbox, NodeDenied>;
 }
 
+/// Облік обмежень сторінки: кількість ([`Page`] не більше `limit`) і байти
+/// ([`PAGE_MAX_BYTES`]; перший конверт беремо завжди — прогрес гарантований). Спільне для
+/// пам'яті, файлу й SQLite Durable Object.
+#[derive(Debug)]
+pub struct PageBudget {
+    limit: usize,
+    taken: usize,
+    bytes: usize,
+}
+
+impl PageBudget {
+    pub fn new(limit: usize) -> Self {
+        Self {
+            limit,
+            taken: 0,
+            bytes: 0,
+        }
+    }
+
+    /// Чи вміститься ще один конверт довжини `len`; якщо так — враховує його.
+    pub fn admit(&mut self, len: usize) -> bool {
+        if self.taken == self.limit
+            || (self.taken > 0 && self.bytes.saturating_add(len) > PAGE_MAX_BYTES)
+        {
+            return false;
+        }
+        self.taken += 1;
+        self.bytes = self.bytes.saturating_add(len);
+        true
+    }
+}
+
 /// Сторінка з упорядкованих за номером записів (спільне для пам'яті й файлу).
 pub(crate) fn page_of<'a>(
     entries: impl IntoIterator<Item = &'a StoredEntry>,
@@ -115,11 +151,12 @@ pub(crate) fn page_of<'a>(
         next_cursor: after,
         has_more: false,
     };
+    let mut budget = PageBudget::new(limit);
     for entry in entries
         .into_iter()
         .filter(|entry| entry.scope == scope && entry.seq > after && entry.expires_at > now)
     {
-        if page.envelopes.len() == limit {
+        if !budget.admit(entry.bytes.len()) {
             page.has_more = true;
             break;
         }
@@ -310,10 +347,24 @@ mod tests {
         contract::mailbox_store(MemoryMailboxStore::new());
     }
 
+    #[test]
+    fn memory_mailbox_store_caps_page_bytes() {
+        contract::page_byte_budget(MemoryMailboxStore::new());
+    }
+
     #[cfg(feature = "fs")]
     #[test]
     fn file_mailbox_store_keeps_the_contract() {
         let dir = tempfile::tempdir().unwrap();
         contract::mailbox_store(FileMailboxStore::open(dir.path().join("queue"), 1 << 20).unwrap());
+    }
+
+    #[cfg(feature = "fs")]
+    #[test]
+    fn file_mailbox_store_caps_page_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        contract::page_byte_budget(
+            FileMailboxStore::open(dir.path().join("queue"), 64 << 20).unwrap(),
+        );
     }
 }

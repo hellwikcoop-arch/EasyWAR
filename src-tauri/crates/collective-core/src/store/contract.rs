@@ -3,7 +3,7 @@
 //! монотонні й без повторів і пропусків, читання фільтрують прострочене, сторінки йдуть за
 //! номером, а `insert` з чужим номером нічого не змінює (захист від втраченого оновлення).
 
-use super::{MailboxStore, StoredEntry};
+use super::{MailboxStore, StoredEntry, PAGE_MAX_BYTES};
 use crate::relay::MailboxError;
 use crate::{ID_LEN, KEY_LEN};
 
@@ -102,4 +102,50 @@ pub fn mailbox_store<S: MailboxStore>(mut store: S) {
     store.insert(entry(4, now + 100, 1, 4, 2)).unwrap();
     assert_eq!(store.next_seq().unwrap(), 5);
     assert_eq!(store.live_usage(now).unwrap(), (2, 7));
+}
+
+/// Сторінка `fetch` обмежена за байтами: кілька конвертів по ~1 МіБ не вкладаються в
+/// [`PAGE_MAX_BYTES`] разом, але курсор просувається й нічого не губиться.
+pub fn page_byte_budget<S: MailboxStore>(mut store: S) {
+    let now = 1_000;
+    let each = PAGE_MAX_BYTES / 3 + 1; // три конверти вже не вміщуються в одну сторінку
+    for seq in 1..=7u64 {
+        store
+            .insert(entry(seq, now + 100, 1, seq as u8, each))
+            .unwrap();
+    }
+    let mut cursor = 0;
+    let mut seen = Vec::new();
+    let mut pages = 0;
+    loop {
+        let page = store.page([1; ID_LEN], cursor, 100, now).unwrap();
+        let bytes: usize = page.envelopes.iter().map(Vec::len).sum();
+        assert!(!page.envelopes.is_empty(), "кожна сторінка рухає курсор");
+        assert!(
+            bytes <= PAGE_MAX_BYTES || page.envelopes.len() == 1,
+            "сторінка {bytes} байтів перевищує бюджет"
+        );
+        seen.extend(page.envelopes.iter().map(|bytes| bytes[0]));
+        cursor = page.next_cursor;
+        pages += 1;
+        if !page.has_more {
+            break;
+        }
+    }
+    assert_eq!(
+        seen,
+        (1..=7).collect::<Vec<u8>>(),
+        "жоден конверт не пропущено"
+    );
+    assert!(pages >= 3, "сторінок {pages}: бюджет не діє");
+
+    // Один конверт більший за бюджет усе одно віддається (прогрес гарантований).
+    store
+        .insert(entry(8, now + 100, 2, 8, PAGE_MAX_BYTES + 10))
+        .unwrap();
+    let page = store.page([2; ID_LEN], 0, 100, now).unwrap();
+    assert_eq!(
+        (page.envelopes.len(), page.next_cursor, page.has_more),
+        (1, 8, false)
+    );
 }

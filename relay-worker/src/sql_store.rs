@@ -11,7 +11,12 @@
 //! SQL API Durable Object синхронний (`ctx.storage.sql.exec`), тож трейти
 //! [`NodeStore`]/[`MailboxStore`] реалізуються прямо, без попереднього завантаження рядків.
 //! Атомарність: записи без проміжного `await` Durable Object фіксує однією транзакцією, а
-//! `RelayNode::handle` синхронний — увесь запит лягає разом або не лягає зовсім.
+//! `RelayNode::handle` синхронний, тож збій або вбивство Worker посеред запиту не залишає
+//! напівзаписаного стану. Але SQL-помилка, яку код ловить і перетворює на відповідь, **не**
+//! відкочує попередні оператори (`worker` 0.9 має лише асинхронну `transaction`). Тому
+//! багатокрокові записи влаштовані так, щоб проміжний стан був безпечним: `insert` спершу
+//! зсуває `next_seq` (найгірше — пропущений номер), `write_journal` лише дописує хвіст
+//! (наявний початок журналу не стирається).
 //!
 //! Сама мова запитів відокремлена трейтом [`Sql`]: у Worker — `worker::SqlStorage`, у тестах
 //! на хості — `rusqlite` (той самий SQLite), щоб перевіряти сховище без середовища Cloudflare.
@@ -19,7 +24,7 @@
 use collective_core::epoch::CollectiveId;
 use collective_core::relay::{MailboxError, Page};
 use collective_core::relay_node::NodeDenied;
-use collective_core::store::{MailboxLimits, MailboxStore, NodeStore, StoredEntry};
+use collective_core::store::{MailboxLimits, MailboxStore, NodeStore, PageBudget, StoredEntry};
 use collective_core::{ID_LEN, KEY_LEN};
 
 /// Значення комірки SQLite (лише ті типи, що вживає сховище).
@@ -203,6 +208,10 @@ impl<Q: Sql + Clone> MailboxStore for SqlMailboxStore<Q> {
         if entry.seq != self.next_seq()? {
             return Err(MailboxError::Corrupt);
         }
+        // Спершу `next_seq`, потім рядок: якщо SQL відмовить між двома операторами (помилку
+        // код перетворює на відповідь, і записане до неї фіксується), найгірше — пропущений
+        // номер, а не рядок із номером, що `next_seq` ще вважає вільним (це «вбило» б чергу).
+        set_meta(&self.sql, "next_seq", &next_seq.to_be_bytes()).map_err(corrupt)?;
         self.sql
             .exec(
                 &format!("INSERT INTO mailbox({ENTRY_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?)"),
@@ -215,8 +224,8 @@ impl<Q: Sql + Clone> MailboxStore for SqlMailboxStore<Q> {
                     Value::Blob(entry.bytes),
                 ],
             )
-            .map_err(corrupt)?;
-        set_meta(&self.sql, "next_seq", &next_seq.to_be_bytes()).map_err(corrupt)
+            .map(drop)
+            .map_err(corrupt)
     }
 
     fn delete(&mut self, seq: u64) -> Result<(), MailboxError> {
@@ -246,23 +255,56 @@ impl<Q: Sql + Clone> MailboxStore for SqlMailboxStore<Q> {
             return Ok(page);
         };
         let fetch = i64::try_from(limit.saturating_add(1)).unwrap_or(i64::MAX);
+        // Спершу лише номери й довжини: бюджет байтів вирішується без завантаження тіл
+        // конвертів у пам'ять Wasm.
+        let rows = self
+            .sql
+            .exec(
+                "SELECT seq, LENGTH(bytes) FROM mailbox \
+                 WHERE scope = ? AND seq > ? AND expires_at > ? ORDER BY seq LIMIT ?",
+                &[
+                    Value::Blob(scope.to_vec()),
+                    Value::Integer(after_value),
+                    Value::Integer(now),
+                    Value::Integer(fetch),
+                ],
+            )
+            .map_err(corrupt)?;
+        let mut budget = PageBudget::new(limit);
+        let mut last = None;
+        for row in &rows {
+            let [seq, len] = row.as_slice() else {
+                return Err(MailboxError::Corrupt);
+            };
+            let (Some(seq), Some(len)) = (
+                integer(seq).and_then(|n| u64::try_from(n).ok()),
+                integer(len).and_then(|n| usize::try_from(n).ok()),
+            ) else {
+                return Err(MailboxError::Corrupt);
+            };
+            if !budget.admit(len) {
+                page.has_more = true;
+                break;
+            }
+            last = Some(seq);
+        }
+        let Some(last) = last else {
+            return Ok(page);
+        };
+        let last_value = seq_value(last)?;
         let entries = self.entries(
             &format!(
                 "SELECT {ENTRY_COLUMNS} FROM mailbox \
-                 WHERE scope = ? AND seq > ? AND expires_at > ? ORDER BY seq LIMIT ?"
+                 WHERE scope = ? AND seq > ? AND seq <= ? AND expires_at > ? ORDER BY seq"
             ),
             &[
                 Value::Blob(scope.to_vec()),
                 Value::Integer(after_value),
+                last_value,
                 Value::Integer(now),
-                Value::Integer(fetch),
             ],
         )?;
         for entry in entries {
-            if page.envelopes.len() == limit {
-                page.has_more = true;
-                break;
-            }
             page.next_cursor = entry.seq;
             page.envelopes.push(entry.bytes);
         }
@@ -349,8 +391,28 @@ impl<Q: Sql + Clone> NodeStore for SqlNodeStore<Q> {
     fn write_journal(&mut self, id: &CollectiveId, records: &[Vec<u8>]) -> Result<(), NodeDenied> {
         self.check(id)?;
         let storage = |_| NodeDenied::Storage;
-        self.sql.exec("DELETE FROM journal", &[]).map_err(storage)?;
-        for (index, record) in records.iter().enumerate() {
+        // Журнал лише подовжується (вузол приймає довший журнал із тим самим початком), тож
+        // дописуємо хвіст, а не стираємо все: відмова SQL посеред запису лишає наявний
+        // початок цілим. Якщо новий журнал не продовжує наявний — заміна цілком.
+        let stored = self
+            .sql
+            .exec("SELECT seq, record FROM journal ORDER BY seq", &[])
+            .map_err(storage)?;
+        let extends = stored.len() <= records.len()
+            && stored.iter().enumerate().all(|(index, row)| {
+                matches!(
+                    row.as_slice(),
+                    [Value::Integer(seq), Value::Blob(record)]
+                        if *seq == index as i64 + 1 && *record == records[index]
+                )
+            });
+        let skip = if extends {
+            stored.len()
+        } else {
+            self.sql.exec("DELETE FROM journal", &[]).map_err(storage)?;
+            0
+        };
+        for (index, record) in records.iter().enumerate().skip(skip) {
             self.sql
                 .exec(
                     "INSERT INTO journal(seq, record) VALUES (?, ?)",

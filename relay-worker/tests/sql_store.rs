@@ -2,6 +2,7 @@
 //! `ctx.storage.sql`. Перевіряє контракт черги й увесь шлях вузла `journal → put → fetch →
 //! ack` з «вивантаженням» об'єкта (новий вузол над тією самою базою). Дані синтетичні.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use collective_core::envelope::{sample_payload, seal, EnvelopeHeader};
@@ -67,6 +68,13 @@ fn sql_mailbox_store_keeps_the_contract() {
     let sql = Lite::new();
     migrate(&sql).unwrap();
     contract::mailbox_store(SqlMailboxStore::new(sql));
+}
+
+#[test]
+fn sql_mailbox_store_caps_page_bytes() {
+    let sql = Lite::new();
+    migrate(&sql).unwrap();
+    contract::page_byte_budget(SqlMailboxStore::new(sql));
 }
 
 struct Member {
@@ -293,4 +301,91 @@ fn durable_object_serves_only_its_own_collective() {
     );
     // Об'єкт уже належить колективу: інший ідентифікатор на ту саму базу не відкривається.
     assert!(SqlNodeStore::open(sql, world.secret, other).is_err());
+}
+
+/// `Lite`, що відмовляє на оператор із заданим початком: `(початок, скільки пропустити)`.
+/// Так відтворюється відмова SQL між двома операторами одного запиту, яку код ловить і
+/// перетворює на відповідь (запис до помилки при цьому фіксується).
+#[derive(Clone)]
+struct Flaky {
+    inner: Lite,
+    fail: Rc<Cell<Option<(&'static str, usize)>>>,
+}
+
+impl Flaky {
+    fn new() -> Self {
+        Self {
+            inner: Lite::new(),
+            fail: Rc::new(Cell::new(None)),
+        }
+    }
+}
+
+impl Sql for Flaky {
+    fn exec(&self, query: &str, params: &[Value]) -> Result<Vec<Vec<Value>>, String> {
+        if let Some((prefix, skip)) = self.fail.get() {
+            if query.starts_with(prefix) {
+                if skip == 0 {
+                    self.fail.set(None);
+                    return Err("SQL: збій (тест)".to_owned());
+                }
+                self.fail.set(Some((prefix, skip - 1)));
+            }
+        }
+        self.inner.exec(query, params)
+    }
+}
+
+fn entry(seq: u64) -> collective_core::store::StoredEntry {
+    collective_core::store::StoredEntry {
+        seq,
+        expires_at: NOW + 100,
+        scope: [1; collective_core::ID_LEN],
+        id: [seq as u8; collective_core::ID_LEN],
+        digest: [seq as u8; KEY_LEN],
+        bytes: vec![seq as u8; 4],
+    }
+}
+
+#[test]
+fn failed_insert_statement_never_desyncs_next_seq() {
+    for failing in ["INSERT INTO meta", "INSERT INTO mailbox"] {
+        let sql = Flaky::new();
+        migrate(&sql).unwrap();
+        let mut store = SqlMailboxStore::new(sql.clone());
+        use collective_core::store::MailboxStore;
+        sql.fail.set(Some((failing, 0)));
+        assert!(store.insert(entry(1)).is_err(), "{failing}");
+        // Після відмови черга не «мертва»: наступний запис приймається під номером,
+        // який видало сховище (пропущений номер — не проблема).
+        let next = store.next_seq().unwrap();
+        store
+            .insert(entry(next))
+            .unwrap_or_else(|e| panic!("{failing}: наступний insert({next}): {e:?}"));
+        assert_eq!(store.live_usage(NOW).unwrap().0, 1, "{failing}");
+    }
+}
+
+#[test]
+fn failed_journal_write_keeps_the_existing_prefix() {
+    let world = World::new();
+    let sql = Flaky::new();
+    let mut store = SqlNodeStore::open(sql.clone(), world.secret, world.collective).unwrap();
+    let old = vec![vec![1], vec![2], vec![3]];
+    store.write_journal(&world.collective, &old).unwrap();
+    let longer = vec![vec![1], vec![2], vec![3], vec![4], vec![5], vec![6]];
+    sql.fail.set(Some(("INSERT INTO journal", 1)));
+    assert!(store.write_journal(&world.collective, &longer).is_err());
+    let kept = store.journals().unwrap();
+    let records = &kept[0].1;
+    assert!(
+        records.len() >= old.len() && records[..old.len()] == old[..],
+        "журнал не має скорочуватися: {records:?}"
+    );
+    // Повторна спроба добудовує журнал.
+    store.write_journal(&world.collective, &longer).unwrap();
+    assert_eq!(store.journals().unwrap()[0].1, longer);
+    // Журнал, що не є продовженням наявного, замінюється цілком.
+    store.write_journal(&world.collective, &[vec![9]]).unwrap();
+    assert_eq!(store.journals().unwrap()[0].1, vec![vec![9]]);
 }
