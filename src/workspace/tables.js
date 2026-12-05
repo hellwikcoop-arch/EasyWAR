@@ -1,0 +1,355 @@
+// Вкладка «Таблиці» оболонки «Робочого середовища» (головне вікно настільного застосунку):
+// репозиторій таблиць користувача. Користувач додає теку з таблицями; EasyWAR зберігає лише
+// шлях до неї й показує файли плитками. Форму .xlsx (особовий список, рівень підготовки, ПММ)
+// можна відкрити, знайти запис за ПІБ / ключем і внести зміни: спершу «було → стане», потім
+// запис у сам файл з резервною копією в теку `<назва>.easywar-history` поруч. .xls — лише
+// перегляд (підказка зберегти як .xlsx), .docx — новий файл-знімок на дату з шаблону.
+// Усі виклики Tauri — через tablesApi (tables-core.js). DOM лише через createElement і textContent.
+import { findInvoke } from './workspace-host.js';
+import {
+  buildChanges, buildWriteRequest, canOpen, errorText, fileChip, filterRecords, formFields, formatLabel,
+  groupRecords, isDateText, isPermissionError, journalLine, previewLines, sortRepoFiles, tablesApi, todayText,
+} from './tables-core.js';
+
+const BUSY_TEXT = 'Зачекайте: попередня дія ще виконується.';
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (value === null || value === undefined || value === false) continue;
+    if (key === 'class') node.className = value;
+    else if (key === 'text') node.textContent = value;
+    else if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
+    else if (key in node && typeof value !== 'string') node[key] = value;
+    else node.setAttribute(key, value === true ? '' : value);
+  }
+  node.append(...children.flat().filter(child => child !== null && child !== undefined && child !== false));
+  return node;
+}
+
+const button = (text, onclick, extra = {}) => el('button', { type: 'button', class: 'ws-btn', text, onclick, ...extra });
+
+/** Монтує вкладку в `root`. → { activate() } — перечитати теки, коли вкладку відкрито. */
+export function mountTables(root, { invoke = findInvoke(window) } = {}) {
+  const api = tablesApi(invoke);
+  const state = {
+    folders: [],
+    folderId: '',
+    files: [],
+    file: null,      // відкритий файл репозиторію
+    book: null,      // BookSummary
+    sheet: '',
+    view: null,      // FormView
+    doc: null,       // DocView
+    record: null,    // вибраний запис
+    draft: {},       // { fieldId: текст }
+    preview: null,   // WritePreview до підтвердження
+    query: '',
+    history: null,
+    confirmRemove: false,
+    blocked: '',     // текст, якщо команди недоступні
+  };
+  let busy = false;
+
+  const message = el('p', { class: 'ws-lib-message', role: 'status', 'aria-live': 'polite' });
+  const say = (text, tone = '') => {
+    message.textContent = text;
+    message.dataset.tone = tone;
+  };
+  const body = el('div', { class: 'ws-tables-body' });
+  root.replaceChildren(el('div', { class: 'ws-lib ws-tables' }, message, body));
+
+  async function run(action) {
+    if (busy) {
+      say(BUSY_TEXT);
+      return;
+    }
+    busy = true;
+    try {
+      await action();
+    } catch (error) {
+      if (isPermissionError(error)) state.blocked = errorText(error);
+      say(errorText(error), 'error');
+    } finally {
+      busy = false;
+      render();
+    }
+  }
+
+  async function loadFolders() {
+    state.folders = await api.folders();
+    if (!state.folders.some(folder => folder.id === state.folderId)) state.folderId = state.folders[0]?.id ?? '';
+    await loadFiles();
+  }
+
+  async function loadFiles() {
+    state.files = state.folderId ? sortRepoFiles(await api.scan(state.folderId)) : [];
+  }
+
+  function closeFile() {
+    Object.assign(state, { file: null, book: null, sheet: '', view: null, doc: null, record: null, draft: {}, preview: null, history: null, query: '' });
+  }
+
+  async function openFile(file) {
+    closeFile();
+    state.file = file;
+    if (file.format === 'docx') {
+      state.doc = await api.readDocument(state.folderId, file.name);
+      state.draft = {};
+      return;
+    }
+    state.book = await api.inspect(state.folderId, file.name);
+    const first = state.book.sheets.find(sheet => sheet.records > 0) ?? state.book.sheets[0];
+    if (first) await openSheet(first.name);
+  }
+
+  async function openSheet(name) {
+    state.sheet = name;
+    state.record = null;
+    state.preview = null;
+    state.view = await api.read(state.folderId, state.file.name, name);
+  }
+
+  function pickRecord(record) {
+    state.record = record;
+    state.preview = null;
+    state.draft = Object.fromEntries(formFields(state.view.layout).filter(field => !field.key).map(field => [field.id, record.values?.[field.id] ?? '']));
+    render();
+  }
+
+  // ---- Відображення -------------------------------------------------------------------------
+
+  function folderBar() {
+    const select = el('select', {
+      class: 'ws-input',
+      'aria-label': 'Тека з таблицями',
+      onchange: event => run(async () => {
+        state.folderId = event.target.value;
+        closeFile();
+        await loadFiles();
+      }),
+    }, state.folders.map(folder => el('option', { value: folder.id, text: folder.label, selected: folder.id === state.folderId })));
+    const current = state.folders.find(folder => folder.id === state.folderId);
+    const remove = state.confirmRemove
+      ? [
+          el('span', { class: 'ws-lib-meta', text: 'Прибрати теку з EasyWAR? Файли в ній лишаться.' }),
+          button('Прибрати', () => run(async () => {
+            await api.removeFolder(state.folderId);
+            state.confirmRemove = false;
+            closeFile();
+            await loadFolders();
+            say('Теку прибрано з репозиторію. Файли на диску не змінено.');
+          }), { class: 'ws-btn ws-danger' }),
+          button('Скасувати', () => { state.confirmRemove = false; render(); }),
+        ]
+      : current ? [button('Прибрати теку', () => { state.confirmRemove = true; render(); })] : [];
+    return el('div', { class: 'ws-lib-toolbar' },
+      state.folders.length ? select : el('span', { class: 'ws-lib-meta', text: 'Тек ще немає.' }),
+      button('Додати теку…', () => run(async () => {
+        const added = await api.addFolder();
+        if (!added) return;
+        state.folderId = added.id;
+        closeFile();
+        await loadFolders();
+        say(`Теку «${added.label}» додано. Файли лишаються на місці, EasyWAR їх не копіює.`);
+      }), { class: 'ws-btn ws-primary' }),
+      remove,
+      current ? el('span', { class: 'ws-lib-meta ws-files-path', text: current.path }) : null);
+  }
+
+  function fileTiles() {
+    if (!state.folderId) {
+      return el('p', { class: 'ws-lib-note', text: 'Додайте теку, де лежать ваші таблиці (.xlsx, .xls, .docx). EasyWAR покаже їх тут і вноситиме дані у форми прямо у файли, з резервною копією перед кожним записом.' });
+    }
+    if (!state.files.length) return el('p', { class: 'ws-lib-note', text: 'У теці немає таблиць Excel чи документів Word.' });
+    return el('ul', { class: 'ws-lib-list ws-tables-tiles' }, state.files.map(file => {
+      const chip = fileChip(file);
+      return el('li', { class: 'ws-lib-card ws-tables-tile' },
+        el('strong', { class: 'ws-lib-title', text: file.name }),
+        el('span', { class: 'ws-lib-meta', text: formatLabel(file.format) }),
+        el('span', { class: `ws-tables-chip ws-tables-chip-${chip.tone}`, text: chip.label }),
+        file.readOnlyReason ? el('span', { class: 'ws-lib-meta', text: file.readOnlyReason }) : null,
+        canOpen(file) ? button('Відкрити', () => run(() => openFile(file))) : null);
+    }));
+  }
+
+  function sheetTabs() {
+    return el('div', { class: 'ws-lib-toolbar', role: 'group', 'aria-label': 'Аркуші' },
+      state.book.sheets.map(sheet => button(`${sheet.name} · ${sheet.kindLabel}${sheet.records ? ` · ${sheet.records}` : ''}`,
+        () => run(() => openSheet(sheet.name)),
+        { 'aria-pressed': String(sheet.name === state.sheet), class: sheet.name === state.sheet ? 'ws-btn ws-primary' : 'ws-btn' })));
+  }
+
+  function recordList() {
+    const layout = state.view.layout;
+    if (!layout.records.length) {
+      return el('p', { class: 'ws-lib-note', text: layout.notes.join(' ') || 'На аркуші не знайдено записів форми.' });
+    }
+    const search = el('input', {
+      class: 'ws-input', type: 'search', placeholder: 'Пошук за ПІБ або назвою', value: state.query,
+      'aria-label': 'Пошук запису',
+      oninput: event => {
+        state.query = event.target.value;
+        render();
+        const next = body.querySelector('input[type="search"]');
+        next?.focus();
+        next?.setSelectionRange(state.query.length, state.query.length);
+      },
+    });
+    const filtered = filterRecords(layout.records, state.query);
+    const groups = groupRecords({ records: filtered });
+    return el('div', { class: 'ws-tables-records' }, search,
+      groups.map(group => el('section', {},
+        el('h3', { class: 'ws-lib-title', text: group.title }),
+        el('ul', { class: 'ws-lib-list' }, group.records.map(record => el('li', {},
+          button(record.vacant ? `${record.key || 'Вакантна посада'} (вакант)` : record.key,
+            () => pickRecord(record),
+            { class: state.record?.row === record.row ? 'ws-btn ws-primary' : 'ws-btn' })))))));
+  }
+
+  function recordForm() {
+    const { view, record } = state;
+    if (!record) return el('p', { class: 'ws-lib-note', text: 'Оберіть запис ліворуч.' });
+    const fields = formFields(view.layout);
+    const inputs = fields.map(field => {
+      const value = field.key ? record.values?.[field.id] ?? '' : state.draft[field.id] ?? '';
+      return el('label', { class: 'ws-tables-field' },
+        el('span', { text: `${field.label} (${field.columnLetter}${record.row + field.rowOffset})` }),
+        el('input', {
+          class: 'ws-input', value, readOnly: field.key || !view.writable, disabled: !view.writable && !field.key,
+          placeholder: field.kind === 'date' ? 'дд.мм.рррр' : '',
+          oninput: event => { state.draft[field.id] = event.target.value; state.preview = null; },
+        }));
+    });
+    const changes = buildChanges(view.layout, record, state.draft);
+    const actions = view.writable
+      ? el('div', { class: 'ws-lib-actions' },
+          button('Переглянути зміни', () => run(async () => {
+            const next = buildChanges(view.layout, record, state.draft);
+            if (!next.length) {
+              say('Змін немає.');
+              return;
+            }
+            state.preview = await api.preview(state.folderId, state.file.name, buildWriteRequest(view, record, next));
+          }), { class: 'ws-btn ws-primary' }))
+      : el('p', { class: 'ws-lib-notice', text: view.readOnlyReason || 'Файл відкрито лише для перегляду.' });
+    return el('div', { class: 'ws-tables-form' },
+      el('h3', { class: 'ws-lib-title', text: record.key || 'Вакантна посада' }),
+      inputs, actions, state.preview ? previewBlock(changes) : null);
+  }
+
+  function previewBlock(changes) {
+    const lines = previewLines(state.preview);
+    return el('div', { class: 'ws-tables-preview', role: 'region', 'aria-label': 'Було → стане' },
+      el('strong', { text: 'Було → стане' }),
+      el('ul', { class: 'ws-lib-list' }, lines.map(line => el('li', {},
+        el('span', { text: `${line.reference} · ${line.label}: ` }),
+        el('span', { class: 'ws-tables-before', text: line.before }),
+        el('span', { text: ' → ' }),
+        el('span', { class: 'ws-tables-after', text: line.after }),
+        el('span', { class: 'ws-lib-meta', text: ` (${line.kind})` }),
+        line.warning ? el('span', { class: 'ws-lib-notice', text: line.warning }) : null))),
+      el('p', { class: 'ws-lib-meta', text: 'Перед записом EasyWAR збереже копію файла в теку історії поруч із ним. Якщо файл відкрито в Excel, запис не відбудеться.' }),
+      el('div', { class: 'ws-lib-actions' },
+        button('Записати у файл', () => run(async () => {
+          const outcome = await api.write(state.folderId, state.file.name, buildWriteRequest(state.view, state.record, changes));
+          const key = state.record.key;
+          await openSheet(state.sheet);
+          const fresh = state.view.layout.records.find(record => record.key === key);
+          if (fresh) pickRecord(fresh);
+          say(`Записано клітинок: ${outcome.cells.length}. Копія до запису: ${outcome.historyCopy}.`, 'ok');
+        }), { class: 'ws-btn ws-primary' }),
+        button('Скасувати', () => { state.preview = null; render(); })));
+  }
+
+  function fileTools() {
+    if (!state.book?.writable) return null;
+    const date = el('input', { class: 'ws-input', value: todayText(), 'aria-label': 'Дата копії', size: 10 });
+    return el('div', { class: 'ws-lib-toolbar' },
+      el('span', { class: 'ws-lib-meta', text: 'Копія файла на дату:' }), date,
+      button('Створити копію', () => run(async () => {
+        if (!isDateText(date.value)) {
+          say('Введіть дату у форматі дд.мм.рррр.', 'error');
+          return;
+        }
+        const name = await api.copyForDate(state.folderId, state.file.name, date.value.trim());
+        await loadFiles();
+        say(`Створено «${name}» у тій самій теці.`, 'ok');
+      })),
+      button(state.history ? 'Сховати історію' : 'Історія записів', () => run(async () => {
+        state.history = state.history ? null : await api.history(state.folderId, state.file.name);
+      })));
+  }
+
+  function historyBlock() {
+    if (!state.history) return null;
+    const { copies, journal } = state.history;
+    return el('div', { class: 'ws-tables-history' },
+      el('strong', { text: 'Журнал записів' }),
+      journal.length
+        ? el('ul', { class: 'ws-lib-list' }, journal.map(entry => el('li', { class: 'ws-lib-meta', text: journalLine(entry) })))
+        : el('p', { class: 'ws-lib-meta', text: 'Записів через EasyWAR ще не було.' }),
+      el('strong', { text: `Резервні копії (${copies.length})` }),
+      el('ul', { class: 'ws-lib-list' }, copies.slice(0, 10).map(copy => el('li', { class: 'ws-lib-meta', text: copy.fileName }))));
+  }
+
+  function documentView() {
+    const { doc } = state;
+    const date = el('input', { class: 'ws-input', value: todayText(), 'aria-label': 'Дата знімка', size: 10 });
+    const table = el('table', { class: 'ws-tables-doc' }, doc.table.rows.map((row, r) => el('tr', {}, row.map((cell, c) => {
+      const key = `${r}:${c}`;
+      return el('td', {}, el('textarea', {
+        class: 'ws-input', rows: 1, value: state.draft[key] ?? cell, 'aria-label': `Рядок ${r + 1}, клітинка ${c + 1}`,
+        oninput: event => { state.draft[key] = event.target.value; },
+      }));
+    }))));
+    return el('div', { class: 'ws-tables-docview' },
+      el('p', { class: 'ws-lib-meta', text: doc.table.asOf ? `У документі: станом на ${doc.table.asOf}.` : 'Дату «станом на» в документі не знайдено.' }),
+      el('div', { class: 'ws-lib-toolbar' },
+        el('span', { class: 'ws-lib-meta', text: 'Знімок на дату:' }), date,
+        button('Створити знімок', () => run(async () => {
+          if (!isDateText(date.value)) {
+            say('Введіть дату у форматі дд.мм.рррр.', 'error');
+            return;
+          }
+          const edits = Object.entries(state.draft)
+            .map(([key, text]) => {
+              const [row, cell] = key.split(':').map(Number);
+              return { row, cell, text };
+            })
+            .filter(edit => edit.text !== doc.table.rows[edit.row]?.[edit.cell]);
+          const outcome = await api.documentSnapshot(state.folderId, state.file.name, date.value.trim(), edits);
+          await loadFiles();
+          say(`Створено «${outcome.fileName}». Шаблон не змінено.${outcome.dateReplaced ? '' : ' Дату в тексті документа не знайдено — змініть її вручну.'}`, 'ok');
+        }), { class: 'ws-btn ws-primary' })),
+      table);
+  }
+
+  function render() {
+    if (state.blocked) {
+      body.replaceChildren(el('p', { class: 'ws-lib-note', text: `${state.blocked} Вкладка запрацює після оновлення застосунку з дозволами репозиторію таблиць.` }));
+      return;
+    }
+    if (!state.file) {
+      body.replaceChildren(folderBar(), fileTiles());
+      return;
+    }
+    const header = el('div', { class: 'ws-lib-toolbar' },
+      button('← До тек', () => { closeFile(); render(); }),
+      el('strong', { class: 'ws-lib-title', text: state.file.name }),
+      el('span', { class: `ws-tables-chip ws-tables-chip-${fileChip(state.file).tone}`, text: fileChip(state.file).label }));
+    if (state.doc) {
+      body.replaceChildren(header, documentView());
+      return;
+    }
+    const content = state.view
+      ? el('div', { class: 'ws-tables-split' }, recordList(), recordForm())
+      : el('p', { class: 'ws-lib-note', text: 'У книзі немає аркушів.' });
+    body.replaceChildren(...[header, sheetTabs(), fileTools(), historyBlock(), content].filter(Boolean));
+  }
+
+  render();
+  return {
+    activate: () => run(loadFolders),
+  };
+}

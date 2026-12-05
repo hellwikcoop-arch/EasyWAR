@@ -187,6 +187,12 @@ Rust rebuilds the table by opening and re-verifying the envelopes. It also adds
 `collective_tables.record`, the owner-signed table record that other members
 receive in the `EWSYNC1.` update package.
 
+`0024_table_repository.sql` (tab «Таблиці», 2026-12-04) adds
+`table_repository_folders` (linked folders per profile: path and label only)
+and `table_repository_writes` (journal of form writes: file, sheet, record
+key, changed cell references, file digests before/after, backup copy name).
+Both cascade with the profile; files and cell values are not stored.
+
 The `dashboard_data_<id>` tables of user-created dashboard modules are not
 migration objects: Rust creates them at runtime from a validated catalog
 template and adds columns that later appear in a template with `ALTER TABLE`,

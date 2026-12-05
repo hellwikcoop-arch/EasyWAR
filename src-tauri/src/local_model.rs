@@ -860,7 +860,12 @@ impl LocalModelRuntime {
                 std::thread::sleep(step);
                 let Ok(mut guard) = shared.active.try_lock() else {
                     // A request is running; the next finished request starts a new watcher.
-                    return;
+                    // Otherwise the lock was only held for a moment (a status check such as
+                    // `is_loaded`), so try again on the next step instead of giving up.
+                    if shared.busy.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    continue;
                 };
                 match guard.as_ref() {
                     None => return,

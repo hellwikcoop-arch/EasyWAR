@@ -224,3 +224,26 @@ p.ws-lib-hint{margin:0}
   .ws-confirm-actions{flex-wrap:wrap}.ws-confirm-actions .ws-button{width:100%;flex:auto}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:0ms!important}.ws-spinner{animation:none}}
+
+/* Вкладка «Таблиці»: репозиторій таблиць користувача (tables.js) */
+.ws-tables .ws-lib-list{list-style:none;padding:0;margin:0}
+.ws-tables-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
+.ws-tables-tile{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.ws-tables-tile .ws-lib-title{word-break:break-word}
+.ws-tables-chip{font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid currentColor}
+.ws-tables-chip-ok{color:var(--accent)}
+.ws-tables-chip-view{opacity:.8}
+.ws-tables-chip-blocked{color:var(--danger)}
+.ws-tables-split{display:grid;grid-template-columns:minmax(220px,1fr) minmax(280px,1.4fr);gap:20px;align-items:start}
+.ws-tables-records,.ws-tables-form{display:flex;flex-direction:column;gap:8px}
+.ws-tables-records .ws-lib-list{display:flex;flex-direction:column;gap:4px}
+.ws-tables-records .ws-btn{width:100%;text-align:left;justify-content:flex-start}
+.ws-tables .ws-lib-toolbar .ws-input[size]{width:auto;flex:0 0 auto}
+.ws-tables-field{display:flex;flex-direction:column;gap:2px;font-size:13px}
+.ws-tables-preview,.ws-tables-history{margin-top:12px;padding:12px;border:1px solid var(--ws-border,rgba(255,255,255,.12));border-radius:8px;display:flex;flex-direction:column;gap:6px}
+.ws-tables-before{text-decoration:line-through;opacity:.7}
+.ws-tables-after{color:var(--accent);font-weight:600}
+.ws-tables-doc{border-collapse:collapse;width:100%}
+.ws-tables-doc td{border:1px solid var(--ws-border,rgba(255,255,255,.12));padding:2px;vertical-align:top}
+.ws-tables-doc textarea{width:100%;min-width:80px;resize:vertical}
+@media (max-width:720px){.ws-tables-split{grid-template-columns:1fr}}

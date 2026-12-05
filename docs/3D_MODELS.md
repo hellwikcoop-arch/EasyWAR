@@ -17,7 +17,7 @@
 - Моделі: `mig29mu1.js`, `su27.js`, `f16.js`, `m2k.js`, `su24.js`, `mi24.js`, `mi8.js`, `il76.js` — у кожному один `.glb` у base64 (`window.<ІМ'Я>_GLB="…"`); `su25.glb`, `gripen.glb` і `ka52.glb` — цільні `.glb`; `landscape.js` — ландшафт. Текстури WebP у `ka52.glb` three r128 не читає, тож сторінка підміняє їх на льоту (`glbWebp`).
 - Сторінка додана у збірку входом `aircraftViewer` (`vite.config.js`) і **не входить в офлайн-кеш** телефона: `sw.js` пропускає `aircraft-viewer.html` і `aircraft-3d/` (як `.glb`, `.mp4` і `map-assets/`).
 - Другий вигляд статті — «Чутливі вузли» (у ворожої техніки «Уразливі місця») — показує ті самі файли через `RefViewer`: `model: { wrapper, global, nose, glass }` для обгортки `.js` або `model: { src: 'aircraft-3d/….glb', nose, glass }` для цільного `.glb` (`loadGltf` у `ref-viewer.js`). Окремих копій цих літаків у `src/models` немає; виняток — Ка-52 (`model: { file: 'ka-52' }`): його файл лежить і в `src/models`, і в `public/aircraft-3d/ka52.glb`.
-- **Ліцензії.** Су-24М (фюзеляж і крила) — CC BY-NC 4.0; JDAM і Р-27 усередині сторінки — CC BY-NC-SA 4.0. Це лише некомерційне використання: перед комерційним поширенням їх треба замінити (`src/models/CREDITS.md`).
+- **Ліцензії.** Усі моделі переглядача — CC BY 4.0 (`src/models/CREDITS.md`); моделі з некомерційними ліцензіями (Су-24М, JDAM, Р-27) замінено 2026-12-04.
 
 ## Файли моделей (`src/models/*.glb`, формат glTF Binary)
 
@@ -31,7 +31,7 @@
 | `fp-5-flamingo.glb` | FP-5 «Фламінго», українська крилата ракета | +x, довжина 4 | Sketchfab, rombic991, CC BY 4.0 |
 | `fp-7.glb` | FP-7, українська балістична ракета | −z, довжина 4 | Sketchfab, FLIGHTCLUB UA, CC BY 4.0 |
 | `aim-120.glb`, `aim-9x.glb`, `agm-65.glb` | ракети зі збірки «US Weapon Pack» | −z, довжина 4 | Sketchfab, Rhine_Lab_Muelsyse, CC BY 4.0 |
-| `r-27.glb`, `r-77.glb`, `kh-29.glb`, `kab-500l.glb` | боєприпаси зі збірки «Missile & Bomb Collection» | −z, довжина 4 | Sketchfab, bohmerang, **CC BY-NC-SA 4.0** |
+| `r-27.glb`, `r-77.glb`, `kh-29.glb`, `kab-500l.glb` | Р-27, Р-77, Х-29, КАБ-500Л | −z, довжина 4 | Sketchfab: nitfright, MustafaGarip, xFORTUNAx (×2), CC BY 4.0 |
 | `storm-shadow.glb`, `gmlrs-m31.glb`, `mgm-140-atacms.glb` | спрощені процедурні ракети | +x, довжина 4 | згенеровані |
 | `m142-himars.glb`, `m270-mlrs.glb`, `vilkha.glb`, `sapsan.glb` | РСЗВ і ОТРК | +x | згенеровані |
 | `m1084a1p2.glb`, `m984a2.glb`, `bergepanzer2.glb`, `hemtt-pod-carrier.glb` | машини забезпечення | +x | згенеровані |
@@ -99,9 +99,23 @@
 4. Додати автора/джерело/ліцензію в `src/models/CREDITS.md`.
 5. `node --test tests/ref-wiki.test.mjs tests/ref-sim.test.mjs tests/munition-3d.test.mjs`.
 
+## 3D-карта України: забудова міст і префаби (`src/map-app.js`, `src/public/map-assets/prefabs/`)
+
+- Забудову міст на 3D-карті (`src/map.html`) малює код у `src/map-app.js`: контури будинків
+  із пакетів `map-assets` (DNB2/DNB3) отримують один із 20 архетипів (10 багатоповерхівок і
+  10 приватних будинків) за детермінованим хешем; стіни й дахи будуються процедурно, фасади
+  беруть текстури `src/public/map-assets/fac_*.jpg` і `facades.json`.
+- `src/public/map-assets/prefabs/*.glb` (20 файлів, ≈720 КБ разом) та `prefabs/index.json` —
+  еталонні моделі тих самих архетипів, згенеровані `script/build-city-prefabs.py` (CC0-1.0,
+  `src/public/map-assets/CREDITS.md`). **У застосунку вони не завантажуються**: це довідкові
+  зразки для перегляду й регенерації текстур; код карти на них не посилається. Змінюючи
+  архетип, оновлюйте і код у `map-app.js`, і скрипт, щоб зразки не розходилися.
+- Довантаження забудови керується відстанню камери (`LOAD_DIST`), шар «Забудова» вимикається
+  кнопкою **Будівлі**; тести геометрії — `tests/map-*.test.mjs`.
+
 ## 3D-довідники (`src/guides`) і ангар
 
-Кнопка «easyWIKI» (`src/guides-launcher.js`) відкриває хаб. Картки техніки ведуть у `hangar/EasyWAR_hangar.html`: ангар літаків, гараж наземної техніки і вкладки «Ворог» (наземна та авіація). Сторінка й моделі `hangar/models/g_*.js` копіюються в `dist/hangar` без бандлера й не входять у кеш телефонного переглядача. Зіставлення статей модуля «Довідник» з експонатами — `src/hangar-catalog-core.js`: ідентифікатори `ref-data.js` не змінюються.
+Кнопка «easyWIKI» (`src/guides-launcher.js`) відкриває хаб. Картки техніки ведуть у `hangar/EasyWAR_hangar.html`: ангар літаків, гараж наземної техніки і вкладки «Ворог» (наземна та авіація). Сторінка й моделі `hangar/models/g_*.js` копіюються в `dist/hangar` без бандлера й не входять у кеш телефонного переглядача. Автори й ліцензії — `hangar/CREDITS.md` (від 2026-12-04 усі сторонні моделі CC BY 4.0). Моделі перестиснуто 2026-12-04: зайві атрибути прибрано, вершини зварено, великі сітки спрощено (похибка 0,001), текстури WebP ≤1024, квантування + meshopt (241 МБ base64-JS замість 305). Зіставлення статей модуля «Довідник» з експонатами — `src/hangar-catalog-core.js`: ідентифікатори `ref-data.js` не змінюються.
 
 У збірку з `src/guides` входять хаб, довідник бригад і БпАК (`uav`). Сторінки `rvia`, `ppo`, `ground-forces`, `aviation` і `enemy-ground` у збірку не входять, тож їхні `.glb` у застосунок не потрапляють; вихідний код лишається в репозиторії. Таблиця нижче описує цей вихідний код.
 

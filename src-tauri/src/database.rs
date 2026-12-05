@@ -114,6 +114,8 @@ pub(crate) const CUSTOM_MODULE_SQL: &str = include_str!("../migrations/0021_cust
 pub(crate) const ARMY_AVIATION_SQL: &str = include_str!("../migrations/0022_army_aviation.sql");
 pub(crate) const COLLECTIVE_TABLE_DATA_SQL: &str =
     include_str!("../migrations/0023_collective_table_data.sql");
+pub(crate) const TABLE_REPOSITORY_SQL: &str =
+    include_str!("../migrations/0024_table_repository.sql");
 
 pub fn migrations() -> Vec<Migration> {
     vec![
@@ -255,6 +257,12 @@ pub fn migrations() -> Vec<Migration> {
             sql: COLLECTIVE_TABLE_DATA_SQL,
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 24,
+            description: "add_table_repository",
+            sql: TABLE_REPOSITORY_SQL,
+            kind: MigrationKind::Up,
+        },
     ]
 }
 
@@ -327,8 +335,8 @@ mod tests {
         DASHBOARD_MODULE_CORRECTION_STATUS_SQL, DASHBOARD_MODULE_STYLE_SQL, DATABASE_URL,
         DOCUMENT_LINKS_SQL, EMBEDDED_MIGRATOR, INITIAL_SCHEMA_SQL, LIBRARY_BLOB_REPAIR_SQL,
         LOCAL_PROFILES_SQL, OFFICE_LIBRARY_SQL, OWN_LOSSES_TABLES_SQL, PROFILE_BRANCH_TABLES_SQL,
-        PROFILE_DETAILS_SQL, PROFILE_MODULES_SQL, PROFILE_SCHEMAS_SQL, WORKSPACE_TEMPLATES_SQL,
-        XLSX_DUPLICATE_LINKS_SQL,
+        PROFILE_DETAILS_SQL, PROFILE_MODULES_SQL, PROFILE_SCHEMAS_SQL, TABLE_REPOSITORY_SQL,
+        WORKSPACE_TEMPLATES_SQL, XLSX_DUPLICATE_LINKS_SQL,
     };
     use super::{live_connect_options, writable_connect_options};
     use sqlx::{sqlite::SqlitePoolOptions, Row};
@@ -339,7 +347,7 @@ mod tests {
         assert_eq!(DATABASE_URL, "sqlite:easywar.db");
         assert!(include_str!("../tauri.conf.json").contains(DATABASE_URL));
         let registered = migrations();
-        assert_eq!(registered.len(), 23);
+        assert_eq!(registered.len(), 24);
         assert_eq!(registered[0].version, 1);
         assert_eq!(registered[0].description, "create_provenance_schema");
         assert_eq!(registered[1].version, 2);
@@ -388,6 +396,8 @@ mod tests {
         assert_eq!(registered[19].description, "add_collective_sync");
         assert_eq!(registered[22].version, 23);
         assert_eq!(registered[22].description, "add_collective_table_data");
+        assert_eq!(registered[23].version, 24);
+        assert_eq!(registered[23].description, "add_table_repository");
         assert_eq!(
             EMBEDDED_MIGRATOR
                 .iter()
@@ -408,7 +418,7 @@ mod tests {
                 .map(|migration| migration.sql)
                 .collect::<Vec<_>>()
         );
-        assert_eq!(super::latest_schema_version(), Some(23));
+        assert_eq!(super::latest_schema_version(), Some(24));
     }
 
     #[tokio::test]
@@ -420,9 +430,9 @@ mod tests {
             DatabaseStatusStore::new(pool.clone()).load().await.unwrap(),
             super::DatabaseStatus {
                 app_version: env!("CARGO_PKG_VERSION").to_owned(),
-                schema_version: 23,
-                supported_schema_version: 23,
-                migration_count: 23,
+                schema_version: 24,
+                supported_schema_version: 24,
+                migration_count: 24,
                 migration_state: DatabaseMigrationState::Current,
             }
         );
@@ -1279,6 +1289,10 @@ mod tests {
             .execute(&pool)
             .await
             .expect("collective table data migration must apply");
+        sqlx::raw_sql(TABLE_REPOSITORY_SQL)
+            .execute(&pool)
+            .await
+            .expect("table repository migration must apply");
 
         // Наявні рядки на місці: прив'язка таблиці, модуль, поле, виправлення з їхніми номерами.
         let bound: Vec<(String, String)> =
