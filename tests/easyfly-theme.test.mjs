@@ -30,3 +30,12 @@ test('ДАШБОРД: текстовий контракт екрана', () => {
   assert.match(css, /\.ef-dash-chip-pill\s*{[^}]*text-overflow:\s*ellipsis/);
   assert.match(css, /\.ef-dash-chip\s*{[^}]*min-height:\s*44px/);
 });
+
+test('тема: заголовок ДАШБОРД — IBM Plex Mono, число дуги — Playfair Display (правка власника)', () => {
+  for (const f of ['ibm-plex-mono', 'playfair-display'].flatMap(n => ['cyrillic', 'latin'].map(s => `${n}-${s}-700-normal.woff2`))) {
+    assert.ok(css.includes(`url('./fonts/${f}')`), `у CSS немає ${f}`);
+    assert.ok(existsSync(new URL(`fonts/${f}`, dir)), `немає файлу ${f}`);
+  }
+  assert.match(css, /\.ef-dash-title\s*{[^}]*font-family:\s*"IBM Plex Mono"/);
+  assert.match(css, /\.ef-dash-arc-value\s*{[^}]*font-family:\s*"Playfair Display"/);
+});

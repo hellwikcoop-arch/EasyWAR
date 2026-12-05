@@ -668,7 +668,7 @@ Argon2id і обгорнутий ключ даних) та файли `*.ewd` (�
 | `sun-core.js`, `moon-core.js` | Сонце й Місяць офлайн за датою й координатами, київський час |
 | `fly-state.js`, `app.js`, `views/*.js`, `easyfly.css` | оболонка, екрани, стилі |
 | `dashboard-core.js`, `views/dashboard.js` | «ДАШБОРД» — початковий екран, мій день: строки, наліт, льотна зміна для особи `unit.settings.mePersonId` («Мій позивний» у Налаштуваннях; поле необов'язкове, схема файлу не змінилась; неіснуючий id ігнорується) |
-| `fonts/` | Manrope 300–600 (cyrillic, latin) `.woff2` і `OFL.txt` — тема «тепле світіння» без мережевих шрифтів |
+| `fonts/` | Manrope 300–600 (cyrillic, latin) `.woff2` і `OFL.txt`; IBM Plex Mono 700 (заголовок ДАШБОРД) і Playfair Display 700 (число дуги) з ліцензіями `OFL-ibm-plex-mono.txt`, `OFL-playfair-display.txt` — тема «тепле світіння» без мережевих шрифтів |
 
 Тема «тепле світіння» (рішення власника, грудень 2026): змінні `--ef-*` у `easyfly.css` (тло `#141414`,
 акцент `#e66a37 → #f89654`), меню телефона `PHONE_NAV` = ДАШБОРД · МІЙ (`pilots`) · Польоти (`chrono`) ·
