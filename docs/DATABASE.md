@@ -126,7 +126,9 @@ time; cascades with `collective_relays`): relay envelopes that cannot be verifie
 table from a membership journal that has not arrived, missing epoch key) hold the fetch cursor for
 at most `RELAY_RETRY_LIMIT` = 5 exchanges, then are skipped (`skipped` in the exchange result,
 not an error); the update package brings the table's history. Rows older than the relay's 7-day
-envelope lifetime plus a day are pruned at each exchange. No envelope content is stored.
+envelope lifetime plus a day are pruned at each exchange. No envelope content is stored. When an
+update package adds journal records or tables, both relay cursors return to 0 and the
+collective's rows are deleted, so skipped envelopes still on the relay are fetched again.
 Migration
 `0012_dashboard_module_style.sql` adds `dashboard_modules.style` — the look chosen
 when the module was created: `standard` (default for existing modules), `branch`

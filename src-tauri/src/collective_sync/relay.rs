@@ -532,8 +532,10 @@ impl CollectiveStore {
     }
 
     /// Сторінки одного адресата від `cursor`. Курсор просувається лише за сторінки без
-    /// відхилених конвертів: відхилений (наприклад, від учасника, якого журнал цього вузла ще не
-    /// знає) буде отримано знову після оновлення журналу.
+    /// відкладених конвертів (автор, таблиця чи ключ епохи ще не дійшли), але не довше
+    /// `RELAY_RETRY_LIMIT` обмінів; відхилені назавжди й пропущені курсор не тримають. Коли
+    /// пакет оновлення приносить новий журнал, таблиці чи ключі, курсори починаються спочатку
+    /// (`rewind_relay`), тож пропущене, що ще лежить на вузлі, забирається знову.
     #[allow(clippy::too_many_arguments)]
     async fn relay_pull(
         &self,
@@ -637,6 +639,33 @@ impl CollectiveStore {
             }
         }
         Ok(None)
+    }
+
+    /// Почати обмін через ретранслятор спочатку: обидва курсори в 0, облік спроб очищено.
+    /// Викликається, коли до колективу додано записи журналу, таблиці або ключі епох: тоді
+    /// пропущені раніше конверти (≤ 7 діб на вузлі) можуть уже пройти перевірку; уже відомі
+    /// відсіюються за `envelope_id` і підтверджуються як відомі. Без ретранслятора — нічого.
+    pub(super) async fn rewind_relay(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        profile_id: &str,
+        collective_id: &CollectiveId,
+    ) -> Result<()> {
+        sqlx::query(
+            "UPDATE collective_relays SET cursor_member = 0, cursor_collective = 0
+             WHERE profile_id = ? AND collective_id = ?",
+        )
+        .bind(profile_id)
+        .bind(collective_id.as_slice())
+        .execute(&mut **tx)
+        .await?;
+        sqlx::query(
+            "DELETE FROM collective_relay_retries WHERE profile_id = ? AND collective_id = ?",
+        )
+        .bind(profile_id)
+        .bind(collective_id.as_slice())
+        .execute(&mut **tx)
+        .await?;
+        Ok(())
     }
 
     /// Облік відкладених конвертів: ще одна спроба кожному; повертає, скільки з них ще
@@ -1829,6 +1858,63 @@ mod tests {
             ("ok", 1, 0, 0)
         );
         assert_eq!(sync(&owner, OWNER, &collective).await.received, 0);
+    }
+
+    /// Виправлення 2: пакет, вирізаний до доповіді, приносить автора, але не його зміну.
+    /// Після імпорту курсори ретранслятора починаються спочатку, тож пропущений раніше
+    /// конверт (він ще на вузлі) забирається знову.
+    #[tokio::test]
+    async fn skipped_envelope_returns_after_an_older_package_brings_its_author() {
+        let (owner, guest, _dirs, collective, table) = owner_guest_table().await;
+        // Новачка впускає учасник; пакет для власника вирізано ДО доповіді новачка.
+        let (newbie, _n) = admit(&guest, GUEST, &collective, NEWBIE, "Синтетик Новачок").await;
+        share_package(&guest, GUEST, &newbie, NEWBIE, &collective).await;
+        let old_package = guest
+            .sync_export(GUEST, password(), &collective, UNIX + 5)
+            .await
+            .unwrap();
+
+        let relay = TestRelay::start(&owner, &collective).await;
+        for (store, profile) in [(&owner, OWNER), (&guest, GUEST), (&newbie, NEWBIE)] {
+            join_relay(store, profile, &collective, &relay).await;
+        }
+        assert_eq!(sync(&owner, OWNER, &collective).await.code, "ok");
+        assert_eq!(sync(&guest, GUEST, &collective).await.code, "ok");
+        report_via(
+            &newbie,
+            NEWBIE,
+            &collective,
+            &table,
+            "relay",
+            &change("a"),
+            real_now(),
+        )
+        .await;
+        assert_eq!(sync(&newbie, NEWBIE, &collective).await.sent, 1);
+
+        for _ in 1..RELAY_RETRY_LIMIT {
+            assert_eq!(sync(&owner, OWNER, &collective).await.pending, 1);
+        }
+        let skipped = sync(&owner, OWNER, &collective).await;
+        assert_eq!((skipped.received, skipped.skipped), (0, 1));
+        assert_eq!(sync(&owner, OWNER, &collective).await.pending, 0);
+
+        let imported = owner
+            .sync_import(OWNER, password(), &old_package.text, UNIX + 6)
+            .await
+            .unwrap();
+        assert!(imported.new_records > 0);
+        assert_eq!(imported.new_changes, 0, "зміни новачка в пакеті немає");
+        let back = sync(&owner, OWNER, &collective).await;
+        assert_eq!(
+            (back.code, back.received, back.pending, back.rejected),
+            ("ok", 1, 0, 0)
+        );
+        let left: i64 = sqlx::query_scalar("SELECT count(*) FROM collective_relay_retries")
+            .fetch_one(&owner.pool)
+            .await
+            .unwrap();
+        assert_eq!(left, 0);
     }
 
     async fn cursor_collective(store: &CollectiveStore, profile: &str) -> i64 {

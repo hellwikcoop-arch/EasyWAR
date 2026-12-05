@@ -520,6 +520,10 @@ impl CollectiveStore {
             .execute(&mut *tx)
             .await?;
         }
+        if after > before || !upserts.is_empty() {
+            // Новий журнал або таблиці: пропущене ретранслятором може тепер пройти перевірку.
+            Self::rewind_relay(&mut tx, profile_id, &collective_id).await?;
+        }
         let accepted = self
             .accept_envelopes(
                 &mut tx,

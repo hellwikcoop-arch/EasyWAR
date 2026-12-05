@@ -200,7 +200,9 @@ that has not arrived, or its epoch key is missing), with `attempts` (exchanges i
 fetch cursor) and `first_seen_at` (Unix time). After `RELAY_RETRY_LIMIT` (5) exchanges the cursor
 moves on and the envelope is skipped; the table's history arrives with the update package. Rows
 cascade with `collective_relays`, are pruned after the relay's 7-day envelope lifetime plus a
-day, and hold no envelope content.
+day, and hold no envelope content. Importing an update package that adds journal records or
+tables resets both relay cursors to 0 and deletes the collective's rows (skipped envelopes still
+on the relay are fetched again).
 
 The `dashboard_data_<id>` tables of user-created dashboard modules are not
 migration objects: Rust creates them at runtime from a validated catalog
