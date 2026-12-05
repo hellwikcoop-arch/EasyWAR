@@ -101,7 +101,8 @@ pub fn plan_changes(
             .ok_or_else(|| {
                 ExcelFormError::InvalidValue(format!("немає графи {}", change.field_id))
             })?;
-        if !field.editable {
+        // Вакантна посада: ключову графу (ПІБ) можна заповнити — так у форму вноситься нова особа.
+        if !field.editable && !(field.key && record.vacant) {
             return Err(ExcelFormError::ProtectedCell(format!(
                 "{} ({})",
                 field.label, field.column_letter
@@ -311,6 +312,51 @@ mod tests {
         ));
         assert!(matches!(
             plan_changes(&layout, &grid, &raw, 14, "вакант", &[change("H+1", "x")]),
+            Err(ExcelFormError::ProtectedCell(_))
+        ));
+    }
+
+    #[test]
+    fn vacant_post_takes_a_new_person() {
+        let bytes = roster_workbook();
+        let grid = read_sheet(&bytes, "БР").unwrap();
+        let raw = sheet_raw_cells(&bytes, "БР").unwrap();
+        let layout = detect(&grid, None);
+        let vacant = layout.records.iter().find(|record| record.vacant).unwrap();
+        let key = layout.fields.iter().find(|field| field.key).unwrap();
+        let (planned, edits) = plan_changes(
+            &layout,
+            &grid,
+            &raw,
+            vacant.row,
+            &vacant.key,
+            &[
+                change(&key.id, "Новенький Нестор Несторович"),
+                change("G", "12"),
+            ],
+        )
+        .unwrap();
+        assert_eq!(planned.len(), 2);
+        let out = patch_xlsx(&bytes, "БР", &edits).unwrap();
+        let reread = detect(&read_sheet(&out, "БР").unwrap(), None);
+        let filled = reread
+            .records
+            .iter()
+            .find(|record| record.row == vacant.row)
+            .unwrap();
+        assert!(!filled.vacant);
+        assert_eq!(filled.key, "Новенький Нестор Несторович");
+        assert_eq!(reread.fingerprint, layout.fingerprint);
+        // Ключ зайнятого запису як і раніше не змінюється.
+        assert!(matches!(
+            plan_changes(
+                &reread,
+                &read_sheet(&out, "БР").unwrap(),
+                &sheet_raw_cells(&out, "БР").unwrap(),
+                vacant.row,
+                &filled.key,
+                &[change(&key.id, "Інший")]
+            ),
             Err(ExcelFormError::ProtectedCell(_))
         ));
     }

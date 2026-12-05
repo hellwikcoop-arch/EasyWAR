@@ -6,7 +6,7 @@
 import { mountChart } from '../dashboard-module-charts.js';
 import { chartModel } from '../dashboard-module-charts-core.js';
 import '../dashboard-module-catalog.css';
-import { dashboardModel, filterDashboardRecords, formColumnsText, updatedText } from './tables-dashboard-core.js';
+import { chartFacet, dashboardModel, facetCountText, filterDashboardRecords, formColumnsText, updatedText } from './tables-dashboard-core.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const RECORD_LIMIT = 200;
@@ -66,19 +66,67 @@ function ring(share) {
   return el('span', { class: 'ws-dash-ring' }, svg, el('b', { text: `${value}%` }));
 }
 
-function kpiCard(card) {
-  return el('article', { class: `ws-dash-kpi tone-${card.tone}`, 'aria-label': `${card.label}: ${card.value}` },
+/** Робить блок клікабельним: клік і Enter/пробіл; кнопки всередині кліку не передають. */
+function clickable(node, action, label) {
+  if (!action) return node;
+  node.classList.add('is-clickable');
+  node.tabIndex = 0;
+  node.setAttribute('role', 'button');
+  if (label) node.title = label;
+  node.addEventListener('click', event => {
+    if (event.target.closest('button, a, input, select') && event.target.closest('button, a, input, select') !== node) return;
+    action();
+  });
+  node.addEventListener('keydown', event => {
+    if (event.target !== node || (event.key !== 'Enter' && event.key !== ' ')) return;
+    event.preventDefault();
+    action();
+  });
+  return node;
+}
+
+/** Категорія під курсором у діаграмі: повний підпис з атрибута title або тексту елемента. */
+function chartCategory(target, rows) {
+  const names = rows.map(row => String(row.category)).sort((a, b) => b.length - a.length);
+  for (let node = target; node && !node.classList?.contains('ws-dash-visual'); node = node.parentNode) {
+    const texts = [node.getAttribute?.('title'), node.querySelector?.(':scope > title')?.textContent, node.matches?.('text, .ewmc-slice-label') ? node.textContent : null,
+      node.querySelector?.(':scope > .ewmc-slice-label')?.textContent];
+    for (const text of texts.filter(Boolean)) {
+      const hit = names.find(name => text === name || text.startsWith(`${name} · `) || text.startsWith(`${name}: `));
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+/** Підпис кнопки запису: вакантну посаду можна заповнити новою особою. */
+function openText(record) {
+  if (!record.writable) return 'Відкрити';
+  return record.vacant ? 'Призначити' : 'Внести дані';
+}
+
+function kpiCard(card, action) {
+  return clickable(el('article', { class: `ws-dash-kpi tone-${card.tone}`, 'aria-label': `${card.label}: ${card.value}` },
     el('div', { class: 'ws-dash-kpi-head' }, icon(card.icon),
       el('div', {}, el('h3', { text: card.label }), el('small', { text: card.sub }))),
     el('div', { class: 'ws-dash-kpi-body' },
       el('strong', { class: 'ws-dash-value', text: card.value }),
       card.share != null && card.id !== 'marks' ? ring(card.share) : null),
-    el('p', { class: card.alert ? 'ws-dash-note is-alert' : 'ws-dash-note', text: card.note }));
+    el('p', { class: card.alert ? 'ws-dash-note is-alert' : 'ws-dash-note', text: card.note })), action?.run, action?.label);
 }
 
-function chartCard(chart) {
+function chartCard(chart, onPick) {
   const host = el('div', { class: 'ewmc-visual ws-dash-visual' });
-  const card = el('article', { class: chart.wide ? 'ws-dash-card is-wide' : 'ws-dash-card' },
+  const facetable = Boolean(chartFacet(chart.id, chart.rows[0]?.category));
+  if (facetable && onPick) {
+    host.classList.add('is-clickable');
+    host.title = 'Клік по стовпчику чи сектору — показати ці записи в «Базі даних»';
+    host.addEventListener('click', event => {
+      const facet = chartFacet(chart.id, chartCategory(event.target, chart.rows));
+      if (facet) onPick(facet);
+    });
+  }
+  const card = el('article', { class: chart.wide ? 'ws-dash-card is-wide' : 'ws-dash-card', 'data-chart': chart.id },
     el('header', {}, el('h3', { text: chart.title }), el('small', { text: chart.sub })), host);
   return { card, mount: () => mountChart(host, chartModel(chart.module, chart.rows), { height: chart.wide ? 210 : 190 }) };
 }
@@ -87,8 +135,8 @@ function chartCard(chart) {
  * Монтує дашборд у `root`. `load()` → масив книг для dashboardModel (читає tables.js тими
  * самими командами); `onOpenRecord(record)` — відкрити запис у формі вкладки.
  */
-export function mountTablesDashboard(root, { folderLabel = '', load, onOpenRecord } = {}) {
-  const state = { model: null, loading: false, error: '', query: '', vacantOnly: false, formId: '', updated: '' };
+export function mountTablesDashboard(root, { folderLabel = '', load, onOpenRecord, onOpenFile } = {}) {
+  const state = { model: null, loading: false, error: '', query: '', vacantOnly: false, formId: '', facet: null, updated: '' };
   const host = el('div', { class: 'ws-dash' });
   root.replaceChildren(host);
 
@@ -121,34 +169,36 @@ export function mountTablesDashboard(root, { folderLabel = '', load, onOpenRecor
   }
 
   function filesBlock(model) {
-    return el('section', { class: 'ws-dash-card ws-dash-panel' },
+    return el('section', { class: 'ws-dash-card ws-dash-panel', id: 'ws-dash-files' },
       el('header', {}, el('h3', { text: 'Стан таблиць' }), el('small', { text: 'Що EasyWAR прочитав у теці' })),
-      el('ul', { class: 'ws-dash-files' }, model.files.map(file => el('li', {},
+      el('ul', { class: 'ws-dash-files' }, model.files.map(file => clickable(el('li', {},
         el('span', { class: `ws-dash-dot tone-${file.state.tone}`, 'aria-hidden': 'true' }),
         el('div', {}, el('b', { text: file.name }), el('small', { text: file.error || `${file.kinds} · записів ${file.records}${file.vacant ? ` · вакант ${file.vacant}` : ''}` })),
-        el('span', { class: `ws-dash-chip tone-${file.state.tone}`, text: file.state.label })))));
+        el('span', { class: `ws-dash-chip tone-${file.state.tone}`, text: file.state.label })),
+      onOpenFile && file.openable && (() => onOpenFile(file.name)), 'Відкрити файл'))));
   }
 
   function journalBlock(model) {
     return el('section', { class: 'ws-dash-card ws-dash-panel' },
       el('header', {}, el('h3', { text: 'Журнал записів' }), el('small', { text: 'Останні внесення через EasyWAR' })),
       model.journal.length
-        ? el('ol', { class: 'ws-dash-journal' }, model.journal.map(entry => el('li', {},
+        ? el('ol', { class: 'ws-dash-journal' }, model.journal.map(entry => clickable(el('li', {},
             el('time', { text: entry.when }),
             el('div', {}, el('b', { text: entry.key || '—' }), el('small', { text: `${entry.fileName} · ${entry.sheet}` })),
-            el('span', { class: 'ws-dash-chip tone-neutral', text: `клітинок ${entry.cells}` }))))
+            el('span', { class: 'ws-dash-chip tone-neutral', text: `клітинок ${entry.cells}` })),
+          onOpenRecord && (() => onOpenRecord({ fileName: entry.fileName, sheet: entry.sheet, key: entry.key })), 'Відкрити запис')))
         : el('p', { class: 'ws-dash-empty', text: 'Записів через EasyWAR ще не було.' }));
   }
 
   function attentionBlock(model) {
-    return el('section', { class: 'ws-dash-card ws-dash-panel' },
+    return el('section', { class: 'ws-dash-card ws-dash-panel', id: 'ws-dash-attention' },
       el('header', {}, el('h3', { text: 'Потребує уваги' }), el('small', { text: 'ЛЛК: понад 12 міс. від дати в графі або спливає за 30 днів' })),
-      el('ol', { class: 'ws-dash-journal' }, model.attention.slice(0, 15).map(item => el('li', {},
+      el('ol', { class: 'ws-dash-journal' }, model.attention.slice(0, 15).map(item => clickable(el('li', {},
         el('time', { text: item.date }),
         el('div', {}, el('b', { text: item.key }), el('small', { text: `${item.what} до ${item.due} · ${item.fileName} · ${item.sheet}` })),
         onOpenRecord
           ? el('button', { type: 'button', class: `ws-dash-chip tone-${item.tone} ws-dash-chip-btn`, text: item.status, title: 'Відкрити запис', onclick: () => onOpenRecord(item) })
-          : el('span', { class: `ws-dash-chip tone-${item.tone}`, text: item.status })))),
+          : el('span', { class: `ws-dash-chip tone-${item.tone}`, text: item.status })), onOpenRecord && (() => onOpenRecord(item)), 'Відкрити запис'))),
       model.attention.length > 15 ? el('p', { class: 'ws-dash-empty', text: `І ще ${model.attention.length - 15}.` }) : null);
   }
 
@@ -156,12 +206,12 @@ export function mountTablesDashboard(root, { folderLabel = '', load, onOpenRecor
     const columns = form.columns;
     return el('table', { class: 'ws-dash-table is-form' },
       el('thead', {}, el('tr', {}, [el('th', { scope: 'col', text: 'Розділ' }), ...columns.map(column => el('th', { scope: 'col', text: column.label, title: column.label })), el('th', { scope: 'col', text: '' })])),
-      el('tbody', {}, rows.map(record => el('tr', { class: record.vacant ? 'is-vacant' : '' },
+      el('tbody', {}, rows.map(record => clickable(el('tr', { class: record.vacant ? 'is-vacant' : '' },
         el('td', { text: record.section }),
         formColumnsText(columns, record).map(text => el('td', { text })),
         el('td', {}, onOpenRecord
-          ? el('button', { type: 'button', class: 'ws-btn ws-dash-open', text: record.writable ? 'Внести дані' : 'Відкрити', onclick: () => onOpenRecord(record) })
-          : null)))));
+          ? el('button', { type: 'button', class: 'ws-btn ws-dash-open', text: openText(record), onclick: () => onOpenRecord(record) })
+          : null)), onOpenRecord && (() => onOpenRecord(record)), 'Відкрити запис'))));
   }
 
   function recordsBlock(model) {
@@ -183,17 +233,21 @@ export function mountTablesDashboard(root, { folderLabel = '', load, onOpenRecor
     const vacant = el('label', { class: 'ws-lib-check' },
       el('input', { type: 'checkbox', checked: state.vacantOnly, onchange: event => { state.vacantOnly = event.target.checked; renderRecords(); } }),
       'Лише вакантні');
-    const body = el('tbody', {}, rows.map(record => el('tr', { class: record.vacant ? 'is-vacant' : '' },
+    const body = el('tbody', {}, rows.map(record => clickable(el('tr', { class: record.vacant ? 'is-vacant' : '' },
       el('td', { text: record.key }),
       el('td', { text: record.section }),
       el('td', { text: record.kindLabel }),
       el('td', { text: `${record.fileName} · ${record.sheet}` }),
       el('td', {}, onOpenRecord
-        ? el('button', { type: 'button', class: 'ws-btn ws-dash-open', text: record.writable ? 'Внести дані' : 'Відкрити', onclick: () => onOpenRecord(record) })
-        : null))));
+        ? el('button', { type: 'button', class: 'ws-btn ws-dash-open', text: openText(record), onclick: () => onOpenRecord(record) })
+        : null)), onOpenRecord && (() => onOpenRecord(record)), 'Відкрити запис')));
     return el('section', { class: 'ws-dash-card ws-dash-base', id: 'ws-dash-base' },
       el('header', {}, el('h3', { text: 'База даних' }),
         el('small', { text: `Показано ${rows.length} з ${filtered.length}${filtered.length > RECORD_LIMIT ? ' · уточніть пошук' : ''}` })),
+      state.facet
+        ? el('div', { class: 'ws-dash-facet' }, el('span', { text: `Фільтр: ${state.facet.label} · ${facetCountText(filtered)}` }),
+          el('button', { type: 'button', class: 'ws-btn', text: 'Скинути ✕', onclick: () => { state.facet = null; renderRecords(); } }))
+        : null,
       el('div', { class: 'ws-lib-searchbar' }, picker, search, vacant),
       el('div', { class: 'ws-dash-table-wrap' },
         form
@@ -201,6 +255,33 @@ export function mountTablesDashboard(root, { folderLabel = '', load, onOpenRecor
           : el('table', { class: 'ws-dash-table' },
             el('thead', {}, el('tr', {}, ['ПІБ / запис', 'Розділ', 'Форма', 'Файл · аркуш', ''].map(text => el('th', { scope: 'col', text })))),
             body)));
+  }
+
+  /** Фільтр з кліку: скинути форму й пошук, перебудувати «Базу даних» і прокрутити до неї. */
+  function pick(facet) {
+    state.facet = facet;
+    state.formId = '';
+    state.query = '';
+    state.vacantOnly = false;
+    renderRecords();
+    scrollTo('#ws-dash-base');
+  }
+
+  function scrollTo(selector) {
+    host.querySelector(selector)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  }
+
+  function kpiAction(card) {
+    switch (card.id) {
+      case 'files': return { run: () => scrollTo('#ws-dash-files'), label: 'Показати стан таблиць' };
+      case 'records': return { run: () => pick({ type: 'people', value: '', label: 'Зайняті посади' }), label: 'Показати всіх осіб у «Базі даних»' };
+      case 'vacant': return { run: () => pick({ type: 'vacant', value: '', label: 'Лише вакантні' }), label: 'Показати вакантні посади' };
+      case 'fuel': return { run: () => pick({ type: 'fuel', value: '', label: 'Записи ПММ' }), label: 'Показати записи ПММ' };
+      case 'medical': return { run: () => scrollTo('#ws-dash-attention'), label: 'Показати, у кого спливає ЛЛК' };
+      case 'marks': return { run: () => scrollTo('[data-chart="marks"]'), label: 'Показати позначки за графами' };
+      case 'flight': return { run: () => scrollTo('[data-chart="flight"]'), label: 'Показати наліт за розділами' };
+      default: return null;
+    }
   }
 
   function renderRecords() {
@@ -225,11 +306,11 @@ export function mountTablesDashboard(root, { folderLabel = '', load, onOpenRecor
       host.replaceChildren(...parts);
       return;
     }
-    parts.push(el('div', { class: 'ws-dash-kpis' }, model.kpis.map(kpiCard)));
+    parts.push(el('div', { class: 'ws-dash-kpis' }, model.kpis.map(card => kpiCard(card, kpiAction(card)))));
     if (model.empty) {
       parts.push(el('p', { class: 'ws-lib-note', text: 'У таблицях теки EasyWAR не знайшов форм із записами (особовий список, рівень підготовки, ПММ). Діаграми з’являться, коли такі форми будуть у теці.' }));
     }
-    const charts = model.charts.map(chartCard);
+    const charts = model.charts.map(chart => chartCard(chart, pick));
     if (charts.length) parts.push(el('div', { class: 'ws-dash-grid' }, charts.map(item => item.card)));
     if (model.attention.length) parts.push(el('div', { class: 'ws-dash-pair' }, attentionBlock(model), journalBlock(model)), filesBlock(model));
     else parts.push(el('div', { class: 'ws-dash-pair' }, filesBlock(model), journalBlock(model)));

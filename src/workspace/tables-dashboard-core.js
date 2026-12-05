@@ -222,6 +222,11 @@ export function dashboardModel(books = [], { now = new Date() } = {}) {
         writable: Boolean(view.writable),
         formId,
         values: record.values ?? {},
+        rank: rankField ? cellText(record.values?.[rankField.id]).replace(/\s+/g, '') : '',
+        klass: classField ? classLabel(cellText(record.values?.[classField.id])) : '',
+        marks: record.vacant ? [] : markFields.filter(field => isMarked(record.values?.[field.id])).map(field => field.label.replace(/ \(2-й рядок\)$/, '')),
+        fuel: isFuel,
+        person: !isFuel && !record.vacant ? personKey(record.key) : '',
       });
       if (record.vacant) {
         vacant += 1;
@@ -436,6 +441,7 @@ export function dashboardModel(books = [], { now = new Date() } = {}) {
       records: recognised.reduce((sum, sheet) => sum + sheet.records - (sheet.vacant ?? 0), 0),
       vacant: recognised.reduce((sum, sheet) => sum + (sheet.vacant ?? 0), 0),
       modified: book.file?.modified ?? '',
+      openable: ['xlsx', 'xls', 'docx'].includes(book.file?.format),
       state,
       error: book.error ?? '',
     };
@@ -475,17 +481,62 @@ export function dashboardModel(books = [], { now = new Date() } = {}) {
 }
 
 /** Записи «Бази даних»: пошук за ПІБ / розділом / файлом, лише зайняті або всі. */
-export function filterDashboardRecords(records, { query = '', vacantOnly = false, formId = '' } = {}) {
+/**
+ * Відповідність запису «фільтру з кліку» (картка чи стовпчик діаграми):
+ * { type: 'section' | 'kind' | 'rank' | 'class' | 'mark' | 'key' | 'people' | 'fuel', value }.
+ */
+export function matchesFacet(record, facet) {
+  if (!facet?.type) return true;
+  const value = String(facet.value ?? '');
+  switch (facet.type) {
+    case 'section': return record.section === value || record.section.startsWith(`${value} · `);
+    case 'kind': return record.kindLabel === value;
+    case 'rank': return !record.vacant && record.rank === value;
+    case 'class': return !record.vacant && record.klass === value;
+    case 'mark': return (record.marks ?? []).includes(value);
+    case 'key': return record.key === value;
+    case 'people': return !record.vacant && !record.fuel;
+    case 'fuel': return Boolean(record.fuel);
+    default: return true;
+  }
+}
+
+/** Що робить клік по стовпчику / сектору діаграми: фільтр «Бази даних». */
+export function chartFacet(chartId, category) {
+  if (!category || category === 'Інші (згруповано)') return null;
+  switch (chartId) {
+    case 'sections':
+    case 'flight': return { type: 'section', value: category, label: `Розділ: ${category}` };
+    case 'staffing': return category === 'Вакантно' ? { type: 'vacant', value: '', label: 'Лише вакантні' } : { type: 'people', value: '', label: 'Зайняті посади' };
+    case 'kinds': return { type: 'kind', value: category, label: `Форма: ${category}` };
+    case 'class': return { type: 'class', value: category, label: `Клас: ${category}` };
+    case 'rank': return { type: 'rank', value: category, label: `Звання: ${category}` };
+    case 'marks': return { type: 'mark', value: category, label: `Позначка «+»: ${category}` };
+    case 'fuel-left':
+    case 'fuel-flow': return { type: 'key', value: category, label: category };
+    default: return null;
+  }
+}
+
+export function filterDashboardRecords(records, { query = '', vacantOnly = false, formId = '', facet = null } = {}) {
   const needle = lower(query).trim();
   return (records ?? []).filter(record => {
-    if (vacantOnly && !record.vacant) return false;
+    if ((vacantOnly || facet?.type === 'vacant') && !record.vacant) return false;
     if (formId && record.formId !== formId) return false;
+    if (!matchesFacet(record, facet)) return false;
     if (!needle) return true;
-    const texts = [record.key, record.section, record.fileName, record.sheet];
+    const texts = [record.key, record.section, record.fileName, record.sheet, record.kindLabel, record.rank];
     // Обрано одну форму — шукаємо й у всіх її графах (звання, посада, дата тощо).
     if (formId) texts.push(...Object.values(record.values ?? {}));
     return texts.some(value => lower(value).includes(needle));
   });
+}
+
+/** Підсумок відфільтрованих записів: «записів N · осіб M» (особа може бути в кількох формах). */
+export function facetCountText(records) {
+  const list = records ?? [];
+  const persons = new Set(list.map(record => record.person).filter(Boolean)).size;
+  return persons && persons !== list.length ? `записів ${list.length} · осіб ${persons}` : `записів ${list.length}`;
 }
 
 /** Тексти клітинок запису для колонок обраної форми (перенесення рядка → пробіл). */
