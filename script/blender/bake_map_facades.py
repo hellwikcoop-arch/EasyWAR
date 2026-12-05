@@ -478,19 +478,20 @@ if __name__ == "__main__" and bpy.app.background:
 
 # ---------- асфальт доріг міст 3D (road_asphalt.jpg) ----------
 # Плитка ROAD_W × ROAD_L метрів: v (0..1) — упоперек дороги, u — уздовж (map-app.js: ROAD_TILE). Розмітка: суцільні
-# крайові лінії й переривчаста осьова (3 м штрих / 9 м проміжок за ДСТУ-подібним ритмом), тож на будь-якій ширині
+# крайові лінії й переривчаста осьова (3 м штрих / 3 м проміжок, два штрихи на плитку), тож на будь-якій ширині
 # дороги лінії лягають на свої місця, бо текстура розтягується на всю ширину проїжджої частини.
 ROAD_W, ROAD_L = 8.0, 12.0
 
 
 def build_road(W, L):
-    asphalt = mat_plaster("asphalt", (0.27, 0.27, 0.28), grain=420, strength=0.6, rough=0.97)
+    asphalt = mat_plaster("asphalt", (0.15, 0.15, 0.16), grain=520, strength=0.75, rough=0.97)   # темний асфальт, як в іграх-стратегіях: розмітка читається здалеку
     box("road", 0, W, 0, 0.3, 0, L, asphalt)   # x — упоперек (0..W), z — уздовж (0..L); камера дивиться з -y
     paint = mat_flat("paint", (0.93, 0.93, 0.88), 0.7)
-    lw = 0.12
-    box("edge_l", 0.25, 0.25 + lw, -0.004, 0.0, -0.1, L + 0.1, paint)
-    box("edge_r", W - 0.25 - lw, W - 0.25, -0.004, 0.0, -0.1, L + 0.1, paint)
-    box("dash", W / 2 - lw / 2, W / 2 + lw / 2, -0.004, 0.0, 0.0, 3.0, paint)   # штрих 3 м на початку плитки, далі 9 м проміжку
+    lw = 0.16
+    box("edge_l", 0.3, 0.3 + lw, -0.004, 0.0, -0.1, L + 0.1, paint)
+    box("edge_r", W - 0.3 - lw, W - 0.3, -0.004, 0.0, -0.1, L + 0.1, paint)
+    for z0 in (0.0, 6.0):   # штрихи 3 м через 3 м
+        box("dash%d" % int(z0), W / 2 - lw / 2, W / 2 + lw / 2, -0.004, 0.0, z0, z0 + 3.0, paint)
     # люк і латка, щоб плитка не читалась як рівний повтор
     box("patch", W * 0.62, W * 0.62 + 1.4, -0.003, 0.0, L * 0.55, L * 0.55 + 1.1, mat_plaster("patch", (0.22, 0.22, 0.23), grain=300, strength=0.5, rough=0.97))
 
@@ -507,6 +508,14 @@ def render_road(out_dir, size=256):
     bpy.ops.render.render(write_still=True)
     img = bpy.data.images.load(tmp)
     img.scale(size, int(round(size * ROAD_L / ROAD_W)))
+    # Темніший асфальт при тій самій білій розмітці: рендер виходить середньо-сірим, тож тони нижче фарби
+    # стискаються до ~0,24 (sRGB), а світлі (розмітка) лишаються майже білими.
+    import numpy as np
+    px = np.array(img.pixels[:], dtype=np.float32).reshape(-1, 4)
+    lum = px[:, :3].mean(axis=1, keepdims=True)
+    k = np.clip((lum - 0.55) / 0.25, 0.0, 1.0)   # 0 — асфальт, 1 — фарба
+    px[:, :3] = px[:, :3] * (0.62 * (1 - k) + 1.0 * k)
+    img.pixels[:] = px.ravel()
     scene.render.image_settings.file_format = "JPEG"
     scene.render.image_settings.quality = 88
     out = os.path.join(out_dir, "road_asphalt.jpg")

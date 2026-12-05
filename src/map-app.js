@@ -492,7 +492,7 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(38, innerWidth/innerHeight, 0.0005, 400);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true; controls.dampingFactor = 0.06;
-controls.maxPolarAngle = Math.PI*0.47; controls.minDistance = 0.015; controls.maxDistance = 70;
+controls.maxPolarAngle = Math.PI*0.47; controls.minDistance = 0.004; controls.maxDistance = 70;   // ≈ 270 м: зблизька видно асфальт і розмітку вулиць
 controls.zoomToCursor = true;   // wheel zooms toward the point under the cursor, like a map
 controls.mouseButtons = {LEFT:THREE.MOUSE.PAN, MIDDLE:THREE.MOUSE.DOLLY, RIGHT:THREE.MOUSE.ROTATE};   // left drag grabs the map, right drag orbits
 controls.touches = {ONE:THREE.TOUCH.PAN, TWO:THREE.TOUCH.DOLLY_ROTATE};
@@ -1334,10 +1334,16 @@ const roadAsphalt = patchRoad(new THREE.MeshLambertMaterial({color:'#ffffff', fl
 const roadMono = patchRoad(new THREE.MeshLambertMaterial({color:'#767470', flatShading:true})), roadShade = patchRoad(new THREE.MeshLambertMaterial({color:'#6f6f6f', flatShading:true}));
 const roadWire = patchRoad(new THREE.MeshBasicMaterial({color:'#9fc4ff', wireframe:true, transparent:true, opacity:0.35, depthWrite:false}));
 const roadNeon = patchRoad(new THREE.MeshBasicMaterial({color:'#ff9ad6', wireframe:true, transparent:true, opacity:0.4, depthWrite:false}));
-const roadMap = patchRoad(new THREE.MeshLambertMaterial({color:'#8c8a85', flatShading:true}));   // «Мапа»: сірі дороги, як на мапі OSM
+const roadMap = patchRoad(new THREE.MeshLambertMaterial({color:'#ffffff', emissive:'#55534f', flatShading:true}));   // «Мапа»: той самий асфальт із розміткою, піднятий до сірого, щоб не чорнів на світлій мапі
 const roadMatFor = m => m === 3 || m === 2 ? roadMono : m === 5 ? roadShade : m === 4 || m === 6 ? roadWire : m === 7 ? roadNeon : m === 8 ? roadMap : roadAsphalt;
 async function loadRoadTexture(){
-  try { const tex = imageTexture(await loadImage('road_asphalt.jpg'), 'асфальт'); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; dropTex(roadAsphalt.map); roadAsphalt.map = tex; roadAsphalt.needsUpdate = true; }
+  try {
+    const tex = imageTexture(await loadImage('road_asphalt.jpg'), 'асфальт'); tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    // The ribbons carry u along the road (metres / ROAD_TILE) and v across it, while the baked image runs along its height:
+    // turn the texture a quarter so edge lines and the dashed centre line follow the road instead of crossing it.
+    tex.center.set(0.5, 0.5); tex.rotation = Math.PI/2;
+    dropTex(roadAsphalt.map); roadAsphalt.map = tex; roadMap.map = tex; roadAsphalt.needsUpdate = roadMap.needsUpdate = true;
+  }
   catch (e) { console.warn('road_asphalt.jpg', e); }
 }
 function roadMesh(r){

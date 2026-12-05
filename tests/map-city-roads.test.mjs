@@ -69,6 +69,10 @@ test('дороги міст: пакети зареєстровано в cities3d
   const asphalt = readFileSync(new URL('../src/public/map-assets/road_asphalt.jpg', import.meta.url));
   assert.ok(asphalt.length > 2000 && asphalt.length < 200_000);
   const js = readSrc('map-app.js');
+  // асфальт: темний, розмітка вздовж дороги (u уздовж, а запечене зображення — по висоті), той самий у «Мапі»
+  assert.match(js, /tex\.center\.set\(0\.5, 0\.5\); tex\.rotation = Math\.PI\/2;/);
+  assert.match(js, /roadAsphalt\.map = tex; roadMap\.map = tex;/);
+  assert.match(js, /controls\.minDistance = 0\.004;/);
   assert.match(js, /const ROAD_WIDTHS = \[14, 11, 9, 7, 5\.5\], ROAD_TILE = 12, ROAD_LIFT = 1\.3;/);
   assert.match(js, /Geo\.call\('roads', \{blob:await loadBlob\(c\.roads\)/);
   assert.match(js, /if \(c\.roadMesh\)\{ scene\.remove\(c\.roadMesh\); c\.roadMesh\.geometry\.dispose\(\); c\.roadMesh = null; \}/);
