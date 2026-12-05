@@ -744,6 +744,8 @@ keyColumns, correctedCells })` дає додані, змінені, зниклі
 `keyOptions`). Єдиний запис — `replace_dashboard_module_rows` з `replaceRowsRequest`, тобто з перевіркою
 позначки версії; огляд файла забувається (`release: true`) після застосування й при згортанні панелі.
 
+Віджети «Мого дашборда»: `src/dashboard-widgets-core.js` (каталог `WIDGETS`, `addWidget`, `widgetCards`, логіка годинника, календаря, таймера й плеєра) і `src/dashboard-widgets.js` (дошка `createWidgetBoard`, екран каталогу `widgetCatalogPanel`). У розкладці це картки з `sourceId: 'widget'` і `definitionId: 'widget:<вид>'`; `orderedCards` їх пропускає, дошка малюється над картками модулів і без жодного модуля. Плитки живуть між перемальовуваннями `renderHost`, тому плеєр і таймер не обриваються. Без мережі, без нових команд Tauri й міграцій.
+
 Розмір і порядок карток (E4): `module-instance-core.js` — `SIZE_CHOICES`, `orderedIds`, `moveInstance(layout, id, targetId)`,
 `resizeInstance(layout, id, width)`; `dashboard-layout-view-core.js` — `sizeChoices(width)`, `orderedCards` повертає й
 `at` (розміщення). `instanceBar` має список розміру, кнопки `move-earlier`/`move-later` і ручку `drag-card`;

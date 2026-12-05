@@ -514,7 +514,7 @@ function initialize() {
         el('div', {}, el('p', { class: 'ewmc-eyebrow', text: 'Мій дашборд' }), el('h2', { id: 'ewmc-dialog-title', text: 'Віджети' }),
           el('p', { text: 'Службові плитки для дашборда. Вони не читають ваших таблиць і нічого не надсилають у мережу; набір віджетів зберігається у вашому профілі.' })),
         el('button', { value: 'cancel', class: 'ewmc-close', 'aria-label': 'Закрити', text: '×' })),
-      panel.nodes,
+      ...panel.nodes,
     );
     dialog.dataset.view = 'widgets';
     if (!dialog.open) dialog.showModal();

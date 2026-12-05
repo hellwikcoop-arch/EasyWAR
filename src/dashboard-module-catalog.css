@@ -277,7 +277,7 @@ html[data-theme=light] .ewmq-rows.warn{color:#7a4a00}html[data-theme=light] .ewm
 .ewmc-tables-note{margin:0;color:var(--muted,#9fb0c4);font-size:12px}
 /* Віджети «Мого дашборда»: службові плитки над картками модулів (dashboard-widgets.js). */
 .ewmc-host-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;align-self:center;justify-content:flex-end}
-.ewmw-board{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;margin:0 0 16px}
+.ewmw-board{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;margin:0 0 16px;align-items:start}
 .ewmw-tile{display:flex;min-width:0;flex-direction:column;gap:8px;padding:12px 14px;border:1px solid var(--line,#26364a);border-radius:14px;background:color-mix(in srgb,var(--surface-2,#142238) 94%,var(--accent,#28b8ff) 6%);color:var(--ink,#eef6ff)}
 .ewmw-tile.is-wide{grid-column:span 2}
 .ewmw-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.ewmw-head h3{margin:0;color:var(--muted,#9fb0c4);font-size:10px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
@@ -290,7 +290,7 @@ html[data-theme=light] .ewmq-rows.warn{color:#7a4a00}html[data-theme=light] .ewm
 .ewmw-hint{color:var(--muted,#9fb0c4);font-size:10.5px;line-height:1.4}
 .ewmw-clock-row{display:flex;align-items:baseline;gap:6px;font-variant-numeric:tabular-nums}.ewmw-clock-time{font-size:40px;font-weight:800;line-height:1;letter-spacing:-.02em}.ewmw-clock-seconds{color:var(--muted,#9fb0c4);font-size:16px}
 .ewmw-clock-date{font-size:12px}.ewmw-clock-date::first-letter{text-transform:uppercase}.ewmw-clock-utc{color:var(--muted,#9fb0c4);font-size:11px;font-variant-numeric:tabular-nums}
-.ewmw-cal-head{display:flex;align-items:center;gap:6px}.ewmw-cal-title{flex:1;min-width:0;font-size:13px;text-align:center}
+.ewmw-cal-head{display:flex;align-items:center;gap:6px}.ewmw-cal-title{flex:1;min-width:0;font-size:12px;text-align:center;white-space:nowrap}
 .ewmw-cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;font-size:11px;font-variant-numeric:tabular-nums;text-align:center}
 .ewmw-cal-day{color:var(--muted,#9fb0c4);font-size:9px;text-transform:uppercase}.ewmw-cal-cell{display:grid;place-items:center;min-height:24px;border-radius:6px}.ewmw-cal-cell.is-weekend{color:var(--muted,#9fb0c4)}
 .ewmw-cal-cell.is-today{background:var(--accent,#28b8ff);color:#04121f;font-weight:800}

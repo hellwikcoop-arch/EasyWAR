@@ -172,6 +172,8 @@ test('віджети не ходять у мережу, не чіпають Taur
 test('«Мій дашборд» має кнопку «Віджети», а дошка малюється й без модулів', async () => {
   const source = await readFile(new URL('../src/dashboard-module-catalog.js', import.meta.url), 'utf8');
   assert.match(source, /'data-action': 'show-widgets', text: 'Віджети'/u);
+  // replaceChildren не розгортає масив: вузли каталогу мають передаватися поштучно.
+  assert.match(source, /\.\.\.panel\.nodes/u);
   assert.ok(source.indexOf('widgetBoard.render(') < source.indexOf("text: 'Модулів ще немає."), 'віджети показуються до повідомлення про порожній дашборд');
   const css = await readFile(new URL('../src/dashboard-module-catalog.css', import.meta.url), 'utf8');
   for (const name of ['.ewmw-board', '.ewmw-tile', '.ewmw-cal-grid', '.ewmw-tracks']) assert.ok(css.includes(name), name);
