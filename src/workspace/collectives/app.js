@@ -438,8 +438,9 @@ export async function mount(container, host) {
   }
 
   // «Оновити таблицю»: Rust відкриває збережені пакети змін паролем і перевіряє кожен.
-  async function loadTable(password, fp) {
-    const data = await host.collectives.tableRead(password, exchangeFp, fp);
+  // `refresh` — саме «Оновити таблицю» без пакета: Rust один раз перевіряє вбудований сервер.
+  async function loadTable(password, fp, refresh = false) {
+    const data = await host.collectives.tableRead(password, exchangeFp, fp, refresh);
     const seen = openTable?.fp === fp && openTable.data ? openTable.data.changes.length : null;
     const built = buildTable(data);
     openTable = {
@@ -463,11 +464,13 @@ export async function mount(container, host) {
         try { relayResult = relaySyncText(await host.collectives.relaySync(password, exchangeFp)); }
         catch (error) { relayResult = `Ретранслятор: ${String(error?.message || error || 'обмін не вдався')}`; }
       }
-      if (pack.value.trim()) {
+      const withPack = Boolean(pack.value.trim());
+      if (withPack) {
         expectText(pack.value, 'sync');
         imported = syncImportText(await host.collectives.syncImport(password, pack.value));
       }
-      await loadTable(password, fp);
+      // З пакетом автоперевірку вже зробив `syncImport`; без пакета — тут, один раз.
+      await loadTable(password, fp, !withPack);
       if (imported) openTable.message = `${imported} ${openTable.message}`;
     }, 'data');
   }

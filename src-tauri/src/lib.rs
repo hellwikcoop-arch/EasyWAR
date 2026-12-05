@@ -2045,6 +2045,7 @@ async fn collective_table_set(
 /// «Оновити таблицю»: стовпці й перевірені пакети змін таблиці колективу на цьому вузлі.
 /// Конверти відкриваються ключами епох, тому потрібен пароль профілю.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn collective_table_read(
     webview: tauri::Webview,
     profiles: tauri::State<'_, LocalProfileStore>,
@@ -2053,13 +2054,18 @@ async fn collective_table_read(
     password: String,
     collective: String,
     table: String,
+    refresh: Option<bool>,
 ) -> Result<collective_sync::TableData, String> {
     office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     let password = collective_password(&profiles, &profile_id, password).await?;
-    // «Оновити таблицю» — дія учасника: спершу автоперевірка вбудованого сервера, щоб нові
-    // конверти вже були в таблиці.
-    collective_relay_auto(&collectives, &profile_id, &collective, &password).await;
+    // `refresh` — лише натискання «Оновити таблицю» без пакета оновлення (з пакетом перевірка
+    // вже була в `collective_sync_import`): один раз на дію, спершу автоперевірка вбудованого
+    // сервера, щоб нові конверти вже були в таблиці. Перезбирання після «Доповісти» чи
+    // «Прийняти пакет» передає `false` і в мережу не йде.
+    if refresh == Some(true) {
+        collective_relay_auto(&collectives, &profile_id, &collective, &password).await;
+    }
     collectives
         .read_table(&profile_id, password, &collective, &table)
         .await
@@ -2366,8 +2372,9 @@ async fn collective_relay_status(
 
 /// Автоперевірка вбудованого сервера EasyWAR під час дії учасника (вступ, пакет оновлення,
 /// «Оновити таблицю»): якщо засновник уже ввімкнув сервер, ретранслятор вмикається з поміткою
-/// «увімкнено засновником». Будь-яка помилка автоперевірки не є помилкою дії: результат JS
-/// бачить у стані ретранслятора (`collective_relay_status`).
+/// «увімкнено засновником». Один раз на дію: після вступу, у пакеті оновлення й у «Оновити
+/// таблицю» без пакета. Будь-яка помилка автоперевірки не є помилкою дії: результат JS бачить
+/// у стані ретранслятора (`collective_relay_status`).
 async fn collective_relay_auto(
     collectives: &CollectiveStore,
     profile_id: &str,
@@ -2384,8 +2391,9 @@ async fn collective_relay_auto(
         .await;
 }
 
-/// Перемикач «Обмін через сервер EasyWAR» (засновник): адреса й відбиток вбудованого вузла —
-/// константи Rust, JS їх не передає. Інший ключ вузла — помилка, нічого не зберігається.
+/// Перемикач «Обмін через сервер EasyWAR» (засновник, або учасник, який вмикає обмін знову після
+/// вимкнення): адреса й відбиток вбудованого вузла — константи Rust, JS їх не передає. Інший
+/// ключ вузла — помилка, нічого не зберігається.
 #[tauri::command]
 async fn collective_relay_enable_builtin(
     webview: tauri::Webview,
@@ -2400,26 +2408,6 @@ async fn collective_relay_enable_builtin(
     let password = collective_password(&profiles, &profile_id, password).await?;
     collectives
         .relay_enable_builtin(&profile_id, &collective, password, Utc::now().timestamp())
-        .await
-        .map_err(|error| error.to_string())
-}
-
-/// Автоперевірка вбудованого сервера на вимогу дії учасника: `skipped`, `not-hosted` або
-/// `enabled` з підсумком першого обміну. Мережеві відмови — `skipped`, не помилка.
-#[tauri::command]
-async fn collective_relay_auto_check(
-    webview: tauri::Webview,
-    profiles: tauri::State<'_, LocalProfileStore>,
-    session: tauri::State<'_, ProfileSession>,
-    collectives: tauri::State<'_, CollectiveStore>,
-    password: String,
-    collective: String,
-) -> Result<collective_sync::RelayAutoOutcome, String> {
-    office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
-    let profile_id = active_profile_id(&session)?;
-    let password = collective_password(&profiles, &profile_id, password).await?;
-    collectives
-        .relay_auto_check(&profile_id, &collective, password, Utc::now().timestamp())
         .await
         .map_err(|error| error.to_string())
 }
@@ -5305,7 +5293,6 @@ pub fn run() {
             collective_relay_status,
             collective_relay_sync,
             collective_relay_enable_builtin,
-            collective_relay_auto_check,
             clear_profile_database,
             read_profile_database,
             write_profile_database,

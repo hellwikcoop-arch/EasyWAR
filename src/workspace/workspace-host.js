@@ -217,8 +217,11 @@ export function createHost({
         columns: Array.isArray(columns) ? columns.map(String) : null,
       }),
       // «Оновити таблицю»: Rust відкриває збережені пакети змін паролем і перевіряє кожен.
-      tableRead: (password, collective, table) => invoke('collective_table_read', {
+      // `refresh: true` — лише саме натискання «Оновити таблицю» без пакета: тоді Rust один раз
+      // перевіряє вбудований сервер EasyWAR; перезбирання після інших дій — `false`.
+      tableRead: (password, collective, table, refresh = false) => invoke('collective_table_read', {
         password: String(password ?? ''), collective: String(collective ?? ''), table: String(table ?? ''),
+        refresh: refresh === true,
       }),
       // Пакет оновлення `EWSYNC1.`: текст люди передають самі, мережі немає.
       syncExport: (password, collective) => invoke('collective_sync_export', {
@@ -263,12 +266,10 @@ export function createHost({
         password: String(password ?? ''), collective: String(collective ?? ''),
       }),
       // Вбудований сервер EasyWAR: адресу й відбиток вузла задає лише Rust, JS їх не передає.
-      // Перемикач засновника — `relayEnableBuiltin`; автоперевірка під час дії учасника
-      // (`relayAutoCheck`) повертає `{ state: 'skipped' | 'not-hosted' | 'enabled', outcome? }`.
+      // Перемикач «Обмін через сервер EasyWAR» (засновник або учасник, що вмикає знову).
+      // Автоперевірку для учасника Rust робить сам: після вступу, у пакеті оновлення й у
+      // `tableRead(..., refresh = true)`; результат видно в `relayStatus` (`origin`).
       relayEnableBuiltin: (password, collective) => invoke('collective_relay_enable_builtin', {
-        password: String(password ?? ''), collective: String(collective ?? ''),
-      }),
-      relayAutoCheck: (password, collective) => invoke('collective_relay_auto_check', {
         password: String(password ?? ''), collective: String(collective ?? ''),
       }),
     })

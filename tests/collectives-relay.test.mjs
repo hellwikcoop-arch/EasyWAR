@@ -65,8 +65,12 @@ test('«Оновити таблицю»: помилка ретранслятор
   const form = source.slice(start, end);
   const relayAt = form.indexOf('relaySync(');
   const importAt = form.indexOf("syncImport(password, pack.value)");
-  const loadAt = form.indexOf('await loadTable(password, fp)');
+  const loadAt = form.indexOf('await loadTable(password, fp, !withPack)');
   assert.ok(relayAt > 0 && importAt > relayAt && loadAt > importAt);
+  // Автоперевірка вбудованого сервера — один раз на дію: без пакета через `tableRead(refresh)`,
+  // з пакетом її вже зробив `syncImport`. Інші перезбирання таблиці її не просять.
+  assert.match(source, /async function loadTable\(password, fp, refresh = false\)/);
+  assert.equal((source.match(/loadTable\([^)]*, (?:true|!withPack)\)/g) || []).length, 1);
   // Виклик ретранслятора обгорнуто в try/catch, що показує текст помилки й іде далі.
   const guarded = form.slice(0, importAt);
   assert.match(guarded, /try\s*\{[^}]*relaySync\([^}]*\}\s*catch\s*\(/);
