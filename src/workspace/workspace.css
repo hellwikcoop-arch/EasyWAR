@@ -345,3 +345,16 @@ p.ws-lib-hint{margin:0}
 .ws-dash-linklist li { display: grid; grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr); gap: 10px; align-items: center; padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--muted) 7%, transparent); }
 .ws-dash-linkall summary { cursor: pointer; color: var(--muted); font-size: 13px; margin: 4px 0 8px; }
 #ws-dash-links td:nth-child(2) { white-space: nowrap; }
+/* Дашборд таблиць: плакат у шапці й «Типи повітряних суден» (силуети від власника). */
+.ws-dash-hero.has-art{min-height:190px;align-items:flex-end;background:linear-gradient(90deg,rgba(5,10,20,.88) 0%,rgba(5,10,20,.55) 38%,rgba(5,10,20,.12) 70%,rgba(5,10,20,.35) 100%),url('../brand-art/tables-hero.webp') center 40% / cover no-repeat,var(--panel)}
+.ws-dash-hero.has-art p{color:color-mix(in srgb,var(--text) 78%,transparent)}
+.ws-dash-types{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
+.ws-dash-type{display:grid;grid-template-columns:auto 1fr;grid-template-areas:"art art" "name name" "num unit" "note note";align-items:baseline;gap:2px 6px;padding:12px 14px;border:1px solid var(--line-2);border-radius:12px;background:color-mix(in srgb,var(--accent) 5%,var(--panel))}
+.ws-dash-type-art{grid-area:art;display:block;height:58px;margin-bottom:6px;background:color-mix(in srgb,var(--accent) 70%,var(--text));-webkit-mask:var(--art) left center / contain no-repeat;mask:var(--art) left center / contain no-repeat}
+.ws-dash-type-art.is-icon{background:none;-webkit-mask:none;mask:none;color:color-mix(in srgb,var(--accent) 70%,var(--text))}
+.ws-dash-type-art.is-icon .ws-dash-ic{--tone:color-mix(in srgb,var(--accent) 70%,var(--text));width:46px;height:46px;margin-top:6px;opacity:.75}
+.ws-dash-type h4{grid-area:name;margin:0;font:700 14px/1.2 var(--sans)}
+.ws-dash-type strong{grid-area:num;font:800 26px/1 var(--sans)}
+.ws-dash-type small{grid-area:unit;color:var(--muted);font-size:12px}
+.ws-dash-type p{grid-area:note;margin:2px 0 0;color:var(--muted);font-size:12px}
+.ws-dash-type.is-clickable:hover{border-color:color-mix(in srgb,var(--accent) 55%,var(--line-2))}
