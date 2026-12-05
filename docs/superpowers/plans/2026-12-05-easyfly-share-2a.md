@@ -55,13 +55,15 @@
 
 **Files:** `src-tauri/crates/collective-core/src/send_gate.rs`, `AGENTS.md`.
 
-- [ ] `OutboundPolicy::AutoAfterLocalApproval` дозволена, коли `TablePurpose::EasyflyUpdates`
-  (новий варіант призначення таблиці, якщо такого немає) і передано чинну згоду
-  (`ConsentState::Granted`); інакше — `OwnerDecisionRequired` як зараз. `COLLECTIVE_SCOPE` для
-  такої таблиці — відмова з новим кодом.
-- [ ] Тести: дозвіл лише з обома умовами; інші таблиці не змінились; G09 (PeerWan/Base44 для D)
+- [x] `OutboundPolicy::AutoAfterLocalApproval` дозволена, коли таблиця — «Оновлення EasyFLY» і
+  передано чинну згоду (`ShareConsent::Granted`); інакше — `OwnerDecisionRequired` як зараз.
+  `COLLECTIVE_SCOPE` для такої таблиці — відмова `easyfly-needs-member-scope`.
+  Зроблено інакше, ніж задумано: `TablePurpose` — підписане поле `TableRecord`, новий варіант
+  зламав би формат. Тому таблицю впізнає ідентифікатор, виведений з колективу
+  (`easyfly_updates_table_id`), призначення лишається `AfterFact`, клас D.
+- [x] Тести: дозвіл лише з обома умовами; інші таблиці не змінились; G09 (PeerWan/Base44 для D)
   як раніше.
-- [ ] AGENTS.md — рішення власника 05.12.2026: дані EasyFLY ідуть автоматично лише після згоди
+- [x] AGENTS.md — рішення власника 05.12.2026: дані EasyFLY ідуть автоматично лише після згоди
   учасника в конкретному колективі, лише засновнику й позначеним одержувачам; таблиці
   одержувача самі беруть свіже (частина 2б); слова власника зі специфікації.
 - [ ] Commit `Колективи: автоматична відправка після згоди для даних EasyFLY`, push.
@@ -69,7 +71,7 @@
 ### Task 2: Згода, одержувачі й таблиця «Оновлення EasyFLY» (Rust)
 
 **Files:** `src-tauri/src/collective_sync.rs` (+ модуль `collective_sync/easyfly.rs`),
-міграція `src-tauri/migrations/0027_collective_share.sql` (+ `database.rs`, тест міграції,
+міграція `src-tauri/migrations/0028_collective_share.sql` (+ `database.rs`, тест міграції,
 `docs/DATABASE.md`, `migrations/README.md`), `src-tauri/src/lib.rs`, `build.rs`,
 `capabilities/office-editor.json`, `src/workspace/workspace-host.js`.
 

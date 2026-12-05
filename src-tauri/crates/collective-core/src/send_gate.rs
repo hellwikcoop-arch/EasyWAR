@@ -14,6 +14,7 @@
 use super::envelope::{self, Envelope, EnvelopeHeader, SignedPayload};
 use super::epoch::{CollectiveId, EpochKey};
 use super::identity::MemberId;
+use super::relay_auth::COLLECTIVE_SCOPE;
 use super::replay::MembershipView;
 use super::{sha256, Reason, ID_LEN, KEY_LEN};
 
@@ -115,6 +116,53 @@ pub enum OutboundPolicy {
     Disabled,
 }
 
+/// Згода учасника ділитися даними EasyFLY у цьому колективі (рішення власника 05.12.2026).
+/// Значення бере Rust зі свого сховища згоди, не з JS.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ShareConsent {
+    None,
+    Granted,
+}
+
+/// Мітка таблиці «Оновлення EasyFLY». Призначення таблиці (`TablePurpose`) — підписане поле
+/// `TableRecord`, тому новий варіант зламав би сумісність формату; натомість ця таблиця має
+/// ідентифікатор, виведений з колективу, і кожен застосунок обчислює його однаково.
+const EASYFLY_UPDATES_LABEL: &[u8] = b"EasyWAR easyfly-updates table v1";
+
+/// Ідентифікатор таблиці «Оновлення EasyFLY» колективу.
+pub fn easyfly_updates_table_id(collective_id: &CollectiveId) -> [u8; ID_LEN] {
+    let digest = sha256(&[EASYFLY_UPDATES_LABEL, collective_id]);
+    digest[..ID_LEN]
+        .try_into()
+        .expect("довжина ідентифікатора стала")
+}
+
+/// Чи це таблиця «Оновлення EasyFLY» цього колективу.
+pub fn is_easyfly_updates(collective_id: &CollectiveId, table_id: &[u8; ID_LEN]) -> bool {
+    easyfly_updates_table_id(collective_id) == *table_id
+}
+
+/// Режим відправки: «Доповісти» — завжди; «автоматично після згоди» — лише для таблиці
+/// «Оновлення EasyFLY» і лише з чинною згодою учасника; вимкнено — відмова.
+fn outbound_allowed(
+    outbound_policy: OutboundPolicy,
+    collective_id: &CollectiveId,
+    table_id: &[u8; ID_LEN],
+    share_consent: ShareConsent,
+) -> Result<(), SendDenied> {
+    match outbound_policy {
+        OutboundPolicy::ReviewEachReport => Ok(()),
+        OutboundPolicy::AutoAfterLocalApproval
+            if share_consent == ShareConsent::Granted
+                && is_easyfly_updates(collective_id, table_id) =>
+        {
+            Ok(())
+        }
+        OutboundPolicy::AutoAfterLocalApproval => Err(SendDenied::OwnerDecisionRequired),
+        OutboundPolicy::Disabled => Err(SendDenied::OutboundDisabled),
+    }
+}
+
 /// Рішення власника, які дозволяють транспортам працювати. Чинне значення —
 /// [`GatePolicy::CURRENT`]; тести будують своє. Жоден прапорець з JS сюди не потрапляє.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -148,6 +196,8 @@ pub struct SendRequest<'a> {
     pub explicit_user_choice: bool,
     pub signed: &'a SignedPayload,
     pub recipient_scope: [u8; ID_LEN],
+    /// Згода учасника для даних EasyFLY; для інших таблиць не впливає.
+    pub share_consent: ShareConsent,
     pub now: i64,
 }
 
@@ -185,6 +235,8 @@ pub enum SendDenied {
     EpochNotHeld,
     /// Людина не підтвердила «Доповісти».
     NeedsReportReview,
+    /// Дані EasyFLY ідуть лише окремими конвертами одержувачам, не всьому колективу.
+    EasyflyNeedsMemberScope,
 }
 
 impl SendDenied {
@@ -206,6 +258,7 @@ impl SendDenied {
             SendDenied::NoWriteRight => "no-write-right",
             SendDenied::EpochNotHeld => "epoch-not-held",
             SendDenied::NeedsReportReview => "needs-report-review",
+            SendDenied::EasyflyNeedsMemberScope => "easyfly-needs-member-scope",
         }
     }
 
@@ -229,6 +282,9 @@ impl SendDenied {
             SendDenied::NoWriteRight => "Немає права запису на таблицю",
             SendDenied::EpochNotHeld => "Автор не володіє поточною епохою",
             SendDenied::NeedsReportReview => "Потрібно переглянути зміни й натиснути «Доповісти»",
+            SendDenied::EasyflyNeedsMemberScope => {
+                "Дані EasyFLY надсилаються лише засновнику й позначеним одержувачам"
+            }
         }
     }
 }
@@ -307,10 +363,16 @@ pub fn authorize_send(
         request.transport,
         request.explicit_user_choice,
     )?;
-    match request.outbound_policy {
-        OutboundPolicy::ReviewEachReport => {}
-        OutboundPolicy::AutoAfterLocalApproval => return Err(SendDenied::OwnerDecisionRequired),
-        OutboundPolicy::Disabled => return Err(SendDenied::OutboundDisabled),
+    outbound_allowed(
+        request.outbound_policy,
+        collective_id,
+        &request.table.table_id,
+        request.share_consent,
+    )?;
+    if is_easyfly_updates(collective_id, &request.table.table_id)
+        && request.recipient_scope == COLLECTIVE_SCOPE
+    {
+        return Err(SendDenied::EasyflyNeedsMemberScope);
     }
     let payload = &request.signed.payload;
     if payload.table_id != request.table.table_id || payload.class != class.code() {
@@ -335,7 +397,8 @@ pub fn authorize_send(
         return Err(SendDenied::NoWriteRight);
     }
     let epoch = current_epoch(membership, latest, author).ok_or(SendDenied::EpochNotHeld)?;
-    if !request.reviewed_by_human {
+    // «Автоматично після згоди»: згода учасника замінює перегляд кожної відправки.
+    if request.outbound_policy == OutboundPolicy::ReviewEachReport && !request.reviewed_by_human {
         return Err(SendDenied::NeedsReportReview);
     }
     let header = EnvelopeHeader::new(*collective_id, epoch, request.recipient_scope);
@@ -362,9 +425,11 @@ pub fn authorize_send(
 pub fn preflight(
     policy: &GatePolicy,
     membership: &dyn MembershipView,
+    collective_id: &CollectiveId,
     table: &TableAttestation,
     transport: Transport,
     outbound_policy: OutboundPolicy,
+    share_consent: ShareConsent,
     explicit_user_choice: bool,
     author: &MemberId,
     device_pub: &[u8; KEY_LEN],
@@ -375,11 +440,12 @@ pub fn preflight(
         transport,
         explicit_user_choice,
     )?;
-    match outbound_policy {
-        OutboundPolicy::ReviewEachReport => {}
-        OutboundPolicy::AutoAfterLocalApproval => return Err(SendDenied::OwnerDecisionRequired),
-        OutboundPolicy::Disabled => return Err(SendDenied::OutboundDisabled),
-    }
+    outbound_allowed(
+        outbound_policy,
+        collective_id,
+        &table.table_id,
+        share_consent,
+    )?;
     let latest = membership.latest_seq();
     if membership.revoked_at(author).is_some() {
         return Err(SendDenied::MemberRevoked);
@@ -517,6 +583,16 @@ mod tests {
             }
         }
 
+        /// Перемикає на таблицю «Оновлення EasyFLY» (клас D) з правом запису.
+        fn easyfly(mut self) -> Self {
+            let table_id = easyfly_updates_table_id(&self.collective);
+            self.membership
+                .grant_table(&self.alice.member_id(), table_id);
+            self.table.table_id = table_id;
+            self.table.class = TableClass::D;
+            self
+        }
+
         fn payload(&self) -> Payload {
             let mut payload = sample_payload(
                 &self.device,
@@ -545,6 +621,7 @@ mod tests {
                 explicit_user_choice: matches!(transport, Transport::PeerWan | Transport::Relay),
                 signed,
                 recipient_scope: [2; ID_LEN],
+                share_consent: ShareConsent::None,
                 now: 1_761_700_000,
             }
         }
@@ -854,9 +931,11 @@ mod tests {
             preflight(
                 &GatePolicy::CURRENT,
                 &w.membership,
+                &w.collective,
                 &w.table,
                 transport,
                 OutboundPolicy::ReviewEachReport,
+                ShareConsent::None,
                 explicit,
                 &author,
                 &device,
@@ -876,9 +955,11 @@ mod tests {
             preflight(
                 &GatePolicy::CURRENT,
                 &w.membership,
+                &w.collective,
                 &w.table,
                 Transport::Lan,
                 OutboundPolicy::ReviewEachReport,
+                ShareConsent::None,
                 false,
                 &author,
                 &stranger,
@@ -929,5 +1010,101 @@ mod tests {
             Some(Reason::NoWriteRight)
         );
         assert_eq!(SendDenied::WanNotReady.as_reason(), None);
+    }
+
+    #[test]
+    fn auto_after_consent_only_for_easyfly_table_with_consent() {
+        let mut w = World::new();
+        // Звичайна таблиця: автоматично — ні, навіть зі згодою.
+        let signed = w.signed();
+        let mut request = w.request(&signed, Transport::Lan);
+        request.outbound_policy = OutboundPolicy::AutoAfterLocalApproval;
+        request.reviewed_by_human = false;
+        request.share_consent = ShareConsent::Granted;
+        assert_eq!(
+            w.authorize(&GatePolicy::CURRENT, &request).err(),
+            Some(SendDenied::OwnerDecisionRequired)
+        );
+        // Таблиця «Оновлення EasyFLY».
+        w = w.easyfly();
+        let signed = w.signed();
+        let mut request = w.request(&signed, Transport::Lan);
+        request.outbound_policy = OutboundPolicy::AutoAfterLocalApproval;
+        request.reviewed_by_human = false;
+        assert_eq!(
+            w.authorize(&GatePolicy::CURRENT, &request).err(),
+            Some(SendDenied::OwnerDecisionRequired),
+            "без згоди — відмова"
+        );
+        request.share_consent = ShareConsent::Granted;
+        assert!(w.authorize(&GatePolicy::CURRENT, &request).is_ok());
+        request.outbound_policy = OutboundPolicy::Disabled;
+        assert_eq!(
+            w.authorize(&GatePolicy::CURRENT, &request).err(),
+            Some(SendDenied::OutboundDisabled)
+        );
+        // «Доповісти» для цієї таблиці, як і раніше, вимагає перегляду.
+        request.outbound_policy = OutboundPolicy::ReviewEachReport;
+        assert_eq!(
+            w.authorize(&GatePolicy::CURRENT, &request).err(),
+            Some(SendDenied::NeedsReportReview)
+        );
+    }
+
+    #[test]
+    fn easyfly_table_id_is_bound_to_collective() {
+        let a = easyfly_updates_table_id(&[1; ID_LEN]);
+        let b = easyfly_updates_table_id(&[2; ID_LEN]);
+        assert_ne!(a, b);
+        assert!(is_easyfly_updates(&[1; ID_LEN], &a));
+        assert!(!is_easyfly_updates(&[2; ID_LEN], &a));
+    }
+
+    #[test]
+    fn easyfly_table_refuses_collective_scope() {
+        let w = World::new().easyfly();
+        let signed = w.signed();
+        let mut request = w.request(&signed, Transport::Lan);
+        request.outbound_policy = OutboundPolicy::AutoAfterLocalApproval;
+        request.share_consent = ShareConsent::Granted;
+        request.recipient_scope = COLLECTIVE_SCOPE;
+        assert_eq!(
+            w.authorize(&GatePolicy::CURRENT, &request).err(),
+            Some(SendDenied::EasyflyNeedsMemberScope)
+        );
+        request.outbound_policy = OutboundPolicy::ReviewEachReport;
+        assert_eq!(
+            w.authorize(&GatePolicy::CURRENT, &request).err(),
+            Some(SendDenied::EasyflyNeedsMemberScope)
+        );
+    }
+
+    #[test]
+    fn easyfly_class_d_still_refused_for_peer_wan_and_base44() {
+        let w = World::new().easyfly();
+        let signed = w.signed();
+        for transport in [Transport::Base44, Transport::PeerWan] {
+            let mut request = w.request(&signed, transport);
+            request.outbound_policy = OutboundPolicy::AutoAfterLocalApproval;
+            request.share_consent = ShareConsent::Granted;
+            assert!(w.authorize(&GatePolicy::CURRENT, &request).is_err());
+        }
+        let author = w.alice.member_id();
+        let device = w.device.public().0;
+        assert_eq!(
+            preflight(
+                &GatePolicy::CURRENT,
+                &w.membership,
+                &w.collective,
+                &w.table,
+                Transport::Lan,
+                OutboundPolicy::AutoAfterLocalApproval,
+                ShareConsent::Granted,
+                false,
+                &author,
+                &device,
+            ),
+            Ok(())
+        );
     }
 }

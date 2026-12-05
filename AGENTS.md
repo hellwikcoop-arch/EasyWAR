@@ -47,6 +47,21 @@ See also `docs/PROJECT_CONTEXT.md` (project brief, glossary), `docs/WORKFLOW.md`
   `docs/RELAY_CLOUDFLARE.md`. Still only end-to-end ciphertext plus the minimal K4 fields, no
   names; visible in the UI and the user guide. Owner's words: «вший це все в застосунок, щоб
   користувач не вставляв ці сервери».
+- Owner decision (2026-12-05, EasyFLY → collective, spec
+  `docs/superpowers/specs/2026-12-05-easyfly-update-data-design.md`): a pilot's EasyFLY data
+  (ЛЛК/ПМО, ВЛК, EasyFLY checks, flight hours; never calendar marks, vacations or individual
+  flights) is sent **automatically, without a per-send click, only after the member's one-time
+  consent in that specific collective**. Outside a collective, or without consent there, nothing
+  is sent. Recipients are the collective founder plus members the founder marks «Отримує дані
+  колективу»; each gets a separate per-member envelope, never the whole-collective scope. In the
+  send gate this is `OutboundPolicy::AutoAfterLocalApproval`, allowed only for the collective's
+  «Оновлення EasyFLY» table (id derived from the collective) with consent held in Rust; every
+  other table keeps «Доповісти» with review. The recipient's «Таблиці» pull fresh rows by
+  themselves while open (part 2б) and write them into the linked folder's XLSX with a history
+  copy and a journal. Still end-to-end ciphertext only. Owner's words: «таблиці самі мають
+  розуміти і самі оновлюються… ніхто нікому не доповідає»; «пілот поки не доданий в колектив —
+  нікому нічого не передає… додається в колектив, і в нього питають: ділитися з цим колективом
+  даними».
 - Ukrainian UI only.
 
 ## Source-of-truth rule

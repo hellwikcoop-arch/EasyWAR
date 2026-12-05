@@ -38,8 +38,8 @@ use crate::collective::replay::{
 };
 use crate::collective::secret_store::UnlockedStore;
 use crate::collective::send_gate::{
-    authorize_send, preflight, GatePolicy, OutboundPolicy, SendRequest, TableAttestation,
-    TableClass, TablePurpose, Transport,
+    authorize_send, preflight, GatePolicy, OutboundPolicy, SendRequest, ShareConsent,
+    TableAttestation, TableClass, TablePurpose, Transport,
 };
 use crate::collective::table_record::{TableRecord, TableRights};
 use crate::collective::{random_array, sha256, ID_LEN, KEY_LEN};
@@ -970,9 +970,11 @@ impl CollectiveStore {
                 membership: &membership,
                 tables: &table.rights(),
             },
+            &collective_id,
             &table.attestation,
             transport,
             OutboundPolicy::ReviewEachReport,
+            ShareConsent::None,
             explicit_wan,
             &me.member_id,
             &me.device_pub,
@@ -1195,6 +1197,7 @@ impl CollectiveStore {
                     explicit_user_choice: explicit_wan,
                     signed: &signed,
                     recipient_scope: recipient,
+                    share_consent: ShareConsent::None,
                     now: now_unix,
                 };
                 let mut permit = match authorize_send(
