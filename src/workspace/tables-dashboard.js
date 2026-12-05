@@ -1,0 +1,209 @@
+// Дашборд репозиторію таблиць (вкладка «Таблиці» → «Дашборд»): вигляд у дусі модуля ПС —
+// смуга «Основні показники», картки з іконкою, великим числом і кільцем частки, діаграми тим
+// самим ядром, що й «Мій дашборд» (dashboard-module-charts*.js), стан таблиць, журнал записів і
+// «База даних» з пошуком. Числа рахує tables-dashboard-core.js з форм, які повернули наявні
+// команди вкладки; тут лише DOM через createElement і textContent.
+import { mountChart } from '../dashboard-module-charts.js';
+import { chartModel } from '../dashboard-module-charts-core.js';
+import '../dashboard-module-catalog.css';
+import { dashboardModel, filterDashboardRecords, updatedText } from './tables-dashboard-core.js';
+
+const SVG = 'http://www.w3.org/2000/svg';
+const RECORD_LIMIT = 200;
+
+// Іконки карток: контури 24×24 (stroke), як на картках ПС.
+const ICONS = {
+  table: ['M4 5h16v14H4z', 'M4 10h16', 'M4 15h16', 'M10 10v9'],
+  people: ['M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z', 'M3 20c.6-3.4 3-5 6-5s5.4 1.6 6 5', 'M16 4.5a3 3 0 0 1 0 6', 'M18 15c1.8.6 2.8 2.2 3 5'],
+  vacant: ['M12 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z', 'M5 20c.6-3.4 3.3-5 7-5s6.4 1.6 7 5', 'M4 4l16 16'],
+  check: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M8 12.5l2.6 2.6L16 9.5'],
+  plane: ['M21 15.5l-8-4.5V5.5a1.5 1.5 0 0 0-3 0V11l-8 4.5v2l8-2.5V19l-2.5 1.5V22l4-1 4 1v-1.5L13 19v-4l8 2.5z'],
+  fuel: ['M5 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16', 'M3 21h14', 'M7 8h6', 'M15 9l3 2v7a1.5 1.5 0 0 0 3 0V8l-3-3'],
+};
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (value === null || value === undefined || value === false) continue;
+    if (key === 'class') node.className = value;
+    else if (key === 'text') node.textContent = value;
+    else if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
+    else if (key in node && typeof value !== 'string') node[key] = value;
+    else node.setAttribute(key, value === true ? '' : value);
+  }
+  node.append(...children.flat().filter(child => child !== null && child !== undefined && child !== false));
+  return node;
+}
+
+function icon(name) {
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', 'ws-dash-ic');
+  for (const d of ICONS[name] ?? ICONS.table) {
+    const path = document.createElementNS(SVG, 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+function ring(share) {
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', '0 0 44 44');
+  svg.setAttribute('aria-hidden', 'true');
+  const track = document.createElementNS(SVG, 'circle');
+  for (const [key, value] of Object.entries({ cx: 22, cy: 22, r: 18, class: 'ws-dash-track' })) track.setAttribute(key, value);
+  svg.append(track);
+  const value = Math.max(0, Math.min(100, share));
+  if (value > 0) {
+    const arc = document.createElementNS(SVG, 'circle');
+    const length = 2 * Math.PI * 18;
+    for (const [key, attr] of Object.entries({ cx: 22, cy: 22, r: 18, class: 'ws-dash-arc', 'stroke-dasharray': `${(length * value) / 100} ${length}`, transform: 'rotate(-90 22 22)' })) arc.setAttribute(key, attr);
+    svg.append(arc);
+  }
+  return el('span', { class: 'ws-dash-ring' }, svg, el('b', { text: `${value}%` }));
+}
+
+function kpiCard(card) {
+  return el('article', { class: `ws-dash-kpi tone-${card.tone}`, 'aria-label': `${card.label}: ${card.value}` },
+    el('div', { class: 'ws-dash-kpi-head' }, icon(card.icon),
+      el('div', {}, el('h3', { text: card.label }), el('small', { text: card.sub }))),
+    el('div', { class: 'ws-dash-kpi-body' },
+      el('strong', { class: 'ws-dash-value', text: card.value }),
+      card.share != null && card.id !== 'marks' ? ring(card.share) : null),
+    el('p', { class: card.alert ? 'ws-dash-note is-alert' : 'ws-dash-note', text: card.note }));
+}
+
+function chartCard(chart) {
+  const host = el('div', { class: 'ewmc-visual ws-dash-visual' });
+  const card = el('article', { class: chart.wide ? 'ws-dash-card is-wide' : 'ws-dash-card' },
+    el('header', {}, el('h3', { text: chart.title }), el('small', { text: chart.sub })), host);
+  return { card, mount: () => mountChart(host, chartModel(chart.module, chart.rows), { height: chart.wide ? 210 : 190 }) };
+}
+
+/**
+ * Монтує дашборд у `root`. `load()` → масив книг для dashboardModel (читає tables.js тими
+ * самими командами); `onOpenRecord(record)` — відкрити запис у формі вкладки.
+ */
+export function mountTablesDashboard(root, { folderLabel = '', load, onOpenRecord } = {}) {
+  const state = { model: null, loading: false, error: '', query: '', vacantOnly: false, updated: '' };
+  const host = el('div', { class: 'ws-dash' });
+  root.replaceChildren(host);
+
+  async function refresh() {
+    if (state.loading) return;
+    state.loading = true;
+    state.error = '';
+    render();
+    try {
+      state.model = dashboardModel(await load());
+      state.updated = updatedText();
+    } catch (error) {
+      state.error = String(error?.message ?? error ?? 'Не вдалося прочитати теку.');
+    } finally {
+      state.loading = false;
+      render();
+    }
+  }
+
+  function hero() {
+    const totals = state.model?.totals;
+    const sub = totals
+      ? `Тека «${folderLabel}» · таблиць ${totals.files} · форм ${totals.forms} · ${state.updated}`
+      : `Тека «${folderLabel}»`;
+    return el('header', { class: 'ws-dash-hero' },
+      el('div', {}, el('h2', { text: 'Основні показники' }), el('p', { text: sub })),
+      el('div', { class: 'ws-dash-hero-side' },
+        el('span', { class: 'ws-dash-motto', text: 'Дані — з ваших таблиць' }),
+        el('button', { type: 'button', class: 'ws-btn ws-primary', text: state.loading ? 'Читаю таблиці…' : 'Оновити', disabled: state.loading, onclick: refresh })));
+  }
+
+  function filesBlock(model) {
+    return el('section', { class: 'ws-dash-card ws-dash-panel' },
+      el('header', {}, el('h3', { text: 'Стан таблиць' }), el('small', { text: 'Що EasyWAR прочитав у теці' })),
+      el('ul', { class: 'ws-dash-files' }, model.files.map(file => el('li', {},
+        el('span', { class: `ws-dash-dot tone-${file.state.tone}`, 'aria-hidden': 'true' }),
+        el('div', {}, el('b', { text: file.name }), el('small', { text: file.error || `${file.kinds} · записів ${file.records}${file.vacant ? ` · вакант ${file.vacant}` : ''}` })),
+        el('span', { class: `ws-dash-chip tone-${file.state.tone}`, text: file.state.label })))));
+  }
+
+  function journalBlock(model) {
+    return el('section', { class: 'ws-dash-card ws-dash-panel' },
+      el('header', {}, el('h3', { text: 'Журнал записів' }), el('small', { text: 'Останні внесення через EasyWAR' })),
+      model.journal.length
+        ? el('ol', { class: 'ws-dash-journal' }, model.journal.map(entry => el('li', {},
+            el('time', { text: entry.when }),
+            el('div', {}, el('b', { text: entry.key || '—' }), el('small', { text: `${entry.fileName} · ${entry.sheet}` })),
+            el('span', { class: 'ws-dash-chip tone-neutral', text: `клітинок ${entry.cells}` }))))
+        : el('p', { class: 'ws-dash-empty', text: 'Записів через EasyWAR ще не було.' }));
+  }
+
+  function recordsBlock(model) {
+    const filtered = filterDashboardRecords(model.records, state);
+    const rows = filtered.slice(0, RECORD_LIMIT);
+    const search = el('input', {
+      class: 'ws-input', type: 'search', placeholder: 'Пошук: ПІБ, розділ, файл', value: state.query, 'aria-label': 'Пошук у базі записів',
+      oninput: event => {
+        state.query = event.target.value;
+        renderRecords();
+      },
+    });
+    const vacant = el('label', { class: 'ws-lib-check' },
+      el('input', { type: 'checkbox', checked: state.vacantOnly, onchange: event => { state.vacantOnly = event.target.checked; renderRecords(); } }),
+      'Лише вакантні');
+    const body = el('tbody', {}, rows.map(record => el('tr', { class: record.vacant ? 'is-vacant' : '' },
+      el('td', { text: record.key }),
+      el('td', { text: record.section }),
+      el('td', { text: record.kindLabel }),
+      el('td', { text: `${record.fileName} · ${record.sheet}` }),
+      el('td', {}, onOpenRecord
+        ? el('button', { type: 'button', class: 'ws-btn ws-dash-open', text: record.writable ? 'Внести дані' : 'Відкрити', onclick: () => onOpenRecord(record) })
+        : null))));
+    return el('section', { class: 'ws-dash-card ws-dash-base', id: 'ws-dash-base' },
+      el('header', {}, el('h3', { text: 'База даних' }),
+        el('small', { text: `Показано ${rows.length} з ${filtered.length}${filtered.length > RECORD_LIMIT ? ' · уточніть пошук' : ''}` })),
+      el('div', { class: 'ws-lib-searchbar' }, search, vacant),
+      el('div', { class: 'ws-dash-table-wrap' },
+        el('table', { class: 'ws-dash-table' },
+          el('thead', {}, el('tr', {}, ['ПІБ / запис', 'Розділ', 'Форма', 'Файл · аркуш', ''].map(text => el('th', { scope: 'col', text })))),
+          body)));
+  }
+
+  function renderRecords() {
+    const old = host.querySelector('#ws-dash-base');
+    if (!old || !state.model) return;
+    const hadFocus = document.activeElement?.type === 'search';
+    const next = recordsBlock(state.model);
+    old.replaceWith(next);
+    if (hadFocus) {
+      const input = next.querySelector('input[type="search"]');
+      input.focus();
+      input.setSelectionRange(state.query.length, state.query.length);
+    }
+  }
+
+  function render() {
+    const parts = [hero()];
+    if (state.error) parts.push(el('p', { class: 'ws-lib-message', 'data-tone': 'error', role: 'status', text: state.error }));
+    const model = state.model;
+    if (!model) {
+      parts.push(el('p', { class: 'ws-lib-note', text: state.loading ? 'EasyWAR читає таблиці теки…' : 'Натисніть «Оновити», щоб прочитати таблиці.' }));
+      host.replaceChildren(...parts);
+      return;
+    }
+    parts.push(el('div', { class: 'ws-dash-kpis' }, model.kpis.map(kpiCard)));
+    if (model.empty) {
+      parts.push(el('p', { class: 'ws-lib-note', text: 'У таблицях теки EasyWAR не знайшов форм із записами (особовий список, рівень підготовки, ПММ). Діаграми з’являться, коли такі форми будуть у теці.' }));
+    }
+    const charts = model.charts.map(chartCard);
+    if (charts.length) parts.push(el('div', { class: 'ws-dash-grid' }, charts.map(item => item.card)));
+    parts.push(el('div', { class: 'ws-dash-pair' }, filesBlock(model), journalBlock(model)));
+    if (model.records.length) parts.push(recordsBlock(model));
+    host.replaceChildren(...parts);
+    for (const item of charts) item.mount();
+  }
+
+  render();
+  return { refresh };
+}
