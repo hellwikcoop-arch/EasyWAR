@@ -62,7 +62,7 @@ test('повідомлення й адреса переходу пропуска
   assert.equal(url, 'workspace/index.html?branch=rocket&tab=tables&mode=dash&folder=abc-1&focus=medical');
   assert.deepEqual(tablesDeepLink(url.split('?')[1]), { mode: 'dash', folderId: 'abc-1', focus: 'medical' });
   assert.equal(tablesDeepLink('?branch=air'), null);
-  assert.deepEqual(tablesDeepLink('?tab=tables&folder=%3Cb%3E'), { mode: 'files', folderId: '', focus: '' });
+  assert.deepEqual(tablesDeepLink('?tab=tables&folder=%3Cb%3E'), { mode: 'people', folderId: '', focus: '' });
 });
 
 test('прочитане тримається кілька хвилин', () => {

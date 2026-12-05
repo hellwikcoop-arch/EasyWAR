@@ -64,7 +64,7 @@ export function tablesDeepLink(search) {
   const params = new URLSearchParams(String(search || ''));
   if (params.get('tab') !== 'tables') return null;
   const { folderId, focus } = openTablesMessage({ folderId: params.get('folder') ?? '', focus: params.get('focus') ?? '' });
-  return { mode: ['dash', 'people'].includes(params.get('mode')) ? params.get('mode') : 'files', folderId, focus };
+  return { mode: ['files', 'dash', 'people'].includes(params.get('mode')) ? params.get('mode') : 'people', folderId, focus };
 }
 
 /** Чи ще свіжі прочитані плитки. */
