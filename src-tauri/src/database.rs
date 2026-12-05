@@ -122,6 +122,8 @@ pub(crate) const COLLECTIVE_RELAY_RETRIES_SQL: &str =
     include_str!("../migrations/0026_collective_relay_retries.sql");
 pub(crate) const COLLECTIVE_RELAY_ORIGIN_SQL: &str =
     include_str!("../migrations/0027_collective_relay_origin.sql");
+pub(crate) const COLLECTIVE_SHARE_SQL: &str =
+    include_str!("../migrations/0028_collective_share.sql");
 
 pub fn migrations() -> Vec<Migration> {
     vec![
@@ -287,6 +289,12 @@ pub fn migrations() -> Vec<Migration> {
             sql: COLLECTIVE_RELAY_ORIGIN_SQL,
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 28,
+            description: "add_collective_share",
+            sql: COLLECTIVE_SHARE_SQL,
+            kind: MigrationKind::Up,
+        },
     ]
 }
 
@@ -371,7 +379,7 @@ mod tests {
         assert_eq!(DATABASE_URL, "sqlite:easywar.db");
         assert!(include_str!("../tauri.conf.json").contains(DATABASE_URL));
         let registered = migrations();
-        assert_eq!(registered.len(), 27);
+        assert_eq!(registered.len(), 28);
         assert_eq!(registered[0].version, 1);
         assert_eq!(registered[0].description, "create_provenance_schema");
         assert_eq!(registered[1].version, 2);
@@ -428,6 +436,8 @@ mod tests {
         assert_eq!(registered[25].description, "add_collective_relay_retries");
         assert_eq!(registered[26].version, 27);
         assert_eq!(registered[26].description, "add_collective_relay_origin");
+        assert_eq!(registered[27].version, 28);
+        assert_eq!(registered[27].description, "add_collective_share");
         assert_eq!(
             EMBEDDED_MIGRATOR
                 .iter()
@@ -448,7 +458,7 @@ mod tests {
                 .map(|migration| migration.sql)
                 .collect::<Vec<_>>()
         );
-        assert_eq!(super::latest_schema_version(), Some(27));
+        assert_eq!(super::latest_schema_version(), Some(28));
     }
 
     #[tokio::test]
@@ -460,9 +470,9 @@ mod tests {
             DatabaseStatusStore::new(pool.clone()).load().await.unwrap(),
             super::DatabaseStatus {
                 app_version: env!("CARGO_PKG_VERSION").to_owned(),
-                schema_version: 27,
-                supported_schema_version: 27,
-                migration_count: 27,
+                schema_version: 28,
+                supported_schema_version: 28,
+                migration_count: 28,
                 migration_state: DatabaseMigrationState::Current,
             }
         );

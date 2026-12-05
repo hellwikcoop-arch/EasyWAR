@@ -1,0 +1,802 @@
+//! EasyFLY → колектив, частина 2а (рішення власника 05.12.2026, AGENTS.md): згода учасника в
+//! конкретному колективі, одержувачі даних і таблиця «Оновлення EasyFLY».
+//!
+//! - Згода — рядок `collective_share_consent` (міграція 0028). Без згоди в колективі нічого не
+//!   запечатується й не йде.
+//! - Після згоди Rust тримає пароль профілю в пам'яті (`ShareSessions`), прив'язаний до номера
+//!   сеансу входу (`ProfileSession`): вихід, зміна профілю, перезапуск або «Відкликати згоду»
+//!   робить його недійсним і стирає (zeroize). JS пароля не тримає.
+//! - Одержувачі — засновник завжди плюс учасники, яких засновник позначив у службовій таблиці
+//!   «Одержувачі даних» (рядки підписує засновник; рядки інших авторів не враховуються). Локальна
+//!   копія — `collective_share_recipients`.
+//! - Таблиця «Оновлення EasyFLY» і «Одержувачі даних» мають ідентифікатори, виведені з
+//!   колективу, тож кожен застосунок знаходить їх однаково; створює їх застосунок засновника
+//!   (клас D, облік після факту, писати можуть усі учасники).
+//! - Кожен рядок запечатується окремо для кожного одержувача (`member_scope`); `COLLECTIVE_SCOPE`
+//!   для цих даних відкидає допуск відправки (`send_gate`).
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Mutex;
+
+use super::*;
+use crate::collective::send_gate::easyfly_updates_table_id;
+
+/// Назва таблиці, куди йдуть зміни EasyFLY.
+pub const EASYFLY_TABLE_TITLE: &str = "Оновлення EasyFLY";
+/// Стовпці таблиці «Оновлення EasyFLY» (фіксовані).
+pub const EASYFLY_COLUMNS: [&str; 7] = ["хто", "звання", "що", "було", "стало", "коли", "ланцюжок"];
+/// Службова таблиця засновника з одержувачами даних.
+pub const RECIPIENTS_TABLE_TITLE: &str = "Одержувачі даних";
+const RECIPIENTS_COLUMNS: [&str; 2] = ["учасник", "отримує"];
+const RECIPIENTS_LABEL: &[u8] = b"EasyWAR easyfly-recipients table v1";
+const RECEIVES: &str = "так";
+
+/// Ідентифікатор службової таблиці «Одержувачі даних» колективу.
+pub fn recipients_table_id(collective_id: &CollectiveId) -> [u8; ID_LEN] {
+    let digest = sha256(&[RECIPIENTS_LABEL, collective_id]);
+    digest[..ID_LEN]
+        .try_into()
+        .expect("довжина ідентифікатора стала")
+}
+
+/// Паролі профілів для автоматичної відправки після згоди: лише в пам'яті й лише для того
+/// сеансу входу, в якому згоду підтвердили паролем.
+#[derive(Default)]
+pub struct ShareSessions(
+    Mutex<HashMap<String, (u64, Zeroizing<String>)>>,
+    Mutex<HashMap<String, i64>>,
+);
+
+impl ShareSessions {
+    fn put(&self, profile_id: &str, session: u64, password: Zeroizing<String>) {
+        if let Ok(mut held) = self.0.lock() {
+            held.insert(profile_id.to_owned(), (session, password));
+        }
+    }
+
+    /// Пароль цього сеансу; пароль іншого сеансу стирається.
+    pub(crate) fn get(&self, profile_id: &str, session: u64) -> Option<Zeroizing<String>> {
+        let mut held = self.0.lock().ok()?;
+        match held.get(profile_id) {
+            Some((at, password)) if *at == session => Some(password.clone()),
+            Some(_) => {
+                held.remove(profile_id);
+                None
+            }
+            None => None,
+        }
+    }
+
+    /// Дозвіл на автоматичний захід: не частіше [`PUSH_MIN_INTERVAL_SECONDS`].
+    fn take_slot(&self, profile_id: &str, now_unix: i64) -> bool {
+        let Ok(mut last) = self.1.lock() else {
+            return false;
+        };
+        match last.get(profile_id) {
+            Some(at) if now_unix - at < PUSH_MIN_INTERVAL_SECONDS => false,
+            _ => {
+                last.insert(profile_id.to_owned(), now_unix);
+                true
+            }
+        }
+    }
+
+    fn forget(&self, profile_id: &str) {
+        if let Ok(mut held) = self.0.lock() {
+            held.remove(profile_id);
+        }
+    }
+}
+
+/// Найменший проміжок між автоматичними заходами відправки одного профілю.
+pub const PUSH_MIN_INTERVAL_SECONDS: i64 = 30;
+/// Змін в одному заході не більше.
+pub const MAX_SHARE_CHANGES: usize = 200;
+const MAX_SHARE_CELL_CHARS: usize = 200;
+
+/// Одна зміна даних «я» з EasyFLY: що змінилось, було, стало. ПІБ і звання — з налаштувань «я».
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ShareChange {
+    pub what: String,
+    #[serde(default)]
+    pub before: String,
+    #[serde(default)]
+    pub after: String,
+}
+
+/// Зміни одного заходу: хто (ПІБ «я»), звання і коли (дата за годинником пристрою).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct SharePush {
+    pub who: String,
+    #[serde(default)]
+    pub rank: String,
+    pub when: String,
+    pub changes: Vec<ShareChange>,
+}
+
+/// Підсумок заходу для одного колективу.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharePushOutcome {
+    pub collective: String,
+    /// Запечатано й покладено в чергу.
+    pub queued: bool,
+    /// Конвертів, які сервер підтвердив у цьому заході.
+    pub sent: usize,
+    pub code: &'static str,
+}
+
+/// Підсумок заходу відправки EasyFLY.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharePushResult {
+    /// `ok`, `nothing` (нема згоди чи змін), `needs-password`, `too-soon`.
+    pub code: &'static str,
+    pub collectives: Vec<SharePushOutcome>,
+}
+
+/// Стан згоди учасника в колективі для вікна «Колективи» й EasyFLY.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShareState {
+    pub collective: String,
+    /// Питання вже ставили (є рішення «так» чи «ні»).
+    pub asked: bool,
+    pub granted: bool,
+    /// Згода чинна й пароль цього сеансу в пам'яті: відправка може йти сама.
+    pub unlocked: bool,
+    /// Цей профіль — засновник колективу.
+    pub founder: bool,
+    /// Таблиця «Оновлення EasyFLY» вже є на цьому вузлі (у пілота — з пакета чи сервера).
+    pub table_ready: bool,
+    /// Відбитки одержувачів: засновник і позначені ним учасники.
+    pub recipients: Vec<String>,
+}
+
+impl CollectiveStore {
+    /// Автоматична відправка змін EasyFLY: для кожного колективу з чинною згодою — оновити
+    /// одержувачів, запечатати зміни кожному й, якщо ввімкнено сервер, обмінятися. Без пароля в
+    /// пам'яті цього сеансу — `needs-password`, нічого не губиться (EasyFLY тримає зміни
+    /// ненадісланими). Не частіше разу на 30 с, якщо не `force` («Оновити зараз»).
+    pub async fn easyfly_share_push(
+        &self,
+        profile_id: &str,
+        session: u64,
+        push: &str,
+        force: bool,
+        now_unix: i64,
+    ) -> Result<SharePushResult> {
+        let push: SharePush =
+            serde_json::from_str(push).map_err(|_| CollectiveStoreError::InvalidText)?;
+        let rows = share_rows(&self.me(profile_id).await?.member_id, &push)?;
+        let collectives = self.granted_collectives(profile_id).await?;
+        if rows.is_empty() || collectives.is_empty() {
+            return Ok(SharePushResult {
+                code: "nothing",
+                collectives: Vec::new(),
+            });
+        }
+        let Some(password) = self.share_sessions.get(profile_id, session) else {
+            return Ok(SharePushResult {
+                code: "needs-password",
+                collectives: Vec::new(),
+            });
+        };
+        if !force && !self.share_sessions.take_slot(profile_id, now_unix) {
+            return Ok(SharePushResult {
+                code: "too-soon",
+                collectives: Vec::new(),
+            });
+        }
+        let now = unix_text(now_unix);
+        let mut out = Vec::new();
+        for collective_id in collectives {
+            let fp = fingerprint(&collective_id);
+            // Одержувачі могли змінитись; невдале оновлення лишає попередній список.
+            let _ = self
+                .share_recipients_refresh(profile_id, &fp, password.clone(), &now)
+                .await;
+            let sealed = self
+                .share_seal_rows(
+                    profile_id,
+                    collective_id,
+                    password.clone(),
+                    rows.clone(),
+                    now_unix,
+                )
+                .await?;
+            let mut outcome = SharePushOutcome {
+                collective: fp.clone(),
+                queued: sealed.allowed,
+                sent: 0,
+                code: sealed.code,
+            };
+            if sealed.allowed && self.load_relay(profile_id, &collective_id).await?.is_some() {
+                // Без мережі зміни лишаються в черзі й підуть наступним заходом.
+                if let Ok(synced) = self
+                    .relay_sync(profile_id, password.clone(), &fp, now_unix)
+                    .await
+                {
+                    outcome.sent = synced.sent;
+                    if !synced.allowed {
+                        outcome.code = synced.code;
+                    }
+                }
+            }
+            out.push(outcome);
+        }
+        Ok(SharePushResult {
+            code: "ok",
+            collectives: out,
+        })
+    }
+
+    /// Стан згоди й одержувачів. Нічого не розшифровує.
+    pub async fn share_state(
+        &self,
+        profile_id: &str,
+        collective_fp: &str,
+        session: u64,
+    ) -> Result<ShareState> {
+        let (collective_id, _) = self.find_collective(profile_id, collective_fp).await?;
+        let me = self.me(profile_id).await?;
+        let (membership, _) = self.load_journal(profile_id, &collective_id).await?;
+        let consent = self.consent_row(profile_id, &collective_id).await?;
+        let granted = consent == Some(true);
+        let founder = founder_of(&membership);
+        let recipients = self
+            .recipient_ids(profile_id, &collective_id, &membership)
+            .await?;
+        let table_ready = self
+            .stored_table(
+                profile_id,
+                &collective_id,
+                &easyfly_updates_table_id(&collective_id),
+            )
+            .await?
+            .is_some();
+        Ok(ShareState {
+            collective: fingerprint(&collective_id),
+            asked: consent.is_some(),
+            granted,
+            unlocked: granted && self.share_sessions.get(profile_id, session).is_some(),
+            founder: founder == Some(me.member_id),
+            table_ready,
+            recipients: recipients.iter().map(|id| fingerprint(id)).collect(),
+        })
+    }
+
+    /// Згода чи відмова ділитися даними EasyFLY з колективом. Згода вимагає пароль: він
+    /// перевіряється й лишається в пам'яті цього сеансу. Засновник при згоді створює обидві
+    /// таблиці колективу. Відмова стирає пароль, якщо згоди не лишилось у жодному колективі.
+    pub async fn share_consent_set(
+        &self,
+        profile_id: &str,
+        collective_fp: &str,
+        granted: bool,
+        password: Option<Zeroizing<String>>,
+        session: u64,
+        now: &str,
+    ) -> Result<ShareState> {
+        let (collective_id, _) = self.find_collective(profile_id, collective_fp).await?;
+        let me = self.me(profile_id).await?;
+        let (membership, _) = self.load_journal(profile_id, &collective_id).await?;
+        if membership.bound_member(&me.member_id).is_none() {
+            return Err(CollectiveStoreError::NotAMember);
+        }
+        if granted {
+            let password = password.ok_or(CollectiveStoreError::WrongPassword)?;
+            // Перевірка пароля: та сама розблокування сховища, що й для будь-якої дії.
+            self.with_secrets(profile_id, password.clone(), |_, _, _| Ok(()))
+                .await?;
+            if founder_of(&membership) == Some(me.member_id) {
+                self.ensure_share_tables(profile_id, &collective_id, now)
+                    .await?;
+            }
+            self.share_sessions.put(profile_id, session, password);
+        }
+        sqlx::query(
+            "INSERT INTO collective_share_consent (profile_id, collective_id, granted, at)
+             VALUES (?, ?, ?, ?)
+             ON CONFLICT (profile_id, collective_id) DO UPDATE SET granted = excluded.granted,
+                 at = excluded.at",
+        )
+        .bind(profile_id)
+        .bind(collective_id.as_slice())
+        .bind(i64::from(granted))
+        .bind(now)
+        .execute(&self.pool)
+        .await?;
+        if !granted && self.granted_collectives(profile_id).await?.is_empty() {
+            self.share_sessions.forget(profile_id);
+        }
+        self.share_state(profile_id, collective_fp, session).await
+    }
+
+    /// Засновник позначає, хто з учасників «Отримує дані колективу». Записується підписаним
+    /// рядком службової таблиці (адресат — увесь колектив, як і інші зміни власника таблиці) і
+    /// в локальну копію.
+    pub async fn share_recipients_set(
+        &self,
+        profile_id: &str,
+        collective_fp: &str,
+        members: &[String],
+        password: Zeroizing<String>,
+        session: u64,
+        now_unix: i64,
+    ) -> Result<ShareState> {
+        let (collective_id, _) = self.find_collective(profile_id, collective_fp).await?;
+        let me = self.me(profile_id).await?;
+        let (membership, _) = self.load_journal(profile_id, &collective_id).await?;
+        let founder = founder_of(&membership);
+        if founder != Some(me.member_id) {
+            return Err(CollectiveStoreError::NotTableOwner);
+        }
+        let now = unix_text(now_unix);
+        let active = active_members(&membership);
+        let mut chosen = Vec::new();
+        for wanted in members {
+            let id = active
+                .iter()
+                .find(|id| fingerprint(id.as_slice()) == *wanted)
+                .ok_or(CollectiveStoreError::NotAMember)?;
+            if *id != me.member_id && !chosen.contains(id) {
+                chosen.push(*id);
+            }
+        }
+        self.ensure_share_tables(profile_id, &collective_id, &now)
+            .await?;
+        let previous = self.cached_recipients(profile_id, &collective_id).await?;
+        let mut rows = Vec::new();
+        for id in &chosen {
+            let mut values = BTreeMap::new();
+            values.insert(
+                RECIPIENTS_COLUMNS[0].to_owned(),
+                membership
+                    .member_name(id)
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| fingerprint(id)),
+            );
+            values.insert(RECIPIENTS_COLUMNS[1].to_owned(), RECEIVES.to_owned());
+            rows.push(RowChange {
+                key: fingerprint(id),
+                kind: RowKind::Upsert,
+                values,
+            });
+        }
+        for id in previous.iter().filter(|id| !chosen.contains(id)) {
+            rows.push(RowChange {
+                key: fingerprint(id),
+                kind: RowKind::Delete,
+                values: BTreeMap::new(),
+            });
+        }
+        if !rows.is_empty() {
+            let table = self
+                .stored_table(
+                    profile_id,
+                    &collective_id,
+                    &recipients_table_id(&collective_id),
+                )
+                .await?
+                .ok_or(CollectiveStoreError::TableNotFound)?;
+            let operation = serde_json::to_vec(&TableChange { v: 1, rows })
+                .map_err(|_| CollectiveStoreError::Rejected("зміна одержувачів"))?;
+            let transport = self.share_transport(profile_id, &collective_id).await?;
+            let outcome = self
+                .seal_and_queue_to(
+                    profile_id,
+                    password,
+                    collective_id,
+                    membership,
+                    table,
+                    transport,
+                    transport == Transport::Relay,
+                    operation,
+                    now_unix,
+                    SealPlan {
+                        policy: OutboundPolicy::ReviewEachReport,
+                        consent: ShareConsent::None,
+                        scopes: vec![COLLECTIVE_SCOPE],
+                    },
+                )
+                .await?;
+            if !outcome.allowed {
+                return Err(CollectiveStoreError::Rejected(outcome.code));
+            }
+        }
+        self.replace_cached_recipients(profile_id, &collective_id, &chosen, &now)
+            .await?;
+        self.share_state(profile_id, collective_fp, session).await
+    }
+
+    /// Учасник оновлює локальну копію одержувачів з підписаних засновником рядків службової
+    /// таблиці (потрібен пароль: рядки зашифровані ключем епохи).
+    pub async fn share_recipients_refresh(
+        &self,
+        profile_id: &str,
+        collective_fp: &str,
+        password: Zeroizing<String>,
+        now: &str,
+    ) -> Result<Vec<String>> {
+        let (collective_id, _) = self.find_collective(profile_id, collective_fp).await?;
+        let (membership, _) = self.load_journal(profile_id, &collective_id).await?;
+        let table_id = recipients_table_id(&collective_id);
+        if self
+            .stored_table(profile_id, &collective_id, &table_id)
+            .await?
+            .is_some()
+        {
+            let founder = founder_of(&membership).ok_or(CollectiveStoreError::StoreDamaged)?;
+            let data = self
+                .read_table(profile_id, password, collective_fp, &fingerprint(&table_id))
+                .await?;
+            let marked = marked_recipients(&data, &fingerprint(&founder));
+            let active = active_members(&membership);
+            let chosen: Vec<MemberId> = active
+                .into_iter()
+                .filter(|id| *id != founder && marked.contains(&fingerprint(id)))
+                .collect();
+            self.replace_cached_recipients(profile_id, &collective_id, &chosen, now)
+                .await?;
+        }
+        Ok(self
+            .recipient_ids(profile_id, &collective_id, &membership)
+            .await?
+            .iter()
+            .map(|id| fingerprint(id))
+            .collect())
+    }
+
+    /// Запечатати одну зміну EasyFLY для кожного одержувача, крім себе, в одній дії.
+    /// Без чинної згоди — відмова `share-no-consent`; без таблиці — `share-no-table`.
+    pub(crate) async fn share_seal_rows(
+        &self,
+        profile_id: &str,
+        collective_id: CollectiveId,
+        password: Zeroizing<String>,
+        rows: Vec<RowChange>,
+        now_unix: i64,
+    ) -> Result<ReportOutcome> {
+        if self.consent_row(profile_id, &collective_id).await? != Some(true) {
+            return Ok(ReportOutcome::denied(
+                "share-no-consent",
+                "Згоди ділитися даними EasyFLY з цим колективом немає",
+            ));
+        }
+        let me = self.me(profile_id).await?;
+        let (membership, _) = self.load_journal(profile_id, &collective_id).await?;
+        let Some(table) = self
+            .stored_table(
+                profile_id,
+                &collective_id,
+                &easyfly_updates_table_id(&collective_id),
+            )
+            .await?
+        else {
+            return Ok(ReportOutcome::denied(
+                "share-no-table",
+                "Командир ще не підключив EasyFLY у цьому колективі",
+            ));
+        };
+        let scopes: Vec<[u8; ID_LEN]> = self
+            .recipient_ids(profile_id, &collective_id, &membership)
+            .await?
+            .into_iter()
+            .filter(|id| *id != me.member_id)
+            .map(|id| member_scope(&collective_id, &id))
+            .collect();
+        if scopes.is_empty() {
+            return Ok(ReportOutcome::denied(
+                "share-no-recipients",
+                "Немає кому надсилати: ви єдиний одержувач даних колективу",
+            ));
+        }
+        let operation = serde_json::to_vec(&TableChange { v: 1, rows })
+            .map_err(|_| CollectiveStoreError::Rejected("зміна EasyFLY"))?;
+        if operation.len() > MAX_OPERATION_BYTES {
+            return Err(CollectiveStoreError::Rejected("зміна EasyFLY завелика"));
+        }
+        let transport = self.share_transport(profile_id, &collective_id).await?;
+        self.seal_and_queue_to(
+            profile_id,
+            password,
+            collective_id,
+            membership,
+            table,
+            transport,
+            transport == Transport::Relay,
+            operation,
+            now_unix,
+            SealPlan {
+                policy: OutboundPolicy::AutoAfterLocalApproval,
+                consent: ShareConsent::Granted,
+                scopes,
+            },
+        )
+        .await
+    }
+
+    /// Колективи профілю з чинною згодою.
+    pub(crate) async fn granted_collectives(&self, profile_id: &str) -> Result<Vec<CollectiveId>> {
+        let rows: Vec<Vec<u8>> = sqlx::query_scalar(
+            "SELECT collective_id FROM collective_share_consent
+             WHERE profile_id = ? AND granted = 1 ORDER BY collective_id",
+        )
+        .bind(profile_id)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|bytes| blob::<ID_LEN>(bytes).map_err(|_| CollectiveStoreError::StoreDamaged))
+            .collect()
+    }
+
+    async fn consent_row(
+        &self,
+        profile_id: &str,
+        collective_id: &CollectiveId,
+    ) -> Result<Option<bool>> {
+        let granted: Option<i64> = sqlx::query_scalar(
+            "SELECT granted FROM collective_share_consent
+             WHERE profile_id = ? AND collective_id = ?",
+        )
+        .bind(profile_id)
+        .bind(collective_id.as_slice())
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(granted.map(|value| value == 1))
+    }
+
+    /// Засновник і позначені ним учасники, лише чинні учасники журналу.
+    async fn recipient_ids(
+        &self,
+        profile_id: &str,
+        collective_id: &CollectiveId,
+        membership: &InMemoryMembership,
+    ) -> Result<Vec<MemberId>> {
+        let mut out = Vec::new();
+        if let Some(founder) = founder_of(membership) {
+            if membership.bound_member(&founder).is_some() {
+                out.push(founder);
+            }
+        }
+        for id in self.cached_recipients(profile_id, collective_id).await? {
+            if membership.bound_member(&id).is_some() && !out.contains(&id) {
+                out.push(id);
+            }
+        }
+        Ok(out)
+    }
+
+    async fn cached_recipients(
+        &self,
+        profile_id: &str,
+        collective_id: &CollectiveId,
+    ) -> Result<Vec<MemberId>> {
+        let rows: Vec<Vec<u8>> = sqlx::query_scalar(
+            "SELECT member_id FROM collective_share_recipients
+             WHERE profile_id = ? AND collective_id = ? ORDER BY member_id",
+        )
+        .bind(profile_id)
+        .bind(collective_id.as_slice())
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|bytes| blob::<KEY_LEN>(bytes).map_err(|_| CollectiveStoreError::StoreDamaged))
+            .collect()
+    }
+
+    async fn replace_cached_recipients(
+        &self,
+        profile_id: &str,
+        collective_id: &CollectiveId,
+        members: &[MemberId],
+        now: &str,
+    ) -> Result<()> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query(
+            "DELETE FROM collective_share_recipients WHERE profile_id = ? AND collective_id = ?",
+        )
+        .bind(profile_id)
+        .bind(collective_id.as_slice())
+        .execute(&mut *tx)
+        .await?;
+        for member in members {
+            sqlx::query(
+                "INSERT INTO collective_share_recipients (profile_id, collective_id, member_id, at)
+                 VALUES (?, ?, ?, ?)",
+            )
+            .bind(profile_id)
+            .bind(collective_id.as_slice())
+            .bind(member.as_slice())
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn stored_table(
+        &self,
+        profile_id: &str,
+        collective_id: &CollectiveId,
+        table_id: &[u8; ID_LEN],
+    ) -> Result<Option<StoredTable>> {
+        Ok(self
+            .tables(profile_id, collective_id)
+            .await?
+            .into_iter()
+            .find(|table| table.attestation.table_id == *table_id))
+    }
+
+    /// Ретранслятор колективу, якщо ввімкнено; інакше локальна черга (LAN).
+    async fn share_transport(
+        &self,
+        profile_id: &str,
+        collective_id: &CollectiveId,
+    ) -> Result<Transport> {
+        Ok(
+            if self.load_relay(profile_id, collective_id).await?.is_some() {
+                Transport::Relay
+            } else {
+                Transport::Lan
+            },
+        )
+    }
+
+    /// Застосунок засновника створює «Оновлення EasyFLY» і «Одержувачі даних» з виведеними
+    /// ідентифікаторами: клас D, облік після факту, писати можуть усі учасники.
+    async fn ensure_share_tables(
+        &self,
+        profile_id: &str,
+        collective_id: &CollectiveId,
+        now: &str,
+    ) -> Result<()> {
+        let me = self.me(profile_id).await?;
+        for (table_id, title, columns) in [
+            (
+                easyfly_updates_table_id(collective_id),
+                EASYFLY_TABLE_TITLE,
+                &EASYFLY_COLUMNS[..],
+            ),
+            (
+                recipients_table_id(collective_id),
+                RECIPIENTS_TABLE_TITLE,
+                &RECIPIENTS_COLUMNS[..],
+            ),
+        ] {
+            if self
+                .stored_table(profile_id, collective_id, &table_id)
+                .await?
+                .is_some()
+            {
+                continue;
+            }
+            let (mut membership, _) = self.load_journal(profile_id, collective_id).await?;
+            let columns: Vec<String> = columns.iter().map(|c| (*c).to_owned()).collect();
+            let mut tx = self.pool.begin().await?;
+            let seq = membership.grant_table(&me.member_id, table_id);
+            append_records(
+                &mut tx,
+                profile_id,
+                collective_id,
+                &membership,
+                seq,
+                seq,
+                now,
+            )
+            .await?;
+            sqlx::query(
+                "INSERT INTO collective_tables (profile_id, collective_id, table_id, title, owner,
+                     class, class_confirmed_by, purpose, purpose_confirmed_by, updated_at,
+                     columns)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(profile_id)
+            .bind(collective_id.as_slice())
+            .bind(table_id.as_slice())
+            .bind(title)
+            .bind(me.member_id.as_slice())
+            .bind(class_text(TableClass::D))
+            .bind(me.member_id.as_slice())
+            .bind(purpose_text(TablePurpose::AfterFact))
+            .bind(me.member_id.as_slice())
+            .bind(now)
+            .bind(columns_json(&columns))
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+        }
+        Ok(())
+    }
+}
+
+/// Рядки таблиці «Оновлення EasyFLY»: ключ — учасник і показник, тож у таблиці одержувача
+/// кожен показник пілота — один рядок зі свіжим значенням.
+fn share_rows(me: &MemberId, push: &SharePush) -> Result<Vec<RowChange>> {
+    if push.changes.len() > MAX_SHARE_CHANGES {
+        return Err(CollectiveStoreError::Rejected("забагато змін EasyFLY"));
+    }
+    let cell = |text: &str| -> Result<String> {
+        let text = text.trim();
+        if text.chars().count() > MAX_SHARE_CELL_CHARS || text.chars().any(char::is_control) {
+            return Err(CollectiveStoreError::InvalidText);
+        }
+        Ok(text.to_owned())
+    };
+    let who = cell(&push.who)?;
+    if who.is_empty() {
+        return Err(CollectiveStoreError::InvalidText);
+    }
+    let rank = cell(&push.rank)?;
+    let when = cell(&push.when)?;
+    let me = fingerprint(me);
+    let mut rows: Vec<RowChange> = Vec::new();
+    for change in &push.changes {
+        let what = cell(&change.what)?;
+        if what.is_empty() {
+            return Err(CollectiveStoreError::InvalidText);
+        }
+        let key: String = format!("{me}:{what}")
+            .chars()
+            .take(MAX_ROW_KEY_CHARS)
+            .collect();
+        let values: BTreeMap<String, String> = [
+            ("хто", who.clone()),
+            ("звання", rank.clone()),
+            ("що", what),
+            ("було", cell(&change.before)?),
+            ("стало", cell(&change.after)?),
+            ("коли", when.clone()),
+            ("ланцюжок", String::new()),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_owned(), v))
+        .collect();
+        rows.retain(|row| row.key != key);
+        rows.push(RowChange {
+            key,
+            kind: RowKind::Upsert,
+            values,
+        });
+    }
+    Ok(rows)
+}
+
+/// Чинні учасники за журналом складу.
+fn active_members(membership: &InMemoryMembership) -> Vec<MemberId> {
+    let mut out = Vec::new();
+    for record in membership.records() {
+        if let MembershipRecord::Join(binding) = record {
+            if let Ok(bound) = binding.verify(membership.collective_id()) {
+                let id = bound.member_id();
+                if membership.bound_member(&id).is_some() && !out.contains(&id) {
+                    out.push(id);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Позначені одержувачі зі змін службової таблиці: лише зміни засновника, по порядку.
+fn marked_recipients(data: &TableData, founder_fp: &str) -> Vec<String> {
+    let mut marked: Vec<String> = Vec::new();
+    for change in data.changes.iter().filter(|c| c.author == founder_fp) {
+        for row in &change.rows {
+            marked.retain(|key| *key != row.key);
+            if row.kind == RowKind::Upsert
+                && row.values.get(RECIPIENTS_COLUMNS[1]).map(String::as_str) == Some(RECEIVES)
+            {
+                marked.push(row.key.clone());
+            }
+        }
+    }
+    marked
+}
+
+#[cfg(test)]
+mod tests;

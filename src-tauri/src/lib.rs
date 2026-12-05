@@ -2586,6 +2586,155 @@ async fn collective_relay_enable_builtin(
         .map_err(|error| error.to_string())
 }
 
+// --- EasyFLY → колектив (рішення власника 05.12.2026, частина 2а) ---
+//
+// Згода й одержувачі — лише вікно «Колективи»; відправка змін — лише вікно EasyFLY; стан
+// згоди бачать обидва. Пароль після згоди тримає Rust у пам'яті цього сеансу входу.
+
+/// Профіль і номер сеансу входу.
+fn active_profile_session(session: &ProfileSession) -> Result<(String, u64), String> {
+    session
+        .current()
+        .ok_or_else(|| dashboard_modules::DashboardModuleError::ProfileRequired.to_string())
+}
+
+/// Вікно редактора з одним із дозволених застосунків.
+fn ensure_editor_app(
+    label: &str,
+    handles: &office_files::OfficeFileHandles,
+    apps: &[&str],
+) -> Result<(), String> {
+    office_files::ensure_editor_window(label).map_err(|error| error.to_string())?;
+    match handles.editor_window_app() {
+        Some(app) if apps.contains(&app) => Ok(()),
+        _ => Err(office_files::OfficeFileError::NotCollectivesApp.to_string()),
+    }
+}
+
+/// Стан згоди ділитися даними EasyFLY з колективом і одержувачі.
+#[tauri::command]
+async fn collective_share_state(
+    webview: tauri::Webview,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    collective: String,
+) -> Result<collective_sync::ShareState, String> {
+    ensure_editor_app(webview.label(), &handles, &["collectives", "easyfly"])?;
+    let (profile_id, number) = active_profile_session(&session)?;
+    collectives
+        .share_state(&profile_id, &collective, number)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Згода (з паролем) чи відмова ділитися даними EasyFLY з колективом.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn collective_share_consent_set(
+    webview: tauri::Webview,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    profiles: tauri::State<'_, LocalProfileStore>,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    collective: String,
+    granted: bool,
+    password: Option<String>,
+) -> Result<collective_sync::ShareState, String> {
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
+    let (profile_id, number) = active_profile_session(&session)?;
+    let password = match (granted, password) {
+        (true, Some(password)) => {
+            Some(collective_password(&profiles, &profile_id, password).await?)
+        }
+        (true, None) => {
+            return Err(collective_store::CollectiveStoreError::WrongPassword.to_string())
+        }
+        (false, _) => None,
+    };
+    collectives
+        .share_consent_set(
+            &profile_id,
+            &collective,
+            granted,
+            password,
+            number,
+            &Utc::now().to_rfc3339(),
+        )
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Засновник позначає учасників «Отримує дані колективу».
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn collective_share_recipients_set(
+    webview: tauri::Webview,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    profiles: tauri::State<'_, LocalProfileStore>,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    collective: String,
+    members: Vec<String>,
+    password: String,
+) -> Result<collective_sync::ShareState, String> {
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
+    let (profile_id, number) = active_profile_session(&session)?;
+    let password = collective_password(&profiles, &profile_id, password).await?;
+    collectives
+        .share_recipients_set(
+            &profile_id,
+            &collective,
+            &members,
+            password,
+            number,
+            Utc::now().timestamp(),
+        )
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Учасник оновлює список одержувачів з підписаних засновником рядків.
+#[tauri::command]
+async fn collective_share_recipients_refresh(
+    webview: tauri::Webview,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    profiles: tauri::State<'_, LocalProfileStore>,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    collective: String,
+    password: String,
+) -> Result<Vec<String>, String> {
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
+    let profile_id = active_profile_id(&session)?;
+    let password = collective_password(&profiles, &profile_id, password).await?;
+    collectives
+        .share_recipients_refresh(&profile_id, &collective, password, &Utc::now().to_rfc3339())
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Зміни даних «я» з EasyFLY — у кожен колектив із чинною згодою (лише вікно EasyFLY).
+#[tauri::command]
+async fn collective_share_push(
+    webview: tauri::Webview,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    changes: String,
+    force: bool,
+) -> Result<collective_sync::SharePushResult, String> {
+    ensure_editor_app(webview.label(), &handles, &["easyfly"])?;
+    let (profile_id, number) = active_profile_session(&session)?;
+    collectives
+        .easyfly_share_push(&profile_id, number, &changes, force, Utc::now().timestamp())
+        .await
+        .map_err(|error| error.to_string())
+}
+
 /// Обмін через ретранслятор: надсилає чергу, забирає нові конверти. Мережеві відмови — у коді
 /// відповіді, а не помилка команди.
 #[tauri::command]
@@ -5551,6 +5700,11 @@ pub fn run() {
             collective_relay_status,
             collective_relay_sync,
             collective_relay_enable_builtin,
+            collective_share_state,
+            collective_share_consent_set,
+            collective_share_recipients_set,
+            collective_share_recipients_refresh,
+            collective_share_push,
             collective_workspace_call,
             clear_profile_database,
             read_profile_database,

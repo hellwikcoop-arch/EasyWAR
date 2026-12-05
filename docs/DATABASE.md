@@ -146,6 +146,16 @@ enabled it) and `collective_relay_optout` (`profile_id`, `collective_id`, `at` U
 cascades with `collectives`): the user switched the relay off themselves, so the automatic check
 never re-enables it; enabling it by the user again deletes the row. The built-in address and node
 key fingerprint are Rust constants (`collective_sync::relay`), not stored.
+Migration `0028_collective_share.sql` (owner decision 2026-12-05, EasyFLY → collective) adds
+`collective_share_consent` (`profile_id`, `collective_id`, `granted` 0/1, `at`; one row per
+profile and collective, cascades with `collectives`): the member's one-time answer whether this
+collective receives their EasyFLY data automatically; no row means «not asked yet», and nothing
+is sent without `granted = 1`. `collective_share_recipients` (`profile_id`, `collective_id`,
+`member_id` 32 bytes, `at`; cascades with `collectives`) is the local cache of members the
+founder marked «Отримує дані колективу». The source of that list is the signed collective table
+«Одержувачі даних» (rows accepted only from the founder); the cache is rebuilt from it on each
+send. The password that unlocks the identity for automatic sends is never stored: Rust keeps it
+in memory for the current login session only.
 Migration
 `0012_dashboard_module_style.sql` adds `dashboard_modules.style` — the look chosen
 when the module was created: `standard` (default for existing modules), `branch`

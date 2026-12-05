@@ -144,6 +144,7 @@ pub struct CollectiveStore {
     pub(crate) secrets_dir: PathBuf,
     pub(crate) params: KdfParams,
     pub(crate) intents: crate::collective_sync::IntentStore,
+    pub(crate) share_sessions: crate::collective_sync::ShareSessions,
 }
 
 impl CollectiveStore {
@@ -153,6 +154,7 @@ impl CollectiveStore {
             secrets_dir,
             params: KdfParams::PRODUCTION,
             intents: Default::default(),
+            share_sessions: Default::default(),
         }
     }
 
@@ -163,6 +165,7 @@ impl CollectiveStore {
             secrets_dir,
             params: KdfParams::FOR_TESTS,
             intents: Default::default(),
+            share_sessions: Default::default(),
         }
     }
 

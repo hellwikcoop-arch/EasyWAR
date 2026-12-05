@@ -216,6 +216,12 @@ automatic check during a member's action found the collective on the built-in se
 the user switched the relay off, so the automatic check does not re-enable it until the user
 enables it again.
 
+`0028_collective_share.sql` (owner decision 2026-12-05, EasyFLY → collective) adds
+`collective_share_consent` (one row per profile and collective: the member's yes/no to sending
+EasyFLY data to that collective automatically) and `collective_share_recipients` (local cache of
+members the founder marked «Отримує дані колективу», rebuilt from the founder's signed table
+«Одержувачі даних»). Both cascade with `collectives`. No password or key is stored.
+
 The `dashboard_data_<id>` tables of user-created dashboard modules are not
 migration objects: Rust creates them at runtime from a validated catalog
 template and adds columns that later appear in a template with `ALTER TABLE`,

@@ -77,8 +77,10 @@ const MAX_CELL_CHARS: usize = 1000;
 
 type Result<T> = std::result::Result<T, CollectiveStoreError>;
 
+mod easyfly;
 mod relay;
 mod share;
+pub use easyfly::{SharePushResult, ShareSessions, ShareState};
 pub use relay::{
     RelayAutoOutcome, RelayProbe, RelayStatus, RelaySyncOutcome, BUILTIN_RELAY_FINGERPRINT,
     BUILTIN_RELAY_URL,
@@ -320,6 +322,13 @@ impl StoredTable {
             self.writers(),
         )]
     }
+}
+
+/// Як запечатати операцію: політика відправки, згода й адресати (кожен — окремий конверт).
+struct SealPlan {
+    pub policy: OutboundPolicy,
+    pub consent: ShareConsent,
+    pub scopes: Vec<[u8; ID_LEN]>,
 }
 
 impl CollectiveStore {
@@ -1147,10 +1156,8 @@ impl CollectiveStore {
         Ok(from_js)
     }
 
-    /// Підпис, авторитетний допуск, локальна історія таблиці й черга відправки. Викликається
-    /// лише з [`Self::report_confirm`], тому `reviewed_by_human` тут завжди виставляє Rust.
-    /// Запечатаний конверт спершу записується в `collective_table_ops` (з нього «Оновити
-    /// таблицю» відновлює дані на цьому вузлі), потім кладеться в чергу відправки.
+    /// Підпис, авторитетний допуск, локальна історія таблиці й черга відправки для «Доповісти».
+    /// Викликається лише з [`Self::report_confirm`], тому `reviewed_by_human` тут виставляє Rust.
     #[allow(clippy::too_many_arguments)]
     async fn seal_and_queue(
         &self,
@@ -1165,9 +1172,52 @@ impl CollectiveStore {
         now_unix: i64,
     ) -> Result<ReportOutcome> {
         let me = self.me(profile_id).await?;
+        let plan = SealPlan {
+            policy: OutboundPolicy::ReviewEachReport,
+            consent: ShareConsent::None,
+            scopes: vec![report_scope(&collective_id, &me.member_id, &table)],
+        };
+        self.seal_and_queue_to(
+            profile_id,
+            password,
+            collective_id,
+            membership,
+            table,
+            transport,
+            explicit_wan,
+            operation,
+            now_unix,
+            plan,
+        )
+        .await
+    }
+
+    /// Один підпис операції, авторитетний допуск і запечатування для кожного адресата з
+    /// `plan.scopes`, локальна історія таблиці (перший конверт) і черга відправки (усі).
+    /// Запечатаний конверт спершу записується в `collective_table_ops` (з нього «Оновити
+    /// таблицю» відновлює дані на цьому вузлі), потім кладеться в чергу відправки. Політику
+    /// й згоду задає лише Rust: «Доповісти» (людина переглянула) або автоматична відправка
+    /// EasyFLY зі згодою, прочитаною з бази.
+    #[allow(clippy::too_many_arguments)]
+    async fn seal_and_queue_to(
+        &self,
+        profile_id: &str,
+        password: Zeroizing<String>,
+        collective_id: CollectiveId,
+        membership: InMemoryMembership,
+        table: StoredTable,
+        transport: Transport,
+        explicit_wan: bool,
+        operation: Vec<u8>,
+        now_unix: i64,
+        plan: SealPlan,
+    ) -> Result<ReportOutcome> {
+        if plan.scopes.is_empty() {
+            return Err(CollectiveStoreError::Rejected("немає адресатів"));
+        }
+        let me = self.me(profile_id).await?;
         let author = me.member_id;
         let table_id = table.attestation.table_id;
-        let recipient = report_scope(&collective_id, &author, &table);
         let sealed = self
             .with_secrets(profile_id, password, move |unlocked, _, device| {
                 if device.public().0 != me.device_pub {
@@ -1189,43 +1239,49 @@ impl CollectiveStore {
                     expiry: None,
                 }
                 .sign(device);
-                let request = SendRequest {
-                    table: &table.attestation,
-                    transport,
-                    outbound_policy: OutboundPolicy::ReviewEachReport,
-                    reviewed_by_human: true,
-                    explicit_user_choice: explicit_wan,
-                    signed: &signed,
-                    recipient_scope: recipient,
-                    share_consent: ShareConsent::None,
-                    now: now_unix,
-                };
-                let mut permit = match authorize_send(
-                    &GatePolicy::CURRENT,
-                    &TableRights {
-                        membership: &membership,
-                        tables: &table.rights(),
-                    },
-                    &collective_id,
-                    &key,
-                    &request,
-                ) {
-                    Ok(permit) => permit,
-                    Err(denied) => {
-                        return Ok(Err(ReportOutcome::denied(denied.code(), denied.message())))
-                    }
-                };
-                let envelope_id = *permit.envelope_id();
-                let bytes = permit
-                    .take(now_unix)
-                    .ok_or(CollectiveStoreError::Rejected("допуск прострочено"))?;
-                Ok(Ok((envelope_id, bytes)))
+                let mut envelopes = Vec::with_capacity(plan.scopes.len());
+                for scope in &plan.scopes {
+                    let request = SendRequest {
+                        table: &table.attestation,
+                        transport,
+                        outbound_policy: plan.policy,
+                        reviewed_by_human: plan.policy == OutboundPolicy::ReviewEachReport,
+                        explicit_user_choice: explicit_wan,
+                        signed: &signed,
+                        recipient_scope: *scope,
+                        share_consent: plan.consent,
+                        now: now_unix,
+                    };
+                    let mut permit = match authorize_send(
+                        &GatePolicy::CURRENT,
+                        &TableRights {
+                            membership: &membership,
+                            tables: &table.rights(),
+                        },
+                        &collective_id,
+                        &key,
+                        &request,
+                    ) {
+                        Ok(permit) => permit,
+                        Err(denied) => {
+                            return Ok(Err(ReportOutcome::denied(denied.code(), denied.message())))
+                        }
+                    };
+                    let envelope_id = *permit.envelope_id();
+                    let bytes = permit
+                        .take(now_unix)
+                        .ok_or(CollectiveStoreError::Rejected("допуск прострочено"))?;
+                    envelopes.push((envelope_id, bytes));
+                }
+                Ok(Ok(envelopes))
             })
             .await?;
-        let (envelope_id, bytes) = match sealed {
+        let envelopes = match sealed {
             Ok(sealed) => sealed,
             Err(denied) => return Ok(denied),
         };
+        // Локальна історія: один конверт на операцію (решта — копії для інших адресатів).
+        let (envelope_id, first) = &envelopes[0];
         sqlx::query(
             "INSERT INTO collective_table_ops
                  (profile_id, collective_id, table_id, envelope_id, envelope, recorded_at)
@@ -1235,7 +1291,7 @@ impl CollectiveStore {
         .bind(collective_id.as_slice())
         .bind(table_id.as_slice())
         .bind(envelope_id.as_slice())
-        .bind(bytes.as_slice())
+        .bind(first.as_slice())
         .bind(unix_text(now_unix))
         .execute(&self.pool)
         .await?;
@@ -1250,9 +1306,9 @@ impl CollectiveStore {
             };
             let mut mailbox =
                 OfflineMailbox::open_unbounded(&outbox, OUTBOX_CAPACITY_BYTES).map_err(io)?;
-            mailbox
-                .put(&bytes, OUTBOX_EXPIRES_AT, now_unix)
-                .map_err(io)?;
+            for (_, bytes) in &envelopes {
+                mailbox.put(bytes, OUTBOX_EXPIRES_AT, now_unix).map_err(io)?;
+            }
             Ok(ReportOutcome {
                 allowed: true,
                 code: "queued",
@@ -1505,19 +1561,23 @@ fn poisoned() -> CollectiveStoreError {
     CollectiveStoreError::Io("сховище намірів пошкоджене".into())
 }
 
-fn member_summary(
-    membership: &InMemoryMembership,
-    member: &MemberId,
-    me: &MemberId,
-) -> MemberSummary {
-    let founder = membership.records().iter().find_map(|record| match record {
+/// Засновник колективу: автор першого запису вступу в журналі складу.
+pub(crate) fn founder_of(membership: &InMemoryMembership) -> Option<MemberId> {
+    membership.records().iter().find_map(|record| match record {
         MembershipRecord::Join(binding) => binding
             .verify(membership.collective_id())
             .ok()
             .map(|bound| bound.member_id()),
         _ => None,
-    });
-    let is_founder = founder.as_ref() == Some(member);
+    })
+}
+
+fn member_summary(
+    membership: &InMemoryMembership,
+    member: &MemberId,
+    me: &MemberId,
+) -> MemberSummary {
+    let is_founder = founder_of(membership).as_ref() == Some(member);
     let role = membership
         .member_role(member)
         .map(|r| r.as_str())
@@ -1769,24 +1829,25 @@ mod tests {
     use super::*;
     use crate::database::{
         COLLECTIVES_SQL, COLLECTIVE_RELAY_ORIGIN_SQL, COLLECTIVE_RELAY_RETRIES_SQL,
-        COLLECTIVE_RELAY_SQL, COLLECTIVE_SYNC_SQL, COLLECTIVE_TABLE_DATA_SQL, LOCAL_PROFILES_SQL,
+        COLLECTIVE_RELAY_SQL, COLLECTIVE_SHARE_SQL, COLLECTIVE_SYNC_SQL, COLLECTIVE_TABLE_DATA_SQL,
+        LOCAL_PROFILES_SQL,
     };
     use sqlx::sqlite::SqlitePoolOptions;
 
-    const OWNER: &str = "profile-aaaaaaaaaaaaaaaaaaaaaaaa";
-    const GUEST: &str = "profile-bbbbbbbbbbbbbbbbbbbbbbbb";
-    const T1: &str = "2026-10-29T23:30:00Z";
-    const UNIX: i64 = 1_761_780_600;
+    pub(super) const OWNER: &str = "profile-aaaaaaaaaaaaaaaaaaaaaaaa";
+    pub(super) const GUEST: &str = "profile-bbbbbbbbbbbbbbbbbbbbbbbb";
+    pub(super) const T1: &str = "2026-10-29T23:30:00Z";
+    pub(super) const UNIX: i64 = 1_761_780_600;
     const PASSWORD: &str = "синтетичний-пароль";
     /// Синтетична зміна, дійсна для будь-якої таблиці (видалення рядка).
     const OP: &str = r#"{"v":1,"rows":[{"key":"r1","kind":"delete"}]}"#;
 
-    fn password() -> Zeroizing<String> {
+    pub(super) fn password() -> Zeroizing<String> {
         Zeroizing::new(PASSWORD.to_owned())
     }
 
     /// Два профілі на двох «вузлах» (окремі бази й теки ключів).
-    async fn node(profile: &str) -> (CollectiveStore, tempfile::TempDir) {
+    pub(super) async fn node(profile: &str) -> (CollectiveStore, tempfile::TempDir) {
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
             .connect("sqlite::memory:")
@@ -1800,6 +1861,7 @@ mod tests {
             COLLECTIVE_RELAY_SQL,
             COLLECTIVE_RELAY_RETRIES_SQL,
             COLLECTIVE_RELAY_ORIGIN_SQL,
+            COLLECTIVE_SHARE_SQL,
         ] {
             sqlx::raw_sql(sql).execute(&pool).await.unwrap();
         }
@@ -1824,7 +1886,7 @@ mod tests {
 
     /// «Підготувати» й одразу «Доповісти» тим самим наміром.
     #[allow(clippy::too_many_arguments)]
-    async fn report(
+    pub(super) async fn report(
         store: &CollectiveStore,
         profile: &str,
         password: Zeroizing<String>,
@@ -1848,7 +1910,7 @@ mod tests {
             .await
     }
 
-    async fn owner_with_collective() -> (CollectiveStore, tempfile::TempDir, String) {
+    pub(super) async fn owner_with_collective() -> (CollectiveStore, tempfile::TempDir, String) {
         let (store, dir) = node(OWNER).await;
         let created = store
             .create_collective(
