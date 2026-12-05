@@ -325,3 +325,4 @@ p.ws-lib-hint{margin:0}
 .ws-dash-facet { display: flex; gap: 10px; align-items: center; color: var(--muted); }
 #ws-dash-attention .ws-dash-journal{max-height:420px;overflow:auto;padding-right:4px}
 .ws-tables-add{margin:6px 0 4px;font-size:12.5px;opacity:.9}
+.ws-tables-record-tools{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}

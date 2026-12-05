@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
-  buildChanges, buildWriteRequest, canOpen, draftKey, newRecordDraft, sectionTemplates, errorText, fileChip, filterRecords, formFields, groupRecords,
+  buildChanges, buildWriteRequest, canOpen, draftKey, newRecordDraft, recordActions, sectionTemplates, errorText, fileChip, filterRecords, formFields, groupRecords,
   isDateText, isPermissionError, journalLine, previewLines, sortRepoFiles, tablesApi, todayText,
 } from '../src/workspace/tables-core.js';
 
@@ -175,4 +175,28 @@ test('вкладка: кнопка «Додати особу» в кожному
   for (const text of ['+ Додати особу', '+ Додати рядок', 'newRecordDraft', 'sectionTemplates', 'Нова особа']) {
     assert.ok(tables.includes(text), `немає «${text}» у tables.js`);
   }
+});
+
+test('звільнити посаду й видалити запис: доступні дії й запит із action', () => {
+  const view = { digest: 'd'.repeat(64), writable: true, layout: { ...layout, kind: 'roster', numberColumn: 1 } };
+  assert.deepEqual(recordActions(view, layout.records[0]), ['vacate', 'delete']);
+  assert.deepEqual(recordActions(view, layout.records[2]), ['delete'], 'вакантну посаду не звільняють');
+  assert.deepEqual(recordActions({ ...view, layout: { ...layout, kind: 'fuel', numberColumn: null } }, layout.records[0]), ['delete']);
+  assert.deepEqual(recordActions({ ...view, writable: false }, layout.records[0]), []);
+  assert.deepEqual(recordActions(view, newRecordDraft(layout.records[1])), []);
+  const request = buildWriteRequest(view, layout.records[0], [], 'delete');
+  assert.equal(request.action, 'delete');
+  assert.deepEqual(request.changes, []);
+  assert.equal('action' in buildWriteRequest(view, layout.records[0], [], 'drop'), false);
+  assert.equal('action' in buildWriteRequest(view, newRecordDraft(layout.records[1]), [], 'delete'), false);
+});
+
+test('вкладка й Rust: кнопки «Звільнити посаду» / «Видалити запис» і дія у WriteRequest', async () => {
+  const tables = await read('src/workspace/tables.js');
+  for (const text of ['Звільнити посаду', 'Видалити запис', 'Видалити рядок', 'recordActions', 'ws-danger']) {
+    assert.ok(tables.includes(text), `немає «${text}» у tables.js`);
+  }
+  const rust = await read('src-tauri/src/excel_forms/mod.rs');
+  assert.match(rust, /pub action: RecordAction/);
+  assert.match(rust, /#\[serde\(rename_all = "camelCase"\)\]\npub enum RecordAction/);
 });

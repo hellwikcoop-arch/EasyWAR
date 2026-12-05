@@ -106,7 +106,7 @@ export function buildChanges(layout, record, draft) {
 }
 
 /** Запит на запис: відбитки файла й шапки, щоб Rust відмовив, якщо файл змінили після читання. */
-export function buildWriteRequest(view, record, changes) {
+export function buildWriteRequest(view, record, changes, action = null) {
   return {
     sheet: view.layout.sheet,
     row: record.row,
@@ -115,7 +115,20 @@ export function buildWriteRequest(view, record, changes) {
     expectedFingerprint: view.layout.fingerprint,
     changes,
     ...(record.isNew ? { newRecord: true } : {}),
+    ...(action && RECORD_ACTIONS.has(action) && !record.isNew ? { action } : {}),
   };
+}
+
+/** Дії над записом без введення значень: «Звільнити посаду», «Видалити запис». */
+export const RECORD_ACTIONS = new Set(['vacate', 'delete']);
+
+/** Які дії доступні для запису: посаду звільняють лише в розрахунках з «№ з/п». */
+export function recordActions(view, record) {
+  if (!view?.writable || !record || record.isNew) return [];
+  const actions = [];
+  if (view.layout.kind !== 'fuel' && view.layout.numberColumn != null && !record.vacant) actions.push('vacate');
+  actions.push('delete');
+  return actions;
 }
 
 /**
@@ -146,7 +159,7 @@ const WRITTEN_AS = new Map([
   ['date', 'дата'],
   ['text', 'текст'],
   ['empty', 'порожньо'],
-  ['row', 'нові рядки'],
+  ['row', 'рядки файла'],
 ]);
 
 /** Рядки «було → стане» для підтвердження. */
