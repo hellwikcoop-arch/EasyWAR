@@ -517,12 +517,13 @@ const liveTex = new Set();
 function track(tex, w, h, bytesPerPx, label){ tex.userData.bytes = w*h*bytesPerPx*(tex.generateMipmaps ? 4/3 : 1); tex.userData.label = label; liveTex.add(tex); return tex; }
 function dropTex(tex){ if (!tex) return; liveTex.delete(tex); tex.dispose(); }
 function imageTexture(img, label, o = {}){
-  const tex = new THREE.Texture(img); tex.colorSpace = o.data ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+  const tex = new THREE.Texture(img); tex.colorSpace = o.data || o.rg ? THREE.NoColorSpace : THREE.SRGBColorSpace;
   if (o.data) tex.flipY = false;                       // data rasters are sampled by plate uv, row 0 = north
   if (o.red) tex.format = THREE.RedFormat;             // single-channel upload: a quarter of the RGBA footprint
+  if (o.rg) tex.format = THREE.RGFormat;               // two-channel mask (land cover): half of the RGBA footprint
   if (o.mips === false){ tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter; } else { tex.minFilter = THREE.LinearMipmapLinearFilter; tex.anisotropy = ANISO; }
   tex.magFilter = THREE.LinearFilter; tex.needsUpdate = true;
-  return track(tex, img.naturalWidth || img.width, img.naturalHeight || img.height, o.red ? 1 : 4, label);
+  return track(tex, img.naturalWidth || img.width, img.naturalHeight || img.height, o.red ? 1 : o.rg ? 2 : 4, label);
 }
 
 // ---------- shaders ----------
@@ -554,6 +555,8 @@ const frag = /* glsl */`
   uniform vec4 uHoles[96]; uniform float uHoleZ[96]; uniform int uHoleN; uniform int uHdN; uniform float uMyZ; uniform int uCityN; uniform int uFineN; uniform int uHoleMode; uniform sampler2D uBorders; uniform float uBorderOn; uniform float uFrontOn;
   uniform sampler2D uMask; uniform vec2 uMaskTexel;   // precise national outline (OSM), 4096 px
   uniform float uTime; uniform float uAtmo; uniform float uNight;
+  uniform sampler2D uCoverTex; uniform float uCoverOn; uniform float uWaterVis; uniform float uForestVis;   // маска покриву плитки з OSM у тій самій uv, що й знімок: R — вода (річки, озера), G — ліс; uCoverOn = 0 — маски немає, вода вгадується за кольором
+  uniform sampler2D uForestTex; uniform float uForestTexOn;   // плитка крон лісу 80 × 80 м (Blender), повторюється у світових координатах
   varying vec2 vUvImg; varying vec2 vUvD; varying float vH; varying vec3 vWorldPos;
   vec3 ramp(float h){
     float s[7]; s[0]=0.0; s[1]=150.0; s[2]=300.0; s[3]=600.0; s[4]=1000.0; s[5]=1500.0; s[6]=2061.0;
@@ -594,22 +597,47 @@ const frag = /* glsl */`
       vec3 base = texture2D(uSat, vUvImg).rgb;
       vec3 lit = (0.38*hemi*skyTint + 0.80*diff*sunTint + 0.08*backDiff*skyTint);
       col = base * lit * (1.0 - 0.28*slope);
+      // forest canopy from the land-cover mask: crowns (Blender tile, two scales against repetition) take over the imagery's tone close up, a green deepening remains far away
+      if (uCoverOn*uForestVis > 0.5){
+        float fm = smoothstep(0.25, 0.75, texture2D(uCoverTex, vUvImg).g);
+        vec2 fuv = vWorldPos.xz * 861.25;   // 68.9 km per scene unit / 80 m per tile
+        // three scales of the same tile, cross-faded by distance: true size close up (80 m), then 4× and 16× so the canopy still reads as tree clumps from kilometres away
+        float wNear = 1.0 - smoothstep(0.008, 0.035, camDist), wFar = smoothstep(0.07, 0.28, camDist);
+        vec3 crowns = texture2D(uForestTex, fuv).rgb * wNear + texture2D(uForestTex, fuv*0.25 + vec2(0.37, 0.11)).rgb * (1.0 - wNear - wFar) + texture2D(uForestTex, fuv*0.0625 + vec2(0.71, 0.53)).rgb * wFar;
+        crowns = mix(vec3(0.17, 0.27, 0.12), crowns, uForestTexOn);
+        float nearF = 1.0 - smoothstep(0.5, 2.2, camDist);
+        float tone = 0.55 + 1.5*dot(base, vec3(0.30, 0.59, 0.11));   // keep the season and exposure of the photograph
+        vec3 fCol = crowns * tone * lit * (1.0 - 0.28*slope);
+        col = mix(col, mix(col*vec3(0.80, 0.95, 0.76), fCol, 0.35 + 0.45*nearF), fm * (0.45 + 0.4*nearF));
+      }
       // water detection & animated specular shimmer for rivers, reservoirs, and bays
       float waterBlue = smoothstep(0.008, 0.075, base.b - base.r*0.90) * smoothstep(0.36, 0.06, base.r);
       float waterDark = smoothstep(0.22, 0.09, max(base.r, base.g)) * smoothstep(0.0, 0.04, base.b - base.r*0.85);
       float waterFlat = (1.0 - smoothstep(0.004, 0.022, slope)) * (1.0 - smoothstep(190.0, 320.0, vH));
       float waterMask = clamp(max(waterBlue, waterDark*0.8), 0.0, 1.0) * waterFlat;
+      float wm = 0.0;
+      if (uCoverOn*uWaterVis > 0.5){ wm = texture2D(uCoverTex, vUvImg).r; waterMask = smoothstep(0.12, 0.6, wm); }   // real shoreline from OSM beats the colour guess
       if (waterMask > 0.01) {
+        // ripples: three travelling waves of different scale, plus a slow large swell, bent into a normal
         float w1 = sin(vWorldPos.x*52.0 + vWorldPos.z*18.0 + uTime*1.5)*cos(vWorldPos.z*48.0 - uTime*1.2);
         float w2 = sin(vWorldPos.x*110.0 - vWorldPos.z*76.0 - uTime*2.1)*0.5;
-        vec3 wn = normalize(vec3((w1 + w2)*0.024, 1.0, (w2 - w1)*0.022));
+        float w3 = sin(vWorldPos.x*260.0 + vWorldPos.z*190.0 + uTime*3.1)*sin(vWorldPos.z*230.0 - vWorldPos.x*140.0 - uTime*2.6)*0.35;
+        float w4 = sin(vWorldPos.x*9.0 - vWorldPos.z*7.0 + uTime*0.35)*0.6;
+        vec3 wn = normalize(vec3((w1 + w2 + w3)*0.026 + w4*0.01, 1.0, (w2 - w1 + w3)*0.024 - w4*0.01));
         vec3 H = normalize(L + V);
-        float spec = pow(max(dot(wn, H), 0.0), 56.0);
+        float spec = pow(max(dot(wn, H), 0.0), 64.0);
+        float glint = pow(max(dot(wn, H), 0.0), 900.0);
         float fres = pow(1.0 - max(dot(wn, V), 0.0), 3.0);
         vec3 deepWater = mix(vec3(0.05, 0.22, 0.36), vec3(0.03, 0.13, 0.25), uNight);
+        vec3 shallow = mix(vec3(0.16, 0.46, 0.52), vec3(0.08, 0.26, 0.36), uNight);
         vec3 skyRef = mix(vec3(0.55, 0.76, 0.96), vec3(0.18, 0.36, 0.62), uNight);
-        vec3 wCol = mix(mix(base*0.72, deepWater, 0.42), skyRef, fres*0.48) + sunTint*spec*0.85;
-        col = mix(col, wCol, waterMask*0.9);
+        // with a real mask the shore band (soft mask edge) is lighter and greener: shallows and reeds; the interior is deep
+        float shore = uCoverOn*uWaterVis > 0.5 ? (1.0 - smoothstep(0.35, 0.95, wm)) : 0.0;
+        vec3 body = mix(mix(base*0.62, deepWater, 0.55), shallow, shore*0.6);
+        float caustic = 0.5 + 0.5*sin(vWorldPos.x*620.0 + vWorldPos.z*410.0 + uTime*1.7)*sin(vWorldPos.z*570.0 - vWorldPos.x*330.0 - uTime*1.3);
+        body *= 0.94 + 0.12*caustic*(0.4 + 0.6*shore);
+        vec3 wCol = mix(body, skyRef, fres*0.5) + sunTint*(spec*0.8 + glint*1.6);
+        col = mix(col, wCol, waterMask*0.92);
       }
       // subtle atmospheric aerial perspective when viewing at low angles / long distances
       float viewGrazing = 1.0 - clamp(V.y, 0.0, 1.0);
@@ -654,6 +682,20 @@ const frag = /* glsl */`
       col = neon(vH) * (0.32 + 0.80*diff) * (1.0 - 0.25*slope);
       col += vec3(0.55, 0.95, 1.0) * (minor*0.22 + major*0.5);
     }
+    if (uMode != 0 && uMode != 5 && uMode != 6 && uCoverOn*uForestVis > 0.5){
+      // ліс у кресленнях: зелена заливка як на топографічній карті (світлі режими — множенням, темні — додаванням), зі штрихом крон зблизька
+      float fm = smoothstep(0.25, 0.75, texture2D(uCoverTex, vUvImg).g);
+      float crown = mix(1.0, 0.70 + 1.5*texture2D(uForestTex, vWorldPos.xz * 215.3).g, uForestTexOn * (1.0 - smoothstep(0.5, 2.2, camDist)));
+      bool darkSheet = uMode == 4 || uMode == 7 || dot(uPaper, vec3(0.3333)) < 0.4;   // каркас, неон і креслення на темному папері
+      if (darkSheet) col += vec3(0.02, 0.11, 0.045) * fm * crown;
+      else col *= mix(vec3(1.0), (uMode == 3 ? vec3(0.86, 0.95, 0.83) : vec3(0.70, 0.90, 0.66)) * crown, fm);
+    }
+    if (uMode != 0 && uCoverOn*uWaterVis > 0.5){
+      // креслення й рельєф: річки й озера заливкою з маски, тон за режимом (рельєф — синій, папір — блідо-блакитний, каркас/неон — ціан)
+      float wm = smoothstep(0.3, 0.7, texture2D(uCoverTex, vUvImg).r);
+      vec3 wInk = uMode == 1 ? mix(vec3(0.14, 0.40, 0.70), vec3(0.08, 0.24, 0.46), uNight) : (uMode == 4 || uMode == 6 || uMode == 7) ? vec3(0.12, 0.72, 0.92) : mix(uPaper, vec3(0.42, 0.60, 0.80), 0.62);
+      col = mix(col, wInk, wm * ((uMode == 4 || uMode == 6) ? 0.45 : 0.9));
+    }
     // black line along the top edge of the plinth: land mask drops within ~0.7 texel of the border/coast
     float mE = min(min(texture2D(uMask, vUvD + vec2(uMaskTexel.x*3.0, 0.0)).r, texture2D(uMask, vUvD - vec2(uMaskTexel.x*3.0, 0.0)).r),
                    min(texture2D(uMask, vUvD + vec2(0.0, uMaskTexel.y*3.0)).r, texture2D(uMask, vUvD - vec2(0.0, uMaskTexel.y*3.0)).r));
@@ -684,7 +726,7 @@ const uniforms = {
   uInk:{value:new THREE.Color('#2b2b2b')}, uPaper:{value:new THREE.Color('#f3efe4')}, uGridDiv:{value:new THREE.Vector2((META.lon1-META.lon0)/0.25, (META.lat1-META.lat0)/0.25)},   // сітка каркаса: клітинка 0,25°
   uRamp:{value:rampHex.map(h=>new THREE.Color(h))},
   uHoles:{value:Array.from({length:96}, () => new THREE.Vector4(0,0,0,0))}, uHoleZ:{value:new Float32Array(96)}, uHoleN:{value:0}, uHdN:{value:0}, uMyZ:{value:99}, uCityN:{value:0}, uFineN:{value:0}, uHoleMode:{value:0}, uLift:{value:0}, uBExag:{value:1},   // real-world scale: no vertical exaggeration for terrain or buildings
-  uBorders:{value:blackTex}, uBorderOn:{value:0}, uFrontOn:{value:1}, uMask:{value:null}, uMaskTexel:{value:new THREE.Vector2(1/4096, 1/2796)},
+  uBorders:{value:blackTex}, uBorderOn:{value:0}, uFrontOn:{value:1}, uCoverTex:{value:blackTex}, uCoverOn:{value:0}, uWaterVis:{value:1}, uForestVis:{value:1}, uForestTex:{value:blackTex}, uForestTexOn:{value:0}, uMask:{value:null}, uMaskTexel:{value:new THREE.Vector2(1/4096, 1/2796)},
   uTime:{value:0}, uAtmo:{value:1}, uNight:{value:1}
 };
 const mat = new THREE.ShaderMaterial({uniforms, vertexShader:vert, fragmentShader:frag, side:THREE.DoubleSide});
@@ -726,9 +768,17 @@ const dotsMat = new THREE.ShaderMaterial({
 });
 let dotsOn = false;
 // a patch (regional or city imagery) shares every uniform with the base terrain except its own texture, hole mode, lift and uv rectangle
-function patchMaterial(tex, mode, lift, b){
+// Land-cover mask of a tile (cover.png / <slug>_cover.png from OSM): R = water (rivers, lakes), G = forest; two channels, same pixel grid and uv as the tile's imagery.
+// A missing or broken mask is not an error: the tile then falls back to guessing water from the imagery colour and draws no forest.
+async function coverTexture(src){
+  if (!src) return null;
+  try { return imageTexture(await loadImage(src), 'покрив', {rg:true}); }
+  catch (e) { console.warn(src, e); return null; }
+}
+function dropCover(mat){ const u = mat.uniforms.uCoverTex; if (u && u.value && u.value !== blackTex) dropTex(u.value); }
+function patchMaterial(tex, mode, lift, b, water){
   const u0 = (b[0]-META.lon0)/(META.lon1-META.lon0), v0 = (META.lat1-b[3])/(META.lat1-META.lat0);
-  return new THREE.ShaderMaterial({uniforms:{...uniforms, uSat:{value:tex}, uHoleMode:{value:mode}, uLift:{value:lift},
+  return new THREE.ShaderMaterial({uniforms:{...uniforms, uSat:{value:tex}, uHoleMode:{value:mode}, uLift:{value:lift}, uCoverTex:{value:water || blackTex}, uCoverOn:{value:water ? 1 : 0},
     uRect:{value:new THREE.Vector4(u0, v0, (b[1]-b[0])/(META.lon1-META.lon0), (b[3]-b[2])/(META.lat1-META.lat0))}}, vertexShader:vert, fragmentShader:frag, side:THREE.DoubleSide});
 }
 function gridGeometry(g){
@@ -1270,7 +1320,7 @@ async function loadCity(c){
       const tex = imageTexture(await loadImage(c.sat), 'місто');
       const w = c.br.x - c.tl.x, h = c.br.z - c.tl.z, seg = Math.round(Math.max(120, Math.min(300, w*700)));
       const g = await Geo.call('grid', {b:c.bbox, nx:seg, ny:Math.round(seg*h/w), skirt:true});
-      c.patch = new THREE.Mesh(gridGeometry(g), patchMaterial(tex, 3, 0.6, c.bbox)); c.patch.position.set(g.origin[0], 0, g.origin[1]); scene.add(c.patch);
+      c.patch = new THREE.Mesh(gridGeometry(g), patchMaterial(tex, 3, 0.6, c.bbox, isMobile ? null : await coverTexture(c.cover))); c.patch.position.set(g.origin[0], 0, g.origin[1]); scene.add(c.patch);
       c.hole = rectUv(c, 0); cityHoles.push(c.hole); syncHoles();   // the base surface is cut out exactly under the patch; the patch skirt closes the seam
     }
     // footprints travel as a lossless grayscale PNG (one byte per pixel) because the host serves images, not raw binaries; decoding and meshing run in the worker
@@ -1290,7 +1340,7 @@ async function loadCity(c){
 function unloadCity(c){
   if (c.bldMesh){ scene.remove(c.bldMesh); c.bldMesh.geometry.dispose(); c.bldMesh = null; }
   if (c.roadMesh){ scene.remove(c.roadMesh); c.roadMesh.geometry.dispose(); c.roadMesh = null; }
-  if (c.patch){ scene.remove(c.patch); dropTex(c.patch.material.uniforms.uSat.value); c.patch.geometry.dispose(); c.patch.material.dispose(); c.patch = null; dropHole(cityHoles, c.hole); c.hole = null; }
+  if (c.patch){ scene.remove(c.patch); dropTex(c.patch.material.uniforms.uSat.value); dropCover(c.patch.material); c.patch.geometry.dispose(); c.patch.material.dispose(); c.patch = null; dropHole(cityHoles, c.hole); c.hole = null; }
   c.state = 'idle';
 }
 let nearestCity = null;
@@ -1402,9 +1452,9 @@ async function regionTexture(rg, half){
 async function loadRegion(rg, half){
   const L = rg.layer; rg.state = 'loading';
   try {
-    const [tex, g] = await Promise.all([regionTexture(rg, half), Geo.call('grid', {b:rg.bbox, nx:L.segX, ny:L.segY, skirt:true})]);
-    if (rg.state !== 'loading'){ dropTex(tex); return; }
-    rg.mesh = new THREE.Mesh(gridGeometry(g), patchMaterial(tex, L.mode, L.lift, rg.bbox)); rg.mesh.position.set(g.origin[0], 0, g.origin[1]); scene.add(rg.mesh);
+    const [tex, g, wt] = await Promise.all([regionTexture(rg, half), Geo.call('grid', {b:rg.bbox, nx:L.segX, ny:L.segY, skirt:true}), isMobile ? null : coverTexture(rg.cover)]);
+    if (rg.state !== 'loading'){ dropTex(tex); dropTex(wt); return; }
+    rg.mesh = new THREE.Mesh(gridGeometry(g), patchMaterial(tex, L.mode, L.lift, rg.bbox, wt)); rg.mesh.position.set(g.origin[0], 0, g.origin[1]); scene.add(rg.mesh);
     rg.hole = rectUv(rg, 0); L.holes.push(rg.hole); syncHoles(); rg.half = half; rg.state = 'ready';
   } catch (err) { rg.state = 'error'; console.error(rg.slug, err); }
 }
@@ -1415,7 +1465,7 @@ async function sharpenRegion(rg){
 }
 function unloadRegion(rg){
   if (!rg.mesh){ rg.state = 'idle'; return; }
-  scene.remove(rg.mesh); dropTex(rg.mesh.material.uniforms.uSat.value); rg.mesh.geometry.dispose(); rg.mesh.material.dispose(); rg.mesh = null;
+  scene.remove(rg.mesh); dropTex(rg.mesh.material.uniforms.uSat.value); dropCover(rg.mesh.material); rg.mesh.geometry.dispose(); rg.mesh.material.dispose(); rg.mesh = null;
   dropHole(rg.layer.holes, rg.hole); rg.hole = null; rg.state = 'idle';
 }
 function updateRegions(){
@@ -1523,6 +1573,12 @@ defLayer('places', 'Міста й підписи', async () => {
 defLayer('imagery', 'Супутникові знімки', async () => {
   const satImg = await loadImage('sat.jpg', p => { if (booting) setProgress(0.7 + p*0.3, 'Завантаження знімків…'); });
   const sat = imageTexture(satImg, 'знімок України'); dropTex(uniforms.uSat.value); uniforms.uSat.value = sat;
+  if (!isMobile && uniforms.uForestTex.value === blackTex) try {
+    const ft = imageTexture(await loadImage('forest_canopy.jpg'), 'крони лісу'); ft.wrapS = ft.wrapT = THREE.RepeatWrapping; uniforms.uForestTex.value = ft; uniforms.uForestTexOn.value = 1;
+  } catch (e) { console.warn('forest_canopy.jpg', e); }
+  const wt = isMobile ? null : await coverTexture('cover.png');
+  if (uniforms.uCoverTex.value !== blackTex) dropTex(uniforms.uCoverTex.value);
+  uniforms.uCoverTex.value = wt || blackTex; uniforms.uCoverOn.value = wt ? 1 : 0;
   await registerRegions();
 }, () => { for (const L of REG_LAYERS){ for (const rg of L.list) unloadRegion(rg); L.list.length = 0; } });
 defLayer('borders', 'Кордони та лінія зіткнення', async () => {
@@ -1667,7 +1723,9 @@ if (btnViews && pop3){
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !pop3.hidden) togglePop3(false); });
 }
 const btnWater = $('t-water');
-if (btnWater) btnWater.addEventListener('click', () => { waterOn = !waterOn; setPressed(btnWater, waterOn); applyTheme(); });
+if (btnWater) btnWater.addEventListener('click', () => { waterOn = !waterOn; uniforms.uWaterVis.value = waterOn ? 1 : 0; setPressed(btnWater, waterOn); applyTheme(); });
+const btnForest = $('t-forest');
+if (btnForest) btnForest.addEventListener('click', () => { const on = uniforms.uForestVis.value < 0.5; uniforms.uForestVis.value = on ? 1 : 0; setPressed(btnForest, on); });
 $('t-wire').addEventListener('click', e => { wireOn = !wireOn; syncOverlays(); setPressed(e.currentTarget, wireOn); });
 let bordersOn = true, frontOn = true, labelsOn = true;
 $('t-front').addEventListener('click', e => { frontOn = !frontOn; uniforms.uFrontOn.value = frontOn ? 1 : 0; setPressed(e.currentTarget, frontOn); });

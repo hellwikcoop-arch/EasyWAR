@@ -8,6 +8,7 @@
 - `borders.png` (канал лінії зіткнення) і `front_meta.json` — DeepStateMap (знімок на вказану в `front_meta.json` дату; це відкриті дані, у застосунку вони не оновлюються).
 - `*_buildings.png`, `cities3d.json`, `villages.json` — висоти будівель, виведені з © OpenStreetMap contributors (ODbL).
 - `*_roads.png` — осьові лінії вулиць міст 3D (пакети DNR1, `script/map_roads.py`, Overpass API) — © OpenStreetMap contributors (ODbL); `road_asphalt.jpg` — текстура асфальту з розміткою, запечена в Blender (`script/blender/bake_map_facades.py`, `render_road`), CC0-1.0.
+- `cover.png`, `*_cover.png` — маски води (R) й лісів (G), растеризовані `script/map_landcover.py` із shapefile Geofabrik «ukraine-latest-free» — © OpenStreetMap contributors (ODbL); `forest_canopy.jpg` — плитка крон лісу, запечена в Blender (`script/blender/bake_map_facades.py`, `render_forest`), CC0-1.0.
 - `fac_*.jpg` — текстури фасадів, запечені в Blender (`script/blender/bake_map_facades.py`, власна генерація проєкту, CC0-1.0); `facades.json` — розміри плиток і кольори дахів (`script/build-city-prefabs.py`).
 - `prefabs/*.glb`, `prefabs/index.json` — 20 еталонних 3D-префабів забудови (10 багатоповерхівок і 10 приватних будинків), процедурно згенерованих `script/build-city-prefabs.py` (CC0-1.0).
 

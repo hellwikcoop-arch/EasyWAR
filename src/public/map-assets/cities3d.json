@@ -15,7 +15,8 @@
   "count": 148347,
   "sat": "dnipro_sat.jpg",
   "bld": "dnipro_buildings.png",
-  "roads": "dnipro_roads.png"
+  "roads": "dnipro_roads.png",
+  "cover": "dnipro_cover.png"
  },
  {
   "slug": "kharkiv",
@@ -33,7 +34,8 @@
   "count": 106353,
   "sat": "kharkiv_sat.jpg",
   "bld": "kharkiv_buildings.png",
-  "roads": "kharkiv_roads.png"
+  "roads": "kharkiv_roads.png",
+  "cover": "kharkiv_cover.png"
  },
  {
   "slug": "donetsk",
@@ -51,7 +53,8 @@
   "count": 144530,
   "sat": "donetsk_sat.jpg",
   "bld": "donetsk_buildings.png",
-  "roads": "donetsk_roads.png"
+  "roads": "donetsk_roads.png",
+  "cover": "donetsk_cover.png"
  },
  {
   "slug": "zaporizhzhia",
@@ -69,7 +72,8 @@
   "count": 40757,
   "sat": "zaporizhzhia_sat.jpg",
   "bld": "zaporizhzhia_buildings.png",
-  "roads": "zaporizhzhia_roads.png"
+  "roads": "zaporizhzhia_roads.png",
+  "cover": "zaporizhzhia_cover.png"
  },
  {
   "slug": "kryvyirih",
@@ -87,7 +91,8 @@
   "count": 103561,
   "sat": "kryvyirih_sat.jpg",
   "bld": "kryvyirih_buildings.png",
-  "roads": "kryvyirih_roads.png"
+  "roads": "kryvyirih_roads.png",
+  "cover": "kryvyirih_cover.png"
  },
  {
   "slug": "mariupol",
@@ -105,7 +110,8 @@
   "count": 69275,
   "sat": "mariupol_sat.jpg",
   "bld": "mariupol_buildings.png",
-  "roads": "mariupol_roads.png"
+  "roads": "mariupol_roads.png",
+  "cover": "mariupol_cover.png"
  },
  {
   "slug": "luhansk",
@@ -123,7 +129,8 @@
   "count": 61627,
   "sat": "luhansk_sat.jpg",
   "bld": "luhansk_buildings.png",
-  "roads": "luhansk_roads.png"
+  "roads": "luhansk_roads.png",
+  "cover": "luhansk_cover.png"
  },
  {
   "slug": "kramatorsk",
@@ -141,7 +148,8 @@
   "count": 17948,
   "sat": "kramatorsk_sat.jpg",
   "bld": "kramatorsk_buildings.png",
-  "roads": "kramatorsk_roads.png"
+  "roads": "kramatorsk_roads.png",
+  "cover": "kramatorsk_cover.png"
  },
  {
   "slug": "horlivka",
@@ -159,7 +167,8 @@
   "count": 35720,
   "sat": "horlivka_sat.jpg",
   "bld": "horlivka_buildings.png",
-  "roads": "horlivka_roads.png"
+  "roads": "horlivka_roads.png",
+  "cover": "horlivka_cover.png"
  },
  {
   "slug": "sievierodonetsk",
@@ -177,7 +186,8 @@
   "count": 42973,
   "sat": "sievierodonetsk_sat.jpg",
   "bld": "sievierodonetsk_buildings.png",
-  "roads": "sievierodonetsk_roads.png"
+  "roads": "sievierodonetsk_roads.png",
+  "cover": "sievierodonetsk_cover.png"
  },
  {
   "slug": "melitopol",
@@ -195,7 +205,8 @@
   "count": 3639,
   "sat": "melitopol_sat.jpg",
   "bld": "melitopol_buildings.png",
-  "roads": "melitopol_roads.png"
+  "roads": "melitopol_roads.png",
+  "cover": "melitopol_cover.png"
  },
  {
   "slug": "kamianske",
@@ -213,7 +224,8 @@
   "count": 24242,
   "sat": "kamianske_sat.jpg",
   "bld": "kamianske_buildings.png",
-  "roads": "kamianske_roads.png"
+  "roads": "kamianske_roads.png",
+  "cover": "kamianske_cover.png"
  },
  {
   "slug": "pavlohrad",
@@ -231,7 +243,8 @@
   "count": 9789,
   "sat": "pavlohrad_sat.jpg",
   "bld": "pavlohrad_buildings.png",
-  "roads": "pavlohrad_roads.png"
+  "roads": "pavlohrad_roads.png",
+  "cover": "pavlohrad_cover.png"
  },
  {
   "slug": "nikopol",
@@ -249,7 +262,8 @@
   "count": 19756,
   "sat": "nikopol_sat.jpg",
   "bld": "nikopol_buildings.png",
-  "roads": "nikopol_roads.png"
+  "roads": "nikopol_roads.png",
+  "cover": "nikopol_cover.png"
  },
  {
   "slug": "berdiansk",
@@ -267,7 +281,8 @@
   "count": 21875,
   "sat": "berdiansk_sat.jpg",
   "bld": "berdiansk_buildings.png",
-  "roads": "berdiansk_roads.png"
+  "roads": "berdiansk_roads.png",
+  "cover": "berdiansk_cover.png"
  },
  {
   "slug": "alchevsk",
@@ -285,6 +300,7 @@
   "count": 4696,
   "sat": "alchevsk_sat.jpg",
   "bld": "alchevsk_buildings.png",
-  "roads": "alchevsk_roads.png"
+  "roads": "alchevsk_roads.png",
+  "cover": "alchevsk_cover.png"
  }
 ]

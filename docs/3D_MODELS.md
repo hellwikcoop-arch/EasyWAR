@@ -122,6 +122,18 @@
   «Макет»/«Креслення»/«Відмивка» — однотонні, у «Каркас»/«Точки»/«Неон» — каркасні. Стрічки лежать на 1,3 м
   над ґрунтом, тобто вище міської ділянки (0,6 м) і HD-тайлів (≤ 1,04 м) за будь-якого перебільшення рельєфу.
   Тест — `tests/map-city-roads.test.mjs`.
+- Вода й ліси: `src/public/map-assets/cover.png` (уся країна, сітка `sat.jpg`) і `<slug>_cover.png` для кожної
+  регіональної (`regions.json`, `regions12_east.json`) та міської (`cities3d.json`) плитки, поле `cover`. Це маска
+  покриву: канал R — вода (полігони water/reservoir/river/riverbank/dock і лінії river/canal/stream із шириною за
+  класом), канал G — ліс (landuse = forest, вода з нього вирізана). Генерує `python3 script/map_landcover.py`
+  із shapefile Geofabrik «ukraine-latest-free» (© OpenStreetMap contributors, ODbL; архів ≈ 1 ГБ у репозиторій не
+  кладемо; `--fetch` дістає з нього лише потрібні шість файлів запитами HTTP Range). Shapefile читається без сторонніх бібліотек.
+  Шейдер поверхні (`frag` у `map-app.js`) бере маску тією ж uv, що й знімок плитки (`uCoverTex`, двоканальна
+  `RGFormat`): у «Супутнику» вода отримує брижі, відблиск і мілководдя біля берега, ліс — плитку крон
+  `forest_canopy.jpg` (80 × 80 м, безшовна; функція `render_forest` у `script/blender/bake_map_facades.py`),
+  накладену у світових координатах у двох масштабах; в інших режимах — заливки. Без маски (телефон, онлайн
+  HD-тайли) вода, як і раніше, вгадується за кольором знімка, лісу немає. Кнопки «Вода» й «Ліси» —
+  `uWaterVis`, `uForestVis`. Тест — `tests/map-landcover.test.mjs`.
 - `src/public/map-assets/prefabs/*.glb` (20 файлів, ≈720 КБ разом) та `prefabs/index.json` —
   еталонні моделі тих самих архетипів, згенеровані `script/build-city-prefabs.py` (CC0-1.0,
   `src/public/map-assets/CREDITS.md`). **У застосунку вони не завантажуються**: це довідкові

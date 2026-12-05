@@ -512,3 +512,101 @@ def render_road(out_dir, size=256):
     out = os.path.join(out_dir, "road_asphalt.jpg")
     img.save_render(out)
     return out
+
+
+# ---------- крони лісу (forest_canopy.jpg) ----------
+# Плитка FOREST_L × FOREST_L метрів, вид строго згори: щільний намет із листяних крон (приплюснуті сфери) і хвойних
+# (конуси) на тремтливій сітці. Плитка безшовна: сітка періодична, а крони біля краю повторено за протилежним краєм,
+# тож і самі крони, і їхні тіні сходяться на стику. `map-app.js` повторює плитку у світових координатах (uForestTex).
+FOREST_L = 80.0
+
+
+def build_forest(L, seed=7):
+    import random
+    rnd = random.Random(seed)
+    bm = bmesh.new()
+    col_layer = bm.loops.layers.color.new("Col")
+    cells = 14
+    step = L / cells
+
+    def add_crown(cx, cy, r, h, conifer, tint):
+        if conifer:
+            res = bmesh.ops.create_cone(bm, cap_ends=True, segments=10, radius1=r, radius2=0.05, depth=r * 3.2)
+            zc = h + r * 0.6
+            sz = 1.0
+        else:
+            res = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=r)
+            zc = h
+            sz = 0.72
+        faces = set()
+        for v in res["verts"]:
+            # легка горбистість крони, щоб світло лягало нерівно
+            k = 1.0 + (rnd.random() - 0.5) * (0.0 if conifer else 0.22)
+            v.co.x = cx + v.co.x * k
+            v.co.y = cy + v.co.y * k
+            v.co.z = zc + v.co.z * sz * k
+            faces.update(v.link_faces)
+        for f in faces:
+            for loop in f.loops:
+                loop[col_layer] = (*tint, 1.0)
+
+    for i in range(cells):
+        for j in range(cells):
+            cx = (i + 0.5 + (rnd.random() - 0.5) * 0.85) * step
+            cy = (j + 0.5 + (rnd.random() - 0.5) * 0.85) * step
+            conifer = rnd.random() < 0.16
+            r = rnd.uniform(1.6, 2.3) if conifer else rnd.uniform(3.0, 4.6)
+            h = rnd.uniform(15.0, 22.0)
+            g = rnd.uniform(0.75, 1.15)
+            tint = (0.07 * g, 0.16 * g, 0.075 * g) if conifer else (rnd.uniform(0.07, 0.13) * g, rnd.uniform(0.19, 0.27) * g, rnd.uniform(0.04, 0.08) * g)
+            for dx in (-L, 0.0, L):
+                for dy in (-L, 0.0, L):
+                    x, y = cx + dx, cy + dy
+                    if -8.0 < x < L + 8.0 and -8.0 < y < L + 8.0:   # сусідні копії лише там, де вони дістають до кадру (крона чи її тінь)
+                        state = rnd.getstate()
+                        add_crown(x, y, r, h, conifer, tint)
+                        rnd.setstate(state)
+            rnd.random()
+    mat, nt, bsdf = principled("canopy", (0.1, 0.22, 0.06), 0.85)
+    attr = nt.nodes.new("ShaderNodeVertexColor")
+    attr.layer_name = "Col"
+    nt.links.new(attr.outputs["Color"], bsdf.inputs["Base Color"])
+    ob = new_object("canopy", bm, mat)
+    for poly in ob.data.polygons:
+        poly.use_smooth = True
+    box("undergrowth", -10, L + 10, -10, L + 10, 0.0, 6.0, mat_flat("undergrowth", (0.03, 0.07, 0.025), 1.0))
+
+
+def render_forest(out_dir, size=512):
+    scene = reset_scene()
+    L = FOREST_L
+    build_forest(L)
+    next(n for n in scene.world.node_tree.nodes if n.type == "BACKGROUND").inputs[1].default_value = 0.9   # розсіяне небо підсвічує тіньовий бік крон
+    sun = bpy.data.lights.new("sun", "SUN")
+    sun.energy = 3.4
+    sun.angle = math.radians(2.0)
+    sob = bpy.data.objects.new("sun", sun)
+    scene.collection.objects.link(sob)
+    sob.rotation_euler = (math.radians(38), 0.0, math.radians(-40))   # те саме бічне сонце, що й на фасадах: крони мають світлий і тіньовий бік
+    cam = bpy.data.cameras.new("cam")
+    cam.type = "ORTHO"
+    cam.sensor_fit = "HORIZONTAL"
+    cam.ortho_scale = L
+    cam.clip_start = 1.0
+    cam.clip_end = 300.0
+    cob = bpy.data.objects.new("cam", cam)
+    scene.collection.objects.link(cob)
+    cob.location = (L / 2, L / 2, 150.0)   # дивиться вниз уздовж -Z
+    scene.camera = cob
+    scene.render.resolution_x = scene.render.resolution_y = size * 2
+    scene.render.image_settings.file_format = "PNG"
+    tmp = os.path.join(bpy.app.tempdir or "/tmp", "forest_canopy.png")
+    scene.render.filepath = tmp
+    bpy.ops.render.render(write_still=True)
+    img = bpy.data.images.load(tmp)
+    img.scale(size, size)
+    scene.render.image_settings.file_format = "JPEG"
+    scene.render.image_settings.quality = 88
+    out = os.path.join(out_dir, "forest_canopy.jpg")
+    img.save_render(out)
+    return out
