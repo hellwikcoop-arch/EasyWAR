@@ -164,13 +164,10 @@ function aircraftBadges(person, art, limit) {
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const STAR_POINTS = Array.from({ length: 10 }, (_, index) => {
-  const angle = -Math.PI / 2 + index * Math.PI / 5;
-  const radius = index % 2 ? 0.4 : 1;
-  return `${(radius * Math.cos(angle)).toFixed(3)},${(radius * Math.sin(angle)).toFixed(3)}`;
-}).join(' ');
+// Ромб («зірка» на погонах офіцерів ЗСУ): вищий, ніж ширший.
+const STAR_POINTS = '0,-1 0.68,0 0,1 -0.68,0';
 
-/** Зірки звання, як на погонах: у ряд, у старших офіцерів — більші й над золотою смужкою. */
+/** Знаки звання, як на погонах ЗСУ: ромби в ряд, у старших офіцерів — більші й над золотою смужкою. */
 function rankStars(rank) {
   const insignia = rankInsignia(rank);
   if (!insignia) return null;
