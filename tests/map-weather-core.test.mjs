@@ -98,10 +98,11 @@ test('підпис джерела хмар і зв’язок із картою:
   assert.doesNotMatch(app, /api\.open-meteo\.com|fetch\(['"`]https/, 'карта не звертається до служби напряму, лише через команду модуля «Погода»');
 });
 
-test('опади з коду погоди WMO: мряка слабша за зливу, гроза 95–99, сніг і ясно — без дощу', () => {
-  assert.deepEqual(precipFromCode(0), { rain: 0, storm: 0 });
-  assert.deepEqual(precipFromCode(73), { rain: 0, storm: 0 });
-  assert.deepEqual(precipFromCode(null), { rain: 0, storm: 0 });
+test('опади з коду погоди WMO: мряка слабша за зливу, гроза 95–99, сніг окремо від дощу, ясно — без опадів', () => {
+  assert.deepEqual(precipFromCode(0), { rain: 0, storm: 0, snow: 0 });
+  assert.deepEqual(precipFromCode(73), { rain: 0, storm: 0, snow: 0.6 });
+  assert.deepEqual(precipFromCode(null), { rain: 0, storm: 0, snow: 0 });
+  assert.ok(precipFromCode(71).snow < precipFromCode(75).snow && precipFromCode(86).snow === 1);
   assert.ok(precipFromCode(51).rain < precipFromCode(63).rain && precipFromCode(63).rain < precipFromCode(82).rain);
   assert.equal(precipFromCode(95).storm, 1); assert.equal(precipFromCode(99).storm, 1); assert.equal(precipFromCode(65).storm, 0);
 });
@@ -160,4 +161,18 @@ test('вітер на карті показуємо КУДИ дме, як у м�
   assert.match(app, /'ukr3d\.wind'/);
   const html = readFileSync(new URL('../src/map.html', import.meta.url), 'utf8');
   assert.match(html, /id="t-wind"/); assert.match(html, /id="windbox"/);
+});
+
+test('снігопад: хмари зі снігом сніжать, а не дощать, гроз у снігу немає, у підписі — сніг', () => {
+  const f = weatherField([{ i: 0, j: 0, cloud_cover: 10, cloud_cover_low: 10, weather_code: 75 }, { i: 1, j: 0, cloud_cover: 50, weather_code: 63 }]);
+  assert.equal(f.snow[0], 1); assert.equal(f.rain[0], 0); assert.ok(f.cover[0] >= 0.6, 'де сніжить, там хмари');
+  assert.ok(sampleWeather(f, 23.75, 44.5).snow > 0);
+  const snowy = cloudCells(35, 48.5, 8, { lon: 0, lat: 0 }, () => ({ cover: 1, rain: 0, storm: 1, snow: 0.8 }));
+  const falling = snowy.filter(c => c.rain > 0);
+  assert.ok(falling.length > snowy.length * 0.6 && falling.every(c => c.snow === 1 && !c.storm));
+  assert.ok(rainStreaks(falling[0]).length > 0, 'снігові смуги будуються тим самим шляхом');
+  assert.ok(cloudCells(35, 48.5, 8, { lon: 0, lat: 0 }, () => ({ cover: 1, rain: 0.7, storm: 0, snow: 0.2 })).every(c => !c.snow), 'де дощ сильніший — дощ');
+  assert.match(cloudSourceText(f), /сніг у 1 точках/);
+  const app = readFileSync(new URL('../src/map-app.js', import.meta.url), 'utf8');
+  assert.match(app, /attribute vec4 aRainSeed;/); assert.match(app, /vSnow/, 'карта малює сніг пластівцями');
 });

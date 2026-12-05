@@ -2623,7 +2623,7 @@ const Clouds3D = (() => {
   // дощові смуги: вертикальні стрічки від основи хмари до землі, повернуті до камери навколо вертикалі
   const RAIN_CAP = 12000, rgeo = new THREE.InstancedBufferGeometry();
   rgeo.index = plane.index; rgeo.setAttribute('position', plane.attributes.position);
-  const aRain = new THREE.InstancedBufferAttribute(new Float32Array(RAIN_CAP*4), 4), aRainSeed = new THREE.InstancedBufferAttribute(new Float32Array(RAIN_CAP*3), 3);   // x, top y, z, ground y | phase, half-width, intensity
+  const aRain = new THREE.InstancedBufferAttribute(new Float32Array(RAIN_CAP*4), 4), aRainSeed = new THREE.InstancedBufferAttribute(new Float32Array(RAIN_CAP*4), 4);   // x, top y, z, ground y | phase, half-width, intensity, snow 0/1
   aRain.setUsage(THREE.DynamicDrawUsage); aRainSeed.setUsage(THREE.DynamicDrawUsage);
   rgeo.setAttribute('aRain', aRain); rgeo.setAttribute('aRainSeed', aRainSeed); rgeo.instanceCount = 0;
   const rmat = new THREE.ShaderMaterial({
@@ -2631,26 +2631,40 @@ const Clouds3D = (() => {
     transparent:true, depthWrite:false,
     vertexShader:`#include <common>
       #include <logdepthbuf_pars_vertex>
-      attribute vec4 aRain; attribute vec3 aRainSeed; uniform vec3 uDrift; uniform vec3 uCenter; uniform float uRadius;
-      varying vec2 vUv; varying float vPhase; varying float vA;
+      attribute vec4 aRain; attribute vec4 aRainSeed; uniform vec3 uDrift; uniform vec3 uCenter; uniform float uRadius;
+      varying vec2 vUv; varying float vPhase; varying float vA; varying float vSnow; varying float vRows;
       void main(){
         vec3 b = vec3(aRain.x, 0.0, aRain.z) + uDrift; float t = position.y*0.5 + 0.5;
         vec3 right = normalize(vec3(viewMatrix[0][0], 0.0, viewMatrix[2][0]) + vec3(1e-6, 0.0, 0.0));   // camera's right, kept horizontal
         vec3 p = vec3(b.x, mix(aRain.w, aRain.y, t), b.z);
-        float d = length((viewMatrix * vec4(p, 1.0)).xyz), w = max(aRainSeed.y, d*0.004);   // never thinner than a few pixels
+        float d = length((viewMatrix * vec4(p, 1.0)).xyz), w = max(aRainSeed.y, d*(aRainSeed.w > 0.5 ? 0.009 : 0.004));   // never thinner than a few pixels; snow curtains wider
         p += right * (position.x - (1.0 - t)*1.5) * w;   // a little slant at the bottom
-        vUv = vec2(position.x, t); vPhase = aRainSeed.x;
+        vUv = vec2(position.x, t); vPhase = aRainSeed.x; vSnow = aRainSeed.w;
+        vRows = clamp((aRain.y - aRain.w) / (w*0.5), 4.0, 400.0);   // flake rows so that a flake cell is about square
         vec4 mv = viewMatrix * vec4(p, 1.0);
         vA = aRainSeed.z * smoothstep(aRainSeed.y*2.0, aRainSeed.y*10.0, d) * (1.0 - smoothstep(uRadius*0.72, uRadius, length(b.xz - uCenter.xz)));
         gl_Position = projectionMatrix * mv;
         #include <logdepthbuf_vertex>
       }`,
-    fragmentShader:`precision highp float; uniform float uTime; uniform float uNight; uniform float uFlash; varying vec2 vUv; varying float vPhase; varying float vA;
+    fragmentShader:`precision highp float; uniform float uTime; uniform float uNight; uniform float uFlash; varying vec2 vUv; varying float vPhase; varying float vA; varying float vSnow; varying float vRows;
       #include <logdepthbuf_pars_fragment>
       void main(){
         #include <logdepthbuf_fragment>
         if (vA < 0.003) discard;
         float edge = 1.0 - vUv.x*vUv.x;
+        if (vSnow > 0.5){
+          // snowflakes: one flake per cell, slowly falling and swaying, white
+          vec2 g = vec2((vUv.x + 1.0)*2.0, vUv.y*vRows + uTime*1.2 + vPhase*17.0), cell = floor(g), f = fract(g) - 0.5;
+          float h = fract(sin(dot(cell, vec2(12.9898, 78.233)) + vPhase*43.7)*43758.5453);
+          f.x += (h - 0.5)*0.5 + 0.18*sin(uTime*1.4 + h*6.2832);
+          float flake = (1.0 - smoothstep(0.10, 0.22, length(f))) * step(0.35, h);
+          float sa = (flake*0.95 + 0.07*edge) * (1.0 - smoothstep(0.9, 1.0, vUv.y)) * vA;
+          if (sa < 0.01) discard;
+          gl_FragColor = vec4(mix(vec3(0.97, 0.98, 1.0), vec3(0.55, 0.60, 0.70), uNight*0.7), sa);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+          return;
+        }
         float lines = 0.55 + 0.45*sin(vUv.x*11.0 + vPhase*40.0);
         float fall = fract(vUv.y*7.0 + uTime*1.3 + vPhase*5.0), dash = smoothstep(0.0, 0.25, fall) * (1.0 - smoothstep(0.55, 1.0, fall));   // gusts of rain sliding down
         float a = edge * lines * (0.45 + 0.55*dash) * (1.0 - smoothstep(0.88, 1.0, vUv.y)) * (0.55 + 0.45*smoothstep(0.0, 0.25, vUv.y)) * vA * 0.75;
@@ -2737,7 +2751,7 @@ const Clouds3D = (() => {
           if (nr >= RAIN_CAP) break;
           const w = toWorld(c.lon + r.east*kLon, c.lat + r.north/111.32);
           aRain.array[nr*4] = w.x; aRain.array[nr*4 + 1] = (base + 60)*SCALE; aRain.array[nr*4 + 2] = w.z; aRain.array[nr*4 + 3] = ground*SCALE;
-          aRainSeed.array[nr*3] = r.phase; aRainSeed.array[nr*3 + 1] = (90 + 120*r.phase)*SCALE; aRainSeed.array[nr*3 + 2] = Math.min(1, 0.45 + 0.55*c.rain); nr++;
+          aRainSeed.array[nr*4] = r.phase; aRainSeed.array[nr*4 + 1] = (c.snow ? 220 + 200*r.phase : 90 + 120*r.phase)*SCALE; aRainSeed.array[nr*4 + 2] = Math.min(1, 0.45 + 0.55*c.rain); aRainSeed.array[nr*4 + 3] = c.snow ? 1 : 0; nr++;
         }
         if (c.storm){ const w = toWorld(c.lon, c.lat); storms.push({x:w.x, z:w.z, base:base*SCALE, ground:ground*SCALE, size:c.size*1000*SCALE}); }
       }
