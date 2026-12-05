@@ -210,12 +210,72 @@ export function relaySummary(status) {
  * другі прийдуть із пакетом оновлення. Тільки `rejected` — відхилені перевіркою.
  */
 export function relaySyncText(outcome) {
-  if (!outcome?.allowed) return outcome?.message || `Обмін не відбувся (${outcome?.code ?? 'невідомо'}).`;
+  if (!outcome?.allowed) {
+    const byCode = relayCodeText(outcome?.code);
+    if (byCode) return byCode;
+    const message = String(outcome?.message ?? '').trim();
+    return /[А-Яа-яІіЇїЄєҐґ]/.test(message) ? message : 'Обмін не відбувся.';
+  }
   let text = `Надіслано ${outcome.sent ?? 0}, отримано ${outcome.received ?? 0}`;
   if (outcome.rejected > 0) text += `, відхилено ${outcome.rejected}`;
   if (outcome.pending > 0) text += `, очікують перевірки ${outcome.pending}`;
   if (outcome.skipped > 0) text += `, пропущено ${outcome.skipped} (прийдуть із пакетом оновлення)`;
   return text;
+}
+
+const NOT_HOSTED_TEXT = 'Засновник ще не ввімкнув обмін через сервер.';
+const RELAY_CODE_TEXT = {
+  'not-configured': 'Обмін через сервер не ввімкнено.',
+  'not-hosted': NOT_HOSTED_TEXT,
+  'node-key-changed': 'Сервер показав інший ключ: обмін зупинено. Не вмикайте його знову, доки не звірите відбиток з оператором.',
+  'stale-clock': 'Годинник комп’ютера розходиться з сервером більш ніж на 5 хвилин. Виправте час і повторіть.',
+  unreachable: 'Сервер недоступний. Перевірте з’єднання й повторіть пізніше.',
+  limit: 'Перевищено ліміт сервера (квоту або розмір). Зміни дійдуть пакетом оновлення.',
+  'relay-denied': 'Цей колектив не дозволяє обмін через сервер.',
+};
+
+/** Український текст коду результату Rust; `''` для `ok`, `null` для невідомого коду. */
+export function relayCodeText(code) {
+  if (code === 'ok') return '';
+  return Object.hasOwn(RELAY_CODE_TEXT, code) ? RELAY_CODE_TEXT[code] : null;
+}
+
+/**
+ * Підсумок ввімкнення перемикача. `not-hosted` у учасника — очікування засновника, а не помилка:
+ * нічого не збережено, перемикач лишається вимкненим.
+ */
+export function relayEnableResult(outcome) {
+  if (outcome?.allowed) return { kind: 'ok', text: relaySyncText(outcome) };
+  if (outcome?.code === 'not-hosted') return { kind: 'pending', text: NOT_HOSTED_TEXT };
+  return { kind: 'error', text: relaySyncText(outcome) };
+}
+
+/**
+ * Стан головного перемикача «Обмін через сервер EasyWAR». Перемикач відображає лише вбудований
+ * сервер (`builtin`); власна адреса — окремий рядок для розділу «Для розробників».
+ */
+export function relaySwitch(status, isFounder) {
+  const hint = isFounder ? 'Увімкніть до того, як розсилати запрошення.' : '';
+  if (!status?.url) {
+    return { on: false, custom: false, byFounder: false, hint, status: 'Обмін через сервер: вимкнено', lines: [], customLine: '', lastNote: '' };
+  }
+  const summary = relaySummary(status);
+  if (!status.builtin) {
+    return {
+      on: false, custom: true, byFounder: false, hint, status: 'Обмін через сервер: вимкнено',
+      lines: [], customLine: `Підключено власну адресу: ${status.url}`, lastNote: '',
+    };
+  }
+  const byFounder = status.origin === 'founder';
+  let lastNote = '';
+  if (status.lastCode && status.lastCode !== 'ok') {
+    lastNote = relayCodeText(status.lastCode) ?? 'Останній обмін не вдався.';
+  }
+  return {
+    on: true, custom: false, byFounder, hint: '',
+    status: byFounder ? 'Обмін через сервер: увімкнено засновником' : 'Обмін через сервер: увімкнено',
+    lines: summary.lines.slice(1), customLine: '', lastNote,
+  };
 }
 
 /** Чи вставлено рядок ретранслятора від засновника (`EWRELAY1.`). */
