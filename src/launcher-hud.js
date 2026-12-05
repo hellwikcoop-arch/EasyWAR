@@ -13,8 +13,20 @@ import {
   readoutText,
 } from './launcher-hud-core.js';
 
-const TRIDENT_SRC = './brand-art/easywar-trident.webp';
-const emblemSrc = id => `./brand-art/emblems/${id}.webp`;
+// Шляхи лише через new URL(..., import.meta.url): так Vite кладе файли у dist/assets.
+// Рядок './brand-art/…' у src працює тільки в dev-сервері, у зібраному застосунку дає 404.
+const TRIDENT_SRC = new URL('./brand-art/easywar-trident.webp', import.meta.url).href;
+const EMBLEM_SRC = {
+  pvk: new URL('./brand-art/emblems/pvk.webp', import.meta.url).href,
+  air: new URL('./brand-art/emblems/air.webp', import.meta.url).href,
+  army: new URL('./brand-art/emblems/army.webp', import.meta.url).href,
+  artillery: new URL('./brand-art/emblems/artillery.webp', import.meta.url).href,
+  dshv: new URL('./brand-art/emblems/dshv.webp', import.meta.url).href,
+  rocket: new URL('./brand-art/emblems/rocket.webp', import.meta.url).href,
+  custom: new URL('./brand-art/emblems/custom.webp', import.meta.url).href,
+  sso: new URL('./brand-art/emblems/sso.webp', import.meta.url).href,
+};
+const emblemSrc = id => EMBLEM_SRC[id] || '';
 
 function emblemImg(id) {
   const img = document.createElement('img');

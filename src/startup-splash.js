@@ -80,7 +80,7 @@ const VIDEO_URL = new URL('./splash/easywar-intro.mp4', import.meta.url).href;
   skip.append('Пропустити ', el('kbd', '', 'Esc'));
 
   const logo = el('img', 'ew-splash__logo');
-  logo.src = './brand-art/easywar-logo.webp';
+  logo.src = new URL('./brand-art/easywar-logo.webp', import.meta.url).href;
   logo.alt = 'easyWAR — Обери свій рід військ';
   logo.draggable = false;
   root.append(logo, video, stage, hud, skip);

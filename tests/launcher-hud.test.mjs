@@ -91,3 +91,16 @@ test('лончер підключає HUD і лишає запасний пря�
   assert.match(css, /-webkit-user-select:\s*none/);
   assert.match(css, /user-select:\s*none/);
 });
+
+test('зображення HUD і заставки йдуть через new URL(import.meta.url), а не сирим шляхом', async () => {
+  const hud = await read('launcher-hud.js');
+  const splash = await read('startup-splash.js');
+  for (const src of [hud, splash]) {
+    assert.doesNotMatch(src, /(\.src\s*=\s*|=>\s*|SRC\s*=\s*)['`]\.\/brand-art\//, 'сирий шлях ./brand-art/ не потрапляє у dist');
+  }
+  for (const id of HUD_CARDS.map(card => card.id)) {
+    assert.match(hud, new RegExp(`new URL\\('\\./brand-art/emblems/${id}\\.webp', import\\.meta\\.url\\)`));
+  }
+  assert.match(hud, /new URL\('\.\/brand-art\/easywar-trident\.webp', import\.meta\.url\)/);
+  assert.match(splash, /new URL\('\.\/brand-art\/easywar-logo\.webp', import\.meta\.url\)/);
+});
