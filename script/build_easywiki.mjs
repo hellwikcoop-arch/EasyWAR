@@ -6,7 +6,7 @@
 //
 //   node script/build_easywiki.mjs [--out dist-easywiki] [--manifest-only]
 //
-// --manifest-only лише перевіряє файли й пише маніфест (швидка перевірка в CI без 330 МБ архіву).
+// --manifest-only лише перевіряє файли й пише маніфест (швидка перевірка в CI без 270 МБ архіву).
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';

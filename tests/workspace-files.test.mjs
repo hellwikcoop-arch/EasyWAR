@@ -229,15 +229,17 @@ test('підсумок «Додати файли…» і текст помилк
   assert.equal(errorText(undefined), 'невідома помилка');
 });
 
-test('оболонка: вкладка «Файли», окремий чанк, лише головне вікно, тексти кнопок', async () => {
+test('оболонка: вкладка «Файли» схована, окремий чанк, лише головне вікно, тексти кнопок', async () => {
   const index = await read('src/workspace/index.html');
-  assert.match(index, /id="ws-tab-files" role="tab" data-tab="files" aria-controls="ws-files" aria-selected="false" tabindex="-1">Файли</);
+  assert.match(index, /id="ws-tab-files" role="tab" data-tab="files" aria-controls="ws-files" aria-selected="false" tabindex="-1" hidden>Файли</, 'кнопку вкладки сховано, сховище лишається');
+  assert.ok(!/id="ws-tab-(office|library)"[^>]*hidden/.test(index), 'видимі лише «Розділи» й «Бібліотека»');
   assert.match(index, /<section class="ws-home-main ws-library ws-files-panel" id="ws-files" role="tabpanel" aria-labelledby="ws-tab-files" hidden><\/section>/);
   const shell = await read('src/workspace/workspace.js');
   assert.match(shell, /import\('\.\/files\.js'\)/, 'сховище — окремий чанк, вантажиться з вкладкою');
   assert.match(shell, /'Сховище файлів доступне лише в застосунку EasyWAR\.'/);
   assert.match(shell, /function openFiles\(\) \{\s*if \(shell\.mode !== 'desktop'\)/);
   assert.match(shell, /filesPanel\.hidden = id !== 'files';/);
+  assert.match(shell, /\.filter\(tab => !tab\.hidden\)/, 'клавіатурна навігація минає сховану вкладку');
   const vite = await read('vite.config.js');
   const chunkRule = /chunkFileNames: \(chunk\) =>\s*(\/.+\/)\.test\(/.exec(vite);
   assert.ok(new RegExp(chunkRule[1].slice(1, -1)).test('/x/src/workspace/files.js'), 'чанк files.js має префікс workspace-');

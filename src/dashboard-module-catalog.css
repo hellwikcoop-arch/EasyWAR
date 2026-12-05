@@ -232,3 +232,31 @@ html[data-theme=light] .ewmc-create-live{box-shadow:0 10px 14px -12px rgba(31,75
 .ewmc-links-groups{display:grid;gap:6px}.ewmc-links-reset{display:grid;gap:6px;justify-items:start}.ewmc-delete-links{margin:0 0 6px;font-size:12px;color:var(--warn,#f2b84b)}
 .ewmc-related-box{padding:0 14px}.ewmc-related-box .ewmc-related{padding:0}.ewmc-related-stats{margin:2px 0 0;padding-left:16px;font-size:11px;color:var(--muted,#9fb0c4)}.ewmc-related-stats .is-warn{color:var(--warn,#f2b84b)}
 .ewmc-links-merge{margin:6px 0 0;padding:6px 8px;border:1px solid var(--line,#26364a);border-radius:8px;background:var(--surface-2,#142238)}.ewmc-links-merge-scroll{overflow-x:auto}.ewmc-links-merge-table{border-collapse:collapse;font-size:11px;min-width:100%}.ewmc-links-merge-table th,.ewmc-links-merge-table td{padding:3px 8px;border-bottom:1px solid var(--line,#26364a);text-align:left;white-space:nowrap}
+/* «Створити з моєї таблиці»: стовпці-позначки й готові картки (dashboard-module-quick.js) */
+.ewmq{display:grid;gap:14px}.ewmq .ewmc-dialog-head{margin:0}
+.ewmq-body{display:grid;gap:12px;min-width:0}
+.ewmq-note{margin:0;color:var(--muted,#9fb0c4);font-size:13px;line-height:1.5}.ewmq-note.error,.ewmq-status.error{color:#ff8a8a}
+.ewmq-actions,.ewmq-file{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.ewmq-file p{margin:0;flex:1 1 220px;color:var(--muted,#9fb0c4);font-size:12px}
+.ewmq-sheet{display:flex;gap:6px;align-items:center;font-size:12px}.ewmq-sheet select{max-width:260px}
+.ewmq-step{margin:4px 0 0;font-size:14px}
+.ewmq-chips{display:flex;flex-wrap:wrap;gap:8px}
+.ewmq-chip{display:grid;gap:2px;min-width:120px;max-width:220px;min-height:44px;padding:7px 10px;border:1px dashed var(--line-strong,#334155);border-radius:9px;background:transparent;color:var(--ink,#eef6ff);font:inherit;text-align:left;cursor:pointer}
+.ewmq-chip b{font-size:12px;overflow-wrap:anywhere}.ewmq-chip small{color:var(--muted,#9fb0c4);font-size:10px;line-height:1.3;overflow-wrap:anywhere}
+.ewmq-chip[aria-pressed=true]{border-style:solid;border-color:var(--accent,#28b8ff);background:color-mix(in srgb,var(--accent,#28b8ff) 14%,transparent)}
+.ewmq-chip:focus-visible,.ewmq-table:focus-visible{outline:2px solid var(--accent,#28b8ff);outline-offset:2px}
+.ewmq-table{overflow-x:auto;border:1px solid var(--line,#26364a);border-radius:11px;background:var(--surface,#101a2a)}
+.ewmq-table table{width:max-content;min-width:100%;border-collapse:collapse;font-size:11px}
+.ewmq-table th{padding:6px 8px;text-align:left;font-weight:700;border-bottom:1px solid var(--line,#26364a)}
+.ewmq-table td{max-width:180px;padding:5px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted,#9fb0c4);font-variant-numeric:tabular-nums}
+.ewmq-table .is-picked{background:color-mix(in srgb,var(--accent,#28b8ff) 10%,transparent);color:var(--ink,#eef6ff)}
+.ewmq-hint,.ewmq-status{margin:0;color:var(--muted,#9fb0c4);font-size:12px}.ewmq-status:empty{display:none}
+.ewmq-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.ewmq-card{display:grid;gap:8px;align-content:start;min-width:0;padding:12px;border:1px solid var(--line,#26364a);border-radius:12px;background:var(--surface,#101a2a)}
+.ewmq-card h3{margin:0;font-size:13px;overflow-wrap:anywhere}
+.ewmq-line,.ewmq-rows{margin:0;color:var(--muted,#9fb0c4);font-size:11px;line-height:1.4;overflow-wrap:anywhere}.ewmq-rows.warn{color:#ffb84d}
+.ewmq-card-actions{display:flex;flex-wrap:wrap;gap:8px}.ewmq-card-actions .btn{min-height:40px;padding:6px 12px;font-size:12px}
+html[data-theme=light] .ewmq-rows.warn{color:#7a4a00}html[data-theme=light] .ewmq-note.error,html[data-theme=light] .ewmq-status.error{color:#a11}
+@media(prefers-reduced-motion:no-preference){.ewmq-chip{transition:background-color .14s ease,border-color .14s ease}}
+@media(max-width:900px){.ewmq-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){.ewmq-grid{grid-template-columns:1fr}}
+.ewmc-catalog-tools .ewmc-quick-open,.ewmq-card [data-action=quick-create]:not(:disabled){border-color:var(--accent,#28b8ff);background:color-mix(in srgb,var(--accent,#28b8ff) 18%,transparent)}

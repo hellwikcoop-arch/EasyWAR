@@ -89,7 +89,7 @@ test('скрипт збирання пише маніфест пакета з у
     assert.ok(paths.includes(HANGAR_PAGE) && paths.includes(PACKAGE_FILES.onboarding) && paths.includes(PACKAGE_FILES.credits));
     assert.ok(paths.filter(isModelFile).length >= 100, 'моделі гаража й ангара');
     assert.ok(paths.every(allowedPackagePath));
-    assert.ok(manifest.totalBytes > 300 * 1024 * 1024);
+    assert.ok(manifest.totalBytes > 200 * 1024 * 1024);
   } finally {
     await rm(out, { recursive: true, force: true });
   }
