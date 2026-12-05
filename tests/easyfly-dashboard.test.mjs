@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DASH_CAPSULES, dashboardView, mePerson } from '../src/workspace/easyfly/dashboard-core.js';
 import { addDays, personItems } from '../src/workspace/easyfly/fly-core.js';
-import { addPerson, coreCtx, logbookView } from '../src/workspace/easyfly/fly-state.js';
+import { addPerson, coreCtx, deletePerson, logbookView } from '../src/workspace/easyfly/fly-state.js';
 import { createDemo, DEMO_TODAY } from '../src/workspace/easyfly/fly-demo.js';
 import { createEmpty } from '../src/workspace/easyfly/fly-store.js';
 
@@ -104,4 +104,34 @@ test('зміна сьогодні', () => {
   assert.equal(view.shift.sub, '23 польоти · 11:40');
   const none = dashboardView(withNew({}), DEMO_TODAY);
   assert.equal(none.shift.title, 'Льотних змін не заплановано');
+});
+
+test('рецензія: видалив себе, додав нового пілота з тим самим id — «я» не переходить', () => {
+  const data = createDemo();
+  const last = data.persons[data.persons.length - 1].id;
+  data.unit.settings = { ...data.unit.settings, mePersonId: last };
+  const gone = deletePerson(data, last, { confirmed: true }).data;
+  assert.equal('mePersonId' in gone.unit.settings, false);
+  const added = addPerson(gone, { callsign: 'Новий-99', role: 'КЕ' });
+  assert.equal(added.id, last);
+  assert.equal(dashboardView(added.data, DEMO_TODAY).state, 'no-me');
+});
+
+test('рецензія: прострочені стрибки — бейдж не суперечить дузі', () => {
+  const data = withNew({}, { jumps: [{ date: '2024-01-10' }], ovp: { date: '2026-01-01' } });
+  const view = dashboardView(data, '2026-10-20');
+  assert.equal(view.arc.tone, 'overdue');
+  assert.equal(view.badge.tone, 'overdue');
+});
+
+test('рецензія: відмінювання днів у підписі дуги', () => {
+  const at = days => dashboardView(withNew({}, { ovp: { date: addDays('2025-10-20', days) } }), '2026-10-20').arc.caption;
+  assert.equal(at(22), 'дні до найближчої події');
+  assert.equal(at(1), 'день до найближчої події');
+  assert.equal(at(9), 'днів до найближчої події');
+  assert.equal(at(12), 'днів до найближчої події');
+  const over = days => dashboardView(withNew({}, { ovp: { date: addDays('2025-10-20', -days) } }), '2026-10-20').arc.caption;
+  assert.equal(over(3), 'дні прострочено');
+  assert.equal(over(1), 'день прострочено');
+  assert.equal(over(10), 'днів прострочено');
 });

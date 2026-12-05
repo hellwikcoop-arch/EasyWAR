@@ -27,5 +27,6 @@ test('ДАШБОРД: текстовий контракт екрана', () => {
     assert.ok(src.includes(text), text);
   }
   assert.doesNotMatch(src, /innerHTML/);
-  assert.match(css, /\.ef-dash-chip\s*{[^}]*text-overflow:\s*ellipsis/);
+  assert.match(css, /\.ef-dash-chip-pill\s*{[^}]*text-overflow:\s*ellipsis/);
+  assert.match(css, /\.ef-dash-chip\s*{[^}]*min-height:\s*44px/);
 });

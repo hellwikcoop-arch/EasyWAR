@@ -93,8 +93,9 @@ export function render(ctx) {
   const view = dashboardView(ctx.data, ctx.today);
   const root = el('div', { class: 'ef-view ef-dash' });
   const chip = view.me
-    ? el('button', { type: 'button', class: 'ef-dash-chip', 'aria-label': `${view.chip} — мій профіль`, onClick: () => ctx.go('pilot', { id: view.me.id }), text: view.chip })
-    : el('span', { class: 'ef-dash-chip', text: view.chip });
+    ? el('button', { type: 'button', class: 'ef-dash-chip', 'aria-label': `${view.chip} — мій профіль`, onClick: () => ctx.go('pilot', { id: view.me.id }) },
+      el('span', { class: 'ef-dash-chip-pill', text: view.chip }))
+    : el('span', { class: 'ef-dash-chip' }, el('span', { class: 'ef-dash-chip-pill', text: view.chip }));
   root.append(el('header', { class: 'ef-dash-head' }, el('h1', { class: 'ef-dash-title', 'data-ef-focus': '', tabindex: '-1', text: 'ДАШБОРД' }), chip));
 
   if (view.state === 'no-me') {

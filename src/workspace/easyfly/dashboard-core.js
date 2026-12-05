@@ -1,7 +1,7 @@
 // «ДАШБОРД» EasyFLY: мій день — мої строки, мій наліт, льотна зміна. Чиста логіка без DOM;
 // «я» — особа з unit.settings.mePersonId. Нічого не вигадуємо: невідоме — «—».
 import {
-  DASH, STATUS, article205State, checkStates, formatDate, lastFlightDate, medicalState, ovpState, personItems,
+  DASH, STATUS, article205State, checkStates, formatDate, lastFlightDate, medicalState, ovpState, personItems, pluralDays,
 } from './fly-core.js';
 import { CHECK_GROUPS, coreCtx, effectiveSettings, logbookView, monthLabel, shiftReport, worstStatus } from './fly-state.js';
 
@@ -65,6 +65,7 @@ function capsules(person, data, today) {
   return DASH_CAPSULES.map(c => ({ key: c.key, label: c.label, ...byKey[c.key] }));
 }
 
+/** Бейдж: шість капсул плюс строки поза ними (стрибки), щоб не суперечити дузі. */
 function badgeFor(list) {
   const overdue = list.filter(c => c.status === STATUS.OVERDUE).length;
   const soon = list.filter(c => c.status === STATUS.SOON).length;
@@ -77,10 +78,10 @@ function badgeFor(list) {
 function arcFor(nearest, soonDays) {
   if (!nearest) return { value: DASH, caption: 'Строків ще не внесено', detail: '', fraction: 0, tone: 'none' };
   const detail = `${nearest.label} · ${formatDate(nearest.dueDate)}`;
-  if (nearest.daysLeft < 0) return { value: String(-nearest.daysLeft), caption: 'днів прострочено', detail, fraction: 1, tone: 'overdue' };
+  if (nearest.daysLeft < 0) return { value: String(-nearest.daysLeft), caption: `${pluralDays(nearest.daysLeft)} прострочено`, detail, fraction: 1, tone: 'overdue' };
   return {
     value: String(nearest.daysLeft),
-    caption: 'дні до найближчої події',
+    caption: `${pluralDays(nearest.daysLeft)} до найближчої події`,
     detail,
     fraction: Math.min(nearest.daysLeft, soonDays) / soonDays,
     tone: nearest.status === STATUS.SOON ? 'soon' : 'valid',
@@ -108,7 +109,7 @@ export function dashboardView(data, today) {
     nearest,
     arc: arcFor(nearest, settings.soonDays),
     capsules: caps,
-    badge: badgeFor(caps),
+    badge: badgeFor([...caps, ...items.filter(i => i.key === 'jumps')]),
     stats: {
       monthAirtime: lb.monthAirtime ?? DASH,
       monthLabel: `наліт за ${monthLabel(today.slice(0, 7)).split(' ')[0].toLowerCase()}`,

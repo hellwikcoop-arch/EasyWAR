@@ -219,7 +219,14 @@ export function updatePerson(data, id, patch = {}) {
 export function deletePerson(data, id, { confirmed = false } = {}) {
   if (!confirmed) return fail('Видалення потрібно підтвердити.');
   if (!personById(data, id)) return fail('Пілота не знайдено.');
-  return { ok: true, data: removePerson(data, id) };
+  const next = removePerson(data, id);
+  // Видалили «я» — прибираємо й «Мій позивний», щоб новий пілот із тим самим id не став «мною».
+  if (next.unit?.settings?.mePersonId === id) {
+    const settings = { ...next.unit.settings };
+    delete settings.mePersonId;
+    next.unit = { ...next.unit, settings };
+  }
+  return { ok: true, data: next };
 }
 
 // ───────────────────────────── Перевірки ─────────────────────────────
