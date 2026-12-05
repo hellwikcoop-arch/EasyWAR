@@ -158,6 +158,19 @@ function initialize() {
   toolbar.prepend(openButton);
 
   const host = el('section', { class: 'ewmc-host', 'aria-labelledby': 'ewmc-host-title' });
+  // Смуга «Таблиці Excel» (src/workspace/tables-mine.js): плитки з форм тек репозиторію таблиць. Окремий чанк,
+  // вузол один на весь час роботи: перемальовування «Мого дашборда» лише переставляє його, файли не читаються знову.
+  const tablesNode = el('section', { class: 'ewmc-tables', 'aria-label': 'Таблиці Excel', hidden: true });
+  let tablesMounted = false;
+  function tablesStrip() {
+    if (!tablesMounted) {
+      tablesMounted = true;
+      import('./workspace/tables-mine.js')
+        .then(module => module.mountTablesStrip(tablesNode, { invoke }))
+        .catch(error => console.warn('Плитки таблиць не відкрито:', error));
+    }
+    return tablesNode;
+  }
   // «Мій дашборд» — окрема вкладка лівого меню, а не блок під дашбордом. ПВК і УДШВ самі малюють вкладку
   // й порожню сторінку з позначкою MINE_SLOT; у ПС і РВ вкладку в бічне меню додає цей скрипт (legacy-сторінку
   // не змінюємо). Секція живе лише там, де відкрита вкладка, тож дашборди її не бачать.
@@ -501,6 +514,7 @@ function initialize() {
           el('p', { class: 'ewmc-sub', text: 'Кожен модуль має власну локальну таблицю SQLite з перевіреними колонками.' })),
         el('button', { type: 'button', class: 'btn primary ewmc-add', text: '+ Додати модуль', onclick: openButton.click.bind(openButton) })),
     );
+    if (!state.profileMissing) host.append(tablesStrip());
     if (state.profileMissing) {
       host.append(el('p', { class: 'ewmc-empty', text: 'Увійдіть у локальний профіль, щоб створювати й бачити власні модулі.' }));
       return;

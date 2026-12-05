@@ -135,7 +135,9 @@ function chartCard(chart, onPick) {
  * Монтує дашборд у `root`. `load()` → масив книг для dashboardModel (читає tables.js тими
  * самими командами); `onOpenRecord(record)` — відкрити запис у формі вкладки.
  */
-export function mountTablesDashboard(root, { folderLabel = '', load, onOpenRecord, onOpenFile, onAddRecord } = {}) {
+export function mountTablesDashboard(root, { folderLabel = '', focus = '', load, onOpenRecord, onOpenFile, onAddRecord } = {}) {
+  // Картка, з якої прийшли з «Мого дашборда»: її дія виконується один раз після першого читання.
+  let pendingFocus = focus;
   const state = { model: null, loading: false, error: '', query: '', vacantOnly: false, formId: '', facet: null, updated: '' };
   const host = el('div', { class: 'ws-dash' });
   root.replaceChildren(host);
@@ -154,6 +156,9 @@ export function mountTablesDashboard(root, { folderLabel = '', load, onOpenRecor
       state.loading = false;
       render();
     }
+    const card = pendingFocus && state.model?.kpis.find(item => item.id === pendingFocus);
+    pendingFocus = '';
+    if (card) kpiAction(card)?.run();
   }
 
   function hero() {

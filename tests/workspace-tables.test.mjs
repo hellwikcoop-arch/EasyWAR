@@ -139,7 +139,7 @@ test('вкладка «Таблиці» в оболонці: кнопка, па�
   const shell = await read('src/workspace/workspace.js');
   assert.match(html, /id="ws-tab-tables" role="tab" data-tab="tables" aria-controls="ws-tables"/);
   assert.match(html, /id="ws-tables" role="tabpanel" aria-labelledby="ws-tab-tables" hidden/);
-  assert.match(shell, /import\('\.\/tables\.js'\)\.then\(module => module\.mountTables\(tablesPanel, \{ invoke \}\)\)/);
+  assert.match(shell, /import\('\.\/tables\.js'\)\.then\(module => module\.mountTables\(tablesPanel, \{ invoke, initial: tablesLink \}\)\)/);
   const ui = await read('src/workspace/tables.js');
   assert.ok(!/innerHTML/.test(ui), 'DOM лише через createElement і textContent');
 });

@@ -33,7 +33,7 @@ function el(tag, props = {}, ...children) {
 const button = (text, onclick, extra = {}) => el('button', { type: 'button', class: 'ws-btn', text, onclick, ...extra });
 
 /** Монтує вкладку в `root`. → { activate() } — перечитати теки, коли вкладку відкрито. */
-export function mountTables(root, { invoke = findInvoke(window) } = {}) {
+export function mountTables(root, { invoke = findInvoke(window), initial = null } = {}) {
   const api = tablesApi(invoke);
   const state = {
     folders: [],
@@ -51,7 +51,7 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
     history: null,
     confirmRemove: false,
     blocked: '',     // текст, якщо команди недоступні
-    mode: 'files',   // 'files' — плитки файлів, 'dash' — дашборд теки
+    mode: initial?.mode === 'dash' ? 'dash' : 'files', // 'files' — плитки файлів, 'dash' — дашборд теки
     bulk: null,      // масове внесення: { fieldId, section, checked: Set(row), values: { row: текст }, one }
   };
   let busy = false;
@@ -84,8 +84,14 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
     }
   }
 
+  // Тека й картка з плитки «Мого дашборда»: беруться один раз, при першому читанні тек.
+  let pendingFolder = initial?.folderId ?? '';
+  let pendingFocus = initial?.focus ?? '';
+
   async function loadFolders() {
     state.folders = await api.folders();
+    if (pendingFolder && state.folders.some(folder => folder.id === pendingFolder)) state.folderId = pendingFolder;
+    pendingFolder = '';
     if (!state.folders.some(folder => folder.id === state.folderId)) state.folderId = state.folders[0]?.id ?? '';
     await loadFiles();
   }
@@ -154,11 +160,13 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
         view: import('./tables-dashboard.js').then(module => {
           const view = module.mountTablesDashboard(dashHost, {
             folderLabel: folder.label,
+            focus: pendingFocus,
             load: async () => loadDashboardBooks(api, folderId, sortRepoFiles(await api.scan(folderId))),
             onOpenRecord: record => run(() => openRecordFromDashboard(record)),
             onOpenFile: name => run(() => openFileFromDashboard(name)),
             onAddRecord: target => run(() => addRecordFromDashboard(target)),
           });
+          pendingFocus = '';
           view.refresh();
           return view;
         }).catch(error => {
