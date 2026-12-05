@@ -27,7 +27,11 @@ const AIRCRAFT_ART = {
   'yak-52': new URL('../brand-art/aircraft/yak-52.png', import.meta.url).href,
 };
 const RECORD_LIMIT = 200;
-
+// Знаки підрозділів для шапки дашборда теки (вибір на кожну теку зберігає tables.js у даних профілю).
+const EMBLEMS = [
+  { id: '35-zmae', label: '35 ЗМАЕ ССО', src: new URL('../brand-art/emblems/35-zmae.webp', import.meta.url).href, hero: new URL('../brand-art/emblems/35-zmae-hero.webp', import.meta.url).href },
+  { id: '456-brtra', label: '456 бр ТрА', src: new URL('../brand-art/emblems/456-brtra.webp', import.meta.url).href, hero: new URL('../brand-art/emblems/456-brtra-hero.webp', import.meta.url).href },
+];
 // Іконки карток: контури 24×24 (stroke), як на картках ПС.
 const ICONS = {
   table: ['M4 5h16v14H4z', 'M4 10h16', 'M4 15h16', 'M10 10v9'],
@@ -154,10 +158,10 @@ function chartCard(chart, onPick) {
  * Монтує дашборд у `root`. `load()` → масив книг для dashboardModel (читає tables.js тими
  * самими командами); `onOpenRecord(record)` — відкрити запис у формі вкладки.
  */
-export function mountTablesDashboard(root, { folderLabel = '', focus = '', load, onOpenRecord, onOpenFile, onAddRecord } = {}) {
+export function mountTablesDashboard(root, { emblem: emblemStore = null, folderLabel = '', focus = '', load, onOpenRecord, onOpenFile, onAddRecord } = {}) {
   // Картка, з якої прийшли з «Мого дашборда»: її дія виконується один раз після першого читання.
   let pendingFocus = focus;
-  const state = { model: null, aircraft: [], links: null, linkField: '', loading: false, error: '', query: '', vacantOnly: false, formId: '', facet: null, updated: '' };
+  const state = { model: null, aircraft: [], links: null, linkField: '', loading: false, error: '', query: '', vacantOnly: false, formId: '', facet: null, updated: '', emblem: '' };
   const host = el('div', { class: 'ws-dash' });
   root.replaceChildren(host);
 
@@ -188,9 +192,22 @@ export function mountTablesDashboard(root, { folderLabel = '', focus = '', load,
     const sub = totals
       ? `Тека «${folderLabel}» · таблиць ${totals.files} · форм ${totals.forms} · ${state.updated}`
       : `Тека «${folderLabel}»`;
-    return el('header', { class: 'ws-dash-hero has-art' },
-      el('div', {}, el('h2', { text: 'Основні показники' }), el('p', { text: sub })),
+    const emblem = EMBLEMS.find(item => item.id === state.emblem);
+    const emblemPick = emblemStore && el('select', {
+      class: 'ws-input ws-dash-emblem-pick', 'aria-label': 'Знак підрозділу в шапці',
+      onchange: event => {
+        state.emblem = event.target.value;
+        render();
+        Promise.resolve(emblemStore.save(state.emblem)).catch(() => {});
+      },
+    }, el('option', { value: '', text: 'Без знака' }),
+    EMBLEMS.map(item => el('option', { value: item.id, text: item.label, selected: item.id === emblem?.id })));
+    return el('header', { class: `ws-dash-hero has-art${emblem ? ` is-unit is-${emblem.id}` : ''}`, style: emblem ? `--unit-art:url("${emblem.hero}")` : null },
+      el('div', { class: 'ws-dash-hero-main' },
+        emblem ? el('img', { class: 'ws-dash-emblem', src: emblem.src, alt: `Знак: ${emblem.label}` }) : null,
+        el('div', {}, emblem ? el('span', { class: 'ws-dash-unit', text: emblem.label }) : null, el('h2', { text: 'Основні показники' }), el('p', { text: sub }))),
       el('div', { class: 'ws-dash-hero-side' },
+        emblemPick,
         el('span', { class: 'ws-dash-motto', text: 'Дані — з ваших таблиць' }),
         el('button', { type: 'button', class: 'ws-btn ws-primary', text: state.loading ? 'Читаю таблиці…' : 'Оновити', disabled: state.loading, onclick: refresh })));
   }
@@ -430,5 +447,10 @@ export function mountTablesDashboard(root, { folderLabel = '', focus = '', load,
   }
 
   render();
+  if (emblemStore) {
+    Promise.resolve(emblemStore.load()).then(id => {
+      if (id && id !== state.emblem) { state.emblem = id; render(); }
+    }).catch(() => {});
+  }
   return { refresh };
 }

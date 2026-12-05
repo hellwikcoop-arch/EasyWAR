@@ -77,7 +77,18 @@ test('Таблиці: силуети й плакат є у файлах і пі�
   }
   assert.ok(AIRCRAFT.every(type => type.art), 'у кожного типу є силует');
   assert.doesNotMatch(ui, /innerHTML/);
+  for (const name of ['35-zmae', '456-brtra']) {
+    assert.ok(existsSync(new URL(`../src/brand-art/emblems/${name}.webp`, import.meta.url)), name);
+    assert.ok(ui.includes(`brand-art/emblems/${name}.webp`), `знак ${name} підключено`);
+    assert.ok(existsSync(new URL(`../src/brand-art/emblems/${name}-hero.webp`, import.meta.url)), `${name}-hero`);
+    assert.ok(ui.includes(`brand-art/emblems/${name}-hero.webp`), `фон ${name} підключено`);
+  }
+  assert.match(ui, /--unit-art:url\(/);
+  assert.match(ui, /'Знак підрозділу в шапці'/);
+  assert.match(read('src/workspace/tables.js'), /emblem: emblemStore\(profile, folderId\)/);
+  assert.match(read('src/workspace/tables.js'), /'tables\.emblems'/);
   const css = read('src/workspace/workspace.css');
   assert.match(css, /\.ws-dash-hero\.has-art\{[^}]*tables-hero\.webp/);
+  assert.match(css, /\.ws-dash-hero\.has-art\.is-unit\{[^}]*var\(--unit-art\)/);
   assert.match(css, /\.ws-dash-type-art\{[^}]*mask:var\(--art\)/);
 });

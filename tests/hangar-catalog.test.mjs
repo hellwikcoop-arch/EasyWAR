@@ -71,3 +71,16 @@ test('хаб веде в ангар, а старі каталоги технік
   }
   assert.ok(UNMAPPED_GUIDE.length >= 6);
 });
+
+test('ворожа авіація: прапор РФ, контур своєї моделі й повний підпис класу на картці', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const html = await readFile(new URL('../hangar/EasyWAR_hangar.html', import.meta.url), 'utf8');
+  assert.match(html, /const airFlag=k=>\(typeof EN_AIR!=='undefined'&&EN_AIR\.includes\(k\)\)\?'RU':/);
+  assert.doesNotMatch(html, /flagSVG\(SPEC\[(pv|nx|k)\]\.origin\)/, 'прапор авіації береться через airFlag');
+  assert.match(html, /<img class="cimg" src="cards\/a-\$\{k\}\.webp"/, 'картка ворожого ЛА має контур своєї моделі');
+  const en = /const EN_AIR=\[([^\]]+)\]/.exec(html)[1].match(/'(\w+)'/g).map(x => x.slice(1, -1));
+  const { existsSync } = await import('node:fs');
+  for (const k of en) assert.ok(existsSync(new URL(`../hangar/cards/a-${k}.webp`, import.meta.url)), `cards/a-${k}.webp`);
+  assert.match(html, /\.ui2 \.ui-car \.chip svg\.oflag\{display:inline-block;width:16px;height:11px/);
+  assert.match(html, /\.ui2 \.ui-car \.chip \.meta\{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2/);
+});
