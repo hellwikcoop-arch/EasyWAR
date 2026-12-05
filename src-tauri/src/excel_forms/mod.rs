@@ -7,6 +7,7 @@
 //! запис, що «поїхав», — відмова без запису.
 
 pub mod commands;
+pub mod doc_binary;
 pub mod docx;
 pub mod files;
 pub mod layout;
@@ -84,7 +85,7 @@ pub enum RepoFormat {
 }
 
 const XLS_HINT: &str = "Файл у форматі Excel 97–2003 (.xls): EasyWAR може лише показати його. Щоб вносити дані, відкрийте його в Excel і збережіть як «Книга Excel (.xlsx)» у цій самій теці.";
-const DOC_HINT: &str = "Документ Word 97–2003 (.doc): EasyWAR його не читає. Відкрийте його в Word і збережіть як «Документ Word (.docx)» у цій самій теці.";
+const DOC_HINT: &str = "Документ Word 97–2003 (.doc): EasyWAR читає його текст і таблиці, а знімок за дату чи копію зберігає новим файлом .docx (лише текст і таблиці, без оформлення). Сам .doc не змінюється.";
 
 impl RepoFormat {
     pub fn from_name(name: &str) -> Option<Self> {
@@ -1063,6 +1064,32 @@ pub struct DocView {
     pub file_name: String,
     pub digest: String,
     pub table: docx::DocTable,
+    /// Прочитано з Word 97–2003 (`.doc`): знімки й копії стають файлами `.docx`.
+    pub from_doc: bool,
+}
+
+/// Байти `.docx` для читання й знімків: `.docx` як є, `.doc` — перетворений у пам'яті.
+/// Повертає (байти оригіналу, байти `.docx`, чи це `.doc`).
+fn document_bytes(path: &Path, name: &str) -> Result<(Vec<u8>, Vec<u8>, bool), ExcelFormError> {
+    let original = read_bytes(path)?;
+    match RepoFormat::from_name(name) {
+        Some(RepoFormat::Docx) => Ok((original.clone(), original, false)),
+        Some(RepoFormat::Doc) => {
+            let converted = doc_binary::doc_to_docx(&original)?;
+            Ok((original, converted, true))
+        }
+        _ => Err(ExcelFormError::InvalidFileName),
+    }
+}
+
+/// Назва файла з розширенням `.docx` замість `.doc`.
+fn docx_name(name: &str) -> String {
+    match name.rfind('.') {
+        Some(dot) if dot > 0 && name[dot..].eq_ignore_ascii_case(".doc") => {
+            format!("{}.docx", &name[..dot])
+        }
+        _ => name.to_owned(),
+    }
 }
 
 pub fn read_document(path: &Path) -> Result<DocView, ExcelFormError> {
@@ -1070,16 +1097,12 @@ pub fn read_document(path: &Path) -> Result<DocView, ExcelFormError> {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    match RepoFormat::from_name(&name) {
-        Some(RepoFormat::Docx) => {}
-        Some(RepoFormat::Doc) => return Err(ExcelFormError::ReadOnlyFormat(DOC_HINT.to_owned())),
-        _ => return Err(ExcelFormError::InvalidFileName),
-    }
-    let bytes = read_bytes(path)?;
+    let (original, bytes, from_doc) = document_bytes(path, &name)?;
     Ok(DocView {
         file_name: name,
-        digest: files::sha256_hex(&bytes),
+        digest: files::sha256_hex(&original),
         table: docx::read_table(&bytes)?,
+        from_doc,
     })
 }
 
@@ -1096,22 +1119,50 @@ pub fn document_snapshot(
     date: NaiveDate,
     edits: &[docx::DocCellEdit],
 ) -> Result<DocSnapshotOutcome, ExcelFormError> {
-    let view = read_document(path)?;
-    let bytes = read_bytes(path)?;
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let (_, bytes, _) = document_bytes(path, &name)?;
+    docx::read_table(&bytes)?;
     let (out, date_replaced) = docx::snapshot(&bytes, Some(date), edits)?;
-    let target_name = files::dated_file_name(&view.file_name, date);
-    let target = path
-        .parent()
-        .ok_or(ExcelFormError::InvalidFileName)?
-        .join(&target_name);
-    if target.exists() {
-        return Err(ExcelFormError::AlreadyExists(target_name));
-    }
-    files::atomic_write(&target, &out)?;
+    let target_name = docx_name(&files::dated_file_name(&name, date));
+    write_new_document(path, &target_name, &out)?;
     Ok(DocSnapshotOutcome {
         file_name: target_name,
         date_replaced,
     })
+}
+
+/// Копія `.doc` у форматі `.docx` поруч з оригіналом (текст і таблиці); `.doc` не змінюється.
+pub fn document_convert(path: &Path) -> Result<DocSnapshotOutcome, ExcelFormError> {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if RepoFormat::from_name(&name) != Some(RepoFormat::Doc) {
+        return Err(ExcelFormError::ReadOnlyFormat(
+            "у .docx перетворюється лише документ Word 97–2003 (.doc)".to_owned(),
+        ));
+    }
+    let (_, bytes, _) = document_bytes(path, &name)?;
+    let target_name = docx_name(&name);
+    write_new_document(path, &target_name, &bytes)?;
+    Ok(DocSnapshotOutcome {
+        file_name: target_name,
+        date_replaced: false,
+    })
+}
+
+fn write_new_document(path: &Path, target_name: &str, bytes: &[u8]) -> Result<(), ExcelFormError> {
+    let target = path
+        .parent()
+        .ok_or(ExcelFormError::InvalidFileName)?
+        .join(target_name);
+    if target.exists() {
+        return Err(ExcelFormError::AlreadyExists(target_name.to_owned()));
+    }
+    files::atomic_write(&target, bytes)
 }
 
 #[cfg(test)]
@@ -1562,10 +1613,8 @@ mod tests {
             write_form(&xls, &request),
             Err(ExcelFormError::ReadOnlyFormat(_))
         ));
-        assert!(matches!(
-            read_document(&dir.path().join("Комісування.doc")),
-            Err(ExcelFormError::ReadOnlyFormat(_))
-        ));
+        // Не CFB-файл з розширенням .doc не читається (помилку показує інтерфейс).
+        assert!(read_document(&dir.path().join("Комісування.doc")).is_err());
     }
 
     #[test]
