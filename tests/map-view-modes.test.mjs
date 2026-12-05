@@ -107,3 +107,14 @@ test('вигляд «Мапа»: пласкі кольори за масками
   const html = readFileSync(new URL('../src/map.html', import.meta.url), 'utf8');
   assert.match(html, /<button id="m-sat" aria-pressed="true">Супутник<\/button>\n\s*<button id="m-map" aria-pressed="false"/);
 });
+
+test('проста панель: 3D/2D, три рівні промальовки, погода й «⋯» для всіх налаштувань', () => {
+  const html = readFileSync(new URL('../src/map.html', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../src/map-app.js', import.meta.url), 'utf8');
+  for (const id of ['s-3d', 's-2d', 'q-low', 'q-mid', 'q-max', 's-weather', 's-more']) assert.match(html, new RegExp(`id="${id}"`));
+  assert.match(html, />Низька<.*>Середня<.*>Максимальна</s);
+  assert.match(app, /document\.body\.classList\.add\('simple'\)/);
+  assert.match(app, /HdTiles\.setEnabled\(max\)/, 'онлайн-знімки лише на «Максимальній»');
+  assert.match(app, /read\('ukr3d\.quality', 'mid'\)/, 'за замовчуванням — середня, без мережі');
+  assert.match(app, /read\('ukr3d\.weather', '0'\)/, 'погода за замовчуванням вимкнена');
+});

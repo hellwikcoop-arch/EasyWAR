@@ -504,6 +504,7 @@ const Geo = (() => {
 const stage = $('stage');
 const renderer = new THREE.WebGLRenderer({antialias:true, powerPreference:'high-performance', logarithmicDepthBuffer:true});
 const MAX_RATIO = Math.min(devicePixelRatio, isMobile?1.5:2);
+let ratioCap = MAX_RATIO;   // стеля роздільності за промальовкою (проста панель)
 renderer.setPixelRatio(MAX_RATIO);
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -1422,7 +1423,7 @@ bldShadowMat.onBeforeCompile = sh => {
     .replace('#include <begin_vertex>', 'vec3 sd = normalize(uSun); float hy = position.y*uBExag*uScale;\nvec2 off = -sd.xz / max(sd.y, 0.16) * hy;   // a low sun casts long shadows, capped at ~6 heights\nvec3 transformed = vec3(position.x + off.x, (aGround + 1.6)*uExag*uScale, position.z + off.y);\ntransformed.y += demD((modelMatrix * vec4(transformed, 1.0)).xz)*uExag*uScale;');
 };
 const SHADOW_DIST = 0.25;   // ≈ 17 km from the camera to a village pack (a city pack: + 0.15 for its size); farther away the shadows are under a pixel
-let bldShadowsOn = !isMobile;   // off when the real sun is under the horizon; phones skip the second pass of building geometry
+let bldShadowsOn = !isMobile, qualityShadows = true;   // qualityShadows: «Низька» промальовка вимикає тіні будинків   // off when the real sun is under the horizon; phones skip the second pass of building geometry
 // Режими-креслення малюють забудову без фасадів: білий макет, сіра відмивка, світлий каркас або неоновий каркас
 const monoMats = (color, wire = false) => Array.from({length:10}, () => patchBld(wire
   ? new THREE.MeshBasicMaterial({color, wireframe:true, transparent:true, opacity:0.45, depthWrite:false})
@@ -1915,11 +1916,12 @@ if (!EMBED) {
 // Сонце: вручну повзунком (азимут у системі сцени, висота 36°) або «Зараз» — справжнє положення за годинником
 // комп'ютера в центрі огляду (map-sun-core.js), оновлюється раз на 20 с. Вночі рельєф світить низьке сонце (≥ 6°),
 // а диск на небі ховається.
+let sunVisible = true;
 function applySun(x, z, elDeg, visible){
   const el = THREE.MathUtils.degToRad(elDeg), h = Math.hypot(x, z) || 1;
   uniforms.uSun.value.set(x/h*Math.cos(el), Math.sin(el), z/h*Math.cos(el));
   skyMat.uniforms.uSunVis.value = visible ? 1 : 0;
-  bldShadowsOn = !!visible && !isMobile;
+  bldShadowsOn = !!visible && !isMobile && qualityShadows; sunVisible = !!visible;
   sunLight.position.copy(uniforms.uSun.value).multiplyScalar(50);
   rimLight.position.set(-uniforms.uSun.value.x*40, 22, -uniforms.uSun.value.z*40);
   const home = shadowPlane.userData.home; shadowPlane.position.set(home.x - x/h*0.45, home.y, home.z - z/h*0.45);
@@ -3219,6 +3221,69 @@ function setBirds(v){ birdsOn = v; if (btnBirds) setPressed(btnBirds, v); try { 
 if (btnBirds) btnBirds.addEventListener('click', () => setBirds(!birdsOn));
 setBirds(birdsOn);
 
+// ---------- проста панель: 3D/2D, промальовка (низька, середня, максимальна) і погода; «⋯» показує всі старі налаштування ----------
+// Усі дії йдуть через ті самі перемикачі, що й у повній панелі, тож стан і збереження в localStorage спільні.
+const SimpleUI = (() => {
+  const $b = id => document.getElementById(id), store = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+  const read = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } };
+  document.body.classList.add('simple');
+  const cr = $b('credits'); if (cr && !EMBED) cr.innerHTML = cr.innerHTML.replace(/<br\s*\/?>/g, ' · ');
+  const viewBtns = {'3d':$b('s-3d'), '2d':$b('s-2d')}, qBtns = {low:$b('q-low'), mid:$b('q-mid'), max:$b('q-max')};
+  const btnWeather = $b('s-weather'), btnMore = $b('s-more');
+  let view = '3d', quality = 'mid', exag3d = targetExag;
+  // встановлює перемикач повної панелі в потрібний стан (клік лише коли стан інший)
+  const want = (id, on) => { const b = $b(id); if (b && (b.getAttribute('aria-pressed') === 'true') !== on) b.click(); };
+  function setView(v, animate = true){
+    if (v === view && animate) return;
+    view = v;
+    for (const [k, b] of Object.entries(viewBtns)) if (b) setPressed(b, k === v);
+    const t = controls.target, dist = camera.position.distanceTo(t);
+    if (v === '2d'){
+      exag3d = targetExag;
+      controls.minPolarAngle = 0; controls.maxPolarAngle = 0.001; controls.enableRotate = false;
+      controls.mouseButtons.LEFT = THREE.MOUSE.PAN; controls.touches.ONE = THREE.TOUCH.PAN;
+      controls.autoRotate = false; if (btnRot) setPressed(btnRot, false);
+      setExag(1);
+      camera.position.set(t.x, t.y + dist, t.z + dist*1e-4); camera.up.set(0, 1, 0);
+    } else {
+      controls.minPolarAngle = 0; controls.maxPolarAngle = Math.PI*0.47; controls.enableRotate = true;
+      controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE; controls.touches.ONE = THREE.TOUCH.ROTATE;
+      if (animate) setExag(Math.max(2.5, exag3d));
+      const tilt = THREE.MathUtils.degToRad(55);
+      camera.position.set(t.x, t.y + dist*Math.cos(tilt), t.z + dist*Math.sin(tilt));
+    }
+    controls.update();
+    document.body.classList.toggle('flat-view', v === '2d');
+    store('ukr3d.view', v);
+  }
+  function setQuality(q){
+    quality = q;
+    for (const [k, b] of Object.entries(qBtns)) if (b) setPressed(b, k === q);
+    const low = q === 'low', max = q === 'max';
+    ratioCap = low ? 1 : max ? MAX_RATIO : Math.min(MAX_RATIO, 1.5);
+    if (renderer.getPixelRatio() > ratioCap){ renderer.setPixelRatio(ratioCap); renderer.setSize(innerWidth, innerHeight); }
+    qualityShadows = !low; bldShadowsOn = sunVisible && !isMobile && qualityShadows;
+    want('t-forest', !low); want('t-fields', !low); want('t-grass', !low);
+    setBirds(max);
+    HdTiles.setEnabled(max);   // онлайн лише на «Максимальній»: чіткі знімки й висоти при наближенні
+    store('ukr3d.quality', q);
+  }
+  function setWeather(on){
+    if (btnWeather) setPressed(btnWeather, on);
+    want('t-clouds', on); want('t-wind', on);
+    store('ukr3d.weather', on ? '1' : '0');
+  }
+  for (const [k, b] of Object.entries(viewBtns)) if (b) b.addEventListener('click', () => setView(k));
+  for (const [k, b] of Object.entries(qBtns)) if (b) b.addEventListener('click', () => setQuality(k));
+  if (btnWeather) btnWeather.addEventListener('click', () => setWeather(btnWeather.getAttribute('aria-pressed') !== 'true'));
+  if (btnMore) btnMore.addEventListener('click', () => { const on = !document.body.classList.contains('more'); document.body.classList.toggle('more', on); setPressed(btnMore, on); });
+  const q0 = read('ukr3d.quality', 'mid');
+  setQuality(qBtns[q0] ? q0 : 'mid');
+  setWeather(read('ukr3d.weather', '0') === '1');
+  const v0 = read('ukr3d.view', '3d');
+  return {setView, setQuality, setWeather, start(){ if (v0 === '2d') setView('2d', false); }, state:() => ({view, quality, ratioCap, shadows:qualityShadows})};
+})();
+
 const ease = t => 1 - Math.pow(1-t, 3);
 function tick(now){
   requestAnimationFrame(tick);
@@ -3227,7 +3292,7 @@ function tick(now){
   if (ready && !skipIntro){
     const t = Math.min(1, (now-startTime)/2600);
     if (t < 1){ const k = ease(t); camera.position.lerpVectors(new THREE.Vector3(-2,36,44), HOME.pos, k); uniforms.uExag.value = 0.001 + (targetExag-0.001)*ease(Math.min(1, Math.max(0,(t-0.25)/0.75))); }
-    else { if (!introDone){ introDone = true; camera.position.copy(HOME.pos); } uniforms.uExag.value += (targetExag - uniforms.uExag.value)*0.12; }
+    else { if (!introDone){ introDone = true; camera.position.copy(HOME.pos); SimpleUI.start(); } uniforms.uExag.value += (targetExag - uniforms.uExag.value)*0.12; }
   } else if (ready) uniforms.uExag.value += (targetExag - uniforms.uExag.value)*0.18;
   if (!reduced) uniforms.uTime.value = now * 0.001;
   if (flyTo){
@@ -3263,7 +3328,7 @@ function tick(now){
   // adaptive resolution: a slow GPU draws fewer pixels (down to 1×), a fast one gets the device ratio back (map-perf-core.js)
   if (now - ratioAt > 2000 && !document.hidden && !booting){
     ratioAt = now;
-    const next = adaptPixelRatio(renderer.getPixelRatio(), recentMedian(Perf.ft, Perf.index, Perf.filled, 60), MAX_RATIO);
+    const next = adaptPixelRatio(renderer.getPixelRatio(), recentMedian(Perf.ft, Perf.index, Perf.filled, 60), ratioCap);
     if (next !== renderer.getPixelRatio()){ renderer.setPixelRatio(next); renderer.setSize(innerWidth, innerHeight); dotsMat.uniforms.uDot.value = next*2.4; }   // «Точки» are sized in device pixels
   }
 }

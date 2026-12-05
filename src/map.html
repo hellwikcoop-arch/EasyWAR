@@ -69,6 +69,21 @@
   </div>
 </div></div>
 
+<!-- Проста панель: усе, що потрібно щодня; повні налаштування — за кнопкою «⋯» -->
+<div class="bar simple-bar"><div class="strip" role="toolbar" aria-label="Карта">
+  <div class="seg" role="group" aria-label="Вигляд">
+    <button id="s-3d" aria-pressed="true" title="Об'ємний вигляд: рельєф, будинки, нахил камери">3D</button>
+    <button id="s-2d" aria-pressed="false" title="Пласка карта згори, північ угорі">2D</button>
+  </div>
+  <div class="seg" role="group" aria-label="Промальовка">
+    <button id="q-low" aria-pressed="false" title="Для слабкого комп'ютера: менша роздільність, без тіней, лісу, полів і птахів">Низька</button>
+    <button id="q-mid" aria-pressed="true" title="Офлайн: тіні будинків, ліс, поля й трава">Середня</button>
+    <button id="q-max" aria-pressed="false" title="Усе на повну, плюс онлайн: чіткі знімки Esri й висоти ~25 м при наближенні (запити лише до тайлів)">Максимальна</button>
+  </div>
+  <button class="tog" id="s-weather" aria-pressed="false" title="Хмари, опади й вітер. Справжня погода — коли в модулі «Погода» дозволено онлайн-оновлення, інакше без мережі">Погода</button>
+  <button class="tog" id="s-more" aria-pressed="false" aria-label="Усі налаштування" title="Усі налаштування">⋯</button>
+</div></div>
+
 <aside id="meas-panel" hidden aria-label="Інструменти вимірювання">
   <header>
     <h2>Вимірювання</h2>

@@ -37,7 +37,7 @@ test('якість: тіні будинків за сонцем зблизька
   assert.match(app, /const bldShadowMat = new THREE\.MeshBasicMaterial\(/);
   assert.match(app, /vec2 off = -sd\.xz \/ max\(sd\.y, 0\.16\) \* hy;/);
   assert.match(app, /m\.userData\.shadow = sh;/);
-  assert.match(app, /bldShadowsOn = !!visible && !isMobile;/);
+  assert.match(app, /bldShadowsOn = !!visible && !isMobile && qualityShadows;/);
   assert.match(app, /const SHADOW_DIST = 0\.25;/);
   assert.match(app, /haze = max\(haze, \(1\.0 - exp\(-camDist \/ 1\.45\)\)/);
   assert.match(app, /const ANISO = Math\.min\(isMobile \? 8 : 16,/);
