@@ -1,0 +1,157 @@
+// Картки осіб (вкладка «Таблиці» → «Особи»): одна картка на людину з усіх форм теки, без дублів
+// (прізвище + ініціали, як personKey дашборда). Натиск на картку показує всі її записи в таблицях,
+// і з них можна відкрити потрібний. Чиста логіка без DOM: вхід — `records` і `forms` моделі
+// dashboardModel (tables-dashboard-core.js). Нічого не записує. Перевірка —
+// tests/workspace-tables-people.test.mjs (лише синтетичні дані).
+import { parseDay, parseQuantity } from './tables-dashboard-core.js';
+
+const collator = new Intl.Collator('uk', { sensitivity: 'base', numeric: true });
+const lower = text => String(text ?? '').replace(/\s+/g, ' ').trim().toLocaleLowerCase('uk');
+const cellText = value => String(value ?? '').replace(/\s*\n\s*/g, ' ').trim();
+const SECOND_ROW = / \(2-й рядок\)$/;
+const NO_SECTION = 'Без розділу';
+const dayText = date => `${String(date.getUTCDate()).padStart(2, '0')}.${String(date.getUTCMonth() + 1).padStart(2, '0')}.${date.getUTCFullYear()}`;
+
+/** Скільки граф запису показувати в картці людини (решта — у формі). */
+export const PERSON_FACT_LIMIT = 8;
+const MEDICAL_MONTHS = 12;
+const SOON_DAYS = 30;
+
+const ROLE = [
+  ['position', /^посада/],
+  ['rank', /звання/],
+  ['birth', /народж/],
+  ['medical', /^(ллк|влк)(\s|$)/],
+  ['total', /^загальн\S*\s+наліт$/],
+];
+
+/** Графи форми за роллю: { position, rank, birth, medical, total } → id графи. */
+export function roleColumns(columns = []) {
+  const out = {};
+  for (const column of columns) {
+    if (column.key) continue;
+    const label = lower(column.label);
+    if (label.includes('/') || SECOND_ROW.test(String(column.label ?? ''))) continue;
+    for (const [role, pattern] of ROLE) {
+      if (!out[role] && pattern.test(label)) out[role] = column.id;
+    }
+  }
+  return out;
+}
+
+/** «Капустяний Роман Григорович» → { surname: 'Капустяний', rest: 'Роман Григорович', initials: 'КР' }. */
+export function splitName(text) {
+  const words = cellText(text).split(/\s+/).filter(Boolean);
+  if (!words.length) return { surname: '—', rest: '', initials: '?' };
+  const proper = word => (word === word.toLocaleUpperCase('uk') && word.length > 2 && !word.includes('.')
+    ? word.charAt(0) + word.slice(1).toLocaleLowerCase('uk')
+    : word);
+  const surname = proper(words[0]);
+  const rest = words.slice(1).map(proper).join(' ');
+  const initials = (surname.charAt(0) + (words[1]?.charAt(0) ?? '')).toLocaleUpperCase('uk');
+  return { surname, rest, initials };
+}
+
+function addMonths(date, months) {
+  const next = new Date(date.getTime());
+  next.setUTCMonth(next.getUTCMonth() + months);
+  return next;
+}
+
+/** Стан ЛЛК за останньою датою: { text, due, status, tone }. Без дати → null. */
+export function medicalState(date, now = new Date()) {
+  if (!date) return null;
+  const due = addMonths(date, MEDICAL_MONTHS);
+  const days = Math.floor((due.getTime() - now.getTime()) / 86400000);
+  const status = days < 0 ? 'ЛЛК прострочено' : days <= SOON_DAYS ? 'ЛЛК скоро' : 'ЛЛК чинна';
+  return { text: dayText(date), due: dayText(due), days, status, tone: days < 0 ? 'bad' : days <= SOON_DAYS ? 'warn' : 'good' };
+}
+
+/**
+ * Особи теки з плоского списку записів дашборда. Повертає масив, упорядкований за прізвищем:
+ * { id, name, surname, rest, initials, rank, klass, position, sections, birth, hours, medical,
+ *   aircraft, marks, forms, entries: [{ key, fileName, sheet, row, writable, formId, form, kindLabel, section, facts }] }.
+ */
+export function peopleModel(records = [], forms = [], { now = new Date() } = {}) {
+  const formById = new Map((forms ?? []).map(form => [form.id, form]));
+  const roles = new Map();
+  const rolesOf = formId => {
+    if (!roles.has(formId)) roles.set(formId, roleColumns(formById.get(formId)?.columns ?? []));
+    return roles.get(formId);
+  };
+  const people = new Map();
+  for (const record of Array.isArray(records) ? records : []) {
+    if (!record?.person || record.vacant || record.fuel) continue;
+    const form = formById.get(record.formId);
+    const role = rolesOf(record.formId);
+    const value = id => (id ? cellText(record.values?.[id]) : '');
+    let person = people.get(record.person);
+    if (!person) {
+      person = { id: record.person, name: '', rank: '', klass: '', position: '', sections: [], birth: '', hours: null, medicalDate: null, aircraft: new Set(), marks: new Set(), entries: [] };
+      people.set(record.person, person);
+    }
+    if (String(record.key).length > person.name.length) person.name = String(record.key);
+    person.rank ||= record.rank || value(role.rank).replace(/\s+/g, '');
+    person.klass ||= record.klass ?? '';
+    person.position ||= value(role.position);
+    person.birth ||= value(role.birth);
+    if (record.section && !person.sections.includes(record.section)) person.sections.push(record.section);
+    const hours = parseQuantity(value(role.total));
+    if (hours != null && (person.hours == null || hours > person.hours)) person.hours = hours;
+    // «амбул. 06.10.25» — дата всередині тексту графи.
+    const medical = parseDay(value(role.medical).match(/\d{1,2}\.\d{1,2}\.\d{2,4}/)?.[0]);
+    if (medical && (!person.medicalDate || medical > person.medicalDate)) person.medicalDate = medical;
+    for (const id of record.aircraft ?? []) person.aircraft.add(id);
+    for (const mark of record.marks ?? []) person.marks.add(mark);
+    const facts = [];
+    for (const column of form?.columns ?? []) {
+      if (column.key || SECOND_ROW.test(column.label)) continue;
+      const text = value(column.id);
+      if (text) facts.push({ label: String(column.label).replace(/ \/ /g, ' · '), value: text });
+    }
+    person.entries.push({
+      key: record.key, fileName: record.fileName, sheet: record.sheet, row: record.row, writable: Boolean(record.writable),
+      formId: record.formId, form: form?.label ?? `${record.fileName} · ${record.sheet}`, kindLabel: record.kindLabel ?? '',
+      section: record.section ?? '', facts,
+    });
+  }
+  return [...people.values()].map(person => {
+    const { medicalDate, aircraft, marks, ...rest } = person;
+    const name = splitName(person.name);
+    const named = rest.sections.filter(section => section !== NO_SECTION);
+    return {
+      ...rest,
+      ...name,
+      sections: named.length ? named : rest.sections,
+      medical: medicalState(medicalDate, now),
+      aircraft: [...aircraft],
+      marks: [...marks],
+      forms: new Set(person.entries.map(entry => entry.formId)).size,
+    };
+  }).sort((a, b) => collator.compare(a.surname, b.surname) || collator.compare(a.rest, b.rest));
+}
+
+/** Розділи для фільтра карток: [{ value, count }] за кількістю осіб. */
+export function peopleSections(people = []) {
+  const counts = new Map();
+  for (const person of people) for (const section of person.sections) counts.set(section, (counts.get(section) ?? 0) + 1);
+  return [...counts].map(([value, count]) => ({ value, count })).sort((a, b) => collator.compare(a.value, b.value));
+}
+
+/**
+ * Фільтр карток: пошук за прізвищем, ім'ям, званням, посадою; розділ; лише з ЛЛК, що потребує
+ * уваги; лише ті, хто є в кількох таблицях.
+ */
+export function filterPeople(people = [], { query = '', section = '', attention = false, linked = false } = {}) {
+  const needle = lower(query);
+  return people.filter(person => {
+    if (section && !person.sections.includes(section)) return false;
+    if (attention && !(person.medical && person.medical.tone !== 'good')) return false;
+    if (linked && person.forms < 2) return false;
+    if (!needle) return true;
+    return lower([person.name, person.rank, person.position, person.klass, ...person.sections].join(' ')).includes(needle);
+  });
+}
+
+/** Буква для алфавітного покажчика: перша літера прізвища. */
+export const letterOf = person => person.surname.charAt(0).toLocaleUpperCase('uk');

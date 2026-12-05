@@ -54,7 +54,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
     history: null,
     confirmRemove: false,
     blocked: '',     // текст, якщо команди недоступні
-    mode: initial?.mode === 'dash' ? 'dash' : 'files', // 'files' — плитки файлів, 'dash' — дашборд теки
+    mode: ['dash', 'people'].includes(initial?.mode) ? initial.mode : 'files', // 'files' — плитки файлів, 'dash' — дашборд теки, 'people' — картки осіб
     restore: null,   // «Повернути з історії»: { copy, preview, request } до підтвердження
     bulk: null,      // масове внесення: { fieldId, section, checked: Set(row), values: { row: текст }, one }
   };
@@ -167,6 +167,8 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
             emblem: emblemStore(profile, folderId),
             folderLabel: folder.label,
             focus: pendingFocus,
+            view: state.mode === 'people' ? 'people' : 'stats',
+            onView: next => { state.mode = next === 'people' ? 'people' : 'dash'; render(); },
             load: async () => loadDashboardBooks(api, folderId, sortRepoFiles(await api.scan(folderId))),
             onOpenRecord: record => run(() => openRecordFromDashboard(record)),
             onOpenFile: name => run(() => openFileFromDashboard(name)),
@@ -181,6 +183,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
         }),
       };
     }
+    dashboard.view?.then(view => view?.setView(state.mode === 'people' ? 'people' : 'stats'));
     return dashHost;
   }
 
@@ -190,7 +193,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
       type: 'button', class: state.mode === mode ? 'ws-btn ws-primary' : 'ws-btn', text, 'aria-pressed': String(state.mode === mode),
       onclick: () => { state.mode = mode; render(); },
     });
-    return el('div', { class: 'ws-tables-mode', role: 'group', 'aria-label': 'Вигляд теки' }, option('files', 'Файли'), option('dash', 'Дашборд'));
+    return el('div', { class: 'ws-tables-mode', role: 'group', 'aria-label': 'Вигляд теки' }, option('files', 'Файли'), option('dash', 'Дашборд'), option('people', 'Особи'));
   }
 
   function pickRecord(record) {
@@ -633,7 +636,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
       return;
     }
     if (!state.file) {
-      const dash = state.mode === 'dash' ? showDashboard() : null;
+      const dash = state.mode === 'dash' || state.mode === 'people' ? showDashboard() : null;
       body.replaceChildren(...[folderBar(), modeSwitch(), dash ?? fileTiles()].filter(Boolean));
       return;
     }
