@@ -429,3 +429,49 @@ h5.ws-tables-block-title{font-size:12px;text-transform:none}
 .ws-dash-table.has-groups thead th.is-sticky { position: sticky; left: 0; }
 .ws-dash-table.has-groups tr.is-sub th { top: auto; }
 .ws-dash-section-label { position: sticky; left: 12px; display: inline-flex; align-items: baseline; }
+
+/* Картки осіб (вкладка «Таблиці» → «Особи», tables-people.js) */
+.ws-people-bar{flex-wrap:wrap;gap:8px}
+.ws-people-search{flex:1 1 260px;min-width:0}
+.ws-people-letters{display:flex;flex-wrap:wrap;gap:4px}
+.ws-people-letter{min-width:30px;padding:3px 7px;border:1px solid var(--line-2);border-radius:7px;background:transparent;color:var(--muted);font:600 12px/1.2 var(--sans);cursor:pointer}
+.ws-people-letter:hover{color:var(--text);border-color:var(--accent)}
+.ws-people-letter.is-on{background:var(--accent);border-color:var(--accent);color:var(--bg)}
+.ws-people-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.ws-people-card{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;gap:6px 12px;align-items:start;padding:12px 14px;border:1px solid var(--line-2);border-left:3px solid color-mix(in srgb,var(--accent) 70%,transparent);border-radius:10px;background:color-mix(in srgb,var(--bg) 40%,var(--panel));color:var(--text);text-align:left;cursor:pointer;font:inherit;min-width:0;transition:border-color .15s,transform .15s,box-shadow .15s}
+.ws-people-card:hover{border-color:var(--accent);transform:translateY(-1px);box-shadow:0 6px 18px rgba(0,0,0,.22)}
+.ws-people-card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.ws-people-card.tone-warn{border-left-color:#ffb84d}
+.ws-people-card.tone-bad{border-left-color:#ff7d8c}
+.ws-people-avatar{display:grid;place-items:center;width:42px;height:42px;border-radius:50%;background:color-mix(in srgb,var(--accent) 22%,transparent);color:var(--accent);font:700 15px/1 var(--sans);letter-spacing:.02em}
+.ws-people-avatar.is-big{width:64px;height:64px;font-size:22px}
+.ws-people-main{display:grid;gap:2px;min-width:0}
+.ws-people-surname{font:700 15px/1.2 var(--sans);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ws-people-rest{color:var(--text);opacity:.85;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ws-people-meta{color:var(--muted);font-size:12px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ws-people-tags{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px}
+.ws-people-tag{padding:2px 7px;border:1px solid var(--line-2);border-radius:999px;color:var(--muted);font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.ws-people-tag.is-linked{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent)}
+.ws-people-tag.tone-good{color:#4fd18b;border-color:color-mix(in srgb,#4fd18b 45%,transparent)}
+.ws-people-tag.tone-warn{color:#ffb84d;border-color:color-mix(in srgb,#ffb84d 45%,transparent)}
+.ws-people-tag.tone-bad{color:#ff7d8c;border-color:color-mix(in srgb,#ff7d8c 45%,transparent)}
+.ws-people-sheet-bar{display:flex;gap:8px}
+.ws-people-sheet-head{display:grid !important;grid-template-columns:auto minmax(0,1fr);gap:14px !important;align-items:center}
+.ws-people-sheet-head h3{font-size:20px !important}
+.ws-people-sheet-head p{margin:2px 0 6px;color:var(--muted);font-size:13px}
+.ws-people-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;margin:0}
+.ws-people-facts div{padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--muted) 7%,transparent);min-width:0}
+.ws-people-facts dt,.ws-people-entry-facts dt{color:var(--muted);font-size:11px;line-height:1.3}
+.ws-people-facts dd{margin:2px 0 0;font:600 13.5px/1.3 var(--sans);overflow-wrap:anywhere}
+.ws-people-conflicts{padding:10px 12px;border:1px solid color-mix(in srgb,#ffb84d 45%,transparent);border-radius:8px;background:color-mix(in srgb,#ffb84d 8%,transparent)}
+.ws-people-conflicts h4{margin:0 0 6px;font-size:13px;color:#ffb84d}
+.ws-people-conflicts ul{margin:0;padding-left:18px;font-size:12.5px;display:grid;gap:3px}
+.ws-people-entries-title{margin:4px 0 0;font-size:14px}
+.ws-people-entries{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:10px}
+.ws-people-entry{display:grid;gap:8px;align-content:start;padding:12px;border:1px solid var(--line-2);border-radius:10px;background:color-mix(in srgb,var(--bg) 40%,var(--panel));min-width:0}
+.ws-people-entry header{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.ws-people-entry header strong{display:block;font-size:13.5px;overflow-wrap:anywhere}
+.ws-people-entry header small{display:block;color:var(--muted);font-size:11.5px}
+.ws-people-entry-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px;margin:0}
+.ws-people-entry-facts dd{margin:1px 0 0;font-size:12.5px;overflow-wrap:anywhere}
+.ws-people-entry details summary{cursor:pointer;color:var(--accent);font-size:12px;margin-bottom:6px}
