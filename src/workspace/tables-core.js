@@ -19,6 +19,7 @@ export function tablesApi(invoke) {
     history: (folderId, fileName) => invoke('excel_form_history', { folderId, fileName }),
     readDocument: (folderId, fileName) => invoke('doc_table_read', { folderId, fileName }),
     documentSnapshot: (folderId, fileName, date, edits) => invoke('doc_table_snapshot', { folderId, fileName, date, edits }),
+    openInEditor: (folderId, fileName) => invoke('table_repo_open_in_editor', { folderId, fileName }),
   });
 }
 
@@ -34,7 +35,24 @@ export function fileChip(file) {
   if (file?.writable) return { label: 'Внесення даних', tone: 'ok' };
   if (file?.format === 'docx') return { label: 'Знімок за датою', tone: 'ok' };
   if (file?.format === 'xls') return { label: 'Лише перегляд', tone: 'view' };
+  if (file?.format === 'doc') return { label: 'Перегляд в EasyDoc', tone: 'view' };
   return { label: 'Потрібне збереження у новому форматі', tone: 'blocked' };
+}
+
+const EDITOR_BY_FORMAT = new Map([['xlsx', 'EasyGreen'], ['xls', 'EasyGreen'], ['docx', 'EasyDoc'], ['doc', 'EasyDoc']]);
+
+/** Редактор «Офісу» для файла теки: таблиці — «EasyGreen», документи — «EasyDoc»; інакше null. */
+export function editorFor(file) {
+  return EDITOR_BY_FORMAT.get(file?.format) ?? null;
+}
+
+/** Повідомлення після відкриття в редакторі: .xls і .doc не переписуються, лише «Зберегти як…». */
+export function openedInEditorText(file) {
+  const editor = editorFor(file) ?? 'редактора';
+  const legacy = file?.format === 'xls' || file?.format === 'doc';
+  return `«${file?.name ?? 'Файл'}» відкривається у вікні ${editor}.${legacy
+    ? ' Сам файл не змінюється: зміни зберігайте «Зберегти як…» новим файлом .xlsx чи .docx.'
+    : ' Копія до відкриття лежить в історії файла — «Зберегти» можна відкотити кнопкою «Повернути».'}`;
 }
 
 export function formatLabel(format) {

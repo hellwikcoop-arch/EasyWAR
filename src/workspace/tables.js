@@ -11,7 +11,7 @@ import { findInvoke } from './workspace-host.js';
 import { createProfileStore } from './profile-store.js';
 import { loadDashboardBooks } from './tables-dashboard-core.js';
 import {
-  buildChanges, buildWriteRequest, canOpen, errorText, fieldBlocks, fileChip, filterRecords, formFields, formatLabel, markFieldIds, recordSummary,
+  buildChanges, buildWriteRequest, canOpen, editorFor, errorText, openedInEditorText, fieldBlocks, fileChip, filterRecords, formFields, formatLabel, markFieldIds, recordSummary,
   buildBatchRequest, buildRestoreRequest, copyLabel, bulkFields, bulkRows, draftKey, groupRecords, isDateText, newRecordDraft, recordActions, sectionTemplates, isPermissionError, journalLine, previewLines, sortRepoFiles, tablesApi, todayText,
 } from './tables-core.js';
 
@@ -258,7 +258,18 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
         el('span', { class: 'ws-lib-meta', text: formatLabel(file.format) }),
         el('span', { class: `ws-tables-chip ws-tables-chip-${chip.tone}`, text: chip.label }),
         file.readOnlyReason ? el('span', { class: 'ws-lib-meta', text: file.readOnlyReason }) : null,
-        canOpen(file) ? button('Відкрити', () => run(() => openFile(file))) : null);
+        canOpen(file) ? button('Відкрити', () => run(() => openFile(file))) : null,
+        editorButton(file));
+    }));
+  }
+
+  /** «Відкрити в EasyGreen / EasyDoc»: файл відкривається у вікні редактора «Офісу». */
+  function editorButton(file) {
+    const editor = editorFor(file);
+    if (!editor) return null;
+    return button(`Відкрити в ${editor}`, () => run(async () => {
+      await api.openInEditor(state.folderId, file.name);
+      say(openedInEditorText(file));
     }));
   }
 
@@ -643,7 +654,8 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
     const header = el('div', { class: 'ws-lib-toolbar' },
       button('← До тек', () => { closeFile(); render(); }),
       el('strong', { class: 'ws-lib-title', text: state.file.name }),
-      el('span', { class: `ws-tables-chip ws-tables-chip-${fileChip(state.file).tone}`, text: fileChip(state.file).label }));
+      el('span', { class: `ws-tables-chip ws-tables-chip-${fileChip(state.file).tone}`, text: fileChip(state.file).label }),
+      editorButton(state.file));
     if (state.doc) {
       body.replaceChildren(header, documentView());
       return;

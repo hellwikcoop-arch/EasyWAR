@@ -344,8 +344,17 @@ pub struct StoreTarget {
 /// сховища «Робочого середовища» (`workspace_files`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PendingSource {
-    Library { version_id: String },
-    Store { dir: PathBuf, id: String },
+    Library {
+        version_id: String,
+    },
+    Store {
+        dir: PathBuf,
+        id: String,
+    },
+    /// Файл із теки вкладки «Таблиці»: відкривається на місці, як з вікна вибору.
+    Disk {
+        path: PathBuf,
+    },
 }
 
 /// Документ бібліотеки чи файл сховища, який головне вікно передало редактору: його
