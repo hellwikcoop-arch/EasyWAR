@@ -6,6 +6,7 @@
 import { mountChart } from '../dashboard-module-charts.js';
 import { chartModel } from '../dashboard-module-charts-core.js';
 import '../dashboard-module-catalog.css';
+import { filterConflicts, LINK_CONFLICT_LIMIT, linksCard, linksModel } from './tables-links-core.js';
 import { chartFacet, dashboardModel, facetCountText, filterDashboardRecords, formColumnsText, updatedText } from './tables-dashboard-core.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -19,6 +20,7 @@ const ICONS = {
   check: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M8 12.5l2.6 2.6L16 9.5'],
   plane: ['M21 15.5l-8-4.5V5.5a1.5 1.5 0 0 0-3 0V11l-8 4.5v2l8-2.5V19l-2.5 1.5V22l4-1 4 1v-1.5L13 19v-4l8 2.5z'],
   medical: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M12 8v8', 'M8 12h8'],
+  link: ['M10 14a4 4 0 0 0 5.7 0l3.6-3.6a4 4 0 0 0-5.7-5.7L12 6.3', 'M14 10a4 4 0 0 0-5.7 0l-3.6 3.6a4 4 0 0 0 5.7 5.7L12 17.7'],
   fuel: ['M5 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16', 'M3 21h14', 'M7 8h6', 'M15 9l3 2v7a1.5 1.5 0 0 0 3 0V8l-3-3'],
 };
 
@@ -138,7 +140,7 @@ function chartCard(chart, onPick) {
 export function mountTablesDashboard(root, { folderLabel = '', focus = '', load, onOpenRecord, onOpenFile, onAddRecord } = {}) {
   // Картка, з якої прийшли з «Мого дашборда»: її дія виконується один раз після першого читання.
   let pendingFocus = focus;
-  const state = { model: null, loading: false, error: '', query: '', vacantOnly: false, formId: '', facet: null, updated: '' };
+  const state = { model: null, links: null, linkField: '', loading: false, error: '', query: '', vacantOnly: false, formId: '', facet: null, updated: '' };
   const host = el('div', { class: 'ws-dash' });
   root.replaceChildren(host);
 
@@ -148,7 +150,9 @@ export function mountTablesDashboard(root, { folderLabel = '', focus = '', load,
     state.error = '';
     render();
     try {
-      state.model = dashboardModel(await load());
+      const books = await load();
+      state.model = dashboardModel(books);
+      state.links = linksModel(books);
       state.updated = updatedText();
     } catch (error) {
       state.error = String(error?.message ?? error ?? 'Не вдалося прочитати теку.');
@@ -156,7 +160,7 @@ export function mountTablesDashboard(root, { folderLabel = '', focus = '', load,
       state.loading = false;
       render();
     }
-    const card = pendingFocus && state.model?.kpis.find(item => item.id === pendingFocus);
+    const card = pendingFocus && allCards().find(item => item.id === pendingFocus);
     pendingFocus = '';
     if (card) kpiAction(card)?.run();
   }
@@ -205,6 +209,59 @@ export function mountTablesDashboard(root, { folderLabel = '', focus = '', load,
           ? el('button', { type: 'button', class: `ws-dash-chip tone-${item.tone} ws-dash-chip-btn`, text: item.status, title: 'Відкрити запис', onclick: () => onOpenRecord(item) })
           : el('span', { class: `ws-dash-chip tone-${item.tone}`, text: item.status })), onOpenRecord && (() => onOpenRecord(item)), 'Відкрити запис'))),
       model.attention.length > 15 ? el('p', { class: 'ws-dash-empty', text: `І ще ${model.attention.length - 15}.` }) : null);
+  }
+
+  /** Кнопка-чип запису в іншій таблиці: «значення — файл · аркуш», клік відкриває запис. */
+  function entryChip(entry, text, tone = 'neutral') {
+    const label = `${text ? `${text} — ` : ''}${entry.fileName} · ${entry.sheet}`;
+    return onOpenRecord
+      ? el('button', { type: 'button', class: `ws-dash-chip tone-${tone} ws-dash-chip-btn ws-dash-link`, text: label, title: `Відкрити запис «${entry.key}»`, onclick: () => onOpenRecord(entry) })
+      : el('span', { class: `ws-dash-chip tone-${tone} ws-dash-link`, text: label });
+  }
+
+  function linksBlock(links) {
+    const shown = filterConflicts(links.conflicts, state.linkField);
+    const rows = shown.slice(0, LINK_CONFLICT_LIMIT);
+    const picker = el('select', {
+      class: 'ws-input ws-dash-form', 'aria-label': 'Графа розбіжностей',
+      onchange: event => { state.linkField = event.target.value; renderLinks(); },
+    }, el('option', { value: '', text: `Усі графи — ${links.conflicts.length}` }),
+    links.fields.map(item => el('option', { value: item.id, text: `${item.label} — ${item.count}`, selected: item.id === state.linkField })));
+    return el('section', { class: 'ws-dash-card ws-dash-base', id: 'ws-dash-links' },
+      el('header', {}, el('h3', { text: 'Зв\u2019язки між таблицями' }),
+        el('small', { text: `Та сама особа (прізвище + ініціали) у кількох таблицях: ${links.linked.length} з ${links.people}. Розбіжності — графи, де таблиці кажуть різне; клік по значенню відкриває запис.` })),
+      el('div', { class: 'ws-dash-linkpairs' }, links.pairs.map(pair => el('span', { class: 'ws-dash-chip', text: `${pair.a} ↔ ${pair.b} · осіб ${pair.people}` }))),
+      links.conflicts.length
+        ? [el('div', { class: 'ws-lib-searchbar' }, picker),
+          el('div', { class: 'ws-dash-table-wrap' }, el('table', { class: 'ws-dash-table' },
+            el('thead', {}, el('tr', {}, ['Особа', 'Графа', 'Що в таблицях'].map(text => el('th', { scope: 'col', text })))),
+            el('tbody', {}, rows.map(item => el('tr', {},
+              el('td', { text: item.key }),
+              el('td', { text: item.label }),
+              el('td', {}, el('div', { class: 'ws-dash-linkvals' }, item.variants.flatMap(variant => variant.entries.map(entry =>
+                entryChip(entry, variant.text, variant.suspect ? 'bad' : 'warn'))))))))))]
+        : el('p', { class: 'ws-dash-empty', text: 'Спільні графи (дата народження, звання, наліт) у таблицях збігаються.' }),
+      links.duplicates.length
+        ? el('div', { class: 'ws-dash-linkdups' }, el('h4', { text: `Двічі в одній таблиці — ${links.duplicates.length}` }),
+          el('ul', { class: 'ws-dash-linklist' }, links.duplicates.map(item => el('li', {}, el('b', { text: item.key }),
+            el('div', { class: 'ws-dash-linkvals' }, item.entries.map(entry => entryChip(entry, `рядок ${entry.row}`)))))))
+        : null,
+      links.linked.length
+        ? el('details', { class: 'ws-dash-linkall' }, el('summary', { text: `Усі зв\u2019язки — осіб ${links.linked.length}` }),
+          el('ul', { class: 'ws-dash-linklist' }, links.linked.map(item => el('li', {}, el('b', { text: item.key }),
+            el('div', { class: 'ws-dash-linkvals' }, item.entries.map(entry => entryChip(entry, '')))))))
+        : null);
+  }
+
+  function renderLinks() {
+    const old = host.querySelector('#ws-dash-links');
+    if (old && state.links) old.replaceWith(linksBlock(state.links));
+  }
+
+  function allCards() {
+    const cards = [...(state.model?.kpis ?? [])];
+    if (state.links?.linked.length) cards.push(linksCard(state.links));
+    return cards;
   }
 
   function formTable(model, form, rows) {
@@ -286,6 +343,7 @@ export function mountTablesDashboard(root, { folderLabel = '', focus = '', load,
       case 'medical': return { run: () => scrollTo('#ws-dash-attention'), label: 'Показати, у кого спливає ЛЛК' };
       case 'marks': return { run: () => scrollTo('[data-chart="marks"]'), label: 'Показати позначки за графами' };
       case 'flight': return { run: () => scrollTo('[data-chart="flight"]'), label: 'Показати наліт за розділами' };
+      case 'links': return { run: () => scrollTo('#ws-dash-links'), label: 'Показати зв\u2019язки й розбіжності між таблицями' };
       default: return null;
     }
   }
@@ -324,7 +382,7 @@ export function mountTablesDashboard(root, { folderLabel = '', focus = '', load,
       host.replaceChildren(...parts);
       return;
     }
-    parts.push(el('div', { class: 'ws-dash-kpis' }, model.kpis.map(card => kpiCard(card, kpiAction(card)))));
+    parts.push(el('div', { class: 'ws-dash-kpis' }, allCards().map(card => kpiCard(card, kpiAction(card)))));
     if (model.empty) {
       parts.push(el('p', { class: 'ws-lib-note', text: 'У таблицях теки EasyWAR не знайшов форм із записами (особовий список, рівень підготовки, ПММ). Діаграми з’являться, коли такі форми будуть у теці.' }));
     }
@@ -332,6 +390,7 @@ export function mountTablesDashboard(root, { folderLabel = '', focus = '', load,
     if (charts.length) parts.push(el('div', { class: 'ws-dash-grid' }, charts.map(item => item.card)));
     if (model.attention.length) parts.push(el('div', { class: 'ws-dash-pair' }, attentionBlock(model), journalBlock(model)), filesBlock(model));
     else parts.push(el('div', { class: 'ws-dash-pair' }, filesBlock(model), journalBlock(model)));
+    if (state.links?.linked.length) parts.push(linksBlock(state.links));
     if (model.records.length) parts.push(recordsBlock(model));
     host.replaceChildren(...parts);
     for (const item of charts) item.mount();
