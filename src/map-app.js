@@ -2258,6 +2258,79 @@ const Measure = (() => {
 })();
 
 // ---------- optional online HD satellite tile streaming (OFF by default — explicit user opt-in) ----------
+// ---------- 3D trees: instanced conifers and broadleaf trees on the forest mask around the look-at point, close up only ----------
+// The forest channel (G) of the finest loaded cover mask under the look-at point is read once into memory; candidates on a
+// jittered 14 m grid inside a ~3 km square keep a tree with the probability of the mask value. Real-size trees (8–18 m),
+// 1/6 of them conifers; rebuilt when the look-at point moves 600 m away, the exaggeration changes or another tile becomes the finest.
+const Trees = (() => {
+  if (isMobile || EMBED) return {update(){}};
+  const R_M = 1500, STEP_M = 14, CAP = 30000;
+  const trunkG = new THREE.CylinderGeometry(0.18, 0.28, 3, 5).translate(0, 1.5, 0);
+  const coneG = new THREE.ConeGeometry(2.8, 12, 7).translate(0, 8, 0);   // ялина/сосна: вища за листяне дерево
+  const ballG = new THREE.IcosahedronGeometry(3.0, 1).scale(1, 0.85, 1).translate(0, 5.6, 0);
+  const merge = (a, b) => { const g = new THREE.BufferGeometry(), pa = a.toNonIndexed(), pb = b.toNonIndexed(); const n = pa.attributes.position.count + pb.attributes.position.count;
+    const pos = new Float32Array(n*3), col = new Float32Array(n*3); pos.set(pa.attributes.position.array); pos.set(pb.attributes.position.array, pa.attributes.position.array.length);
+    for (let i = 0; i < n; i++){ const trunk = i < pa.attributes.position.count; col[i*3] = trunk ? 0.36 : 1; col[i*3 + 1] = trunk ? 0.27 : 1; col[i*3 + 2] = trunk ? 0.18 : 1; }
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals(); return g; };
+  const geoms = [merge(trunkG, ballG), merge(trunkG, coneG)];
+  const mats = [new THREE.MeshLambertMaterial({vertexColors:true, flatShading:true}), new THREE.MeshLambertMaterial({vertexColors:true, flatShading:true})];
+  const meshes = geoms.map((g, k) => { const m = new THREE.InstancedMesh(g, mats[k], CAP); m.count = 0; m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(m); return m; });
+  let last = null, lastExag = -1, lastSrc = null;
+  const _m = new THREE.Matrix4(), _q4 = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _c = new THREE.Color(), _y = new THREE.Vector3(0, 1, 0);
+  // finest loaded tile with a cover mask whose bbox holds the point: city patch, then fine and coarse regional tiles
+  function maskAt(lon, lat){
+    const tiles = [];
+    for (const c of CITY3D) if (c.patch) tiles.push({b:c.bbox, m:c.patch.material});
+    for (const L of REG_LAYERS.slice().reverse()) for (const rg of L.list) if (rg.mesh) tiles.push({b:rg.bbox, m:rg.mesh.material});
+    for (const t of tiles){
+      const tex = t.m.uniforms.uCoverTex && t.m.uniforms.uCoverTex.value;
+      if (!tex || tex === blackTex || !tex.image) continue;
+      if (lon < t.b[0] || lon > t.b[1] || lat < t.b[2] || lat > t.b[3]) continue;
+      if (!tex.userData.forest){
+        const img = tex.image, w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+        const cv = new OffscreenCanvas(w, h), x = cv.getContext('2d', {willReadFrequently:true}); x.drawImage(img, 0, 0);
+        const d = x.getImageData(0, 0, w, h).data, g = new Uint8Array(w*h); for (let i = 0; i < g.length; i++) g[i] = d[i*4 + 1];
+        tex.userData.forest = {g, w, h};
+      }
+      return {b:t.b, ...tex.userData.forest, tex};
+    }
+    return null;
+  }
+  const hash = (a, b) => { const s = Math.sin(a*127.1 + b*311.7)*43758.5453; return s - Math.floor(s); };
+  function rebuild(lon0, lat0, src){
+    const ex = uniforms.uExag.value, lonM = 111320*Math.cos(lat0*Math.PI/180), cnt = [0, 0];
+    const {b, g, w, h} = src;
+    for (let yM = -R_M; yM <= R_M; yM += STEP_M) for (let xM = -R_M; xM <= R_M; xM += STEP_M){
+      const gx = Math.round((lon0*lonM + xM)/STEP_M), gy = Math.round((lat0*111320 + yM)/STEP_M);   // world-anchored grid: trees stay put when the square moves
+      const jx = (hash(gx, gy) - 0.5)*STEP_M*0.9, jy = (hash(gy, gx) - 0.5)*STEP_M*0.9;
+      const lon = (gx*STEP_M + jx)/lonM, lat = (gy*STEP_M + jy)/111320;
+      if (lon < b[0] || lon > b[1] || lat < b[2] || lat > b[3]) continue;
+      const px = Math.min(w - 1, Math.max(0, Math.floor((lon - b[0])/(b[1] - b[0])*w))), py = Math.min(h - 1, Math.max(0, Math.floor((b[3] - lat)/(b[3] - b[2])*h)));
+      const f = g[py*w + px]/255; if (f < 0.2 || hash(gx + 0.5, gy - 0.5) > f*0.85) continue;
+      const kind = hash(gx*3.1, gy*1.7) < 0.17 ? 1 : 0; if (cnt[kind] >= CAP) continue;
+      const size = (0.75 + hash(gx*0.7, gy*2.3)*0.65)*SCALE, w0 = toWorld(lon, lat);
+      _p.set(w0.x, sampleH(lon, lat)*SCALE*ex, w0.z); _q4.setFromAxisAngle(_y, hash(gx, gy*0.3)*6.283); _s.set(size, size, size);
+      meshes[kind].setMatrixAt(cnt[kind], _m.compose(_p, _q4, _s));
+      const t = hash(gx*1.3, gy*0.9);
+      _c.setRGB(kind ? 0.07 + t*0.04 : 0.11 + t*0.09, kind ? 0.17 + t*0.05 : 0.21 + t*0.10, kind ? 0.09 : 0.05 + t*0.04);
+      meshes[kind].setColorAt(cnt[kind], _c); cnt[kind]++;
+    }
+    meshes.forEach((m, k) => { m.count = cnt[k]; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; });
+    last = [lon0, lat0]; lastExag = ex; lastSrc = src.tex;
+  }
+  function update(){
+    const mode = uniforms.uMode.value, show = camera.position.y < 0.03 && uniforms.uForestVis.value > 0.5 && (mode === MODE.sat || mode === MODE.map);
+    meshes.forEach(m => m.visible = show);
+    if (!show) return;
+    core.inv(controls.target.x, controls.target.z, _q);
+    const lon = _q[0], lat = _q[1], src = maskAt(lon, lat);
+    if (!src){ meshes.forEach(m => m.count = 0); last = null; return; }
+    const moved = !last || Math.hypot((lon - last[0])*111320*Math.cos(lat*Math.PI/180), (lat - last[1])*111320) > 600;
+    if (moved || Math.abs(uniforms.uExag.value - lastExag) > 1e-4 || src.tex !== lastSrc) rebuild(lon, lat, src);
+  }
+  return {update, get count(){ return meshes[0].count + meshes[1].count; }};
+})();
+
 const HdTiles = (() => {
   const hdOnEl = $('hd-on'), hdSrcEl = $('hd-src'), hdStatusEl = $('hd-status');
   const satSrcEl = $('sat-src');
@@ -2466,6 +2539,7 @@ function tick(now){
   if (CITY3D.length) updateCities();
   updateRegions();
   HdTiles.update();
+  Trees.update();
   Measure.syncExag();
   Labels.update(dt, camera.position.distanceTo(controls.target), uniforms.uExag.value, labelsOn && ready, bordersOn);
   if ((frame++ & 1) === 0) pick();
@@ -2475,7 +2549,7 @@ function tick(now){
   if (typeof DimapLive !== 'undefined') DimapLive.place();
 }
 requestAnimationFrame(tick);
-window.__ukr = {REGIONS, CITY3D, camera, controls, renderer, scene, toWorld, chunks, Labels, Measure, HdTiles, seaMesh, layers:Layers, reloadLayer, perf:() => Perf.read(), geo:Geo};   // debug hook
+window.__ukr = {Trees, REGIONS, CITY3D, camera, controls, renderer, scene, toWorld, chunks, Labels, Measure, HdTiles, seaMesh, layers:Layers, reloadLayer, perf:() => Perf.read(), geo:Geo};   // debug hook
 addEventListener('resize', () => { camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); Labels.material.uniforms.uView.value.set(innerWidth, innerHeight); });
 
 // ---------- вбудований режим: точки DPI з вікна модуля (ПС / РВ) ----------

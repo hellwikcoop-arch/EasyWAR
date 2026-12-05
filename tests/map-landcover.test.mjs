@@ -100,3 +100,14 @@ test('трава: відкрита суша поза водою, лісом і �
   assert.match(js, /const on = uniforms\.uGrassVis\.value < 0\.5; uniforms\.uGrassVis\.value = on \? 1 : 0; setPressed\(btnGrass, on\);/);
   assert.match(readSrc('map.html'), /<button class="tog" id="t-grass" aria-pressed="true"/);
 });
+
+test('об’ємні дерева: інстанси листяних і хвойних на масці лісу навколо точки огляду, лише зблизька й не на телефоні', () => {
+  const js = readSrc('map-app.js');
+  assert.match(js, /const Trees = \(\(\) => \{\n  if \(isMobile \|\| EMBED\) return \{update\(\)\{\}\};/);
+  assert.match(js, /const R_M = 1500, STEP_M = 14, CAP = 30000;/);
+  assert.match(js, /new THREE\.InstancedMesh\(g, mats\[k\], CAP\)/);
+  // ділянка під деревом береться з каналу лісу (G) маски покриву найдетальнішої завантаженої плитки
+  assert.match(js, /g\[i\] = d\[i\*4 \+ 1\];/);
+  assert.match(js, /show = camera\.position\.y < 0\.03 && uniforms\.uForestVis\.value > 0\.5 && \(mode === MODE\.sat \|\| mode === MODE\.map\)/);
+  assert.match(js, /HdTiles\.update\(\);\n  Trees\.update\(\);/);
+});
