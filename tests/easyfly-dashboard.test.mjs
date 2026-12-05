@@ -67,7 +67,8 @@ test('найближча подія в майбутньому: підпис і �
   assert.equal(view.arc.caption, 'дні до найближчої події');
   assert.equal(view.arc.detail, 'ОВП · 11.11.2026');
   assert.equal(view.arc.tone, 'soon');
-  assert.equal(view.badge.text, '1 СКОРО');
+  assert.equal(view.badge.text, 'ВСЕ ДОБРЕ', 'рішення власника: «скоро» без прострочених — ВСЕ ДОБРЕ');
+  assert.equal(view.badge.tone, 'valid');
 });
 
 test('пілот без записів', () => {

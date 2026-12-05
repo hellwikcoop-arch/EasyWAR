@@ -65,12 +65,11 @@ function capsules(person, data, today) {
   return DASH_CAPSULES.map(c => ({ key: c.key, label: c.label, ...byKey[c.key] }));
 }
 
-/** Бейдж: шість капсул плюс строки поза ними (стрибки), щоб не суперечити дузі. */
+/** Бейдж: шість капсул плюс строки поза ними (стрибки), щоб не суперечити дузі.
+ *  Рішення власника: без прострочених — «ВСЕ ДОБРЕ», навіть якщо щось «скоро». */
 function badgeFor(list) {
   const overdue = list.filter(c => c.status === STATUS.OVERDUE).length;
-  const soon = list.filter(c => c.status === STATUS.SOON).length;
   if (overdue) return { text: `${overdue} ПРОСТРОЧЕНО`, tone: 'overdue' };
-  if (soon) return { text: `${soon} СКОРО`, tone: 'soon' };
   if (list.some(c => c.status)) return { text: 'ВСЕ ДОБРЕ', tone: 'valid' };
   return null;
 }
