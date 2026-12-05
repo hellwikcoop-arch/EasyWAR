@@ -26,7 +26,10 @@ use worker::{
 pub mod config;
 pub mod sql_store;
 
-use config::{listed, object_name, parse_collectives, parse_node_key, route, MAX_BODY_BYTES};
+use config::{
+    declared_length_fits, listed, object_name, parse_collectives, parse_node_key, read_capped,
+    route, MAX_BODY_BYTES,
+};
 use sql_store::{Sql, SqlNodeStore, Value};
 
 const BINDING: &str = "RELAY";
@@ -101,9 +104,17 @@ fn allowed(
     parse_collectives(&text)
 }
 
+/// Тіло не більше [`MAX_BODY_BYTES`]; `None` — завелике (413). Заявлена довжина перевіряється
+/// до читання, а потік читається з межею: увесь запит до 100 МБ у пам'ять не потрапляє.
 async fn read_body(req: &mut Request) -> Result<Option<Vec<u8>>> {
-    let body = req.bytes().await?;
-    Ok((body.len() <= MAX_BODY_BYTES).then_some(body))
+    let declared = req.headers().get("content-length")?;
+    if !declared_length_fits(declared.as_deref(), MAX_BODY_BYTES) {
+        return Ok(None);
+    }
+    if req.inner().body().is_none() {
+        return Ok(Some(Vec::new()));
+    }
+    read_capped(req.stream()?, MAX_BODY_BYTES).await
 }
 
 #[event(fetch)]

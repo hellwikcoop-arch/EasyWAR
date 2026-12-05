@@ -4,10 +4,41 @@ use collective_core::epoch::CollectiveId;
 use collective_core::relay::MAX_ENVELOPE_BYTES;
 use collective_core::relay_node::HostedCollective;
 use collective_core::{fingerprint, KEY_LEN};
+use futures_util::{Stream, StreamExt};
 
 /// Найбільше тіло запиту — як `MAX_RELAY_BODY` у `pair_relay.rs`: конверт ≤ 1 МБ і запас на
 /// колектив, підпис і поля запиту.
 pub const MAX_BODY_BYTES: usize = MAX_ENVELOPE_BYTES + 1024;
+
+/// Чи вкладається заявлена довжина тіла (`Content-Length`) у межу. Заголовка немає (тіло
+/// частинами) — вирішує читання з межею [`read_capped`]; нечислове значення — відмова.
+pub fn declared_length_fits(header: Option<&str>, cap: usize) -> bool {
+    match header {
+        None => true,
+        Some(text) => text
+            .trim()
+            .parse::<u64>()
+            .is_ok_and(|length| length <= cap as u64),
+    }
+}
+
+/// Прочитати тіло частинами, не більше `cap` байтів: щойно межу перевищено, читання
+/// припиняється (потік скасовується) і повертається `None`. Так у пам'яті ізолята ніколи не
+/// лежить більше `cap` і однієї частини — як `Limited` у `pair_relay.rs`.
+pub async fn read_capped<S, E>(mut stream: S, cap: usize) -> Result<Option<Vec<u8>>, E>
+where
+    S: Stream<Item = Result<Vec<u8>, E>> + Unpin,
+{
+    let mut body = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk?;
+        if chunk.len() > cap - body.len() {
+            return Ok(None);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(Some(body))
+}
 
 /// Дії, які обробляє Durable Object колективу (`node` відповідає сам Worker).
 pub const COLLECTIVE_ACTIONS: [&str; 4] = ["journal", "put", "fetch", "ack"];
@@ -56,6 +87,59 @@ pub fn object_name(collective: &CollectiveId) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::future::Future;
+    use std::pin::pin;
+    use std::task::{Context, Poll, Waker};
+
+    /// Потоки в тестах завжди готові: одного опитування досить.
+    fn ready<T>(future: impl Future<Output = T>) -> T {
+        match pin!(future).poll(&mut Context::from_waker(Waker::noop())) {
+            Poll::Ready(value) => value,
+            Poll::Pending => panic!("потік у тесті не готовий"),
+        }
+    }
+
+    #[test]
+    fn oversized_or_garbled_content_length_is_rejected_before_reading() {
+        assert!(declared_length_fits(None, 10));
+        assert!(declared_length_fits(Some("10"), 10));
+        assert!(declared_length_fits(Some(" 0 "), 10));
+        assert!(!declared_length_fits(Some("11"), 10));
+        assert!(!declared_length_fits(Some("104857600"), MAX_BODY_BYTES));
+        assert!(!declared_length_fits(Some("-1"), 10));
+        assert!(!declared_length_fits(Some("ten"), 10));
+        assert!(!declared_length_fits(Some("99999999999999999999999"), 10));
+        assert!(declared_length_fits(
+            Some(&MAX_BODY_BYTES.to_string()),
+            MAX_BODY_BYTES
+        ));
+    }
+
+    #[test]
+    fn body_is_read_with_a_cap_and_stops_at_the_first_excess_chunk() {
+        let chunks = |sizes: &[usize]| {
+            futures_util::stream::iter(
+                sizes
+                    .iter()
+                    .map(|&n| Ok::<_, ()>(vec![7u8; n]))
+                    .collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(ready(read_capped(chunks(&[]), 10)), Ok(Some(Vec::new())));
+        assert_eq!(
+            ready(read_capped(chunks(&[4, 6]), 10)),
+            Ok(Some(vec![7; 10]))
+        );
+        assert_eq!(ready(read_capped(chunks(&[4, 7]), 10)), Ok(None));
+        // Після перевищення решта потоку не читається (третя частина — помилка, її не видно).
+        let mut seen = 0;
+        let stream = futures_util::stream::iter([Ok(vec![0; 6]), Ok(vec![0; 6]), Err("далі")])
+            .inspect(|_| seen += 1);
+        assert_eq!(ready(read_capped(stream, 10)), Ok(None));
+        assert_eq!(seen, 2);
+        let failing = futures_util::stream::iter([Ok(vec![0; 2]), Err("обрив")]);
+        assert_eq!(ready(read_capped(failing, 10)), Err("обрив"));
+    }
 
     #[test]
     fn only_post_relay_actions_are_routed() {

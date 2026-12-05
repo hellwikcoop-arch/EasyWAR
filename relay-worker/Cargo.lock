@@ -275,6 +275,7 @@ name = "easywar-relay-worker"
 version = "0.0.0"
 dependencies = [
  "collective-core",
+ "futures-util",
  "js-sys",
  "rusqlite",
  "wasm-bindgen",
