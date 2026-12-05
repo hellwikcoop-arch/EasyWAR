@@ -452,7 +452,9 @@ export function crewRole(position) {
   // «Льотчик-штурман» (правий льотчик вертольота) — льотчик, а не штурман.
   if (/^пом|^(ст\.?\s*)?льотчик/.test(text)) return 'Льотчики';
   // Штурман ланки, загону, ескадрильї, частини — у командуванні разом з командиром.
-  if (/^(ст\.?\s*)?(штурман|шт\.?)\s*(ав\.?\s*|верт\.?\s*)?(ланк|загон|ае|ве|змае|ескадр|в\/ч)|^ст\.?\s*штурман$/.test(text)) return 'Командування';
+  // Старший штурман — перший серед штурманів (у списку штурманів його ставить POSITION_RANKS).
+  if (/^ст\.?\s*штурман$/.test(text)) return 'Штурмани';
+  if (/^(ст\.?\s*)?(штурман|шт\.?)\s*(ав\.?\s*|верт\.?\s*)?(ланк|загон|ае|ве|змае|ескадр|в\/ч)/.test(text)) return 'Командування';
   if (/штурман|^шт\.?(\s|$)/.test(text)) return 'Штурмани';
   if (/^ком\.?\s*(корабл|верт|екіпаж|літак)/.test(text)) return 'Командири екіпажів';
   if (/^(ком|зк|заст|нач|начальник|командир)/.test(text)) return 'Командування';
@@ -464,9 +466,18 @@ export function crewRole(position) {
 }
 
 /** Особи групами за льотною посадою в порядку CREW_ROLES: [{ title, people }]. */
+// Начальник служби, записаний у розділі штурманів (нач. розвідки, нач. ПВТП в управлінні бригади), — штурман.
+const inNavigatorSection = person => [...(person.sections ?? []), ...(person.entries ?? []).map(entry => entry.section)]
+  .some(section => /(^|·\s*)штурмани\s*$/i.test(String(section ?? '').trim()));
+function roleOf(person) {
+  const role = crewRole(person.position);
+  if (role === 'Командування' && /^(нач|начальник)(?!.*штабу)/.test(lower(person.position).trim()) && inNavigatorSection(person)) return 'Штурмани';
+  return role;
+}
+
 export function groupByRole(people = []) {
   const groups = new Map(CREW_ROLES.map(role => [role, []]));
-  for (const person of people) groups.get(crewRole(person.position)).push(person);
+  for (const person of people) groups.get(roleOf(person)).push(person);
   // У вертолітників льотчики — це льотчики-штурмани: так і підписуємо групу.
   const titleOf = (title, members) => (title === 'Льотчики' && members.every(person => /льотчик-штурман/.test(lower(person.position))) ? 'Льотчики-штурмани' : title);
   return [...groups].filter(([, members]) => members.length)
