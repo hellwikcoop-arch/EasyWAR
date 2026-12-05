@@ -5,6 +5,7 @@
 // Решта моделей — aircraft-viewer.html або сценарій ref-sim.js: зліт, пуск, залп, постріл.
 import * as AIR_DATA from './ref-data.js';
 import { hangarHref, hangarTarget } from './hangar-catalog-core.js';
+import { canOpenHangar, easywikiStatus, hangarBaseFor, renderPackagePanel } from './easywiki-runtime.js';
 import { thumbOf } from './ref-thumbs.js';
 import { simOf } from './ref-sim-data.js';
 
@@ -299,14 +300,27 @@ export function mount(host, options = {}) {
   }
 
   // Стаття, зіставлена з ангаром: кадр відкриває ту саму офлайн-сторінку, що й easyWIKI.
+  // У застосунку сторінка ангара — окремий пакет easyWIKI; без нього на місці кадру стоїть панель встановлення.
   function hangarBox(entry) {
     const target = hangarTarget(entry.id);
-    const frame = h('iframe', { class: 'rw-hangar-frame', src: hangarHref(target),
-      title: entry.name + ': ангар і гараж' });
+    const frame = h('iframe', { class: 'rw-hangar-frame', title: entry.name + ': ангар і гараж' });
     aircraftFrame = frame;
     const note = target.note ? ' ' + target.note : '';
-    return h('div', { class: 'rw-hangar' }, frame,
+    const panel = h('div', { class: 'rw-hangar-package' });
+    const box = h('div', { class: 'rw-hangar' }, panel, frame,
       h('p', { class: 'rw-fine', text: 'Модель відкрито в ангарі або гаражі. Назва статті, пошук і розділ «У вашій базі» лишаються тут.' + note }));
+    const apply = (status) => {
+      if (canOpenHangar(status)) {
+        frame.hidden = false;
+        frame.src = hangarHref(target, hangarBaseFor(status, './'));
+      } else {
+        frame.hidden = true;
+        frame.removeAttribute('src');
+      }
+      renderPackagePanel(panel, status, { onChange: apply });
+    };
+    easywikiStatus().then(apply).catch(() => apply(null));
+    return box;
   }
 
   // ---------- стаття ----------

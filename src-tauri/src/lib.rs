@@ -12,6 +12,7 @@ pub mod dashboard_modules;
 mod database;
 mod desktop_shell;
 pub mod dimap;
+pub mod easywiki;
 pub mod excel_forms;
 pub mod local_model;
 pub mod local_profiles;
@@ -1074,6 +1075,108 @@ async fn forget_local_model_package(
         .await
         .map_err(|error| error.to_string())?;
     local_model_status_now(&store, &runtime).await
+}
+
+/// Коренева папка локальних даних для пакета easyWIKI (`<app_local_data>/easywiki`).
+fn easywiki_root(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    app.path()
+        .app_local_data_dir()
+        .map_err(|error| error.to_string())
+}
+
+/// Адреса, з якої вікно відкриває сторінку встановленого пакета (власна схема `easywiki`,
+/// рішення власника 04.12.2026): файли віддає `easywiki_protocol`, а не файлова система.
+fn easywiki_base_url() -> Option<String> {
+    Some(easywiki::base_url())
+}
+
+/// Відповідь схеми `easywiki://localhost/<шлях>`: лише файли встановленого пакета зі своїм
+/// CSP; усе інше — 404. Запит без установленого пакета теж повертає 404.
+fn easywiki_protocol(
+    app: &tauri::AppHandle,
+    request: tauri::http::Request<Vec<u8>>,
+) -> tauri::http::Response<Vec<u8>> {
+    use tauri::http::{header, Response, StatusCode};
+    let not_found = || {
+        Response::builder()
+            .status(StatusCode::NOT_FOUND)
+            .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+            .body(Vec::new())
+            .unwrap_or_default()
+    };
+    let Ok(root) = easywiki_root(app) else {
+        return not_found();
+    };
+    let path = request.uri().path().to_owned();
+    let Some(file) = easywiki::resolve_request(&root, &path) else {
+        return not_found();
+    };
+    match std::fs::read(&file) {
+        Ok(bytes) => Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, easywiki::content_type(&path))
+            .header(header::CONTENT_SECURITY_POLICY, easywiki::PAGE_CSP)
+            .header(header::CACHE_CONTROL, "no-store")
+            .body(bytes)
+            .unwrap_or_else(|_| not_found()),
+        Err(_) => not_found(),
+    }
+}
+
+fn easywiki_status_now(app: &tauri::AppHandle) -> Result<easywiki::Status, String> {
+    let root = easywiki_root(app)?;
+    let mut status = easywiki::status(&root, &app.package_info().version.to_string());
+    if status.installed {
+        status.base_url = easywiki_base_url();
+    }
+    Ok(status)
+}
+
+/// Стан окремого пакета easyWIKI (ангар і гараж). Нічого не завантажує.
+#[tauri::command]
+fn get_easywiki_status(app: tauri::AppHandle) -> Result<easywiki::Status, String> {
+    easywiki_status_now(&app)
+}
+
+/// Користувач сам обирає завантажений `EasyWAR-easyWIKI-<версія>.zip`; пакет перевіряється за
+/// маніфестом (розмір і SHA-256 кожного файла) і розпаковується в локальні дані застосунку.
+/// `Ok(None)` — вибір скасовано.
+#[tauri::command]
+async fn install_easywiki_package(
+    app: tauri::AppHandle,
+) -> Result<Option<easywiki::Status>, String> {
+    let picker = app.clone();
+    let selected = tauri::async_runtime::spawn_blocking(move || {
+        picker
+            .dialog()
+            .file()
+            .set_title("Оберіть пакет easyWIKI (EasyWAR-easyWIKI-<версія>.zip)")
+            .add_filter("Пакет easyWIKI", &["zip"])
+            .blocking_pick_file()
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+    let Some(selected) = selected else {
+        return Ok(None);
+    };
+    let zip_path = selected.into_path().map_err(|error| error.to_string())?;
+    let root = easywiki_root(&app)?;
+    tauri::async_runtime::spawn_blocking(move || easywiki::install_from_zip(&zip_path, &root))
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())?;
+    easywiki_status_now(&app).map(Some)
+}
+
+/// Видаляє розпакований пакет easyWIKI; дані профілів не зачіпає.
+#[tauri::command]
+async fn remove_easywiki_package(app: tauri::AppHandle) -> Result<easywiki::Status, String> {
+    let root = easywiki_root(&app)?;
+    tauri::async_runtime::spawn_blocking(move || easywiki::remove(&root))
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())?;
+    easywiki_status_now(&app)
 }
 
 fn local_model_settings_for(package: &local_model::VerifiedPackage) -> LocalModelSettings {
@@ -5065,6 +5168,9 @@ pub fn run() {
     let setup_database_file = database_file.clone();
 
     tauri::Builder::default()
+        .register_uri_scheme_protocol(easywiki::SCHEME, |ctx, request| {
+            easywiki_protocol(ctx.app_handle(), request)
+        })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
@@ -5334,7 +5440,10 @@ pub fn run() {
             workspace_files_export_table,
             workspace_files_delete_table,
             move_profile_database_to_store,
-            create_profile_base_table_in_store
+            create_profile_base_table_in_store,
+            get_easywiki_status,
+            install_easywiki_package,
+            remove_easywiki_package
         ])
         .build(context)
         .unwrap_or_else(|error| {
