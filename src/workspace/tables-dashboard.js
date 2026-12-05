@@ -8,7 +8,7 @@ import { chartModel } from '../dashboard-module-charts-core.js';
 import '../dashboard-module-catalog.css';
 import { aircraftModel } from './tables-aircraft-core.js';
 import { filterConflicts, LINK_CONFLICT_LIMIT, linksCard, linksModel } from './tables-links-core.js';
-import { peopleView } from './tables-people.js';
+import { peopleView, personHeading, unitLabel } from './tables-people.js';
 import { peopleModel, personTitle } from './tables-people-core.js';
 import { aircraftFacet, chartFacet, dashboardModel, personKey, facetCountText, filterDashboardRecords, formCellText, formTableModel, updatedText } from './tables-dashboard-core.js';
 
@@ -202,7 +202,8 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, folderL
     const person = state.view === 'people' && state.peopleView.person ? state.people.find(item => item.id === state.peopleView.person) : null;
     const emblem = (person && EMBLEMS.find(item => item.id === person.unit)) || chosen;
     const title = person ? personTitle(person) : state.view === 'people' ? 'Льотний склад' : 'Основні показники';
-    const line = person ? [person.position, person.sections.join('; ')].filter(Boolean).join(' · ') || sub : sub;
+    const line = person ? person.position || sub : sub;
+    const label = person ? unitLabel(person, emblem) : emblem?.label;
     const emblemPick = emblemStore && el('select', {
       class: 'ws-input ws-dash-emblem-pick', 'aria-label': 'Знак підрозділу в шапці',
       onchange: event => {
@@ -215,7 +216,7 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, folderL
     return el('header', { class: `ws-dash-hero has-art${emblem ? ` is-unit is-${emblem.id}` : ''}`, style: emblem ? `--unit-art:url("${emblem.hero}")` : null },
       el('div', { class: 'ws-dash-hero-main' },
         emblem ? el('img', { class: 'ws-dash-emblem', src: emblem.src, alt: `Знак: ${emblem.label}` }) : null,
-        el('div', {}, emblem ? el('span', { class: 'ws-dash-unit', text: emblem.label }) : null, el('h2', { class: person ? 'is-person' : null, text: title }), el('p', { text: line }))),
+        el('div', { class: 'ws-dash-hero-text' }, label ? el('span', { class: 'ws-dash-unit', text: label }) : null, person ? personHeading('h2', person, 'is-person') : el('h2', { text: title }), el('p', { text: line }))),
       el('div', { class: 'ws-dash-hero-side' },
         emblemPick,
         el('span', { class: 'ws-dash-motto', text: 'Дані — з ваших таблиць' }),
