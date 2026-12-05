@@ -173,3 +173,7 @@ body.hud-open #windbox{display:none}
 @media (max-width:640px){#windbox{top:auto;bottom:calc(132px + env(safe-area-inset-bottom,0px));right:12px;max-width:calc(100vw - 24px)}}
 #dimap-live .mk.m3d .disc{opacity:0}
 #dimap-live .mk.m3d .lbl{left:30px;top:-6px}
+/* підпис цілі на 3D-карті — лише при наведенні (чи фокусі): постійні підписи закривали карту */
+#dimap-live .mk.m3d::before{content:'';position:absolute;inset:-12px;border-radius:50%}
+#dimap-live .mk.m3d .lbl{opacity:0;visibility:hidden;transition:opacity .15s ease,visibility 0s linear .15s}
+#dimap-live .mk.m3d:hover .lbl,#dimap-live .mk.m3d:focus-within .lbl{opacity:1;visibility:visible;transition:opacity .15s ease}
