@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { homedir, userInfo } from 'node:os';
-import { OWNER_APPROVAL_FILE, parseOwnerApproval, runnerEnvironment } from './owner-approval.mjs';
+import { AI_GATEWAY_FILE, OWNER_APPROVAL_FILE, parseGatewayFile, parseOwnerApproval, runnerEnvironment } from './owner-approval.mjs';
 
 const data = join(homedir(), 'Library', 'Application Support', 'EasyWAR', 'Kombat', 'data');
 const adminToken = (await readFile(join(data, 'admin-token'), 'utf8')).trim();
@@ -24,5 +24,15 @@ delete process.env.KOMBAT_OWNER_BUDGET_APPROVED;
 let approval = null;
 try { approval = parseOwnerApproval(await readFile(join(data, OWNER_APPROVAL_FILE), 'utf8')); } catch { approval = null; }
 Object.assign(process.env, runnerEnvironment(approval, apiKey));
+// Optional Cloudflare AI Gateway (`kombat-local.mjs gateway <url>`); its token, if any, is in Keychain.
+delete process.env.KOMBAT_AI_GATEWAY_URL; delete process.env.KOMBAT_AI_GATEWAY_TOKEN;
+let gatewayUrl = '';
+try { gatewayUrl = parseGatewayFile(await readFile(join(data, AI_GATEWAY_FILE), 'utf8')); } catch { gatewayUrl = ''; }
+if (gatewayUrl) {
+  process.env.KOMBAT_AI_GATEWAY_URL = gatewayUrl;
+  const gatewayKey = spawnSync('/usr/bin/security', ['find-generic-password', '-a', userInfo().username,
+    '-s', 'EasyWAR.Kombat.AIGateway', '-w'], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] });
+  if (gatewayKey.status === 0 && gatewayKey.stdout.trim()) process.env.KOMBAT_AI_GATEWAY_TOKEN = gatewayKey.stdout.trim();
+}
 
 await import('./start.mjs');

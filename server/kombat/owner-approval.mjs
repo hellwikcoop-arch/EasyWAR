@@ -26,3 +26,14 @@ export function runnerEnvironment(approval, apiKey) {
   return { KOMBAT_BUDGET_CENTS: String(approval.budgetCents), KOMBAT_OWNER_BUDGET_APPROVED: '1',
     ...(apiKey ? { KOMBAT_ENABLE_AFTER_JE_APPROVAL: '1' } : {}) };
 }
+
+export const AI_GATEWAY_FILE = 'ai-gateway.json';
+
+// Only the gateway address is stored in the file; the optional gateway token lives in Keychain.
+export function parseGatewayFile(text) {
+  try {
+    const value = JSON.parse(text);
+    if (!value || Object.keys(value).join(',') !== 'url' || typeof value.url !== 'string') return '';
+    return value.url;
+  } catch { return ''; }
+}

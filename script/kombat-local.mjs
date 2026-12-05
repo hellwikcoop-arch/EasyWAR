@@ -6,7 +6,8 @@ import { copyFile, mkdir, open, readFile, rm, writeFile, chmod } from 'node:fs/p
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { OWNER_APPROVAL_FILE, approvalRecord, parseOwnerApproval } from '../server/kombat/owner-approval.mjs';
+import { AI_GATEWAY_FILE, OWNER_APPROVAL_FILE, approvalRecord, parseGatewayFile, parseOwnerApproval } from '../server/kombat/owner-approval.mjs';
+import { upstreamConfig } from '../server/kombat/proxy.mjs';
 
 const SOURCE = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const LABEL = 'com.hellwikcoop.easywar.kombat';
@@ -91,6 +92,18 @@ export async function main([command, argument] = process.argv.slice(2)) {
     process.stdout.write(`Дозвіл записано: ліміт $${(record.budgetCents / 100).toFixed(2)}. Далі: stop, start, enable.\n`);
     return;
   }
+  if (command === 'gateway') {
+    // Route requests through Cloudflare AI Gateway, or `gateway off` to call Anthropic directly.
+    const file = join(paths.data, AI_GATEWAY_FILE);
+    if (argument === 'off') { await rm(file, { force: true }); process.stdout.write('AI Gateway вимкнено. Далі: stop, start.\n'); return; }
+    upstreamConfig(argument || '');
+    if (!argument) throw new Error('usage: gateway <https://gateway.ai.cloudflare.com/v1/…/anthropic/v1/messages>|off');
+    await mkdir(paths.data, { recursive: true, mode: 0o700 });
+    await writeFile(file, `${JSON.stringify({ url: argument })}\n`, { mode: 0o600 });
+    await chmod(file, 0o600);
+    process.stdout.write('Адресу AI Gateway записано; журнал запитів шлюзу вимикається в кожному запиті. Далі: stop, start.\n');
+    return;
+  }
   if (command === 'withdraw') {
     await rm(join(paths.data, OWNER_APPROVAL_FILE), { force: true });
     if (loaded(paths)) await admin(paths, 'disable');
@@ -101,12 +114,14 @@ export async function main([command, argument] = process.argv.slice(2)) {
     let approval = null;
     try { approval = parseOwnerApproval(await readFile(join(paths.data, OWNER_APPROVAL_FILE), 'utf8')); } catch { approval = null; }
     const gate = approval ? `дозвіл JE: ліміт $${(approval.budgetCents / 100).toFixed(2)}` : 'ліміт: $2.00; реальний API вимкнено';
-    process.stdout.write(`launchd: ${loaded(paths) ? 'завантажено' : 'зупинено'}; адреса: 127.0.0.1:8765; ${gate}.\n`);
+    let gateway = '';
+    try { gateway = parseGatewayFile(await readFile(join(paths.data, AI_GATEWAY_FILE), 'utf8')); } catch { gateway = ''; }
+    process.stdout.write(`launchd: ${loaded(paths) ? 'завантажено' : 'зупинено'}; адреса: 127.0.0.1:8765; ${gate}; ${gateway ? 'через Cloudflare AI Gateway' : 'напряму до Anthropic'}.\n`);
     if (approval && loaded(paths)) await admin(paths, 'status');
     return;
   }
   if (['issue', 'revoke', 'disable', 'enable'].includes(command)) return admin(paths, command, argument);
-  throw new Error('usage: node script/kombat-local.mjs install|start|stop|status|approve <usd>|withdraw|enable|disable|issue <label>|revoke <id>');
+  throw new Error('usage: node script/kombat-local.mjs install|start|stop|status|approve <usd>|withdraw|gateway <url>|off|enable|disable|issue <label>|revoke <id>');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

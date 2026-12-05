@@ -20,6 +20,8 @@ EasyWAR. У застосунку вкладка «Онлайн» вимагає 
 | `KOMBAT_BUDGET_CENTS` | Верхня межа резерву в центах USD, 1–10000; для одного тесту задайте малий ліміт |
 | `KOMBAT_ALLOWED_ORIGINS` | Точні Origin тестових збірок через кому, без `*` |
 | `KOMBAT_PORT` | Необов'язково, за замовчуванням 8765 |
+| `KOMBAT_AI_GATEWAY_URL` | Необов'язково: адреса Cloudflare AI Gateway для Anthropic (див. нижче) |
+| `KOMBAT_AI_GATEWAY_TOKEN` | Необов'язково: токен автентифікованого шлюзу |
 | `KOMBAT_ENABLE_AFTER_JE_APPROVAL` | Лише після окремого дозволу JE на платний реальний тест: `1`; за замовчуванням вимкнено |
 
 ## Локальний MacBook M1 без VPS
@@ -86,6 +88,31 @@ node script/kombat-local.mjs status         # ліміт, резерви, фак
 Ліміт тут не замінює ліміту витрат на рівні організації в Anthropic Console:
 виставте його там окремо, щоб після вичерпання промокредитів не почалися платні
 списання з картки.
+
+### Cloudflare AI Gateway (необов'язково)
+
+Проксі може слати запити до Anthropic не напряму, а через Cloudflare AI Gateway, що дає
+незалежний ліміт витрат у доларах і обмеження частоти на кожного тестувальника. Ключ
+Anthropic лишається вашим (BYOK) і так само йде лише в заголовку `x-api-key`.
+
+1. У Cloudflare створіть шлюз і **вимкніть у ньому Logs** (Settings → Logs). Проксі
+   додатково шле `cf-aig-collect-log: false` у кожному запиті.
+2. Задайте Spend limits (наприклад, денний ліміт на шлюз і на мітку `kombat_token`)
+   і Rate limiting. Мітка `kombat_token` — це ID персонального токена, не сам токен.
+3. Якщо шлюз автентифікований, покладіть його токен у Keychain:
+   `security add-generic-password -a "$(id -un)" -s EasyWAR.Kombat.AIGateway -w`.
+4. Укажіть адресу й перезапустіть:
+
+```sh
+node script/kombat-local.mjs gateway https://gateway.ai.cloudflare.com/v1/<account_id>/<gateway>/anthropic/v1/messages
+node script/kombat-local.mjs stop && node script/kombat-local.mjs start
+node script/kombat-local.mjs gateway off   # повернутися до прямих запитів
+```
+
+Прийнята лише адреса саме такого вигляду. Для самостійного розгортання ті самі
+параметри задаються змінними `KOMBAT_AI_GATEWAY_URL` і `KOMBAT_AI_GATEWAY_TOKEN`.
+Ліміт шлюзу «наздоганяє» вартість після відповіді, тому головним лишається резерв у
+журналі проксі; шлюз — додатковий запобіжник.
 
 ## Самостійне HTTPS-розгортання на іншому хості
 

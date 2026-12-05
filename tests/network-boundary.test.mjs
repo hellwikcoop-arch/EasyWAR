@@ -79,8 +79,13 @@ test('КОМБАТ: ін’єктований fetch обліковується �
   assert.match(proxy, /fetchImpl\s*=\s*fetch\b/u);
   assert.deepEqual([...proxy.matchAll(/\bfetchImpl\s*\(/gu)].map(match => match[0]),
     ['fetchImpl('], 'новий зовнішній виклик проксі потребує огляду');
-  assert.match(proxy, /await fetchImpl\('https:\/\/api\.anthropic\.com\/v1\/messages',\s*\{/u,
-    'проксі має лише зафіксований API endpoint');
+  // Адреса — лише Anthropic або Cloudflare AI Gateway точного вигляду (власник, 05.12.2026).
+  assert.match(proxy, /const ANTHROPIC_MESSAGES_URL = 'https:\/\/api\.anthropic\.com\/v1\/messages';/u,
+    'проксі має зафіксований API endpoint');
+  assert.match(proxy, /const AI_GATEWAY_URL = \/\^https:\\\/\\\/gateway\\\.ai\\\.cloudflare\\\.com\\\//u,
+    'шлюз обмежено доменом Cloudflare AI Gateway');
+  assert.match(proxy, /await fetchImpl\(upstream\.url,\s*\{/u, 'у виклик іде лише перевірена адреса upstreamConfig');
+  assert.match(proxy, /'cf-aig-collect-log': 'false'/u, 'журнал запитів шлюзу вимкнено');
 });
 
 // Зовнішні хости, які legacy-сторінки завантажують у webview (ADR, розділ 5).

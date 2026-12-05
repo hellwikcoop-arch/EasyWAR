@@ -308,3 +308,35 @@ test('incomplete stream keeps the whole reservation; completed stream settles to
     assert.equal(await ledger.settle(before, 0, 0, id), 0);
   });
 });
+
+test('optional Cloudflare AI Gateway: exact URL shape, logs off, tester metadata, gateway token', async () => {
+  const { upstreamConfig } = await import('../server/kombat/proxy.mjs');
+  const gateway = `https://gateway.ai.cloudflare.com/v1/${'a'.repeat(32)}/kombat-test/anthropic/v1/messages`;
+  for (const bad of ['https://api.anthropic.com/v1/messages', 'http://gateway.ai.cloudflare.com/v1/' + 'a'.repeat(32) + '/g/anthropic/v1/messages',
+    gateway.replace('anthropic', 'openai'), gateway + '?x=1', `https://gateway.ai.cloudflare.com.evil.example/v1/${'a'.repeat(32)}/g/anthropic/v1/messages`]) {
+    assert.throws(() => upstreamConfig(bad), /invalid-ai-gateway/u);
+  }
+  assert.throws(() => upstreamConfig('', 'synthetic-gateway-token'), /invalid-ai-gateway/u);
+  assert.equal(upstreamConfig().url, 'https://api.anthropic.com/v1/messages');
+  assert.deepEqual(upstreamConfig().headers('id'), {});
+
+  let seen;
+  const fetchImpl = async (url, init) => { seen = { url, headers: init.headers }; return new Response(stream, { status: 200 }); };
+  const directory = await mkdtemp(join(tmpdir(), 'kombat-gateway-test-'));
+  const ledger = new BudgetLedger(join(directory, 'ledger.json'), 100);
+  await ledger.start(); await ledger.enable();
+  const issued = await ledger.issueToken('synthetic-gateway-user');
+  const server = createKombatProxy({ ledger, apiKey: 'synthetic-secret', adminToken: ADMIN, allowEnable: true, fetchImpl,
+    gatewayUrl: gateway, gatewayToken: 'synthetic-gateway-token-0001' });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const response = await post(`http://127.0.0.1:${server.address().port}`, issued.token);
+    assert.equal(response.status, 200); await response.text();
+    assert.equal(seen.url, gateway);
+    assert.equal(seen.headers['cf-aig-collect-log'], 'false');
+    assert.equal(seen.headers['cf-aig-authorization'], 'Bearer synthetic-gateway-token-0001');
+    assert.deepEqual(JSON.parse(seen.headers['cf-aig-metadata']), { kombat_token: issued.id });
+    assert.equal(seen.headers['x-api-key'], 'synthetic-secret');
+    assert.doesNotMatch(seen.headers['cf-aig-metadata'], new RegExp(issued.token, 'u'));
+  } finally { await new Promise(resolve => server.close(resolve)); await ledger.close(); await rm(directory, { recursive: true, force: true }); }
+});

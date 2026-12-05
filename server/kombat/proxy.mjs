@@ -7,6 +7,23 @@ import { KOMBAT_PAYLOAD_LIMITS, KOMBAT_PERSONA_PROMPT } from '../../src/assistan
 
 const MODEL = 'claude-sonnet-5-5';
 const MAX_OUTPUT_TOKENS = 512;
+const ANTHROPIC_MESSAGES_URL = 'https://api.anthropic.com/v1/messages';
+// Optional Cloudflare AI Gateway in front of Anthropic: an extra spend limit and per-tester
+// rate limits. Only this exact URL shape is accepted; request logs are always switched off.
+const AI_GATEWAY_URL = /^https:\/\/gateway\.ai\.cloudflare\.com\/v1\/[a-f0-9]{32}\/[a-z0-9][a-z0-9-]{0,63}\/anthropic\/v1\/messages$/u;
+
+export function upstreamConfig(gatewayUrl = '', gatewayToken = '') {
+  if (!gatewayUrl) {
+    if (gatewayToken) throw new Error('invalid-ai-gateway');
+    return { url: ANTHROPIC_MESSAGES_URL, headers: () => ({}) };
+  }
+  if (!AI_GATEWAY_URL.test(gatewayUrl) || (gatewayToken && !/^[\x21-\x7e]{16,512}$/u.test(gatewayToken))) throw new Error('invalid-ai-gateway');
+  return { url: gatewayUrl, headers: tokenId => ({
+    'cf-aig-collect-log': 'false',
+    'cf-aig-metadata': JSON.stringify({ kombat_token: tokenId }),
+    ...(gatewayToken ? { 'cf-aig-authorization': `Bearer ${gatewayToken}` } : {}),
+  }) };
+}
 const INPUT_USD_PER_MILLION = 2;
 const OUTPUT_USD_PER_MILLION = 10;
 const MAX_BODY_BYTES = KOMBAT_PAYLOAD_LIMITS.bodyBytes;
@@ -209,7 +226,8 @@ async function* sseEvents(body) {
   }
 }
 
-export function createKombatProxy({ ledger, apiKey, adminToken, allowedOrigins = [], allowEnable = false, fetchImpl = fetch, maxConcurrent = 2 }) {
+export function createKombatProxy({ ledger, apiKey, adminToken, allowedOrigins = [], allowEnable = false, fetchImpl = fetch, maxConcurrent = 2, gatewayUrl = '', gatewayToken = '' }) {
+  const upstream = upstreamConfig(gatewayUrl, gatewayToken);
   if (!ledger?.state || (allowEnable && !apiKey) || !/^[a-f0-9]{64}$/u.test(adminToken || '')) throw new Error('proxy-not-configured');
   if (!Array.isArray(allowedOrigins) || allowedOrigins.some(value => typeof value !== 'string' || value === '*' || value === 'null')) throw new Error('invalid-origins');
   const active = new Map();
@@ -278,16 +296,16 @@ export function createKombatProxy({ ledger, apiKey, adminToken, allowedOrigins =
         const controller = new AbortController(); active.set(controller, tokenId);
         response.on('close', () => controller.abort());
         try {
-          const upstream = await fetchImpl('https://api.anthropic.com/v1/messages', {
+          const reply = await fetchImpl(upstream.url, {
             method: 'POST', signal: controller.signal,
-            headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json', accept: 'text/event-stream' },
+            headers: { ...upstream.headers(tokenId), 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json', accept: 'text/event-stream' },
             body: JSON.stringify({ model: MODEL, max_tokens: MAX_OUTPUT_TOKENS, output_config: { effort: 'medium' },
               system: KOMBAT_PERSONA_PROMPT, messages: parsed.messages, stream: true }),
           });
-          if (!upstream.ok || !upstream.body) return fail(response, 502, 'upstream-unavailable');
+          if (!reply.ok || !reply.body) return fail(response, 502, 'upstream-unavailable');
           response.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
           let inputTokens = 0; let outputTokens = 0; let completed = false;
-          for await (const event of sseEvents(upstream.body)) {
+          for await (const event of sseEvents(reply.body)) {
             if (event.type === 'message_start') inputTokens = event.message?.usage?.input_tokens ?? 0;
             if (event.type === 'message_delta') outputTokens = event.usage?.output_tokens ?? outputTokens;
             if (event.type === 'content_block_delta' && event.delta?.type === 'text_delta' && typeof event.delta.text === 'string') {

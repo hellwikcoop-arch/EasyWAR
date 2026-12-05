@@ -9,7 +9,8 @@ if ((allowEnable && !ANTHROPIC_API_KEY) || !KOMBAT_ADMIN_TOKEN || !KOMBAT_LEDGER
 const ledger = new BudgetLedger(KOMBAT_LEDGER_PATH, capCents, { allowRaise: process.env.KOMBAT_OWNER_BUDGET_APPROVED === '1' });
 await ledger.start();
 const allowedOrigins = (process.env.KOMBAT_ALLOWED_ORIGINS || '').split(',').map(value => value.trim()).filter(Boolean);
-const server = createKombatProxy({ ledger, apiKey: ANTHROPIC_API_KEY, adminToken: KOMBAT_ADMIN_TOKEN, allowedOrigins, allowEnable });
+const server = createKombatProxy({ ledger, apiKey: ANTHROPIC_API_KEY, adminToken: KOMBAT_ADMIN_TOKEN, allowedOrigins, allowEnable,
+  gatewayUrl: process.env.KOMBAT_AI_GATEWAY_URL || '', gatewayToken: process.env.KOMBAT_AI_GATEWAY_TOKEN || '' });
 const port = Number(process.env.KOMBAT_PORT || 8765);
 server.listen(port, '127.0.0.1');
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => server.close(async () => { await ledger.close(); process.exit(0); }));

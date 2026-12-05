@@ -41,3 +41,10 @@ test('owner approval opens the gate only with a valid budget file and a Keychain
   assert.deepEqual(runnerEnvironment(record, 'synthetic-key'),
     { KOMBAT_BUDGET_CENTS: '5000', KOMBAT_OWNER_BUDGET_APPROVED: '1', KOMBAT_ENABLE_AFTER_JE_APPROVAL: '1' });
 });
+
+test('AI Gateway file holds only the address; anything else is ignored', async () => {
+  const { parseGatewayFile } = await import('../server/kombat/owner-approval.mjs');
+  assert.equal(parseGatewayFile('{"url":"https://gateway.ai.cloudflare.com/v1/x/y/anthropic/v1/messages"}'),
+    'https://gateway.ai.cloudflare.com/v1/x/y/anthropic/v1/messages');
+  for (const bad of ['', '{', '{"url":1}', '{"url":"u","token":"synthetic"}']) assert.equal(parseGatewayFile(bad), '');
+});
