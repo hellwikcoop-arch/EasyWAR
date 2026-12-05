@@ -366,3 +366,5 @@ p.ws-lib-hint{margin:0}
 .ws-dash-hero.has-art .ws-dash-hero-side{flex:none;flex-wrap:nowrap;justify-content:flex-end}
 @media (max-width:980px){.ws-dash-hero.has-art{flex-wrap:wrap}}
 .ws-dash-unit{display:block;margin-bottom:4px;font:700 12px/1.2 var(--sans);letter-spacing:.14em;text-transform:uppercase;color:color-mix(in srgb,var(--accent) 60%,var(--text))}
+.ws-dash-hero.has-art.is-unit{background:linear-gradient(90deg,rgba(5,10,20,.9) 0%,rgba(5,10,20,.6) 36%,rgba(5,10,20,.1) 68%,rgba(5,10,20,.3) 100%),var(--unit-art) right 0 top 42% / 62% auto no-repeat,#0b1626}
+.ws-dash-hero.is-456-brtra{background-position:0 0,right -4% top 30%}
