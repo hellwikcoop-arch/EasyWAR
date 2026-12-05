@@ -22,7 +22,7 @@
   <div id="legend"><i></i><span>0 → 2061 м</span></div>
 </div>
 
-<div id="credits">висоти: Mapzen Terrain Tiles (SRTM, ~600 м/px)<br>проєкція: конформна конічна Ламберта, WGS84<br>знімки: <span id="sat-src">Esri World Imagery</span><br>кордони: geoBoundaries · OpenStreetMap<br>лінія зіткнення: DeepStateMap, <span id="front-date">—</span></div>
+<div id="credits">висоти: Mapzen Terrain Tiles (SRTM, ~600 м/px<span id="dem-src"></span>)<br>проєкція: конформна конічна Ламберта, WGS84<br>знімки: <span id="sat-src">Esri World Imagery</span><br>кордони: geoBoundaries · OpenStreetMap<br>лінія зіткнення: DeepStateMap, <span id="front-date">—</span></div>
 
 <div class="bar"><div class="strip">
   <div class="group"><label>Вигляд</label>
@@ -102,6 +102,7 @@
     <span class="pop-count" id="hd-status">Офлайн · 0 запитів</span>
   </header>
   <p class="hd-note">За замовчуванням карта працює повністю без інтернету. Увімкнення підвантажує чіткі тайли лише для видимої ділянки при наближенні (у режимі «Супутник»).</p>
+  <p class="hd-note">Разом зі знімками підвантажуються відкриті висоти Mapzen Terrain Tiles (~25 м): у квадраті близько 14 × 14 км довкола точки огляду рельєф, будинки, дороги й дерева стають на справжню поверхню — яри, балки й гірські схили.</p>
   <label class="hd-switch"><input id="hd-on" type="checkbox"><span>Увімкнути онлайн HD-знімки</span></label>
   <div class="hd-field">
     <label for="hd-src">Джерело знімків</label>

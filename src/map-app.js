@@ -8,6 +8,7 @@ import { rand01, formationOffsets, steerHeading, flapRate } from './map-birds-co
 import { modelKind, speedKmh, fixTime, coast, blendPose, turnDeg, bankDeg, hash01, destination, BLEND_S } from './map-flight-core.js';
 import { buildFlightModel } from './map-flight-models.js';
 import { adaptPixelRatio, recentMedian } from './map-perf-core.js';
+import { DEM_SOURCE, DEM_WINDOW_M, DEM_GRID, DEM_FADE, tilesForBox, decodeTerrarium, sampleMosaic, buildDelta, sampleDelta, needsRecentre } from './map-dem-online-core.js';
 import { SLOPE_K, RELIEF_SLOTS, RELIEF_FADE, reliefRect, pickTiles, reliefWeight } from './map-relief-core.js';
 import { WEATHER_REFRESH_MINUTES, CLOUD_CELL_KM, weatherGridPoints, weatherField, sampleWeather, fallbackWeather, cellDegrees, cloudCells, cloudPuffs, rainStreaks, cloudSourceText, windText, windFlowSpeed } from './map-weather-core.js';
 // Армійська авіація відкриває карту з ?module=army: тло, панелі й сітка в її зеленому кольорі (map.css).
@@ -537,6 +538,13 @@ function imageTexture(img, label, o = {}){
 }
 
 // ---------- shaders ----------
+// Online relief (map-dem-online-core.js): a square of corrections «real height − built-in height» in metres around the view target,
+// laid in scene xz. Every surface that stands on the ground (terrain, buildings, their shadows, roads) adds it in its vertex shader.
+const DEM_GLSL = /* glsl */`
+  uniform sampler2D uDem; uniform vec4 uDemRect; uniform float uDemOn;
+  vec2 demUv(vec2 w){ return (w - uDemRect.xy) / uDemRect.zw; }
+  float demRaw(vec2 w){ vec2 uv = demUv(w); if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 0.0; return texture2D(uDem, uv).r; }
+  float demD(vec2 w){ return uDemOn > 0.0 ? demRaw(w) * uDemOn : 0.0; }`;
 // Terrain tiles carry their plate uv per vertex; the height comes from the DEM texture, the normal from its precomputed gradient.
 // Positions are tile-local and go through modelViewMatrix, so the large scene offset is subtracted in double precision on the CPU.
 const vert = /* glsl */`
@@ -545,10 +553,11 @@ const vert = /* glsl */`
   attribute vec2 aUv;
   uniform sampler2D uData; uniform float uExag; uniform float uScale; uniform float uLift; uniform float uSkirt; uniform vec4 uRect;
   varying vec2 vUvImg; varying vec2 vUvD; varying float vH; varying vec3 vWorldPos;
+  ${DEM_GLSL}
   void main(){
     vUvD = aUv;
     vUvImg = vec2((aUv.x - uRect.x)/uRect.z, 1.0 - (aUv.y - uRect.y)/uRect.w);   // this tile's own imagery
-    float h = max(texture2D(uData, aUv).r, 0.0); vH = h;
+    float h = max(texture2D(uData, aUv).r, 0.0) + demD((modelMatrix * vec4(position, 1.0)).xz); vH = h;
     vec3 p = vec3(position.x, (h + uLift)*uScale*uExag + position.y*uSkirt, position.z);   // uLift (m) keeps finer patches above coarser ones where they overlap
     vWorldPos = (modelMatrix * vec4(p, 1.0)).xyz;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
@@ -570,6 +579,8 @@ const frag = /* glsl */`
   uniform sampler2D uForestTex; uniform float uForestTexOn;   // плитка крон лісу 80 × 80 м (Blender), повторюється у світових координатах
   uniform sampler2D uFieldTex; uniform float uFieldOn; uniform float uFieldVis; uniform sampler2D uRowTex; uniform float uRowTexOn; uniform sampler2D uGrassTex; uniform float uGrassTexOn; uniform float uGrassVis;   // маска ріллі (0 — ні, 128…255 — поле з кодом напрямку рядів) і плитка борозен 36 × 36 м
   varying vec2 vUvImg; varying vec2 vUvD; varying float vH; varying vec3 vWorldPos;
+  uniform float uScale;
+  ${DEM_GLSL}
   vec3 ramp(float h){
     float s[7]; s[0]=0.0; s[1]=150.0; s[2]=300.0; s[3]=600.0; s[4]=1000.0; s[5]=1500.0; s[6]=2061.0;
     vec3 c = uRamp[0];
@@ -597,7 +608,7 @@ const frag = /* glsl */`
     vec3 V = normalize(cameraPosition - vWorldPos);
     float camDist = length(cameraPosition - vWorldPos);
     vec3 col;
-    vec2 g = texture2D(uData, vUvD).ba;              // dh/dx, dh/dz in the scene frame, precomputed from the DEM (~600 m per texel)
+    vec2 g0 = texture2D(uData, vUvD).ba, g = g0;     // dh/dx, dh/dz in the scene frame, precomputed from the DEM (~600 m per texel)
     // detailed relief (~100 m per texel, script/map_relief.py): slopes east/north rotated into the scene frame replace the coarse gradient
     // close up, so ravines, gullies and valley sides catch the light; the curvature darkens their floors (relCurv > 0 — concave)
     float relCurv = 0.0;
@@ -615,6 +626,17 @@ const frag = /* glsl */`
           relCurv = (t.b*2.0 - 1.0) * relW;
           break;
         }
+      }
+    }
+    // online relief (~25 m): the built-in gradient plus the gradient of the correction square takes over inside it
+    if (uDemOn > 0.0){
+      vec2 du = demUv(vWorldPos.xz);
+      float e = min(min(du.x, 1.0 - du.x), min(du.y, 1.0 - du.y));
+      if (e > 0.0){
+        float t = uDemRect.z / ${DEM_GRID.toFixed(1)};
+        vec2 w = vWorldPos.xz, ox = vec2(t, 0.0), oz = vec2(0.0, t);
+        vec2 dg = vec2(demRaw(w + ox) - demRaw(w - ox), demRaw(w + oz) - demRaw(w - oz)) * uScale / (2.0*t);
+        g = mix(g, g0 + dg, smoothstep(0.0, ${DEM_FADE.toFixed(2)}, e) * uDemOn);
       }
     }
     g *= uExag;
@@ -834,7 +856,8 @@ const uniforms = {
   uBorders:{value:blackTex}, uBorderOn:{value:0}, uFrontOn:{value:1}, uCoverTex:{value:blackTex}, uCoverOn:{value:0}, uWaterVis:{value:1}, uForestVis:{value:1}, uForestTex:{value:blackTex}, uForestTexOn:{value:0}, uFieldTex:{value:blackTex}, uFieldOn:{value:0}, uFieldVis:{value:1}, uRowTex:{value:blackTex}, uRowTexOn:{value:0}, uGrassTex:{value:blackTex}, uGrassTexOn:{value:0}, uGrassVis:{value:1}, uMask:{value:null}, uMaskTexel:{value:new THREE.Vector2(1/4096, 1/2796)},
   uTime:{value:0}, uAtmo:{value:1}, uNight:{value:1},
   uRel0:{value:blackTex}, uRel1:{value:blackTex}, uRel2:{value:blackTex}, uRel3:{value:blackTex}, uRelN:{value:0},
-  uRelRect:{value:Array.from({length:4}, () => new THREE.Vector4(0, 0, 1, 1))}, uRelAxes:{value:Array.from({length:4}, () => new THREE.Vector4(1, 0, 0, -1))}
+  uRelRect:{value:Array.from({length:4}, () => new THREE.Vector4(0, 0, 1, 1))}, uRelAxes:{value:Array.from({length:4}, () => new THREE.Vector4(1, 0, 0, -1))},
+  uDem:{value:blackTex}, uDemRect:{value:new THREE.Vector4(0, 0, 1, 1)}, uDemOn:{value:0}   // online relief square (DemOnline)
 };
 const mat = new THREE.ShaderMaterial({uniforms, vertexShader:vert, fragmentShader:frag, side:THREE.DoubleSide});
 const wireMat = new THREE.ShaderMaterial({
@@ -1354,9 +1377,10 @@ function patchBld(mat, lit = false, roof = false){
   mat.onBeforeCompile = sh => {
     sh.uniforms.uExag = uniforms.uExag; sh.uniforms.uBExag = uniforms.uBExag; sh.uniforms.uScale = uniforms.uScale;
     sh.uniforms.uNight = uniforms.uNight; sh.uniforms.uLit = {value:lit ? 1 : 0};
+    sh.uniforms.uDem = uniforms.uDem; sh.uniforms.uDemRect = uniforms.uDemRect; sh.uniforms.uDemOn = uniforms.uDemOn;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aGround; uniform float uExag; uniform float uBExag; uniform float uScale; varying float vBldAo; varying float vBldH; varying vec2 vBldPos;')
-      .replace('#include <begin_vertex>', 'vBldH = position.y;\nvBldPos = position.xz;\nvBldAo = clamp(0.66 + 0.34 * smoothstep(0.0, 18.0, position.y), 0.66, 1.0);\nvec3 transformed = vec3(position.x, (aGround*uExag + position.y*uBExag)*uScale + 0.00002*uExag, position.z);');
+      .replace('#include <common>', '#include <common>\nattribute float aGround; uniform float uExag; uniform float uBExag; uniform float uScale; varying float vBldAo; varying float vBldH; varying vec2 vBldPos;' + DEM_GLSL)
+      .replace('#include <begin_vertex>', 'vBldH = position.y;\nvBldPos = position.xz;\nvBldAo = clamp(0.66 + 0.34 * smoothstep(0.0, 18.0, position.y), 0.66, 1.0);\nvec3 transformed = vec3(position.x, ((aGround + demD((modelMatrix * vec4(position, 1.0)).xz))*uExag + position.y*uBExag)*uScale + 0.00002*uExag, position.z);');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float uBExag; uniform float uNight; uniform float uLit; varying float vBldAo; varying float vBldH; varying vec2 vBldPos;')
       .replace('#include <map_fragment>', roof
@@ -1380,9 +1404,10 @@ const bldShadowMat = new THREE.MeshBasicMaterial({color:0x0a0d14, transparent:tr
   polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-4});
 bldShadowMat.onBeforeCompile = sh => {
   sh.uniforms.uExag = uniforms.uExag; sh.uniforms.uBExag = uniforms.uBExag; sh.uniforms.uScale = uniforms.uScale; sh.uniforms.uSun = uniforms.uSun;
+  sh.uniforms.uDem = uniforms.uDem; sh.uniforms.uDemRect = uniforms.uDemRect; sh.uniforms.uDemOn = uniforms.uDemOn;
   sh.vertexShader = sh.vertexShader
-    .replace('#include <common>', '#include <common>\nattribute float aGround; uniform float uExag; uniform float uBExag; uniform float uScale; uniform vec3 uSun;')
-    .replace('#include <begin_vertex>', 'vec3 sd = normalize(uSun); float hy = position.y*uBExag*uScale;\nvec2 off = -sd.xz / max(sd.y, 0.16) * hy;   // a low sun casts long shadows, capped at ~6 heights\nvec3 transformed = vec3(position.x + off.x, (aGround + 1.6)*uExag*uScale, position.z + off.y);');
+    .replace('#include <common>', '#include <common>\nattribute float aGround; uniform float uExag; uniform float uBExag; uniform float uScale; uniform vec3 uSun;' + DEM_GLSL)
+    .replace('#include <begin_vertex>', 'vec3 sd = normalize(uSun); float hy = position.y*uBExag*uScale;\nvec2 off = -sd.xz / max(sd.y, 0.16) * hy;   // a low sun casts long shadows, capped at ~6 heights\nvec3 transformed = vec3(position.x + off.x, (aGround + 1.6)*uExag*uScale, position.z + off.y);\ntransformed.y += demD((modelMatrix * vec4(transformed, 1.0)).xz)*uExag*uScale;');
 };
 const SHADOW_DIST = 0.25;   // ≈ 17 km from the camera to a village pack (a city pack: + 0.15 for its size); farther away the shadows are under a pixel
 let bldShadowsOn = !isMobile;   // off when the real sun is under the horizon; phones skip the second pass of building geometry
@@ -1398,9 +1423,10 @@ const PATH_CLS = 5;   // classes from 5 up (service, track, footway) are light u
 function patchRoad(mat, lift = ROAD_LIFT){
   mat.onBeforeCompile = sh => {
     sh.uniforms.uExag = uniforms.uExag; sh.uniforms.uScale = uniforms.uScale;
+    sh.uniforms.uDem = uniforms.uDem; sh.uniforms.uDemRect = uniforms.uDemRect; sh.uniforms.uDemOn = uniforms.uDemOn;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aGround; uniform float uExag; uniform float uScale;')
-      .replace('#include <begin_vertex>', 'vec3 transformed = vec3(position.x, (aGround + ' + lift.toFixed(2) + ')*uExag*uScale, position.z);');
+      .replace('#include <common>', '#include <common>\nattribute float aGround; uniform float uExag; uniform float uScale;' + DEM_GLSL)
+      .replace('#include <begin_vertex>', 'vec3 transformed = vec3(position.x, (aGround + demD((modelMatrix * vec4(position, 1.0)).xz) + ' + lift.toFixed(2) + ')*uExag*uScale, position.z);');
   };
   return mat;
 }
@@ -2417,7 +2443,7 @@ const Trees = (() => {
   const geoms = [merge(trunkG, ballG), merge(trunkG, coneG)];
   const mats = [new THREE.MeshLambertMaterial({vertexColors:true, flatShading:true}), new THREE.MeshLambertMaterial({vertexColors:true, flatShading:true})];
   const meshes = geoms.map((g, k) => { const m = new THREE.InstancedMesh(g, mats[k], CAP); m.count = 0; m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(m); return m; });
-  let last = null, lastExag = -1, lastSrc = null;
+  let last = null, lastExag = -1, lastSrc = null, lastDem = -1;
   const _m = new THREE.Matrix4(), _q4 = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _c = new THREE.Color(), _y = new THREE.Vector3(0, 1, 0);
   // finest loaded tile with a cover mask whose bbox holds the point: city patch, then fine and coarse regional tiles
   function maskAt(lon, lat){
@@ -2451,14 +2477,14 @@ const Trees = (() => {
       const f = g[py*w + px]/255; if (f < 0.2 || hash(gx + 0.5, gy - 0.5) > f*0.85) continue;
       const kind = hash(gx*3.1, gy*1.7) < 0.17 ? 1 : 0; if (cnt[kind] >= CAP) continue;
       const size = (0.75 + hash(gx*0.7, gy*2.3)*0.65)*SCALE, w0 = toWorld(lon, lat);
-      _p.set(w0.x, sampleH(lon, lat)*SCALE*ex, w0.z); _q4.setFromAxisAngle(_y, hash(gx, gy*0.3)*6.283); _s.set(size, size, size);
+      _p.set(w0.x, (sampleH(lon, lat) + DemOnline.deltaAt(w0.x, w0.z))*SCALE*ex, w0.z); _q4.setFromAxisAngle(_y, hash(gx, gy*0.3)*6.283); _s.set(size, size, size);
       meshes[kind].setMatrixAt(cnt[kind], _m.compose(_p, _q4, _s));
       const t = hash(gx*1.3, gy*0.9);
       _c.setRGB(kind ? 0.07 + t*0.04 : 0.11 + t*0.09, kind ? 0.17 + t*0.05 : 0.21 + t*0.10, kind ? 0.09 : 0.05 + t*0.04);
       meshes[kind].setColorAt(cnt[kind], _c); cnt[kind]++;
     }
     meshes.forEach((m, k) => { m.count = cnt[k]; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; });
-    last = [lon0, lat0]; lastExag = ex; lastSrc = src.tex;
+    last = [lon0, lat0]; lastExag = ex; lastSrc = src.tex; lastDem = DemOnline.version;
   }
   function update(){
     const mode = uniforms.uMode.value, show = camera.position.y < 0.03 && uniforms.uForestVis.value > 0.5 && (mode === MODE.sat || mode === MODE.map);
@@ -2468,7 +2494,7 @@ const Trees = (() => {
     const lon = _q[0], lat = _q[1], src = maskAt(lon, lat);
     if (!src){ meshes.forEach(m => m.count = 0); last = null; return; }
     const moved = !last || Math.hypot((lon - last[0])*111320*Math.cos(lat*Math.PI/180), (lat - last[1])*111320) > 600;
-    if (moved || Math.abs(uniforms.uExag.value - lastExag) > 1e-4 || src.tex !== lastSrc) rebuild(lon, lat, src);
+    if (moved || Math.abs(uniforms.uExag.value - lastExag) > 1e-4 || src.tex !== lastSrc || DemOnline.version !== lastDem) rebuild(lon, lat, src);
   }
   return {update, get count(){ return meshes[0].count + meshes[1].count; }};
 })();
@@ -2969,6 +2995,84 @@ WindFlow.set(windOn);
 // Основний рельєф (heights.png) має ~600 м на піксель, тож яри й балки в ньому зливаються. Поблизу камери шейдер бере
 // нахили з 4 найближчих градусних плиток relief/*.jpg (зібрані script/map_relief.py з тих самих Mapzen Terrain Tiles)
 // і малює ними світлотінь; далі ніж RELIEF_FADE — лише основний рельєф. Плитки лежать у застосунку, мережа не потрібна.
+// Онлайн-рельєф (вмикається разом з «Онлайн HD», за замовчуванням вимкнений): довкола цілі огляду квадрат 14 × 14 км
+// поправок «справжня висота з Mapzen Terrain Tiles (~25 м) − вбудована (~600 м)». Тайли висот — картинки PNG
+// (img-src у CSP), читаються лише коли HD увімкнено й камера ближче ~24 км; квадрат перебудовується, коли ціль
+// відходить від його центру на чверть сторони. Поправку додають шейдери рельєфу, будинків, доріг і дерева (map-dem-online-core.js).
+const DemOnline = (() => {
+  const off = {update(){}, deltaAt(){ return 0; }, get version(){ return 0; }, state(){ return {on:false}; }};
+  if (EMBED) return off;
+  const n = DEM_GRID, ACTIVE_DIST = 0.35, MAX_TILES = 48, MAX_INFLIGHT = 6, demSrcEl = $('dem-src');
+  const tiles = new Map();   // key → {h: Float32Array | null, state: 'loading' | 'ready' | 'error', used}
+  const tex = new THREE.DataTexture(new Uint16Array(n*n), n, n, THREE.RedFormat, THREE.HalfFloatType);
+  tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = false; tex.flipY = false;
+  track(tex, n, n, 2, 'онлайн-рельєф');
+  let win = null, target = null, need = [], dirty = false, inflight = 0, version = 0, settled = 0, errors = 0;
+  const _inv = [0, 0], cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(DEM_SOURCE.size, DEM_SOURCE.size) : null;
+  const ctx = cv && cv.getContext('2d', {willReadFrequently:true});
+  function loadTile(key){
+    const [z, x, y] = key.split('/').map(Number), t = {h:null, state:'loading', used:performance.now()};
+    tiles.set(key, t); inflight++;
+    const img = new Image(); img.crossOrigin = 'anonymous'; img.decoding = 'async';
+    img.onload = () => {
+      inflight--;
+      try {
+        const S = DEM_SOURCE.size; ctx.clearRect(0, 0, S, S); ctx.drawImage(img, 0, 0, S, S);
+        const px = ctx.getImageData(0, 0, S, S).data, h = new Float32Array(S*S);
+        for (let i = 0; i < h.length; i++) h[i] = decodeTerrarium(px[i*4], px[i*4 + 1], px[i*4 + 2]);
+        t.h = h; t.state = 'ready';
+      } catch (e) { t.state = 'error'; errors++; console.warn('онлайн-рельєф: тайл', key, e); }
+    };
+    img.onerror = () => { inflight--; t.state = 'error'; errors++; };
+    img.src = DEM_SOURCE.url(z, x, y);
+  }
+  function tilesFor(rect){
+    let lo0 = Infinity, lo1 = -Infinity, la0 = Infinity, la1 = -Infinity;
+    for (let j = 0; j <= 2; j++) for (let i = 0; i <= 2; i++){
+      core.inv(rect.x0 + i/2*rect.size, rect.z0 + j/2*rect.size, _inv);
+      lo0 = Math.min(lo0, _inv[0]); lo1 = Math.max(lo1, _inv[0]); la0 = Math.min(la0, _inv[1]); la1 = Math.max(la1, _inv[1]);
+    }
+    return tilesForBox(lo0, la0, lo1, la1, DEM_SOURCE.zoom).map(t => t.key);
+  }
+  function evict(){
+    if (tiles.size <= MAX_TILES) return;
+    const keep = new Set(need), old = [...tiles.entries()].filter(([k, t]) => !keep.has(k) && t.state !== 'loading').sort((a, b) => a[1].used - b[1].used);
+    while (tiles.size > MAX_TILES && old.length) tiles.delete(old.shift()[0]);
+  }
+  function rebuild(rect){
+    const get = key => { const t = tiles.get(key); if (!t || !t.h) return null; t.used = performance.now(); return t.h; };
+    const res = buildDelta({rect, n, inv:(x, z) => core.inv(x, z, _inv), real:(lon, lat) => sampleMosaic(get, lon, lat), coarse:sampleH});
+    const out = tex.image.data;
+    for (let i = 0; i < out.length; i++) out[i] = THREE.DataUtils.toHalfFloat(res.data[i]);
+    tex.needsUpdate = true;
+    uniforms.uDem.value = tex; uniforms.uDemRect.value.set(rect.x0, rect.z0, rect.size, rect.size);
+    win = {data:res.data, n, rect}; version++;
+  }
+  function update(dt){
+    const want = HdTiles.active && !booting && camera.position.distanceTo(controls.target) < ACTIVE_DIST;
+    if (want && ctx){
+      const tx = controls.target.x, tz = controls.target.z;
+      if (needsRecentre(target, tx, tz)){
+        const size = DEM_WINDOW_M*SCALE;
+        target = {x0:tx - size/2, z0:tz - size/2, size}; need = tilesFor(target); dirty = true; evict();
+      }
+      for (const key of need) if (!tiles.has(key) && inflight < MAX_INFLIGHT) loadTile(key);
+      if (dirty && need.every(k => { const t = tiles.get(k); return t && t.state !== 'loading'; })){ rebuild(target); dirty = false; }
+    }
+    const u = uniforms.uDemOn, goal = want && win ? 1 : 0;
+    if (u.value !== goal){
+      u.value += (goal - u.value)*Math.min(1, (dt || 0.016)*2.5);
+      if (Math.abs(goal - u.value) < 0.01) u.value = goal;
+    }
+    if (u.value !== settled && (u.value === 0 || u.value === 1)){ settled = u.value; version++; }   // дерева перебудовуються, коли рельєф устиг з'явитися чи зникнути
+    if (!HdTiles.active && u.value === 0 && (tiles.size || win)){ tiles.clear(); win = null; target = null; need = []; uniforms.uDem.value = blackTex; }
+    if (demSrcEl) demSrcEl.textContent = u.value > 0 ? ' · поблизу онлайн ~25 м' : '';
+  }
+  return {update, get version(){ return version; },
+    deltaAt:(x, z) => sampleDelta(win, x, z)*uniforms.uDemOn.value,
+    state:() => ({on:uniforms.uDemOn.value, tiles:tiles.size, inflight, errors, rect:win && win.rect, need:need.length})};
+})();
+
 const Relief = (() => {
   if (isMobile) return {update(){}};
   const cache = new Map(), q = [0, 0];   // file → {tex, used} | {pending:true}
@@ -3135,6 +3239,7 @@ function tick(now){
   updateRegions();
   HdTiles.update();
   Trees.update();
+  DemOnline.update(dt);
   Clouds3D.update(dt);
   WindFlow.update(dt);
   Relief.update();
@@ -3156,7 +3261,7 @@ function tick(now){
 }
 let ratioAt = 0;
 requestAnimationFrame(tick);
-window.__ukr = {Trees, Clouds3D, WindFlow, Birds, Relief, REGIONS, CITY3D, camera, controls, renderer, scene, toWorld, chunks, Labels, Measure, HdTiles, seaMesh, layers:Layers, reloadLayer, perf:() => Perf.read(), geo:Geo};   // debug hook
+window.__ukr = {Trees, Clouds3D, WindFlow, Birds, Relief, REGIONS, CITY3D, camera, controls, renderer, scene, toWorld, chunks, Labels, Measure, HdTiles, DemOnline, seaMesh, layers:Layers, reloadLayer, perf:() => Perf.read(), geo:Geo};   // debug hook
 addEventListener('resize', () => { camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); Labels.material.uniforms.uView.value.set(innerWidth, innerHeight); });
 
 // ---------- вбудований режим: точки DPI з вікна модуля (ПС / РВ) ----------
