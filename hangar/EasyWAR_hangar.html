@@ -5049,7 +5049,7 @@ function loadMi8(cb){const F=MODELS.mi8;if(F.ready){cb();return;}if(F.loading)re
   const fail=()=>{el.hidden=true;F.loading=false;toast('Мі-8 не завантажився');};
   const sc=document.createElement('script');sc.src=__MDL('mi8.js');
   sc.onload=()=>{try{const bin=atob(window.MI8_GLB);const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);window.MI8_GLB=null;
-    const L=new T.GLTFLoader();
+    const L=new T.GLTFLoader();L.setMeshoptDecoder(MeshoptDecoder);
     L.parse(u.buffer,'',g=>{try{initMi8(g.scene);F.root=HEL.pv;F.ready=true;F.loading=false;el.hidden=true;cb();}catch(e){console.error(e);fail();}},fail);}catch(e){fail();}};
   sc.onerror=fail;document.head.appendChild(sc);}
 
@@ -5220,7 +5220,7 @@ function loadIl(cb){const F=MODELS.il;if(F.ready){cb();return;}if(F.loading)retu
   const fail=()=>{el.hidden=true;F.loading=false;toast('Іл-76МД не завантажився');};
   const sc=document.createElement('script');sc.src=__MDL('il76.js');
   sc.onload=()=>{try{const bin=atob(window.IL76_GLB);const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);window.IL76_GLB=null;
-    const L=new T.GLTFLoader();L.parse(u.buffer,'',g=>{try{initIl(g.scene);F.root=IL.pv;F.canopy=IL.pv;F.ready=true;F.loading=false;el.hidden=true;cb();}catch(e){console.error(e);fail();}},fail);}catch(e){fail();}};
+    const L=new T.GLTFLoader();L.setMeshoptDecoder(MeshoptDecoder);L.parse(u.buffer,'',g=>{try{initIl(g.scene);F.root=IL.pv;F.canopy=IL.pv;F.ready=true;F.loading=false;el.hidden=true;cb();}catch(e){console.error(e);fail();}},fail);}catch(e){fail();}};
   sc.onerror=fail;document.head.appendChild(sc);}
 function ilChips(){if(AIR.cur!=='il')return;
   ['canopy','cut','flap','ctrl','brake','insp','doors','chute','view'].forEach(k=>{chipsS[k].classList.add('lock');chipsS[k].classList.remove('on');setSub(chipsS[k],'');});
@@ -5402,7 +5402,7 @@ function loadMi24(cb){const F=MODELS.mi24;if(F.ready){cb();return;}if(F.loading)
   const fail=()=>{el.hidden=true;F.loading=false;toast('Мі-24П не завантажився');};
   const sc=document.createElement('script');sc.src=__MDL('mi24.js');
   sc.onload=()=>{try{const bin=atob(window.MI24_GLB);const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);window.MI24_GLB=null;
-    const L=new T.GLTFLoader();
+    const L=new T.GLTFLoader();L.setMeshoptDecoder(MeshoptDecoder);
     L.parse(u.buffer,'',g=>{try{initMi24(g.scene);F.root=HEL.pv;F.ready=true;F.loading=false;el.hidden=true;cb();}catch(e){console.error(e);fail();}},fail);}catch(e){fail();}};
   sc.onerror=fail;document.head.appendChild(sc);}
 function updMi24(dt,rot,rm){
@@ -5459,7 +5459,7 @@ function loadKa52(cb){const F=MODELS.ka52;if(F.ready){cb();return;}if(F.loading)
   const el=document.getElementById('load');el.hidden=false;el.textContent='Завантаження Ка-52';
   const fail=()=>{el.hidden=true;F.loading=false;toast('Ка-52 не завантажився');};
   fetch('aircraft-3d/ka52.glb').then(r=>{if(!r.ok)throw new Error(r.status);return r.arrayBuffer();}).then(buf=>{
-    const L=new T.GLTFLoader();
+    const L=new T.GLTFLoader();L.setMeshoptDecoder(MeshoptDecoder);
     L.parse(glbWebp(buf),'',g=>{try{initKa52(g.scene);F.root=HEL.pv;F.ready=true;F.loading=false;el.hidden=true;cb();}catch(e){console.error(e);fail();}},fail);}).catch(fail);}
 function updKa52(dt,rot,rm){
   HEL.ang-=dt*25*rot*rm;
@@ -5526,7 +5526,7 @@ function loadSu24(cb){const F=MODELS.su24;if(F.ready){cb();return;}if(F.loading)
   const fail=()=>{el.hidden=true;F.loading=false;toast('Су-24М не завантажився');};
   const sc=document.createElement('script');sc.src=__MDL('su24.js');
   sc.onload=()=>{try{const bin=atob(window.SU24_GLB);const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);window.SU24_GLB=null;
-    const L=new T.GLTFLoader();L.parse(u.buffer,'',g=>{try{initSu24(g.scene);F.root=S24.pv;F.canopy=S24.pv;F.ready=true;F.loading=false;el.hidden=true;cb();}catch(e){console.error(e);fail();}},fail);}catch(e){fail();}};
+    const L=new T.GLTFLoader();L.setMeshoptDecoder(MeshoptDecoder);L.parse(u.buffer,'',g=>{try{initSu24(g.scene);F.root=S24.pv;F.canopy=S24.pv;F.ready=true;F.loading=false;el.hidden=true;cb();}catch(e){console.error(e);fail();}},fail);}catch(e){fail();}};
   sc.onerror=fail;document.head.appendChild(sc);}
 const s24Left=()=>S24.seq.reduce((a,b)=>a+(b.userData.on&&!b.userData.res?1:0),0);
 function su24Chips(){if(AIR.cur!=='su24'){if(chipsS.flap._lab){chipsS.flap.querySelector('span').textContent=chipsS.flap._lab;chipsS.flap._lab=null;}return;}
@@ -5642,7 +5642,7 @@ function loadM2(cb){const F=MODELS.m2k;if(F.ready){cb();return;}if(F.loading)ret
   const fail=()=>{el.hidden=true;F.loading=false;toast('Mirage 2000-5F не завантажився');};
   const sc=document.createElement('script');sc.src=__MDL('m2k.js');
   sc.onload=()=>{try{const bin=atob(window.M2K_GLB);const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);window.M2K_GLB=null;
-    const L=new T.GLTFLoader();L.parse(u.buffer,'',g=>{try{initM2(g.scene);F.root=M2.pv;F.canopy=M2.pv;F.ready=true;F.loading=false;el.hidden=true;cb();}catch(e){console.error(e);fail();}},fail);}catch(e){fail();}};
+    const L=new T.GLTFLoader();L.setMeshoptDecoder(MeshoptDecoder);L.parse(u.buffer,'',g=>{try{initM2(g.scene);F.root=M2.pv;F.canopy=M2.pv;F.ready=true;F.loading=false;el.hidden=true;cb();}catch(e){console.error(e);fail();}},fail);}catch(e){fail();}};
   sc.onerror=fail;document.head.appendChild(sc);}
 const m2Left=a=>a.reduce((n,b)=>n+(b.userData.on&&!b.userData.res?1:0),0);
 function m2Chips(){if(AIR.cur!=='m2k')return;
