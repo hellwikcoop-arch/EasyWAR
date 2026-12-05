@@ -356,6 +356,21 @@ export function personModules(person) {
   ];
 }
 
+/** Вкладки особистої картки (порядок власника): особисті дані, підготовка, служба. */
+export const PERSON_TABS = ['Особисті дані', 'Підготовка', 'Служба'];
+const SERVICE_TAB = /служб|вислуг|нагород|бойова робота|^інше$|контракт/;
+
+/** Модулі картки, розкладені на вкладки: { 'Особисті дані': [...], 'Підготовка': [...], 'Служба': [...] }. */
+export function personTabs(modules = []) {
+  const tabs = Object.fromEntries(PERSON_TABS.map(name => [name, []]));
+  for (const module of modules) {
+    const title = lower(module.title);
+    const tab = title === 'особисті дані' ? 'Особисті дані' : SERVICE_TAB.test(title) ? 'Служба' : 'Підготовка';
+    tabs[tab].push(module);
+  }
+  return tabs;
+}
+
 /** Розділи для фільтра карток: [{ value, count }] за кількістю осіб. */
 export function peopleSections(people = []) {
   const counts = new Map();

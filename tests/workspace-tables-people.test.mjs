@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { medicalExam } from '../src/workspace/tables-dashboard-core.js';
-import { filterPeople, letterOf, medicalState, personTitle, rankFull, peopleModel, peopleSections, roleColumns, splitName, unitOfText, personSubunit, entryModules, personModules, dayNightPivots, pivotHeader } from '../src/workspace/tables-people-core.js';
+import { filterPeople, letterOf, medicalState, personTitle, rankFull, peopleModel, peopleSections, roleColumns, splitName, unitOfText, personSubunit, entryModules, personModules, dayNightPivots, pivotHeader, personTabs, PERSON_TABS } from '../src/workspace/tables-people-core.js';
 
 const forms = [
   { id: 'a.xlsx|БР', label: 'a.xlsx · БР', columns: [
@@ -177,4 +177,14 @@ test('день/ніч зводиться в таблицю з галочками
   const header = pivotHeader([['Стрільба', 'НАР'], ['Стрільба', 'ГШ']]);
   assert.deepEqual(header[0].map(cell => [cell.text, cell.span]), [['Стрільба', 2]]);
   assert.deepEqual(header[1].map(cell => cell.text), ['НАР', 'ГШ']);
+});
+
+test('вкладки картки: особисті дані, підготовка, служба (вислуга, нагороди, інше — у службі)', () => {
+  const modules = ['Служба', 'Льотна підготовка', 'Підготовка до БД', 'Вислуга', 'Заплановано на 2026 рік', 'Бойова робота й нагороди', 'Особисті дані', 'Інше']
+    .map(title => ({ kind: 'grid', title, items: [] }));
+  const tabs = personTabs(modules);
+  assert.deepEqual(PERSON_TABS, ['Особисті дані', 'Підготовка', 'Служба']);
+  assert.deepEqual(tabs['Особисті дані'].map(m => m.title), ['Особисті дані']);
+  assert.deepEqual(tabs['Підготовка'].map(m => m.title), ['Льотна підготовка', 'Підготовка до БД', 'Заплановано на 2026 рік']);
+  assert.deepEqual(tabs['Служба'].map(m => m.title), ['Служба', 'Вислуга', 'Бойова робота й нагороди', 'Інше']);
 });

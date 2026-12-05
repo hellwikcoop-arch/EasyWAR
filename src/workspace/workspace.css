@@ -476,6 +476,10 @@ h5.ws-tables-block-title{font-size:12px;text-transform:none}
 .ws-people-matrix td.is-yes{color:#4fd18b;font-weight:800}
 .ws-people-matrix td.is-empty{color:color-mix(in srgb,var(--muted) 55%,transparent)}
 .ws-people-module.is-wide:not(.is-nested){grid-column:1/-1}
+.ws-people-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 12px;border-bottom:1px solid var(--line-2)}
+.ws-people-tab{appearance:none;border:0;background:none;color:var(--muted);font:700 14px/1 var(--sans);padding:11px 16px;border-bottom:2px solid transparent;margin-bottom:-1px;cursor:pointer}
+.ws-people-tab:hover{color:var(--text)}
+.ws-people-tab.is-on{color:var(--accent);border-bottom-color:var(--accent)}
 .ws-people-module.is-nested.is-pivot{margin-top:14px}
 .ws-people-module.is-wide>.ws-people-module-parts{display:flex;flex-wrap:wrap;gap:8px 36px;align-items:flex-start}
 .ws-people-module.is-wide>.ws-people-module-parts>.ws-people-module{flex:0 1 auto;max-width:100%}
