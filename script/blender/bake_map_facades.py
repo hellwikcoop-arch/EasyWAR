@@ -419,6 +419,7 @@ def light_and_camera(W, H):
     sky.visible_shadow = False   # картка неба лише відбивається у склі, тіні на фасад не кидає
     cam = bpy.data.cameras.new("cam")
     cam.type = "ORTHO"
+    cam.sensor_fit = "HORIZONTAL"   # ortho_scale завжди дорівнює ширині кадру, і для портретних плиток (асфальт) теж
     cam.ortho_scale = W
     cam.clip_start = 1.0
     cam.clip_end = 100.0
@@ -473,3 +474,41 @@ if __name__ == "__main__" and bpy.app.background:
             i += 1
     for p in run(out, cats, size):
         print("written", p)
+
+
+# ---------- асфальт доріг міст 3D (road_asphalt.jpg) ----------
+# Плитка ROAD_W × ROAD_L метрів: v (0..1) — упоперек дороги, u — уздовж (map-app.js: ROAD_TILE). Розмітка: суцільні
+# крайові лінії й переривчаста осьова (3 м штрих / 9 м проміжок за ДСТУ-подібним ритмом), тож на будь-якій ширині
+# дороги лінії лягають на свої місця, бо текстура розтягується на всю ширину проїжджої частини.
+ROAD_W, ROAD_L = 8.0, 12.0
+
+
+def build_road(W, L):
+    asphalt = mat_plaster("asphalt", (0.27, 0.27, 0.28), grain=420, strength=0.6, rough=0.97)
+    box("road", 0, W, 0, 0.3, 0, L, asphalt)   # x — упоперек (0..W), z — уздовж (0..L); камера дивиться з -y
+    paint = mat_flat("paint", (0.93, 0.93, 0.88), 0.7)
+    lw = 0.12
+    box("edge_l", 0.25, 0.25 + lw, -0.004, 0.0, -0.1, L + 0.1, paint)
+    box("edge_r", W - 0.25 - lw, W - 0.25, -0.004, 0.0, -0.1, L + 0.1, paint)
+    box("dash", W / 2 - lw / 2, W / 2 + lw / 2, -0.004, 0.0, 0.0, 3.0, paint)   # штрих 3 м на початку плитки, далі 9 м проміжку
+    # люк і латка, щоб плитка не читалась як рівний повтор
+    box("patch", W * 0.62, W * 0.62 + 1.4, -0.003, 0.0, L * 0.55, L * 0.55 + 1.1, mat_plaster("patch", (0.22, 0.22, 0.23), grain=300, strength=0.5, rough=0.97))
+
+
+def render_road(out_dir, size=256):
+    scene = reset_scene()
+    build_road(ROAD_W, ROAD_L)
+    light_and_camera(ROAD_W, ROAD_L)
+    rw, rh = size * 2, int(round(size * 2 * ROAD_L / ROAD_W))
+    scene.render.resolution_x, scene.render.resolution_y = rw, rh
+    scene.render.image_settings.file_format = "PNG"
+    tmp = os.path.join(bpy.app.tempdir or "/tmp", "road_asphalt.png")
+    scene.render.filepath = tmp
+    bpy.ops.render.render(write_still=True)
+    img = bpy.data.images.load(tmp)
+    img.scale(size, int(round(size * ROAD_L / ROAD_W)))
+    scene.render.image_settings.file_format = "JPEG"
+    scene.render.image_settings.quality = 88
+    out = os.path.join(out_dir, "road_asphalt.jpg")
+    img.save_render(out)
+    return out

@@ -336,7 +336,56 @@ function geoCore(){
     idxWall.forEach((a, k) => { if (a.length){ idx.set(a, off); groups.push([off, a.length, 5 + k]); off += a.length; } });
     return {pos:usedPos.slice(), grd:usedGrd.slice(), col:usedCol.slice(), uv:usedUv.slice(), idx, groups, origin:org, radius:Math.sqrt(r2)};
   }
-  return {setup, fwd, inv, setHeights, sampleH, processHeights, buildGrid, buildCity};
+  // road centrelines (DNR1 packs: 'DNR1', u32 count, per way u8 class, u16 n, n × (u16 x, u16 y) metres from the north-west corner) -> draped ribbons:
+  // two vertices per point, u runs along the road in tile lengths (o.tile metres), v across it 0..1 so the asphalt texture's lane markings follow the road
+  function buildRoads(u8, c, o){
+    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    if (String.fromCharCode(u8[0], u8[1], u8[2], u8[3]) !== 'DNR1') throw new Error('формат доріг');
+    const count = dv.getUint32(4, true), widths = o.widths, tile = o.tile || 12, maxSeg = o.maxSeg || 80, skipCls = o.skipCls == null ? -1 : o.skipCls;
+    const sc = P.s, org = fwd((c.b[0] + c.b[1])/2, (c.b[2] + c.b[3])/2, [0, 0]), q = [0, 0], lon0 = c.b[0], lat1 = c.b[3], lonM = c.lonM;
+    let p = 8, np = 0;   // first pass: number of chain points after subdivision
+    for (let w = 0; w < count; w++){
+      const cls = u8[p], n = dv.getUint16(p + 1, true); p += 3;
+      let px = 0, py = 0;
+      for (let i = 0; i < n; i++){ const x = dv.getUint16(p, true), y = dv.getUint16(p + 2, true); p += 4;
+        if (cls !== skipCls){ np += i === 0 ? 1 : Math.max(1, Math.ceil(Math.hypot(x - px, y - py) / maxSeg)); }
+        px = x; py = y; }
+    }
+    const pos = new Float32Array(np*6), grd = new Float32Array(np*2), uv = new Float32Array(np*4), idx = new Uint32Array(Math.max(0, (np - count)*6));
+    const ax = new Float64Array(2048), ay = new Float64Array(2048), al = new Float64Array(2048);   // chain of one way, metres
+    let v = 0, k = 0, r2 = 0; p = 8;
+    for (let w = 0; w < count; w++){
+      const cls = u8[p], n = dv.getUint16(p + 1, true); p += 3;
+      const halfW = (widths[cls] || 5) / 2;
+      let m = 0, px = 0, py = 0, run = 0;
+      for (let i = 0; i < n; i++){ const x = dv.getUint16(p, true), y = dv.getUint16(p + 2, true); p += 4;
+        if (cls === skipCls) continue;
+        if (i === 0){ ax[0] = x; ay[0] = y; al[0] = 0; m = 1; }
+        else { const d = Math.hypot(x - px, y - py), steps = Math.max(1, Math.ceil(d / maxSeg));
+          for (let s = 1; s <= steps && m < 2048; s++){ const t = s/steps; ax[m] = px + (x - px)*t; ay[m] = py + (y - py)*t; run += d/steps; al[m] = run; m++; } }
+        px = x; py = y; }
+      if (m < 2) continue;
+      const base = v;
+      for (let i = 0; i < m; i++){
+        // direction: average of the adjacent segments, in metres (y points south)
+        const i0 = Math.max(0, i - 1), i1 = Math.min(m - 1, i + 1);
+        let dx = ax[i1] - ax[i0], dy = ay[i1] - ay[i0]; const len = Math.hypot(dx, dy) || 1; dx /= len; dy /= len;
+        const nx = -dy*halfW, ny = dx*halfW;   // left normal in metres
+        const lon = lon0 + ax[i]/lonM, lat = lat1 - ay[i]/111320, g = sampleH(lon, lat);
+        for (let side = 0; side < 2; side++){
+          const sgn = side === 0 ? 1 : -1;
+          fwd(lon0 + (ax[i] + nx*sgn)/lonM, lat1 - (ay[i] + ny*sgn)/111320, q);
+          const sx = q[0] - org[0], sz = q[1] - org[1], vi = v + side;
+          pos[vi*3] = sx; pos[vi*3 + 1] = 0; pos[vi*3 + 2] = sz; grd[vi] = g; uv[vi*2] = al[i]/tile; uv[vi*2 + 1] = side;
+          r2 = Math.max(r2, sx*sx + sz*sz);
+        }
+        if (i > 0){ const a = v - 2; idx[k++] = a; idx[k++] = a + 1; idx[k++] = a + 2; idx[k++] = a + 1; idx[k++] = a + 3; idx[k++] = a + 2; }
+        v += 2;
+      }
+    }
+    return {pos:pos.slice(0, v*3), grd:grd.slice(0, v), uv:uv.slice(0, v*2), idx:idx.slice(0, k), origin:org, radius:Math.sqrt(r2), count};
+  }
+  return {setup, fwd, inv, setHeights, sampleH, processHeights, buildGrid, buildCity, buildRoads};
 }
 
 // Worker body: decodes PNGs off the main thread and runs the heavy steps (heightfield, tile grids, building meshes); results come back as transferables.
@@ -356,6 +405,8 @@ function workerMain(geoCore){
       else if (op === 'grid'){ r = core.buildGrid(a.b, a.nx, a.ny, a.skirt); tr = [r.pos.buffer, r.uvg.buffer, r.idx.buffer]; }
       else if (op === 'city'){ const d = await decode(a.blob), u8 = new Uint8Array(d.width*d.height); for (let i = 0; i < u8.length; i++) u8[i] = d.data[i*4];
         r = core.buildCity(u8, a.c, a.opts); tr = [r.pos.buffer, r.grd.buffer, r.col.buffer, r.uv.buffer, r.idx.buffer]; }
+      else if (op === 'roads'){ const d = await decode(a.blob), u8 = new Uint8Array(d.width*d.height); for (let i = 0; i < u8.length; i++) u8[i] = d.data[i*4];
+        r = core.buildRoads(u8, a.c, a.opts); tr = [r.pos.buffer, r.grd.buffer, r.uv.buffer, r.idx.buffer]; }
       self.postMessage({id, r}, tr);
     } catch (err) { self.postMessage({id, err:String(err && err.message || err)}); }
   };
@@ -1136,6 +1187,32 @@ const monoMats = (color, wire = false) => Array.from({length:10}, () => patchBld
   : new THREE.MeshLambertMaterial({color, vertexColors:true, flatShading:true})));
 const clayMats = monoMats('#f4f4f2'), paperMats = monoMats('#e9e4d6'), shadeMats = monoMats('#cfcfcf'), wireBld = monoMats('#e6f0ff', true), neonBld = monoMats('#8df3ff', true);
 const bldSetFor = m => m === 3 ? clayMats : m === 2 ? paperMats : m === 5 ? shadeMats : m === 4 || m === 6 ? wireBld : m === 7 ? neonBld : bldMats;
+// Roads of the city packs (<slug>_roads.png, OSM): draped ribbons 1.3 m above the ground so they sit over the city patch (0.6 m) and HD tiles (≤ 1.04 m) at any exaggeration
+const ROAD_WIDTHS = [14, 11, 9, 7, 5.5], ROAD_TILE = 12, ROAD_LIFT = 1.3;   // metres: motorway/trunk, primary, secondary, tertiary, residential; texture tile along the road
+function patchRoad(mat){
+  mat.onBeforeCompile = sh => {
+    sh.uniforms.uExag = uniforms.uExag; sh.uniforms.uScale = uniforms.uScale;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aGround; uniform float uExag; uniform float uScale;')
+      .replace('#include <begin_vertex>', 'vec3 transformed = vec3(position.x, (aGround + ' + ROAD_LIFT.toFixed(2) + ')*uExag*uScale, position.z);');
+  };
+  return mat;
+}
+const roadAsphalt = patchRoad(new THREE.MeshLambertMaterial({color:'#ffffff'}));
+const roadMono = patchRoad(new THREE.MeshLambertMaterial({color:'#767470'})), roadShade = patchRoad(new THREE.MeshLambertMaterial({color:'#6f6f6f'}));
+const roadWire = patchRoad(new THREE.MeshBasicMaterial({color:'#9fc4ff', wireframe:true, transparent:true, opacity:0.35, depthWrite:false}));
+const roadNeon = patchRoad(new THREE.MeshBasicMaterial({color:'#ff9ad6', wireframe:true, transparent:true, opacity:0.4, depthWrite:false}));
+const roadMatFor = m => m === 3 || m === 2 ? roadMono : m === 5 ? roadShade : m === 4 || m === 6 ? roadWire : m === 7 ? roadNeon : roadAsphalt;
+async function loadRoadTexture(){
+  try { const tex = imageTexture(await loadImage('road_asphalt.jpg'), 'асфальт'); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; dropTex(roadAsphalt.map); roadAsphalt.map = tex; roadAsphalt.needsUpdate = true; }
+  catch (e) { console.warn('road_asphalt.jpg', e); }
+}
+function roadMesh(r){
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(r.pos, 3)); geo.setAttribute('aGround', new THREE.BufferAttribute(r.grd, 1)); geo.setAttribute('uv', new THREE.BufferAttribute(r.uv, 2));
+  geo.setIndex(new THREE.BufferAttribute(r.idx, 1)); geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), r.radius + 0.05);
+  const m = new THREE.Mesh(geo, roadMatFor(uniforms.uMode.value)); m.position.set(r.origin[0], 0, r.origin[1]); m.visible = false; m.renderOrder = 1; return m;
+}
 async function loadFacades(){
   try {
     const spec = await fetchJson('facades.json');
@@ -1161,6 +1238,7 @@ function syncHoles(){
 function dropHole(list, h){ const i = list.indexOf(h); if (i >= 0) list.splice(i, 1); syncHoles(); }
 async function registerCities(){
   await loadFacades();
+  if (!isMobile) await loadRoadTexture();
   const entries = await fetchJson('cities3d.json');
   try { for (const e of await fetchJson('villages.json')) entries.push({...e, kind:'villages'}); } catch (e) { console.warn('villages.json', e); }
   for (const e of entries){
@@ -1198,11 +1276,20 @@ async function loadCity(c){
     // footprints travel as a lossless grayscale PNG (one byte per pixel) because the host serves images, not raw binaries; decoding and meshing run in the worker
     const r = await Geo.call('city', {blob:await loadBlob(c.bld), c:{b:c.bbox, lonM:c.lonM}, opts:bldOpts()});
     if (c.state !== 'loading') return;   // the layer was reloaded meanwhile
-    c.bldMesh = cityMesh(r); scene.add(c.bldMesh); c.state = 'ready';
+    c.bldMesh = cityMesh(r); scene.add(c.bldMesh);
+    if (c.roads && !isMobile){   // roads are optional: a missing or broken pack leaves the buildings as they are
+      try {
+        const rr = await Geo.call('roads', {blob:await loadBlob(c.roads), c:{b:c.bbox, lonM:c.lonM}, opts:{widths:ROAD_WIDTHS, tile:ROAD_TILE, maxSeg:80}});
+        if (c.state !== 'loading') return;
+        c.roadMesh = roadMesh(rr); scene.add(c.roadMesh);
+      } catch (err) { console.warn(c.slug, 'дороги', err); }
+    }
+    c.state = 'ready';
   } catch (err) { c.state = 'error'; console.error(c.slug, err); }
 }
 function unloadCity(c){
   if (c.bldMesh){ scene.remove(c.bldMesh); c.bldMesh.geometry.dispose(); c.bldMesh = null; }
+  if (c.roadMesh){ scene.remove(c.roadMesh); c.roadMesh.geometry.dispose(); c.roadMesh = null; }
   if (c.patch){ scene.remove(c.patch); dropTex(c.patch.material.uniforms.uSat.value); c.patch.geometry.dispose(); c.patch.material.dispose(); c.patch = null; dropHole(cityHoles, c.hole); c.hole = null; }
   c.state = 'idle';
 }
@@ -1221,7 +1308,7 @@ function updateCities(){
     }
     const d = camera.position.distanceTo(c.centre);
     if (d < bestD){ bestD = d; best = c; }
-    if (c.state === 'ready'){ c.bldMesh.visible = bldOn && d < SHOW_DIST; if (d > UNLOAD_DIST) unloadCity(c); }
+    if (c.state === 'ready'){ c.bldMesh.visible = bldOn && d < SHOW_DIST; if (c.roadMesh) c.roadMesh.visible = c.bldMesh.visible; if (d > UNLOAD_DIST) unloadCity(c); }
   }
   if (!loading){
     let pick = null;
@@ -1507,7 +1594,7 @@ function setMode(m){
   uniforms.uMode.value = m; for (const k in modeBtns) setPressed(modeBtns[k], +k === m);
   const legend = $('legend'); legend.style.display = m === MODE.hyp || m === MODE.neon ? 'flex' : 'none'; legend.classList.toggle('neon', m === MODE.neon);
   dotsOn = m === MODE.dots; syncOverlays();
-  const set = bldSetFor(m); for (const c of CITY3D) if (c.bldMesh) c.bldMesh.material = set;
+  const set = bldSetFor(m), rm = roadMatFor(m); for (const c of CITY3D){ if (c.bldMesh) c.bldMesh.material = set; if (c.roadMesh) c.roadMesh.material = rm; }
   applyTheme();
   try{localStorage.setItem('ukr3d.mode', m)}catch(e){}
 }
@@ -1533,10 +1620,10 @@ $('sun').addEventListener('input', setSun); setSun();
 $('t-bld').addEventListener('click', e => { bldOn = !bldOn; setPressed(e.currentTarget, bldOn); });
 const pop2 = $('pop2'), btnC3d = $('t-c3d');
 const pop3 = $('pop3'), btnViews = $('t-views');
-const popHd = $('pop-hd'), btnHd = $('t-hd');
+const popHd = $('pop-hd'), btnHd = $('t-hd'), btnHdOpt = $('t-hd-opt');
 function togglePopHd(open){
-  if (!popHd || !btnHd) return;
-  popHd.hidden = !open; btnHd.setAttribute('aria-expanded', String(open));
+  if (!popHd || !btnHdOpt) return;
+  popHd.hidden = !open; btnHdOpt.setAttribute('aria-expanded', String(open));
   if (open){ togglePop(false); togglePop2(false); togglePop3(false); }
 }
 function togglePop3(open){ if (!pop3 || !btnViews) return; pop3.hidden = !open; btnViews.setAttribute('aria-expanded', String(open)); btnViews.setAttribute('aria-pressed', String(open)); if (open){ togglePop(false); togglePop2(false); togglePopHd(false); } }
@@ -2170,9 +2257,10 @@ const HdTiles = (() => {
     clearTiles(); updateAttr(); refreshStatus();
   }
 
-  if (btnHd && popHd){
-    btnHd.addEventListener('click', () => togglePopHd(popHd.hidden));
-    document.addEventListener('pointerdown', e => { if (!popHd.hidden && !popHd.contains(e.target) && e.target !== btnHd) togglePopHd(false); });
+  if (btnHd) btnHd.addEventListener('click', () => setEnabled(!enabled));   // one click switches the online HD imagery on or off; the source lives behind the settings button
+  if (btnHdOpt && popHd){
+    btnHdOpt.addEventListener('click', () => togglePopHd(popHd.hidden));
+    document.addEventListener('pointerdown', e => { if (!popHd.hidden && !popHd.contains(e.target) && e.target !== btnHdOpt) togglePopHd(false); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && !popHd.hidden) togglePopHd(false); });
   }
   if (hdOnEl) hdOnEl.addEventListener('change', () => setEnabled(hdOnEl.checked));
