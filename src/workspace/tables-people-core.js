@@ -66,15 +66,18 @@ export function splitName(text) {
 }
 
 /**
- * Стан медогляду за medicalExam: ЛЛК дійсна 12 місяців від дати в графі, ПМО — через 6 місяців
- * після неї. Тон і статус — за ЛЛК (дійсна — просто «ЛЛК» зеленим); ПМО — довідково:
+ * Стан медогляду за medicalExam: ЛЛК дійсна 12 місяців від дати в графі, ПМО — теж раз на 12 місяців,
+ * зі зсувом на 6 місяців від ЛЛК (найближчий строк ПМО після сьогодні). Тон і статус — за ЛЛК (дійсна — просто «ЛЛК» зеленим); ПМО — довідково:
  * { kind, text, due, days, status, tone, pmo: { due, passed } }. Без огляду → null.
  */
 export function medicalState(exam, now = new Date()) {
   if (!exam) return null;
   const days = Math.floor((exam.due.getTime() - now.getTime()) / 86400000);
   const status = days < 0 ? `${exam.kind} прострочено` : days <= SOON_DAYS ? `${exam.kind} скоро` : exam.kind;
-  const pmo = exam.pmoDue ? { due: dayText(exam.pmoDue), passed: exam.pmoDue.getTime() < now.getTime() } : null;
+  // ПМО теж раз на 12 місяців, зі зсувом на півроку від ЛЛК: щось проходиться кожні 6 місяців.
+  let pmoDue = exam.pmoDue ? new Date(exam.pmoDue.getTime()) : null;
+  while (pmoDue && pmoDue.getTime() < now.getTime() && pmoDue.getTime() < exam.due.getTime()) pmoDue.setUTCMonth(pmoDue.getUTCMonth() + 12);
+  const pmo = pmoDue ? { due: dayText(pmoDue), passed: pmoDue.getTime() < now.getTime() } : null;
   return { kind: exam.kind, text: dayText(exam.date), due: dayText(exam.due), days, status, tone: days < 0 ? 'bad' : days <= SOON_DAYS ? 'warn' : 'good', pmo };
 }
 
