@@ -456,7 +456,7 @@ h5.ws-tables-block-title{font-size:12px;text-transform:none}
 .ws-people-tag.tone-warn{color:#ffb84d;border-color:color-mix(in srgb,#ffb84d 45%,transparent)}
 .ws-people-tag.tone-bad{color:#ff7d8c;border-color:color-mix(in srgb,#ff7d8c 45%,transparent)}
 .ws-people-sheet-bar{display:flex;gap:8px}
-.ws-people-sheet-head{display:grid !important;grid-template-columns:auto minmax(0,1fr);gap:14px !important;align-items:center}
+.ws-people-sheet-head{display:grid !important;grid-template-columns:auto minmax(0,1fr) auto;gap:14px !important;align-items:center}
 .ws-people-sheet-head h3{font-size:20px !important}
 .ws-people-sheet-head p{margin:2px 0 6px;color:var(--muted);font-size:13px}
 .ws-people-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;margin:0}
@@ -478,3 +478,9 @@ h5.ws-tables-block-title{font-size:12px;text-transform:none}
 .ws-people-emblem{width:72px;height:72px;object-fit:contain;filter:drop-shadow(0 4px 10px rgba(0,0,0,.4))}
 .ws-dash-hero h2.is-person{text-transform:none;letter-spacing:.01em}
 .ws-people-emblem.is-small{width:46px;height:46px}
+.ws-people-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.ws-people-craft{display:inline-flex;gap:4px;flex:none}
+.ws-people-craft-art{display:block;width:40px;height:22px;background:color-mix(in srgb,var(--accent) 70%,var(--text));-webkit-mask:var(--art) center / contain no-repeat;mask:var(--art) center / contain no-repeat;opacity:.85}
+.ws-people-sheet-head .ws-people-craft{margin-left:auto;align-self:center}
+.ws-people-sheet-head .ws-people-craft-art{width:72px;height:40px}
+.ws-people-unit{display:block;font:600 11px/1.3 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}

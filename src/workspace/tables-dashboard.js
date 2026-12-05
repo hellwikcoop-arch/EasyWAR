@@ -197,9 +197,10 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, folderL
     const sub = totals
       ? `Тека «${folderLabel}» · таблиць ${totals.files} · форм ${totals.forms} · ${state.updated}`
       : `Тека «${folderLabel}»`;
-    const emblem = EMBLEMS.find(item => item.id === state.emblem);
-    // Відкрита картка льотного складу: у шапці звання й повне ім'я цієї людини.
+    const chosen = EMBLEMS.find(item => item.id === state.emblem);
+    // Відкрита картка льотного складу: у шапці звання й повне ім'я цієї людини і знак її підрозділу.
     const person = state.view === 'people' && state.peopleView.person ? state.people.find(item => item.id === state.peopleView.person) : null;
+    const emblem = (person && EMBLEMS.find(item => item.id === person.unit)) || chosen;
     const title = person ? personTitle(person) : state.view === 'people' ? 'Льотний склад' : 'Основні показники';
     const line = person ? [person.position, person.sections.join('; ')].filter(Boolean).join(' · ') || sub : sub;
     const emblemPick = emblemStore && el('select', {
@@ -210,7 +211,7 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, folderL
         Promise.resolve(emblemStore.save(state.emblem)).catch(() => {});
       },
     }, el('option', { value: '', text: 'Без знака' }),
-    EMBLEMS.map(item => el('option', { value: item.id, text: item.label, selected: item.id === emblem?.id })));
+    EMBLEMS.map(item => el('option', { value: item.id, text: item.label, selected: item.id === chosen?.id })));
     return el('header', { class: `ws-dash-hero has-art${emblem ? ` is-unit is-${emblem.id}` : ''}`, style: emblem ? `--unit-art:url("${emblem.hero}")` : null },
       el('div', { class: 'ws-dash-hero-main' },
         emblem ? el('img', { class: 'ws-dash-emblem', src: emblem.src, alt: `Знак: ${emblem.label}` }) : null,
@@ -459,7 +460,7 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, folderL
 
   function peopleNode() {
     const emblem = EMBLEMS.find(item => item.id === state.emblem) ?? null;
-    return peopleView({ people: state.people, links: state.links, view: state.peopleView, emblem, rerender: renderPeople, onOpenRecord });
+    return peopleView({ people: state.people, links: state.links, view: state.peopleView, emblem, emblems: EMBLEMS, art: AIRCRAFT_ART, rerender: renderPeople, onOpenRecord });
   }
 
   /** Перебудувати картки осіб, не гублячи курсор у пошуку. */

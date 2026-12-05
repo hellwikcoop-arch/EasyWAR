@@ -26,9 +26,11 @@ const tablesText = count => (count === 1 ? 'в 1 таблиці' : `у ${count} 
  * Вигляд «Льотний склад». `view` — стан, що живе в дашборді: { query, section, letter, attention, linked, person }.
  * `rerender()` — перебудувати вигляд після зміни стану; `onOpenRecord(entry)` — відкрити запис у формі.
  */
-export function peopleView({ people = [], links = null, view, emblem = null, rerender, onOpenRecord }) {
+export function peopleView({ people = [], links = null, view, emblem = null, emblems = [], art = {}, rerender, onOpenRecord }) {
+  // Знак — підрозділу самої особи (з назви аркуша чи розділу); невідомий — обраний у шапці.
+  const emblemOf = item => emblems.find(entry => entry.id === item.unit) ?? emblem;
   const person = view.person && people.find(item => item.id === view.person);
-  if (person) return personSheet(person, { links, view, emblem, rerender, onOpenRecord });
+  if (person) return personSheet(person, { links, view, emblem: emblemOf(person), art, rerender, onOpenRecord });
 
   const filtered = filterPeople(people, view);
   const letters = [...new Set(filtered.map(letterOf))];
@@ -67,7 +69,7 @@ export function peopleView({ people = [], links = null, view, emblem = null, rer
         })))
       : null,
     shown.length
-      ? el('div', { class: 'ws-people-grid' }, shown.map(item => personCard(item, emblem, () => {
+      ? el('div', { class: 'ws-people-grid' }, shown.map(item => personCard(item, emblemOf(item), art, () => {
         view.person = item.id;
         rerender();
         window.scrollTo?.({ top: 0, behavior: 'smooth' });
@@ -75,7 +77,15 @@ export function peopleView({ people = [], links = null, view, emblem = null, rer
       : el('p', { class: 'ws-dash-empty', text: people.length ? 'За цим пошуком нікого немає.' : 'У формах теки немає записів осіб.' }));
 }
 
-function personCard(person, emblem, open) {
+/** Маленькі силуети типів, на яких літає особа (до `limit`; тип без силуету пропускається). */
+function aircraftBadges(person, art, limit) {
+  const types = person.aircraft.filter(id => art[id]).slice(0, limit);
+  if (!types.length) return null;
+  return el('span', { class: 'ws-people-craft', title: person.aircraft.map(aircraftName).join(', ') },
+    types.map(id => el('span', { class: 'ws-people-craft-art', style: `--art:url("${art[id]}")`, role: 'img', 'aria-label': aircraftName(id) })));
+}
+
+function personCard(person, emblem, art, open) {
   const meta = [person.rank, person.position].filter(Boolean).join(' · ');
   const tags = [
     person.hours != null ? el('span', { class: 'ws-people-tag', text: `наліт ${hoursText(person.hours)}` }) : null,
@@ -90,13 +100,13 @@ function personCard(person, emblem, open) {
     ? el('img', { class: 'ws-people-emblem is-small', src: emblem.src, alt: '', 'aria-hidden': 'true' })
     : el('span', { class: 'ws-people-avatar', 'aria-hidden': 'true', text: person.initials }),
   el('span', { class: 'ws-people-main' },
-    el('strong', { class: 'ws-people-surname', text: person.surname }),
+    el('span', { class: 'ws-people-head' }, el('strong', { class: 'ws-people-surname', text: person.surname }), aircraftBadges(person, art, 2)),
     person.rest ? el('span', { class: 'ws-people-rest', text: person.rest }) : null,
     meta ? el('span', { class: 'ws-people-meta', text: meta }) : null),
   el('span', { class: 'ws-people-tags' }, tags));
 }
 
-function personSheet(person, { links, view, emblem, rerender, onOpenRecord }) {
+function personSheet(person, { links, view, emblem, art = {}, rerender, onOpenRecord }) {
   const back = el('button', { type: 'button', class: 'ws-btn', text: '← Весь льотний склад', onclick: () => { view.person = ''; rerender(); } });
   const facts = [
     person.rank && ['Звання', rankFull(person.rank)],
@@ -116,9 +126,11 @@ function personSheet(person, { links, view, emblem, rerender, onOpenRecord }) {
         ? el('img', { class: 'ws-people-emblem', src: emblem.src, alt: `Знак: ${emblem.label}` })
         : el('span', { class: 'ws-people-avatar is-big', 'aria-hidden': 'true', text: person.initials }),
       el('div', {},
+        emblem ? el('span', { class: 'ws-people-unit', text: emblem.label }) : null,
         el('h3', { text: personTitle(person) }),
         el('p', { text: [person.position, person.sections.join('; ')].filter(Boolean).join(' · ') || 'Посаду в таблицях не вказано' }),
-        person.medical ? el('span', { class: `ws-people-tag tone-${person.medical.tone}`, text: person.medical.status }) : null)),
+        person.medical ? el('span', { class: `ws-people-tag tone-${person.medical.tone}`, text: person.medical.status }) : null),
+      aircraftBadges(person, art, 4)),
     facts.length ? el('dl', { class: 'ws-people-facts' }, facts.map(([label, value]) => el('div', {}, el('dt', { text: label }), el('dd', { text: value })))) : null,
     conflicts.length
       ? el('div', { class: 'ws-people-conflicts', role: 'note' },

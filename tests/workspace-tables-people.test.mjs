@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { medicalExam } from '../src/workspace/tables-dashboard-core.js';
-import { filterPeople, letterOf, medicalState, personTitle, rankFull, peopleModel, peopleSections, roleColumns, splitName } from '../src/workspace/tables-people-core.js';
+import { filterPeople, letterOf, medicalState, personTitle, rankFull, peopleModel, peopleSections, roleColumns, splitName, unitOfText } from '../src/workspace/tables-people-core.js';
 
 const forms = [
   { id: 'a.xlsx|БР', label: 'a.xlsx · БР', columns: [
@@ -102,4 +102,25 @@ test('звання повністю й шапка відкритої картк�
   assert.equal(rankFull('генерал'), 'генерал');
   const [, person] = peopleModel(records, forms, { now });
   assert.equal(personTitle(person), 'майор Тестенко Петро Іванович');
+});
+
+test('підрозділ особи: з назви аркуша чи розділу, інакше — з її форми', () => {
+  assert.equal(unitOfText('35змае (2)'), '35-zmae');
+  assert.equal(unitOfText('35 ЗАЕ (2)'), '35-zmae');
+  assert.equal(unitOfText('Управління 35 змае'), '35-zmae');
+  assert.equal(unitOfText('БР Управління бригади'), '456-brtra');
+  assert.equal(unitOfText('ТрВЕ Без розділу'), '456-brtra');
+  assert.equal(unitOfText('Транспортна ланка'), '');
+  assert.equal(unitOfText('Вертолітна ескадрилья'), '');
+  const people = peopleModel([
+    ...records,
+    rec({ key: 'Бригадний Олег', person: 'бригадний о', formId: 'a.xlsx|БР', fileName: 'a.xlsx', sheet: 'БР', row: 14, section: 'Управління бригади', values: {} }),
+    rec({ key: 'Змаєвий Степан', person: 'змаєвий с', formId: 'c.xlsx|35', fileName: 'c.xlsx', sheet: '35змае (2)', row: 9, values: {} }),
+  ], [...forms, { id: 'c.xlsx|35', label: 'c', columns: [{ id: 'k', label: 'ПІБ', key: true }] }], { now });
+  const unit = surname => people.find(item => item.surname === surname).unit;
+  assert.equal(unit('Бригадний'), '456-brtra');
+  assert.equal(unit('Апріорний'), '456-brtra', 'аркуш «БР» з управлінням бригади — увесь бригадний');
+  assert.equal(unit('Змаєвий'), '35-zmae');
+  const view = readFileSync(new URL('../src/workspace/tables-people.js', import.meta.url), 'utf8');
+  assert.ok(view.includes('ws-people-craft-art'), 'силуети типів на картці');
 });

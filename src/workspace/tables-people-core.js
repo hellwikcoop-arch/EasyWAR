@@ -12,6 +12,19 @@ const SECOND_ROW = / \(2-й рядок\)$/;
 const NO_SECTION = 'Без розділу';
 const dayText = date => `${String(date.getUTCDate()).padStart(2, '0')}.${String(date.getUTCMonth() + 1).padStart(2, '0')}.${date.getUTCFullYear()}`;
 
+// Підрозділ особи за назвою аркуша й розділу: «35змае (2)», «35 ЗАЕ», «Управління 35 змае» — 35 ЗМАЕ ССО;
+// «Управління бригади», «ТрАЕ», «ТрВЕ», «456 …» — 456 бр ТрА. Id збігаються зі знаками в tables-dashboard.js.
+const UNITS = [
+  ['35-zmae', /(^|[^\d])35\s*(з\s*м?\s*а\s*е|ае)|змае/],
+  ['456-brtra', /456|бригад|(^|[^а-яіїєґ])тр[ав]е($|[^а-яіїєґ])|(^|[^а-яіїєґ])тра($|[^а-яіїєґ])/],
+];
+
+/** Підрозділ за текстом аркуша чи розділу: '35-zmae' | '456-brtra' | ''. */
+export function unitOfText(text) {
+  const source = lower(text);
+  return UNITS.find(([, pattern]) => pattern.test(source))?.[0] ?? '';
+}
+
 /** Скільки граф запису показувати в картці людини (решта — у формі). */
 export const PERSON_FACT_LIMIT = 8;
 const SOON_DAYS = 30;
@@ -64,7 +77,7 @@ export function medicalState(exam, now = new Date()) {
 
 /**
  * Особи теки з плоского списку записів дашборда. Повертає масив, упорядкований за прізвищем:
- * { id, name, surname, rest, initials, rank, klass, position, sections, birth, hours, medical,
+ * { id, name, surname, rest, initials, unit, rank, klass, position, sections, birth, hours, medical,
  *   aircraft, marks, forms, entries: [{ key, fileName, sheet, row, writable, formId, form, kindLabel, section, facts }] }.
  */
 export function peopleModel(records = [], forms = [], { now = new Date() } = {}) {
@@ -109,13 +122,29 @@ export function peopleModel(records = [], forms = [], { now = new Date() } = {})
       section: record.section ?? '', facts,
     });
   }
+  // Підрозділ форми: аркуш, де хоч один розділ або назва аркуша його називає (аркуш «БР» з
+  // «Управлінням бригади» — увесь бригадний). Запис бере свій власний, інакше — форми.
+  const formUnit = new Map();
+  for (const person of people.values()) {
+    for (const entry of person.entries) {
+      const unit = unitOfText(`${entry.sheet} ${entry.section}`);
+      if (unit && !formUnit.has(entry.formId)) formUnit.set(entry.formId, unit);
+    }
+  }
   return [...people.values()].map(person => {
     const { medicalExam: exam, aircraft, marks, ...rest } = person;
+    const counts = new Map();
+    for (const entry of person.entries) {
+      entry.unit = unitOfText(`${entry.sheet} ${entry.section}`) || formUnit.get(entry.formId) || '';
+      if (entry.unit) counts.set(entry.unit, (counts.get(entry.unit) ?? 0) + 1);
+    }
+    const unit = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
     const name = splitName(person.name);
     const named = rest.sections.filter(section => section !== NO_SECTION);
     return {
       ...rest,
       ...name,
+      unit,
       sections: named.length ? named : rest.sections,
       medical: medicalState(exam, now),
       aircraft: [...aircraft],
