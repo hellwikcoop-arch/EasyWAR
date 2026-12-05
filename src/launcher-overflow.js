@@ -17,8 +17,8 @@ function initializeLauncherOverflow() {
 
   const summary = document.createElement('summary');
   summary.className = 'btn quiet ew-tools-overflow-btn';
-  summary.setAttribute('aria-label', 'Профілі, резервна копія, оновлення й Signal');
-  summary.title = 'Профілі, резервна копія, оновлення й Signal';
+  summary.setAttribute('aria-label', 'Профілі, резервна копія, оновлення, Signal і ліцензії');
+  summary.title = 'Профілі, резервна копія, оновлення, Signal і ліцензії';
   summary.textContent = '⋯';
 
   const panel = document.createElement('div');

@@ -283,6 +283,6 @@
 1. Стиснути `.glb` (meshopt, текстури WebP або менші), покласти в `src/guides/<довідник>/models/`.
 2. Додати рядок у `models.js` (дослівний `new URL`), запис у `specs.js`/`meta.js`/`rig.js`/`spec.js` і назву в `main.js`, якщо довідник її перелічує.
 3. Додати запис у `src/guides/credits.js`: вид походження, автора, ліцензію й посилання, якщо вони відомі. Не вигадуйте авторство: невідоме позначайте `unclear`.
-4. `node script/guides-credits.mjs`, потім `node --test tests/guides.test.mjs` і `npm run build`.
+4. `node script/guides-credits.mjs` і `node script/licenses.mjs` (вікно «Ліцензії» меню «⋯» показує всі файли CREDITS; `tests/licenses.test.mjs` падає, якщо дані не оновлено), потім `node --test tests/guides.test.mjs` і `npm run build`.
 
 Тести: `tests/guides.test.mjs` перевіряє, що кожен файл моделі має запис авторства (і навпаки), що `CREDITS.md` збігається з `credits.js`, формат і розмір GLB, дослівні `new URL`, відсутність мережі й динамічного коду, реєстрацію сторінок у `vite.config.js`, `depthWrite` та готові функції правил.
