@@ -109,11 +109,11 @@ fn code(error: &RelayClientError) -> String {
 }
 
 async fn run(world: &World, base: &str) -> Result<(), String> {
-    // Ухвала 1 плану: приклад сам будує політику з усіма дозволами (до Task 4, що додасть
-    // окремий прапорець для Relay).
+    // Приклад сам будує політику з усіма дозволами.
     let policy = GatePolicy {
         wan_transport_accepted: true,
         base44_accepted: true,
+        relay_accepted: true,
     };
     let api = RelayClient::new(base, &policy, world.collective).map_err(|e| code(&e))?;
     let node = api.node_key().await.map_err(|e| code(&e))?;

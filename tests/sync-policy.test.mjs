@@ -134,13 +134,13 @@ test('Rust-допуск перед відправкою повторює код�
   const gate = await readFile(new URL('../src-tauri/crates/collective-core/src/send_gate.rs', import.meta.url), 'utf8');
   // Кожен крок, який JS лише підказує, у Rust перевіряється з власного стану під тим самим кодом.
   const shared = ['class-d-cloud', 'wan-needs-user-choice',
-    'wan-not-ready', 'OwnerDecisionRequired', 'no-write-right', 'needs-report-review'];
+    'wan-not-ready', 'relay-not-configured', 'OwnerDecisionRequired', 'no-write-right', 'needs-report-review'];
   for (const code of shared) assert.match(gate, new RegExp(`"${code}"`), code);
   // SEC-005 (JE, 30.10.2026): клас більше не блокує синхронізацію між учасниками.
   for (const gone of ['class-d-wan', 'wan-class-unapproved']) assert.doesNotMatch(gate, new RegExp(`"${gone}"`), gone);
   // Прапорці «вже перевірено» з JS у Rust не приймаються: таких полів у запиті немає.
   for (const flag of ['membershipVerified', 'relayOpaqueVerified', 'transportSecurityApproved', 'membership_verified'])
     assert.doesNotMatch(gate, new RegExp(flag), flag);
-  // Чинна політика: жоден віддалений транспорт не прийнятий.
-  assert.match(gate, /wan_transport_accepted: false,\s*base44_accepted: false,/);
+  // Чинна політика: WAN-сервер зустрічі й Base44 не прийняті; ретранслятор відкрито рішенням власника 05.12.2026.
+  assert.match(gate, /wan_transport_accepted: false,\s*base44_accepted: false,\s*relay_accepted: true,/);
 });

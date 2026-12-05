@@ -6,8 +6,13 @@
 //!   режимі немає, стан тримається в пам'яті. TLS — на зворотному проксі перед сервером
 //!   (Caddy, nginx); сам сервер слухає звичайний HTTP.
 //! - **Клієнт** ([`PairServer`]) ходить лише на `https://` (на `http://` — тільки loopback, для
-//!   тестів) і лише коли `GatePolicy` дозволяє WAN. Зараз `GatePolicy::CURRENT` WAN не
-//!   дозволяє, тож клієнт у застосунку не створюється, доки не пройде незалежний огляд безпеки.
+//!   тестів) і лише коли `GatePolicy` дозволяє WAN (`wan_transport_accepted`). Зараз
+//!   `GatePolicy::CURRENT` WAN не дозволяє, тож клієнт зустрічі в застосунку не створюється,
+//!   доки не пройде незалежний огляд безпеки.
+//! - **Клієнт Relay** ([`RelayClient`]) перевіряє окремий прапорець `relay_accepted`: його
+//!   відкрито рішенням власника 05.12.2026 «1 вмикати» (передача через ретранслятор
+//!   вмикається одразу; запобіжник — адреса й ключ вузла, задані користувачем). Правило
+//!   `https://` (на `http://` — лише loopback) лишається тим самим.
 //!
 //! Протокол — `POST /v1/pair/<дія>`, тіло двійкове (`application/octet-stream`):
 //!
@@ -380,9 +385,9 @@ impl PairClientError {
 /// Спільна перевірка адреси й дозволу WAN для клієнтів сервера зустрічі й Relay.
 fn http_client(
     base: &str,
-    policy: &GatePolicy,
+    allowed: bool,
 ) -> Result<(reqwest::Url, reqwest::Client), PairClientError> {
-    if !policy.wan_transport_accepted {
+    if !allowed {
         return Err(PairClientError::WanDisabled);
     }
     let base = reqwest::Url::parse(base).map_err(|_| PairClientError::InsecureAddress)?;
@@ -411,7 +416,7 @@ pub struct PairServer {
 impl PairServer {
     /// Клієнт для `base` (`https://…/`). Без дозволу WAN у `policy` — [`PairClientError::WanDisabled`].
     pub fn new(base: &str, policy: &GatePolicy) -> Result<Self, PairClientError> {
-        let (base, client) = http_client(base, policy)?;
+        let (base, client) = http_client(base, policy.wan_transport_accepted)?;
         Ok(Self { base, client })
     }
 
@@ -571,7 +576,7 @@ impl RelayClient {
         policy: &GatePolicy,
         collective_id: CollectiveId,
     ) -> Result<Self, RelayClientError> {
-        let (base, client) = http_client(base, policy)?;
+        let (base, client) = http_client(base, policy.relay_accepted)?;
         Ok(Self {
             base,
             client,
@@ -658,7 +663,17 @@ mod tests {
     const OPEN: GatePolicy = GatePolicy {
         wan_transport_accepted: true,
         base44_accepted: false,
+        relay_accepted: true,
     };
+
+    #[test]
+    fn relay_client_needs_relay_policy_not_wan() {
+        assert!(RelayClient::new("http://127.0.0.1:1", &GatePolicy::CURRENT, [7; 16]).is_ok());
+        assert_eq!(
+            PairServer::new("http://127.0.0.1:1", &GatePolicy::CURRENT).err(),
+            Some(PairClientError::WanDisabled)
+        );
+    }
 
     #[test]
     fn client_refuses_without_wan_permission_or_tls() {
@@ -865,7 +880,11 @@ mod tests {
         }));
 
         let api = RelayClient::new(&base, &OPEN, collective).unwrap();
-        assert!(RelayClient::new(&base, &GatePolicy::CURRENT, collective).is_err());
+        let closed = GatePolicy {
+            relay_accepted: false,
+            ..OPEN
+        };
+        assert!(RelayClient::new(&base, &closed, collective).is_err());
         assert_eq!(api.node_key().await.unwrap(), trusted);
         // «Вінниця»: засновник приносить журнал і кладе пакет для колеги.
         let journal =

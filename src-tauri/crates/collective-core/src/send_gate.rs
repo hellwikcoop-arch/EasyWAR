@@ -102,6 +102,8 @@ pub enum Transport {
     PeerWan,
     /// Проєкт Base44 власника (C4).
     Base44,
+    /// Ретранслятор колективу (Cloudflare Worker власника, лише наскрізне шифрування).
+    Relay,
 }
 
 /// Політика відправки таблиці (`sync-policy-core.js`, `OUTBOUND_POLICIES`). Активний лише
@@ -121,13 +123,18 @@ pub struct GatePolicy {
     pub wan_transport_accepted: bool,
     /// Транспорт Base44 відкритий (C4, G01–G05).
     pub base44_accepted: bool,
+    /// Передача через ретранслятор колективу відкрита.
+    pub relay_accepted: bool,
 }
 
 impl GatePolicy {
-    /// Стан на 29.10.2026: жоден віддалений транспорт не прийнятий.
+    /// Стан на 05.12.2026: WAN-сервер зустрічі й Base44 не прийняті; ретранслятор відкрито
+    /// рішенням власника 05.12.2026 «1 вмикати» (передача через ретранслятор вмикається
+    /// одразу; запобіжник — адреса й ключ вузла, задані користувачем).
     pub const CURRENT: GatePolicy = GatePolicy {
         wan_transport_accepted: false,
         base44_accepted: false,
+        relay_accepted: true,
     };
 }
 
@@ -156,6 +163,8 @@ pub enum SendDenied {
     WanNotReady,
     /// Транспорт Base44 не відкритий.
     Base44NotReady,
+    /// Для колективу не задано ретранслятор (немає явного вибору) або передачу закрито.
+    RelayNotConfigured,
     /// Режим відправки не активний: потрібне рішення власника.
     OwnerDecisionRequired,
     /// Відправку з цієї таблиці вимкнено.
@@ -186,6 +195,7 @@ impl SendDenied {
             SendDenied::WanNeedsUserChoice => "wan-needs-user-choice",
             SendDenied::WanNotReady => "wan-not-ready",
             SendDenied::Base44NotReady => "base44-not-ready",
+            SendDenied::RelayNotConfigured => "relay-not-configured",
             SendDenied::OwnerDecisionRequired => "OwnerDecisionRequired",
             SendDenied::OutboundDisabled => "outbound-disabled",
             SendDenied::TableMismatch => "table-mismatch",
@@ -206,6 +216,7 @@ impl SendDenied {
             SendDenied::WanNeedsUserChoice => "Користувач має явно вибрати передачу через інтернет",
             SendDenied::WanNotReady => "WAN-транспорт не пройшов безпекове приймання",
             SendDenied::Base44NotReady => "Транспорт Base44 ще не відкритий власником",
+            SendDenied::RelayNotConfigured => "Ретранслятор для цього колективу не налаштовано",
             SendDenied::OwnerDecisionRequired => {
                 "Режим відправки не активний: потрібне окреме рішення власника"
             }
@@ -419,6 +430,15 @@ fn route(
             }
             Ok(())
         }
+        // Рішення власника 05.12.2026 «1 вмикати»: ретранслятор бачить лише шифротекст, тож
+        // клас (зокрема D) не блокує. Потрібні адреса й ключ вузла, задані користувачем
+        // (`explicit_user_choice`), і відкритий `relay_accepted`.
+        Transport::Relay => {
+            if !explicit_user_choice || !policy.relay_accepted {
+                return Err(SendDenied::RelayNotConfigured);
+            }
+            Ok(())
+        }
     }
 }
 
@@ -522,7 +542,7 @@ mod tests {
                 transport,
                 outbound_policy: OutboundPolicy::ReviewEachReport,
                 reviewed_by_human: true,
-                explicit_user_choice: transport == Transport::PeerWan,
+                explicit_user_choice: matches!(transport, Transport::PeerWan | Transport::Relay),
                 signed,
                 recipient_scope: [2; ID_LEN],
                 now: 1_761_700_000,
@@ -605,6 +625,7 @@ mod tests {
             let open = GatePolicy {
                 wan_transport_accepted: true,
                 base44_accepted: true,
+                relay_accepted: true,
             };
             // SEC-005: клас не блокує синхронізацію між учасниками; хмара — інша справа.
             assert!(w
@@ -627,6 +648,7 @@ mod tests {
         let open = GatePolicy {
             wan_transport_accepted: true,
             base44_accepted: false,
+            relay_accepted: true,
         };
         for class in [TableClass::A, TableClass::B, TableClass::D] {
             w.table.class = class;
@@ -660,6 +682,61 @@ mod tests {
             w.authorize(&GatePolicy::CURRENT, &w.request(&signed, Transport::Base44))
                 .err(),
             Some(SendDenied::Base44NotReady)
+        );
+    }
+
+    #[test]
+    fn relay_allows_class_d_only_with_configured_relay() {
+        let mut w = World::new();
+        w.table.class = TableClass::D;
+        let signed = w.signed();
+        let mut request = w.request(&signed, Transport::Relay);
+        request.explicit_user_choice = true;
+        assert!(w.authorize(&GatePolicy::CURRENT, &request).is_ok());
+        request.explicit_user_choice = false;
+        let denied = w.authorize(&GatePolicy::CURRENT, &request).err();
+        assert_eq!(denied, Some(SendDenied::RelayNotConfigured));
+        assert_eq!(denied.unwrap().code(), "relay-not-configured");
+        assert_eq!(
+            denied.unwrap().message(),
+            "Ретранслятор для цього колективу не налаштовано"
+        );
+        let closed = GatePolicy {
+            relay_accepted: false,
+            ..GatePolicy::CURRENT
+        };
+        let request = w.request(&signed, Transport::Relay);
+        assert!(w.authorize(&closed, &request).is_err());
+    }
+
+    #[test]
+    fn class_d_still_denied_for_base44_and_peer_wan() {
+        let mut w = World::new();
+        w.table.class = TableClass::D;
+        let signed = w.signed();
+        for transport in [
+            Transport::Lan,
+            Transport::PeerWan,
+            Transport::Base44,
+            Transport::Relay,
+        ] {
+            let request = w.request(&signed, transport);
+            let result = w.authorize(&GatePolicy::CURRENT, &request);
+            let allowed = matches!(transport, Transport::Lan | Transport::Relay);
+            assert_eq!(result.is_ok(), allowed, "{transport:?}");
+        }
+        let open = GatePolicy {
+            wan_transport_accepted: true,
+            base44_accepted: true,
+            relay_accepted: true,
+        };
+        assert!(w
+            .authorize(&open, &w.request(&signed, Transport::PeerWan))
+            .is_ok());
+        assert_eq!(
+            w.authorize(&open, &w.request(&signed, Transport::Base44))
+                .err(),
+            Some(SendDenied::ClassDCloud)
         );
     }
 

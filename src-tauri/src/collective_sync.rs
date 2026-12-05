@@ -1490,6 +1490,7 @@ fn transport_text(transport: Transport) -> &'static str {
         Transport::Lan => "lan",
         Transport::PeerWan => "peer_wan",
         Transport::Base44 => "base44",
+        Transport::Relay => "relay",
     }
 }
 
@@ -1696,6 +1697,7 @@ fn parse_transport(text: &str) -> Result<Transport> {
         "lan" => Ok(Transport::Lan),
         "peer_wan" => Ok(Transport::PeerWan),
         "base44" => Ok(Transport::Base44),
+        "relay" => Ok(Transport::Relay),
         _ => Err(CollectiveStoreError::InvalidChoice),
     }
 }
