@@ -270,10 +270,11 @@ test('клік по діаграмі й картці фільтрує «Базу
 
 test('дашборд: усе клікабельне, вакантну посаду можна призначити', async () => {
   const view = await read('src/workspace/tables-dashboard.js');
-  for (const text of ["role', 'button'", 'onOpenFile', 'chartFacet', 'ws-dash-facet', "'Призначити'", 'data-chart']) {
+  for (const text of ["role', 'button'", 'onOpenFile', 'onAddRecord', '+ Додати особу', 'chartFacet', 'ws-dash-facet', "'Призначити'", 'data-chart']) {
     assert.ok(view.includes(text), `немає «${text}» у tables-dashboard.js`);
   }
   const tables = await read('src/workspace/tables.js');
   assert.ok(tables.includes('ПІБ нової особи'));
   assert.ok(tables.includes('onOpenFile'));
+  assert.ok(tables.includes('addRecordFromDashboard'));
 });

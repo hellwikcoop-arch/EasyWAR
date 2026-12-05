@@ -135,7 +135,7 @@ function chartCard(chart, onPick) {
  * Монтує дашборд у `root`. `load()` → масив книг для dashboardModel (читає tables.js тими
  * самими командами); `onOpenRecord(record)` — відкрити запис у формі вкладки.
  */
-export function mountTablesDashboard(root, { folderLabel = '', load, onOpenRecord, onOpenFile } = {}) {
+export function mountTablesDashboard(root, { folderLabel = '', load, onOpenRecord, onOpenFile, onAddRecord } = {}) {
   const state = { model: null, loading: false, error: '', query: '', vacantOnly: false, formId: '', facet: null, updated: '' };
   const host = el('div', { class: 'ws-dash' });
   root.replaceChildren(host);
@@ -246,6 +246,7 @@ export function mountTablesDashboard(root, { folderLabel = '', load, onOpenRecor
         el('small', { text: `Показано ${rows.length} з ${filtered.length}${filtered.length > RECORD_LIMIT ? ' · уточніть пошук' : ''}` })),
       state.facet
         ? el('div', { class: 'ws-dash-facet' }, el('span', { text: `Фільтр: ${state.facet.label} · ${facetCountText(filtered)}` }),
+          addButton(filtered),
           el('button', { type: 'button', class: 'ws-btn', text: 'Скинути ✕', onclick: () => { state.facet = null; renderRecords(); } }))
         : null,
       el('div', { class: 'ws-lib-searchbar' }, picker, search, vacant),
@@ -282,6 +283,18 @@ export function mountTablesDashboard(root, { folderLabel = '', load, onOpenRecor
       case 'flight': return { run: () => scrollTo('[data-chart="flight"]'), label: 'Показати наліт за розділами' };
       default: return null;
     }
+  }
+
+  /** Фільтр за розділом: «+ Додати особу» відкриває форму нового запису в цьому розділі. */
+  function addButton(filtered) {
+    if (!onAddRecord || state.facet?.type !== 'section') return null;
+    const template = [...filtered].reverse().find(record => record.writable && !record.fuel && (record.section === state.facet.value || record.section.startsWith(`${state.facet.value} · `)));
+    if (!template) return null;
+    return el('button', {
+      type: 'button', class: 'ws-btn ws-primary', text: '+ Додати особу',
+      title: `Нові рядки з'являться у «${template.fileName}» після «${template.key}»`,
+      onclick: () => onAddRecord({ fileName: template.fileName, sheet: template.sheet, row: template.row, key: template.key, section: template.section }),
+    });
   }
 
   function renderRecords() {

@@ -123,7 +123,7 @@ pub(crate) fn write_entries(entries: &[Entry]) -> Result<Vec<u8>, ExcelFormError
     Ok(archive.finish().map_err(zip_error)?.into_inner())
 }
 
-fn text_of(entries: &[Entry], name: &str) -> Result<Option<String>, ExcelFormError> {
+pub(crate) fn text_of(entries: &[Entry], name: &str) -> Result<Option<String>, ExcelFormError> {
     entries
         .iter()
         .find(|entry| entry.name == name)
@@ -140,7 +140,7 @@ fn attr_regex() -> &'static Regex {
 }
 
 /// Атрибути тега в порядку появи; значення не розекрановані.
-fn attributes(tag: &str) -> Vec<(String, String)> {
+pub(crate) fn attributes(tag: &str) -> Vec<(String, String)> {
     attr_regex()
         .captures_iter(tag)
         .map(|caps| {
@@ -153,7 +153,7 @@ fn attributes(tag: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-fn attribute(tag: &str, name: &str) -> Option<String> {
+pub(crate) fn attribute(tag: &str, name: &str) -> Option<String> {
     attributes(tag)
         .into_iter()
         .find(|(key, _)| {
@@ -162,7 +162,7 @@ fn attribute(tag: &str, name: &str) -> Option<String> {
         .map(|(_, value)| value)
 }
 
-fn unescape(value: &str) -> String {
+pub(crate) fn unescape(value: &str) -> String {
     value
         .replace("&lt;", "<")
         .replace("&gt;", ">")
@@ -271,7 +271,7 @@ pub(crate) fn parse_reference(reference: &str) -> Option<(u32, u32)> {
 }
 
 /// Знаходить елемент `<prefix:name …>` із межею слова; повертає (початок, кінець тега).
-fn find_tag(xml: &str, from: usize, prefix: &str, name: &str) -> Option<(usize, usize)> {
+pub(crate) fn find_tag(xml: &str, from: usize, prefix: &str, name: &str) -> Option<(usize, usize)> {
     let needle = format!("<{prefix}{name}");
     let mut position = from;
     while let Some(found) = xml[position..].find(&needle) {
@@ -288,7 +288,13 @@ fn find_tag(xml: &str, from: usize, prefix: &str, name: &str) -> Option<(usize, 
 }
 
 /// Межі елемента з тегом `[start, tag_end)`: кінець елемента (після закривального тега).
-fn element_end(xml: &str, start: usize, tag_end: usize, prefix: &str, name: &str) -> Option<usize> {
+pub(crate) fn element_end(
+    xml: &str,
+    start: usize,
+    tag_end: usize,
+    prefix: &str,
+    name: &str,
+) -> Option<usize> {
     if xml[start..tag_end].ends_with("/>") {
         return Some(tag_end);
     }
@@ -298,21 +304,21 @@ fn element_end(xml: &str, start: usize, tag_end: usize, prefix: &str, name: &str
         .map(|found| tag_end + found + close.len())
 }
 
-fn sheet_prefix(xml: &str) -> String {
+pub(crate) fn sheet_prefix(xml: &str) -> String {
     let re = Regex::new(r"<(\w+:)?sheetData\b").unwrap();
     re.captures(xml)
         .and_then(|caps| caps.get(1).map(|m| m.as_str().to_owned()))
         .unwrap_or_default()
 }
 
-struct RowSpan {
-    number: u32,
-    start: usize,
-    tag_end: usize,
-    end: usize,
+pub(crate) struct RowSpan {
+    pub(crate) number: u32,
+    pub(crate) start: usize,
+    pub(crate) tag_end: usize,
+    pub(crate) end: usize,
 }
 
-fn rows_of(xml: &str, prefix: &str, data_start: usize, data_end: usize) -> Vec<RowSpan> {
+pub(crate) fn rows_of(xml: &str, prefix: &str, data_start: usize, data_end: usize) -> Vec<RowSpan> {
     let mut rows = Vec::new();
     let mut position = data_start;
     while let Some((start, tag_end)) = find_tag(xml, position, prefix, "row") {
@@ -336,14 +342,14 @@ fn rows_of(xml: &str, prefix: &str, data_start: usize, data_end: usize) -> Vec<R
     rows
 }
 
-struct CellSpan {
-    col: u32,
-    start: usize,
-    tag_end: usize,
-    end: usize,
+pub(crate) struct CellSpan {
+    pub(crate) col: u32,
+    pub(crate) start: usize,
+    pub(crate) tag_end: usize,
+    pub(crate) end: usize,
 }
 
-fn cells_of(xml: &str, prefix: &str, row: &RowSpan) -> Vec<CellSpan> {
+pub(crate) fn cells_of(xml: &str, prefix: &str, row: &RowSpan) -> Vec<CellSpan> {
     let mut cells = Vec::new();
     if row.tag_end == row.end {
         return cells;
@@ -372,7 +378,7 @@ fn cells_of(xml: &str, prefix: &str, row: &RowSpan) -> Vec<CellSpan> {
     cells
 }
 
-fn sheet_data_bounds(xml: &str, prefix: &str) -> Result<(usize, usize), ExcelFormError> {
+pub(crate) fn sheet_data_bounds(xml: &str, prefix: &str) -> Result<(usize, usize), ExcelFormError> {
     let (start, tag_end) = find_tag(xml, 0, prefix, "sheetData")
         .ok_or_else(|| ExcelFormError::InvalidWorkbook("аркуш без sheetData".to_owned()))?;
     if xml[start..tag_end].ends_with("/>") {
@@ -573,7 +579,7 @@ fn patch_sheet_xml(xml: &str, edits: &[CellEdit]) -> Result<String, ExcelFormErr
     Ok(out)
 }
 
-fn workbook_has_formulas(entries: &[Entry]) -> bool {
+pub(crate) fn workbook_has_formulas(entries: &[Entry]) -> bool {
     entries.iter().any(|entry| {
         entry.name.starts_with("xl/worksheets/")
             && entry.name.ends_with(".xml")
@@ -586,7 +592,7 @@ fn workbook_has_formulas(entries: &[Entry]) -> bool {
     })
 }
 
-fn set_full_calc_on_load(workbook: &str) -> String {
+pub(crate) fn set_full_calc_on_load(workbook: &str) -> String {
     let calc = Regex::new(r"<(\w+:)?calcPr\b[^>]*?/?>").unwrap();
     if let Some(found) = calc.find(workbook) {
         let tag = found.as_str();
@@ -637,7 +643,7 @@ fn set_full_calc_on_load(workbook: &str) -> String {
     )
 }
 
-fn drop_calc_chain(entries: &mut Vec<Entry>) {
+pub(crate) fn drop_calc_chain(entries: &mut Vec<Entry>) {
     let rel_re = Regex::new(r#"<(\w+:)?Relationship\b[^>]*calcChain[^>]*/>"#).unwrap();
     let override_re = Regex::new(r#"<(\w+:)?Override\b[^>]*calcChain\.xml[^>]*/>"#).unwrap();
     entries.retain(|entry| entry.name != "xl/calcChain.xml");
