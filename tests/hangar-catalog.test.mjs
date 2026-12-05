@@ -88,7 +88,9 @@ test('ворожа авіація: прапор РФ, контур своєї м
   assert.match(html, /\$\('#gOrg'\)\.innerHTML='<i>✓<\/i>'\+flagSVG\(D\.origin\)\+D\.org/);
   assert.doesNotMatch(html, /flagSVG\(SPEC\[(pv|nx|k)\]\.origin\)/, 'прапор авіації береться через airFlag');
   assert.match(html, /<img class="cimg" src="cards\/a-\$\{k\}\.webp"/, 'картка ворожого ЛА має контур своєї моделі');
-  const en = /const EN_AIR=\[([^\]]+)\]/.exec(html)[1].match(/'(\w+)'/g).map(x => x.slice(1, -1));
+  const ids = (name) => new RegExp(`const ${name}=\\[([^\\]]+)\\]`).exec(html)[1].match(/'(\w+)'/g).map(x => x.slice(1, -1));
+  const en = [...ids('EN_AIR'), ...ids('EN_DR')]; // БПЛА теж мають контур (вид зверху)
+  assert.ok(en.includes('dsh136') && en.length >= 20, 'список ворожих ЛА разом із БПЛА');
   const { existsSync } = await import('node:fs');
   for (const k of en) assert.ok(existsSync(new URL(`../hangar/cards/a-${k}.webp`, import.meta.url)), `cards/a-${k}.webp`);
   assert.match(html, /\.ui2 \.ui-car \.chip svg\.oflag\{display:inline-block;width:16px;height:11px/);
