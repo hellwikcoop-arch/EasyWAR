@@ -89,12 +89,14 @@ export function createRadarScope(radar, sweep) {
     geometryAt = now;
     const box = radar.getBoundingClientRect();
     const center = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
-    targets = cards.map(({ button, accent }) => {
+    targets = cards.map(({ button, accent, strength = 1, hollow = false }) => {
       const rect = button.getBoundingClientRect();
       const visible = rect.width > 0 && rect.height > 0;
       return {
         button,
         accent,
+        strength,
+        hollow,
         visible,
         az: azimuthDeg(center, { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }),
         level: -1,
@@ -120,11 +122,18 @@ export function createRadarScope(radar, sweep) {
       const a = ((t.az - 90) * Math.PI) / 180;
       const x = r + Math.cos(a) * r * 0.86;
       const y = r + Math.sin(a) * r * 0.86;
-      ctx.globalAlpha = 0.28 + 0.72 * level;
-      ctx.fillStyle = t.accent;
+      ctx.globalAlpha = (0.28 + 0.72 * level) * (0.35 + 0.65 * t.strength);
       ctx.beginPath();
-      ctx.arc(x, y, (2 + 3 * level) * ratio, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.arc(x, y, (2 + 3 * level * t.strength) * ratio, 0, Math.PI * 2);
+      if (t.hollow) {
+        // Немає таблиці — немає й відбитого сигналу: лише контур цілі.
+        ctx.strokeStyle = t.accent;
+        ctx.lineWidth = 1.2 * ratio;
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = t.accent;
+        ctx.fill();
+      }
     }
     ctx.globalAlpha = 1;
   }
@@ -137,6 +146,10 @@ export function createRadarScope(radar, sweep) {
   function frame(time, moving, cards) {
     if (!fit()) return;
     measure(cards, !moving);
+    // Геометрію кешуємо, а стан картки (прив'язана таблиця чи ні) беремо щокадру.
+    if (targets.length === cards.length) {
+      targets.forEach((t, i) => { t.strength = cards[i].strength ?? 1; t.hollow = Boolean(cards[i].hollow); });
+    }
     const r = size / 2;
     if (!moving) {
       radar.classList.remove('is-driven');
@@ -180,7 +193,7 @@ export function createRadarScope(radar, sweep) {
     ctx.drawImage(terrain, 0, 0);
     ctx.restore();
     drawBlips(beam, true);
-    for (const t of targets) setPing(t, t.visible ? pingLevel(sinceBeam(beam, t.az)) : 0);
+    for (const t of targets) setPing(t, t.visible ? pingLevel(sinceBeam(beam, t.az)) * t.strength : 0);
   }
 
   return { frame, quiet, canvas };

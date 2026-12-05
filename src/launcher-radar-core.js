@@ -111,3 +111,19 @@ export function contourSegments(field, cols, rows, levels) {
   }
   return out;
 }
+
+/**
+ * Сила «відлуння» цілі за реальним станом картки (tone з cardStatus):
+ * підключена таблиця відповідає повним спалахом, модуль без слота — слабшим,
+ * картка, що чекає таблицю, — блідою порожнистою відміткою, «у розробці» — ледь помітною.
+ * Невідомий стан не підсилюємо: краще тьмяна ціль, ніж вигаданий сигнал.
+ */
+export function echoForTone(tone) {
+  switch (tone) {
+    case 'bound': return { strength: 1, hollow: false };
+    case 'module': return { strength: 0.7, hollow: false };
+    case 'wait': return { strength: 0.45, hollow: true };
+    case 'locked': return { strength: 0.15, hollow: true };
+    default: return { strength: 0.3, hollow: true };
+  }
+}

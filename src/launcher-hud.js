@@ -2,6 +2,7 @@
 // лише викликають уже наявні дії лаунчера: openBranch, прив’язку профілю, файл для телефона.
 import { clockText } from './start-tech-core.js';
 import { createRadarScope } from './launcher-radar.js';
+import { echoForTone } from './launcher-radar-core.js';
 import {
   HUD_CARDS,
   azimuthDeg,
@@ -269,12 +270,17 @@ if (view) {
     return { profileApi: true, profileOpen: Boolean(fileName), fileName: fileName || '' };
   }
 
+  /** Останній показаний стан кожної картки: з нього радар бере силу відлуння цілі. */
+  const tones = new Map();
+
   function stateFor(card) {
     return { ...profileState(card.slot), customKnown, customCount };
   }
 
   function paintCard(button, card) {
     const status = cardStatus(card, stateFor(card));
+    // Невідомий список власних модулів не видаємо за модуль із таблицями: тьмяна порожниста ціль.
+    tones.set(card.id, card.id === 'custom' && !customKnown ? 'unknown' : status.tone);
     const stateNode = button.querySelector('.hud-state');
     const file = button.querySelector('.hud-file');
     const bar = button.querySelector('.hud-bar');
@@ -286,6 +292,7 @@ if (view) {
   function refresh() {
     for (const [id, button] of backs) paintCard(button, hudCard(id));
     if (lockedId) fillPanel(lockedId);
+    schedule(); // без руху радар малюється лише на запит: нові стани карток мають потрапити на нього
   }
 
   function toast(text) {
@@ -440,7 +447,7 @@ if (view) {
     const list = [];
     for (const card of HUD_CARDS) {
       const button = backs.get(card.id);
-      if (button) list.push({ button, accent: card.accent });
+      if (button) list.push({ button, accent: card.accent, ...echoForTone(tones.get(card.id)) });
     }
     return list;
   }
@@ -643,6 +650,14 @@ if (view) {
     toastEl.style.bottom = `${bottom}px`; // над нижньою панеллю, не поверх годинника
     const check = document.getElementById('ew-checklist');
     if (!check) return;
+    if (!check.dataset.hudShowBound) {
+      // Поки чекліст сховано (відкрито довідники чи робоче середовище), його висоти нульові:
+      // переміряємо, щойно він знову з'явиться.
+      check.dataset.hudShowBound = '1';
+      new MutationObserver(() => { if (!check.hidden) placeChecklist(); })
+        .observe(check, { attributes: true, attributeFilter: ['hidden'] });
+    }
+    if (check.hidden || check.offsetHeight === 0) return;
     check.style.bottom = `${bottom}px`;
     const last = leftCol.querySelector('.orb-card:last-child');
     const limitTop = last ? last.getBoundingClientRect().bottom + gap : gap;
@@ -655,7 +670,17 @@ if (view) {
       head.dataset.hudFoldBound = '1';
       head.addEventListener('click', () => { check.dataset.hudFold = 'user'; });
     }
-    const tight = available < CHECKLIST_MIN_OPEN;
+    // Розгорнутий список показуємо, лише коли він влазить повністю: обрізаний посеред рядка
+    // пункт виглядає зламаним. Природну висоту міряємо з тимчасово показаним списком.
+    let need = CHECKLIST_MIN_OPEN;
+    if (ol) {
+      const wasHidden = ol.hidden;
+      ol.hidden = false;
+      // Список прокручується всередині чекліста, тож бракує рівно ol.scrollHeight − ol.clientHeight.
+      need = Math.max(need, Math.ceil(check.offsetHeight + ol.scrollHeight - ol.clientHeight));
+      ol.hidden = wasHidden;
+    }
+    const tight = available < need;
     if (ol && head && check.dataset.hudFold !== 'user') {
       if (tight && !ol.hidden) {
         ol.hidden = true;
@@ -692,6 +717,14 @@ if (view) {
   }
 
   window.addEventListener('resize', () => { aim(); placeChecklist(); });
+  // Межу чекліста міряємо по рамці останньої картки, а 3D-нахил колонок (transition .5s) і
+  // вступна анімація змінюють цю рамку вже після першого виміру: перераховуємо, коли вони
+  // закінчились і коли колонка змінила розмір, інакше список налазить на «Артилерію».
+  leftCol.addEventListener('transitionend', (event) => {
+    if (event.target === leftCol && event.propertyName === 'transform') placeChecklist();
+  });
+  view.addEventListener('animationend', () => placeChecklist());
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => placeChecklist()).observe(leftCol);
   document.addEventListener('visibilitychange', schedule);
   reducedQuery?.addEventListener?.('change', () => {
     if (!motionBtn.dataset.user) document.documentElement.dataset.motion = reducedQuery.matches ? 'off' : 'full';

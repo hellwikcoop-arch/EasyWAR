@@ -5,6 +5,7 @@ import {
   PING_SPAN_DEG,
   SWEEP_PERIOD_MS,
   azimuthDeg,
+  echoForTone,
   beamAngle,
   contourSegments,
   heightField,
@@ -12,6 +13,7 @@ import {
   pingLevel,
   sinceBeam,
 } from '../src/launcher-radar-core.js';
+import { HUD_CARDS, cardStatus } from '../src/launcher-hud-core.js';
 
 const read = (name) => readFile(new URL(`../src/${name}`, import.meta.url), 'utf8');
 
@@ -64,4 +66,43 @@ test('фосфорний радар: локальний canvas, вимикаєт
   assert.match(hud, /activeBranch\) \{ radarScope\.quiet\(\); return; \}/);
   assert.match(css, /\.hud-radar\.is-driven \.ring-sweep \{ animation: none !important; \}/);
   assert.match(css, /var\(--ping, 0\)/);
+});
+
+test('живі цілі: сила відлуння береться з реального стану картки, без вигаданого сигналу', () => {
+  assert.deepEqual(echoForTone('bound'), { strength: 1, hollow: false });
+  assert.equal(echoForTone('wait').hollow, true);
+  assert.ok(echoForTone('wait').strength < echoForTone('module').strength);
+  assert.ok(echoForTone('locked').strength < echoForTone('wait').strength);
+  assert.ok(echoForTone(undefined).strength < 1, 'невідомий стан не дає повного спалаху');
+  // Повне відлуння лише в картки з прив'язаною таблицею.
+  const none = { profileApi: true, profileOpen: true, fileName: '' };
+  const bound = { profileApi: true, profileOpen: true, fileName: 'synthetic.xlsx' };
+  for (const card of HUD_CARDS) {
+    const strong = echoForTone(cardStatus(card, none).tone).strength === 1;
+    assert.equal(strong, false, `${card.id} без таблиці не світиться на повну`);
+  }
+  assert.equal(echoForTone(cardStatus(HUD_CARDS.find(c => c.id === 'air'), bound).tone).strength, 1);
+});
+
+test('живі цілі: лаунчер передає стан у радар, радар множить спалах картки на силу', async () => {
+  const hud = await read('launcher-hud.js');
+  assert.match(hud, /tones\.set\(card\.id, /);
+  assert.match(hud, /\.\.\.echoForTone\(tones\.get\(card\.id\)\)/);
+  const radar = await read('launcher-radar.js');
+  assert.match(radar, /pingLevel\(sinceBeam\(beam, t\.az\)\) \* t\.strength/);
+  assert.match(radar, /if \(t\.hollow\)/);
+});
+
+test('чекліст лаунчера переміряється після 3D-нахилу і зміни розміру колонки', async () => {
+  const hud = await read('launcher-hud.js');
+  assert.match(hud, /leftCol\.addEventListener\('transitionend'/);
+  assert.match(hud, /new ResizeObserver\(\(\) => placeChecklist\(\)\)\.observe\(leftCol\)/);
+});
+
+test('рев’ю: невідомий список власних модулів — тьмяна ціль; без руху радар перемальовується після refresh', async () => {
+  const hud = await read('launcher-hud.js');
+  assert.match(hud, /card\.id === 'custom' && !customKnown \? 'unknown' : status\.tone/);
+  assert.ok(echoForTone('unknown').hollow);
+  assert.match(hud, /if \(lockedId\) fillPanel\(lockedId\);\n    schedule\(\);/);
+  assert.match(hud, /if \(check\.hidden \|\| check\.offsetHeight === 0\) return;/);
 });
