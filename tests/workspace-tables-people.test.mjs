@@ -80,7 +80,7 @@ test('вигляд «Особи»: DOM без innerHTML і сховищ, пер�
   const view = readFileSync(new URL('../src/workspace/tables-people.js', import.meta.url), 'utf8');
   for (const bad of ['innerHTML', 'localStorage', 'sessionStorage', 'fetch(']) assert.ok(!view.includes(bad), bad);
   const tab = readFileSync(new URL('../src/workspace/tables.js', import.meta.url), 'utf8');
-  assert.ok(tab.includes("option('people', 'Особи')"));
+  assert.ok(tab.includes("option('people', 'Льотний склад')"));
   const dash = readFileSync(new URL('../src/workspace/tables-dashboard.js', import.meta.url), 'utf8');
   assert.ok(dash.includes('return { refresh, setView }'));
 });

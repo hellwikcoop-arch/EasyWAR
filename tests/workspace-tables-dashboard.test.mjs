@@ -97,7 +97,7 @@ test('dashboardModel рахує записи, вакантні, наліт, по
   assert.equal(kpi.files.value, '4');
   assert.equal(kpi.files.note, 'Не прочитано: 1');
   assert.equal(kpi.records.value, '3');
-  assert.equal(kpi.records.label, 'Особи');
+  assert.equal(kpi.records.label, 'Льотний склад');
   assert.equal(kpi.vacant.value, '1');
   // 3 особи × 2 графи позначок = 6 клітинок, заповнено 3.
   assert.equal(kpi.marks.value, '50%');

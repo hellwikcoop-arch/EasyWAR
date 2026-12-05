@@ -210,7 +210,7 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, folderL
     return el('header', { class: `ws-dash-hero has-art${emblem ? ` is-unit is-${emblem.id}` : ''}`, style: emblem ? `--unit-art:url("${emblem.hero}")` : null },
       el('div', { class: 'ws-dash-hero-main' },
         emblem ? el('img', { class: 'ws-dash-emblem', src: emblem.src, alt: `Знак: ${emblem.label}` }) : null,
-        el('div', {}, emblem ? el('span', { class: 'ws-dash-unit', text: emblem.label }) : null, el('h2', { text: state.view === 'people' ? 'Особи' : 'Основні показники' }), el('p', { text: sub }))),
+        el('div', {}, emblem ? el('span', { class: 'ws-dash-unit', text: emblem.label }) : null, el('h2', { text: state.view === 'people' ? 'Льотний склад' : 'Основні показники' }), el('p', { text: sub }))),
       el('div', { class: 'ws-dash-hero-side' },
         emblemPick,
         el('span', { class: 'ws-dash-motto', text: 'Дані — з ваших таблиць' }),
@@ -417,7 +417,7 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, folderL
   function kpiAction(card) {
     switch (card.id) {
       case 'files': return { run: () => scrollTo('#ws-dash-files'), label: 'Показати стан таблиць' };
-      case 'records': return { run: () => (onView ? onView('people') : setView('people')), label: 'Відкрити картки осіб' };
+      case 'records': return { run: () => (onView ? onView('people') : setView('people')), label: 'Відкрити льотний склад' };
       case 'vacant': return { run: () => pick({ type: 'vacant', value: '', label: 'Лише вакантні' }), label: 'Показати вакантні посади' };
       case 'fuel': return { run: () => pick({ type: 'fuel', value: '', label: 'Записи ПММ' }), label: 'Показати записи ПММ' };
       case 'medical': return { run: () => scrollTo('#ws-dash-attention'), label: 'Показати, у кого спливає ЛЛК' };

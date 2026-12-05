@@ -356,7 +356,7 @@ export function dashboardModel(books = [], { now = new Date() } = {}) {
       alert: failed > 0,
     },
     {
-      id: 'records', label: persons.size ? 'Особи' : 'Записи', sub: persons.size ? 'Без дублів між формами' : 'Рядки форм', icon: 'people', tone: 'blue',
+      id: 'records', label: persons.size ? 'Льотний склад' : 'Записи', sub: persons.size ? 'Без дублів між формами' : 'Рядки форм', icon: 'people', tone: 'blue',
       value: String(persons.size || people),
       note: persons.size
         ? `Записів про осіб: ${personRecords}${multiForm ? ` · у кількох формах: ${multiForm}` : ''} · розділів: ${sections}`
