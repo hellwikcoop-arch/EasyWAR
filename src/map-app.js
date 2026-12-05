@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { haversineKm, bearingDeg, compassDirUk, polygonAreaKm2, buildElevationProfile, searchPlaces } from './map-measure-core.js';
 import { HD_SOURCES, pickHdZoom, visibleTileSpecs } from './map-hd-tiles-core.js';
 import { solarPosition, lightElevation, sunLabel } from './map-sun-core.js';
+import { rand01, formationOffsets, steerHeading, flapRate } from './map-birds-core.js';
 import { WEATHER_REFRESH_MINUTES, CLOUD_CELL_KM, weatherGridPoints, weatherField, sampleWeather, fallbackWeather, cellDegrees, cloudCells, cloudPuffs, rainStreaks, cloudSourceText, windText, windFlowSpeed } from './map-weather-core.js';
 // Армійська авіація відкриває карту з ?module=army: тло, панелі й сітка в її зеленому кольорі (map.css).
 if (new URLSearchParams(location.search).get('module') === 'army') document.documentElement.dataset.module = 'army';
@@ -2904,6 +2905,101 @@ const WindFlow = (() => {
 if (btnWind) setPressed(btnWind, windOn);
 WindFlow.set(windOn);
 
+// ---------- птахи: зграї над рельєфом зблизька, що махають крилами (декорація, кнопка «Птахи», ukr3d.birds) ----------
+// Клини гусей і вільні зграї дрібних птахів блукають навколо точки огляду (map-birds-core.js). Розмір і швидкість
+// перебільшені пропорційно відстані камери, щоб силуети читалися; положення вигадані й нічого не означають.
+const Birds = (() => {
+  const FLOCKS = isMobile ? 4 : 8, PER = 14, N = FLOCKS*PER;
+  const bg = new THREE.InstancedBufferGeometry();
+  // a bird: slim body, and on each side an inner wing (shoulder→elbow) and a swept outer wing (elbow→tip);
+  // aWing 0 — body, 0.5 — elbow, 1 — tip: the vertex shader raises them with the wingbeat, the tip lagging behind
+  { const P = [], W = [];
+    const tri = (a, b, c) => { for (const v of [a, b, c]){ P.push(v[0], v[1], v[2]); W.push(v[3]); } };
+    tri([0,0,0.42,0], [-0.06,0,0,0], [0,0,-0.42,0]); tri([0,0,0.42,0], [0,0,-0.42,0], [0.06,0,0,0]);
+    for (const sx of [-1, 1]){
+      const sh0 = [0,0,0.12,0], sh1 = [0,0,-0.12,0], el0 = [sx*0.48,0,0.08,0.5], el1 = [sx*0.48,0,-0.1,0.5], tip = [sx*1.0,0,-0.3,1];
+      tri(sh0, el0, sh1); tri(sh1, el0, el1); tri(el0, tip, el1);
+    }
+    bg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(P), 3));
+    bg.setAttribute('aWing', new THREE.BufferAttribute(new Float32Array(W), 1)); }
+  const aBird = new THREE.InstancedBufferAttribute(new Float32Array(N*4), 4), aHead = new THREE.InstancedBufferAttribute(new Float32Array(N*3), 3);   // x, y, z, size | heading, phase, flap rate
+  aBird.setUsage(THREE.DynamicDrawUsage); aHead.setUsage(THREE.DynamicDrawUsage);
+  bg.setAttribute('aBird', aBird); bg.setAttribute('aHead', aHead); bg.instanceCount = 0;
+  const bmat = new THREE.ShaderMaterial({
+    uniforms:{uTime:uniforms.uTime, uColor:{value:new THREE.Color('#1c1f26')}}, side:THREE.DoubleSide,
+    vertexShader:`#include <common>
+      #include <logdepthbuf_pars_vertex>
+      attribute float aWing; attribute vec4 aBird; attribute vec3 aHead; uniform float uTime; varying float vShade;
+      void main(){
+        float flap = sin(uTime*aHead.z + aHead.y), lag = sin(uTime*aHead.z + aHead.y - 0.7);
+        vec3 p = position;
+        p.y += aWing < 0.75 ? aWing*2.0*flap*0.28 : flap*0.28 + lag*0.32;   // elbow follows the beat, the hand lags behind it
+        p.x *= 1.0 - aWing * 0.15 * abs(flap);
+        vec3 f = vec3(cos(aHead.x), 0.0, sin(aHead.x)), r = vec3(-f.z, 0.0, f.x);
+        float sz = max(aBird.w, length((viewMatrix * vec4(aBird.xyz, 1.0)).xyz) * 0.011);   // a far bird stays a readable silhouette
+        vec3 w = aBird.xyz + (r*p.x + vec3(0.0, p.y, 0.0) + f*p.z) * sz;
+        vShade = 0.75 + 0.25*flap*aWing;
+        gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
+        #include <logdepthbuf_vertex>
+      }`,
+    fragmentShader:`precision highp float; uniform vec3 uColor; varying float vShade;
+      #include <logdepthbuf_pars_fragment>
+      void main(){
+        #include <logdepthbuf_fragment>
+        gl_FragColor = vec4(uColor * vShade, 1.0);
+        #include <colorspace_fragment>
+      }`
+  });
+  const mesh = new THREE.Mesh(bg, bmat); mesh.frustumCulled = false; mesh.renderOrder = 4; mesh.visible = false; scene.add(mesh);
+  const flocks = [], q = [0, 0]; let on = true, seeded = false, lastDist = 0, seedN = 1, clock = 0;
+  for (let i = 0; i < FLOCKS; i++){
+    const kind = i % 3 === 0 ? 'v' : 'flock', n = kind === 'v' ? 7 + (i % 4)*2 : PER;
+    flocks.push({kind, n: Math.min(PER, n), offs: formationOffsets(kind, Math.min(PER, n), i + 3), x:0, z:0, h:0, alt:0, ground:0, gAt:-1, seed:i*17 + 5});
+  }
+  function place(f, cx, cz, R, dist){
+    const a = rand01(seedN++)*Math.PI*2, r = Math.sqrt(rand01(seedN++))*R*0.8;
+    f.x = cx + Math.cos(a)*r; f.z = cz + Math.sin(a)*r; f.h = rand01(seedN++)*Math.PI*2;
+    f.alt = (f.kind === 'v' ? 180 + 220*rand01(seedN++) : 50 + 150*rand01(seedN++))*SCALE + dist*0.02; f.gAt = -1;
+  }
+  function set(v){ on = v; seeded = false; if (!v) mesh.visible = false; }
+  function update(dt){
+    const dist = camera.position.distanceTo(controls.target);
+    if (!on || !ready || dist > 0.6){ mesh.visible = false; return; }
+    clock += dt;
+    const cx = controls.target.x, cz = controls.target.z, R = Math.max(0.012, dist*1.1);
+    if (!seeded || Math.abs(dist - lastDist) > lastDist*0.4){ for (const f of flocks) place(f, cx, cz, R, dist); seeded = true; lastDist = dist; }
+    const m = uniforms.uMode.value, lightBg = m === MODE.wire || m === MODE.neon || m === MODE.dots;
+    bmat.uniforms.uColor.value.set(lightBg ? '#dfe8f5' : '#1c1f26');
+    let k = 0;
+    for (const f of flocks){
+      const dx = f.x - cx, dz = f.z - cz;
+      if (Math.hypot(dx, dz) > R*2.5) place(f, cx, cz, R, dist);
+      const wander = Math.sin(clock*0.37 + f.seed) * Math.cos(clock*0.21 + f.seed*0.7);
+      f.h = steerHeading(f.h, f.x - cx, f.z - cz, R, dt, wander);
+      const speed = dist*(f.kind === 'v' ? 0.035 : 0.05);
+      f.x += Math.cos(f.h)*speed*dt; f.z += Math.sin(f.h)*speed*dt;
+      if (clock - f.gAt > 0.5){ f.gAt = clock; core.inv(f.x, f.z, q); f.ground = sampleH(q[0], q[1])*uniforms.uExag.value*SCALE; }
+      const size = Math.max(14*SCALE, dist*(f.kind === 'v' ? 0.004 : 0.0024)), sp = size*2.3;
+      const fx = Math.cos(f.h), fz = Math.sin(f.h), rx = -fz, rz = fx, swirl = clock*0.6 + f.seed;
+      for (let b = 0; b < f.n; b++){
+        const o = f.offs[b]; let of = o.forward, orr = o.right, ou = o.up;
+        if (f.kind !== 'v'){ const c = Math.cos(swirl + b), s2 = Math.sin(swirl*1.3 + b); of += c*0.6; orr += s2*0.6; ou += Math.sin(swirl*0.8 + b*1.7)*0.5; }
+        const i4 = k*4, i3 = k*3;
+        aBird.array[i4] = f.x + (fx*of + rx*orr)*sp; aBird.array[i4 + 1] = f.ground + f.alt + ou*sp; aBird.array[i4 + 2] = f.z + (fz*of + rz*orr)*sp; aBird.array[i4 + 3] = size;
+        aHead.array[i3] = f.h + (f.kind === 'v' ? 0 : Math.sin(swirl + b*2.1)*0.35); aHead.array[i3 + 1] = b*1.7 + f.seed; aHead.array[i3 + 2] = flapRate(f.kind)*(0.85 + 0.3*rand01(f.seed*31 + b));
+        k++;
+      }
+    }
+    bg.instanceCount = k; aBird.needsUpdate = aHead.needsUpdate = true; mesh.visible = true;
+  }
+  return {update, set, get on(){ return on; }};
+})();
+const btnBirds = $('t-birds');
+let birdsOn = true; try { birdsOn = localStorage.getItem('ukr3d.birds') !== '0'; } catch (e) {}
+function setBirds(v){ birdsOn = v; if (btnBirds) setPressed(btnBirds, v); try { localStorage.setItem('ukr3d.birds', v ? '1' : '0'); } catch (e) {} Birds.set(v); }
+if (btnBirds) btnBirds.addEventListener('click', () => setBirds(!birdsOn));
+setBirds(birdsOn);
+
 const ease = t => 1 - Math.pow(1-t, 3);
 function tick(now){
   requestAnimationFrame(tick);
@@ -2934,6 +3030,7 @@ function tick(now){
   Trees.update();
   Clouds3D.update(dt);
   WindFlow.update(dt);
+  if (!reduced) Birds.update(dt); else Birds.set(false);
   if (sunNow && now - sunAt > 20000) sunFromClock();
   Measure.syncExag();
   Labels.update(dt, camera.position.distanceTo(controls.target), uniforms.uExag.value, labelsOn && ready, bordersOn);
@@ -2944,7 +3041,7 @@ function tick(now){
   if (typeof DimapLive !== 'undefined') DimapLive.place();
 }
 requestAnimationFrame(tick);
-window.__ukr = {Trees, Clouds3D, WindFlow, REGIONS, CITY3D, camera, controls, renderer, scene, toWorld, chunks, Labels, Measure, HdTiles, seaMesh, layers:Layers, reloadLayer, perf:() => Perf.read(), geo:Geo};   // debug hook
+window.__ukr = {Trees, Clouds3D, WindFlow, Birds, REGIONS, CITY3D, camera, controls, renderer, scene, toWorld, chunks, Labels, Measure, HdTiles, seaMesh, layers:Layers, reloadLayer, perf:() => Perf.read(), geo:Geo};   // debug hook
 addEventListener('resize', () => { camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); Labels.material.uniforms.uView.value.set(innerWidth, innerHeight); });
 
 // ---------- вбудований режим: точки DPI з вікна модуля (ПС / РВ) ----------
