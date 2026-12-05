@@ -75,7 +75,7 @@ export function filterRecords(records, query) {
   return (records ?? []).filter(record => String(record.key ?? '').toLocaleLowerCase('uk').includes(needle));
 }
 
-/** Поля, які показує форма запису: ключові спершу (лише читання), далі редаговані. */
+/** Поля, які показує форма запису: ключові спершу (лише читання, крім вакантної посади), далі редаговані. */
 export function formFields(layout) {
   const fields = layout?.fields ?? [];
   return [...fields.filter(field => field.key), ...fields.filter(field => !field.key && field.editable)];
@@ -88,9 +88,16 @@ const normalize = value => String(value ?? '').trim();
  * поточного. `draft` — { [fieldId]: текст }. → [{ fieldId, value }].
  */
 export function buildChanges(layout, record, draft) {
-  const editable = new Set((layout?.fields ?? []).filter(field => field.editable && !field.key).map(field => field.id));
+  const fields = layout?.fields ?? [];
+  const editable = new Set(fields.filter(field => field.editable && !field.key).map(field => field.id));
+  // Вакантна посада: ключову графу (ПІБ) можна заповнити; порожнє поле означає «не змінювати».
+  const vacantKeys = new Set(record?.vacant ? fields.filter(field => field.key).map(field => field.id) : []);
   const changes = [];
   for (const [fieldId, value] of Object.entries(draft ?? {})) {
+    if (vacantKeys.has(fieldId)) {
+      if (normalize(value)) changes.push({ fieldId, value: normalize(value) });
+      continue;
+    }
     if (!editable.has(fieldId)) continue;
     if (normalize(value) === normalize(record?.values?.[fieldId])) continue;
     changes.push({ fieldId, value: normalize(value) });
@@ -107,7 +114,31 @@ export function buildWriteRequest(view, record, changes) {
     expectedDigest: view.digest,
     expectedFingerprint: view.layout.fingerprint,
     changes,
+    ...(record.isNew ? { newRecord: true } : {}),
   };
+}
+
+/**
+ * Чернетка нового запису після запису-зразка `template` (останній у розділі): Rust вставить
+ * рядки одразу після нього з тим самим оформленням і проставить «№ з/п».
+ */
+export function newRecordDraft(template) {
+  return {
+    row: template.row, rows: template.rows, key: template.key, section: template.section ?? [],
+    values: {}, vacant: true, isNew: true,
+  };
+}
+
+/** Останній запис кожного розділу — зразок для «Додати особу»: Map(назва розділу → запис). */
+export function sectionTemplates(layout) {
+  return new Map(groupRecords(layout).map(group => [group.title, group.records[group.records.length - 1]]));
+}
+
+/** Ключ нового запису так, як його складе Rust (кілька ключових граф — через « — »). */
+export function draftKey(layout, draft) {
+  return (layout?.fields ?? []).filter(field => field.key)
+    .map(field => String(draft?.[field.id] ?? '').trim().split(/\s+/).filter(Boolean).join(' '))
+    .join(' — ');
 }
 
 const WRITTEN_AS = new Map([
@@ -115,6 +146,7 @@ const WRITTEN_AS = new Map([
   ['date', 'дата'],
   ['text', 'текст'],
   ['empty', 'порожньо'],
+  ['row', 'нові рядки'],
 ]);
 
 /** Рядки «було → стане» для підтвердження. */

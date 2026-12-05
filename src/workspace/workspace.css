@@ -317,3 +317,11 @@ p.ws-lib-hint{margin:0}
 .ws-dash-table.is-form th:nth-child(2), .ws-dash-table.is-form td:nth-child(2) { left: 10rem; }
 .ws-dash-table.is-form td:first-child { width: 10rem; min-width: 10rem; max-width: 10rem; }
 .ws-dash-chip-btn { cursor: pointer; border: 0; font: inherit; }
+.ws-dash .is-clickable { cursor: pointer; }
+.ws-dash .is-clickable:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ws-dash-kpi.is-clickable:hover, .ws-dash-files li.is-clickable:hover, .ws-dash-journal li.is-clickable:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line-2)); background: color-mix(in srgb, var(--accent) 6%, var(--panel)); }
+.ws-dash-visual.is-clickable .ewmc-bar:hover, .ws-dash-visual.is-clickable .ewmc-arc:hover { filter: brightness(1.25); }
+.ws-dash-visual.is-clickable .ewmc-slices li, .ws-dash-visual.is-clickable .ewmc-tick { cursor: pointer; }
+.ws-dash-facet { display: flex; gap: 10px; align-items: center; color: var(--muted); }
+#ws-dash-attention .ws-dash-journal{max-height:420px;overflow:auto;padding-right:4px}
+.ws-tables-add{margin:6px 0 4px;font-size:12.5px;opacity:.9}

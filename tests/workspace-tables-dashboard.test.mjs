@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
-  dashboardModel, filterDashboardRecords, flightFieldsOf, formColumnsText, hoursText, parseDay, personKey, isMarked, loadDashboardBooks, numberText, parseQuantity,
+  chartFacet, dashboardModel, filterDashboardRecords, matchesFacet, flightFieldsOf, formColumnsText, hoursText, parseDay, personKey, isMarked, loadDashboardBooks, numberText, parseQuantity,
 } from '../src/workspace/tables-dashboard-core.js';
 import { chartModel } from '../src/dashboard-module-charts-core.js';
 
@@ -237,7 +237,44 @@ test('особи без дублів між формами, звання, кла
   // Порожня графа «Пуски» в «Базу даних» не потрапляє.
   assert.deepEqual(form.columns.map(column => column.id), ['E', 'D', 'H', 'I', 'AE']);
   const rows = filterDashboardRecords(model.records, { formId: form.id, query: 'ст.л-т' });
-  assert.deepEqual(rows.map(row => row.row), [12]);
-  assert.deepEqual(formColumnsText(form.columns, rows[0]), ['Зразковий Семен Семенович', 'ст.л-т', '', '150', '01.06.2026']);
+  // Звання нормалізоване: «ст. л-т» і «ст.л-т» знаходяться одним пошуком.
+  assert.deepEqual(rows.map(row => row.row), [10, 12]);
+  assert.deepEqual(formColumnsText(form.columns, rows[1]), ['Зразковий Семен Семенович', 'ст.л-т', '', '150', '01.06.2026']);
   assert.equal(model.files[2].state.label, 'Word 97–2003 не читається');
+});
+
+test('клік по діаграмі й картці фільтрує «Базу даних»', () => {
+  const rec = (row, extra) => ({ row, key: `Особа ${row}`, section: '1 АЕ', kindLabel: 'Бойовий розрахунок', vacant: false, fuel: false, marks: [], values: {}, ...extra });
+  const records = [
+    rec(1, { rank: 'к-н', klass: '1 клас', marks: ['Пуски'] }),
+    rec(2, { section: '1 АЕ · 2 ланка', rank: 'ст.л-т', klass: '3 клас' }),
+    rec(3, { section: '2 АЕ', vacant: true, key: 'вакант' }),
+    rec(4, { section: 'ПММ', kindLabel: 'Облік ПММ', fuel: true, key: 'ТС-1' }),
+  ];
+  const pick = facet => filterDashboardRecords(records, { facet }).map(record => record.row);
+  assert.deepEqual(pick(chartFacet('sections', '1 АЕ')), [1, 2]);
+  assert.deepEqual(pick(chartFacet('staffing', 'Вакантно')), [3]);
+  assert.deepEqual(pick(chartFacet('staffing', 'Зайнято')), [1, 2]);
+  assert.deepEqual(pick(chartFacet('rank', 'к-н')), [1]);
+  assert.deepEqual(pick(chartFacet('class', '3 клас')), [2]);
+  assert.deepEqual(pick(chartFacet('marks', 'Пуски')), [1]);
+  assert.deepEqual(pick(chartFacet('kinds', 'Облік ПММ')), [4]);
+  assert.deepEqual(pick(chartFacet('fuel-left', 'ТС-1')), [4]);
+  assert.deepEqual(pick({ type: 'fuel' }), [4]);
+  assert.equal(chartFacet('sections', 'Інші (згруповано)'), null);
+  assert.equal(chartFacet('unknown', 'x'), null);
+  assert.equal(matchesFacet(records[0], null), true);
+  // Фільтр з кліку поєднується з пошуком.
+  assert.deepEqual(filterDashboardRecords(records, { facet: chartFacet('sections', '1 АЕ'), query: 'особа 2' }).map(r => r.row), [2]);
+});
+
+test('дашборд: усе клікабельне, вакантну посаду можна призначити', async () => {
+  const view = await read('src/workspace/tables-dashboard.js');
+  for (const text of ["role', 'button'", 'onOpenFile', 'onAddRecord', '+ Додати особу', 'chartFacet', 'ws-dash-facet', "'Призначити'", 'data-chart']) {
+    assert.ok(view.includes(text), `немає «${text}» у tables-dashboard.js`);
+  }
+  const tables = await read('src/workspace/tables.js');
+  assert.ok(tables.includes('ПІБ нової особи'));
+  assert.ok(tables.includes('onOpenFile'));
+  assert.ok(tables.includes('addRecordFromDashboard'));
 });

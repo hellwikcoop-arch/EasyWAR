@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
-  buildChanges, buildWriteRequest, canOpen, errorText, fileChip, filterRecords, formFields, groupRecords,
+  buildChanges, buildWriteRequest, canOpen, draftKey, newRecordDraft, sectionTemplates, errorText, fileChip, filterRecords, formFields, groupRecords,
   isDateText, isPermissionError, journalLine, previewLines, sortRepoFiles, tablesApi, todayText,
 } from '../src/workspace/tables-core.js';
 
@@ -142,4 +142,37 @@ test('вкладка «Таблиці» в оболонці: кнопка, па�
   assert.match(shell, /import\('\.\/tables\.js'\)\.then\(module => module\.mountTables\(tablesPanel, \{ invoke \}\)\)/);
   const ui = await read('src/workspace/tables.js');
   assert.ok(!/innerHTML/.test(ui), 'DOM лише через createElement і textContent');
+});
+
+test('вакантна посада: ПІБ нової особи стає зміною, порожнє поле — ні', () => {
+  const vacant = { row: 12, rows: 2, key: 'вакант', section: [], vacant: true, values: { 'G+1': '' } };
+  assert.deepEqual(buildChanges(layout, vacant, { C: '  Новенко Олег Олегович ', 'G+1': '05.12.2026' }), [
+    { fieldId: 'C', value: 'Новенко Олег Олегович' },
+    { fieldId: 'G+1', value: '05.12.2026' },
+  ]);
+  assert.deepEqual(buildChanges(layout, vacant, { C: '   ' }), []);
+  // Ключ зайнятої посади, як і раніше, не змінюється.
+  assert.deepEqual(buildChanges(layout, layout.records[0], { C: 'Інше прізвище' }), []);
+});
+
+test('нова особа: зразок — останній запис розділу, запит із newRecord і ПІБ', () => {
+  const templates = sectionTemplates(layout);
+  assert.equal(templates.get('1 АЕ · Ланка 1').row, 10);
+  const draft = newRecordDraft(templates.get('1 АЕ · Ланка 1'));
+  assert.equal(draft.isNew, true);
+  const changes = buildChanges(layout, draft, { C: ' Новенко  Олег ', E: '7', 'G+1': '' });
+  assert.deepEqual(changes, [{ fieldId: 'C', value: 'Новенко  Олег' }, { fieldId: 'E', value: '7' }]);
+  const request = buildWriteRequest({ digest: 'd'.repeat(64), layout }, draft, changes);
+  assert.equal(request.newRecord, true);
+  assert.equal(request.row, 10);
+  assert.equal(request.recordKey, 'Прикладенко Петро');
+  assert.equal('newRecord' in buildWriteRequest({ digest: 'd', layout }, layout.records[0], []), false);
+  assert.equal(draftKey(layout, { C: ' Новенко  Олег ' }), 'Новенко Олег');
+});
+
+test('вкладка: кнопка «Додати особу» в кожному розділі записуваного файла', async () => {
+  const tables = await read('src/workspace/tables.js');
+  for (const text of ['+ Додати особу', '+ Додати рядок', 'newRecordDraft', 'sectionTemplates', 'Нова особа']) {
+    assert.ok(tables.includes(text), `немає «${text}» у tables.js`);
+  }
 });
