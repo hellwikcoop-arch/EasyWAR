@@ -27,7 +27,7 @@ export const HUD_CARDS = Object.freeze([
     description: 'Ракетні удари, вогневі бригади (РУК / ГРВ), типи цілей та 3D-рельєф.',
   }),
   Object.freeze({
-    id: 'custom', side: 'right', code: 'CUSTOM', accent: '#2dd4bf', phone: false, losses: false, slot: '',
+    id: 'custom', side: 'right', code: 'ВЛАСН', accent: '#2dd4bf', phone: false, losses: false, slot: '',
     description: 'Конструктор власних таблиць SQLite та «Мій дашборд» без прив’язки до XLSX.',
   }),
   Object.freeze({
@@ -75,13 +75,13 @@ export function cardStatus(card, state = {}) {
     if (state.customKnown) {
       const n = Number(state.customCount) || 0;
       return {
-        label: n ? 'SQLITE' : 'ПОРОЖНЬО',
+        label: n ? 'ТАБЛИЦІ' : 'ПОРОЖНЬО',
         file: n ? uaCount(n, 'модуль SQLite', 'модулі SQLite', 'модулів SQLite') : 'Модулів SQLite ще немає',
         tone: n ? 'bound' : 'wait',
         fill: 'na',
       };
     }
-    return { label: 'SQLITE', file: 'Таблиці SQLite в профілі застосунку', tone: 'module', fill: 'na' };
+    return { label: 'ТАБЛИЦІ', file: 'Таблиці SQLite в профілі застосунку', tone: 'module', fill: 'na' };
   }
   if (!state.profileApi) {
     return { label: 'ПРОФІЛЬ', file: 'Профілі доступні в застосунку', tone: 'wait', fill: 'empty' };
@@ -135,8 +135,8 @@ export function cardEdgePoint(rect, side) {
   return side === 'left' ? { x: rect.right, y } : { x: rect.left, y };
 }
 
-export function readoutText(card, azimuth) {
-  const az = String(Math.round(azimuth) || 0).padStart(3, '0');
-  if (!card) return `СКАНУВАННЯ СЕКТОРІВ · AZM ${az}°`;
-  return `ЗАХОПЛЕННЯ: ${card.code} · AZM ${az}°`;
+/** Підпис під радаром: лише що обрано, без декоративних «азимутів». */
+export function readoutText(card) {
+  if (!card) return 'ОБЕРІТЬ МОДУЛЬ';
+  return `ОБРАНО: ${card.code}`;
 }

@@ -64,8 +64,8 @@ test('азимут рахується від центру радара до вн
   const edge = cardEdgePoint({ top: 10, height: 20, left: 0, right: 40 }, 'left');
   assert.deepEqual(edge, { x: 40, y: 20 });
   assert.equal(cardEdgePoint({ top: 0, height: 10, left: 5, right: 15 }, 'right').x, 5);
-  assert.match(readoutText(null, 4), /СКАНУВАННЯ СЕКТОРІВ · AZM 004°/);
-  assert.equal(readoutText(hudCard('pvk'), 12), 'ЗАХОПЛЕННЯ: ПВК · AZM 012°');
+  assert.equal(readoutText(null), 'ОБЕРІТЬ МОДУЛЬ');
+  assert.equal(readoutText(hudCard('pvk')), 'ОБРАНО: ПВК');
 });
 
 test('лончер підключає HUD і лишає запасний прямий запуск модуля', async () => {
@@ -103,4 +103,15 @@ test('зображення HUD і заставки йдуть через new URL
   }
   assert.match(hud, /new URL\('\.\/brand-art\/easywar-trident\.webp', import\.meta\.url\)/);
   assert.match(splash, /new URL\('\.\/brand-art\/easywar-logo\.webp', import\.meta\.url\)/);
+});
+
+test('лаунчер: українські підписи, без фейкової телеметрії, подвійний клік відкриває модуль', async () => {
+  const js = await read('launcher-hud.js');
+  const core = await read('launcher-hud-core.js');
+  for (const bad of ['SYS TELEMETRY', 'LOCAL-FIRST', 'Motion: ', 'AZM', "'CUSTOM'", "'SQLITE'", "'3D-мапа'"]) {
+    assert.ok(!js.includes(bad) && !core.includes(bad), `лишився рядок ${bad}`);
+  }
+  assert.match(js, /addEventListener\('dblclick'/);
+  assert.match(js, /ОФЛАЙН · ДАНІ ЛИШЕ НА ЦЬОМУ ПК/);
+  assert.match(js, /Анімація: увімк\./);
 });

@@ -87,7 +87,7 @@ if (view) {
   const top = el('header', 'hud-top');
   const topLeft = el('div', 'hud-top-left');
   const status = el('span', 'hud-status');
-  status.append(el('i'), document.createTextNode('ОФЛАЙН · LOCAL-FIRST'));
+  status.append(el('i'), document.createTextNode('ОФЛАЙН · ДАНІ ЛИШЕ НА ЦЬОМУ ПК'));
   topLeft.append(status);
   const tools = view.querySelector('.ew-start-tools');
   if (tools) topLeft.append(tools);
@@ -165,7 +165,7 @@ if (view) {
   scope.width = 110;
   scope.height = 26;
   scope.setAttribute('aria-hidden', 'true');
-  dockLeft.append(scope, el('span', 'hud-telem', 'SYS TELEMETRY · OK'));
+  dockLeft.append(scope);
   const clock = el('div', 'hud-clock');
   const clockTime = el('b');
   const clockDate = el('span');
@@ -191,9 +191,9 @@ if (view) {
   }
   dock.append(dockLeft, clock, dockRight);
 
-  const mapBtn = el('button', 'hud-chip', '3D-мапа');
+  const mapBtn = el('button', 'hud-chip', '3D-карта');
   mapBtn.type = 'button';
-  mapBtn.title = 'Офлайн 3D-мапа рельєфу України';
+  mapBtn.title = 'Офлайн 3D-карта рельєфу України';
   mapBtn.addEventListener('click', () => window.EW_LAUNCHER?.openBranch('map'));
 
   const order = [
@@ -388,7 +388,7 @@ if (view) {
     if (!button || button.classList.contains('ew-module-off')) {
       radar.classList.remove('is-aimed');
       readout.classList.remove('is-aimed');
-      readout.textContent = readoutText(null, 0);
+      readout.textContent = readoutText(null);
       if (cone) cone.hidden = true;
       schedule();
       return;
@@ -402,7 +402,7 @@ if (view) {
     radar.style.setProperty('--az', `${azimuth}deg`);
     readout.classList.add('is-aimed');
     readout.style.setProperty('--accent', card.accent);
-    readout.textContent = readoutText(card, azimuth);
+    readout.textContent = readoutText(card);
     if (cone) cone.hidden = false;
     schedule();
   }
@@ -544,7 +544,7 @@ if (view) {
   }
 
   function syncMotionLabel() {
-    motionBtn.textContent = motionOff() ? 'Motion: OFF' : 'Motion: ON';
+    motionBtn.textContent = motionOff() ? 'Анімація: вимк.' : 'Анімація: увімк.';
     motionBtn.setAttribute('aria-pressed', String(!motionOff()));
   }
 
@@ -591,6 +591,17 @@ if (view) {
     lock(cardIdFromButton(cmd));
   }, true);
 
+  // Подвійне клацання відкриває модуль одразу, без панелі (як було до HUD).
+  view.addEventListener('dblclick', event => {
+    const button = event.target.closest?.('[data-hud]');
+    if (!button || !view.contains(button)) return;
+    const card = hudCard(button.dataset.hud);
+    if (!card || card.soon || button.classList.contains('ew-module-off')) return;
+    event.preventDefault();
+    release();
+    window.EW_LAUNCHER?.openBranch(card.id);
+  });
+
   window.EW_HUD = {
     onBranchCard(button) {
       const id = button?.dataset?.branch || '';
@@ -609,19 +620,60 @@ if (view) {
   setInterval(tickClock, 1000);
 
   window.addEventListener('ew-profiles-changed', () => { refresh(); void loadCustom(); });
+  const CHECKLIST_MIN_OPEN = 120;
   function placeChecklist() {
     const gap = 12;
     const dockTop = dock.getBoundingClientRect().top;
     const bottom = Math.round(window.innerHeight - dockTop + gap);
     const help = document.querySelector('.ew-onb-help');
     if (help) help.style.bottom = `${bottom}px`;
+    toastEl.style.bottom = `${bottom}px`; // над нижньою панеллю, не поверх годинника
     const check = document.getElementById('ew-checklist');
     if (!check) return;
     check.style.bottom = `${bottom}px`;
     const last = leftCol.querySelector('.orb-card:last-child');
     const limitTop = last ? last.getBoundingClientRect().bottom + gap : gap;
     const available = Math.floor(dockTop - gap - limitTop);
-    const max = Math.max(72, available);
+    // На низьких екранах (1024×768, 1280×720) список не влазить під картки: згортаємо до
+    // заголовка «З чого почати N/5», доки користувач сам не розгорне його.
+    const ol = check.querySelector('ol');
+    const head = check.querySelector('.ew-check-head');
+    if (ol && head && !head.dataset.hudFoldBound) {
+      head.dataset.hudFoldBound = '1';
+      head.addEventListener('click', () => { check.dataset.hudFold = 'user'; });
+    }
+    const tight = available < CHECKLIST_MIN_OPEN;
+    if (ol && head && check.dataset.hudFold !== 'user') {
+      if (tight && !ol.hidden) {
+        ol.hidden = true;
+        head.setAttribute('aria-expanded', 'false');
+        check.dataset.hudFold = 'auto';
+      } else if (!tight && check.dataset.hudFold === 'auto') {
+        ol.hidden = false;
+        head.setAttribute('aria-expanded', 'true');
+        delete check.dataset.hudFold;
+      }
+    }
+    // Немає місця навіть для згорнутого заголовка (складена розкладка): чекліст і
+    // «Ознайомлення» сідають у нижню панель обабіч годинника, замість хвилі.
+    const inDock = available < 50;
+    view.classList.toggle('hud-check-docked', inDock);
+    const dockRect = dock.getBoundingClientRect();
+    if (inDock) {
+      const lift = Math.round(window.innerHeight - dockRect.bottom + (dockRect.height - check.offsetHeight) / 2);
+      check.style.bottom = `${Math.max(0, lift)}px`;
+      check.style.left = `${Math.round(dockRect.left + 14)}px`;
+      if (help) {
+        const anchor = dockRight.firstElementChild;
+        const right = anchor ? window.innerWidth - anchor.getBoundingClientRect().left + 12 : window.innerWidth - dockRect.right + 14;
+        help.style.bottom = `${Math.max(0, Math.round(window.innerHeight - dockRect.bottom + (dockRect.height - help.offsetHeight) / 2))}px`;
+        help.style.right = `${Math.round(right)}px`;
+      }
+    } else {
+      check.style.left = '';
+      if (help) help.style.right = '';
+    }
+    const max = inDock ? Math.max(44, Math.floor(dockRect.bottom - 80)) : Math.max(44, available);
     check.style.maxHeight = `${max}px`;
     check.style.setProperty('--hud-check-max', `${max}px`);
   }
