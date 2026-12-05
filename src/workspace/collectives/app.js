@@ -458,7 +458,11 @@ export async function mount(container, host) {
         && !window.confirm('Є недоповідені зміни. Оновити таблицю й відкинути їх?')) return;
       let imported = '';
       // Ретранслятор увімкнено: той самий пароль забирає нові конверти перед збиранням таблиці.
-      if (relay) relayResult = relaySyncText(await host.collectives.relaySync(password, exchangeFp));
+      // Помилка ретранслятора не зупиняє ручний пакет і збирання таблиці (працює й без нього).
+      if (relay) {
+        try { relayResult = relaySyncText(await host.collectives.relaySync(password, exchangeFp)); }
+        catch (error) { relayResult = `Ретранслятор: ${String(error?.message || error || 'обмін не вдався')}`; }
+      }
       if (pack.value.trim()) {
         expectText(pack.value, 'sync');
         imported = syncImportText(await host.collectives.syncImport(password, pack.value));

@@ -55,3 +55,20 @@ test('relayTransport: ретранслятор лише коли увімкне�
   assert.equal(relayTransport({ url: 'https://r.example.workers.dev' }), 'relay');
   assert.equal(relayTransport(null), 'lan');
 });
+
+test('«Оновити таблицю»: помилка ретранслятора не зупиняє імпорт пакета й збирання таблиці', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../src/workspace/collectives/app.js', import.meta.url), 'utf8');
+  const start = source.indexOf('function refreshForm(fp)');
+  const end = source.indexOf('// Ретранслятор колективу:', start);
+  assert.ok(start > 0 && end > start);
+  const form = source.slice(start, end);
+  const relayAt = form.indexOf('relaySync(');
+  const importAt = form.indexOf("syncImport(password, pack.value)");
+  const loadAt = form.indexOf('await loadTable(password, fp)');
+  assert.ok(relayAt > 0 && importAt > relayAt && loadAt > importAt);
+  // Виклик ретранслятора обгорнуто в try/catch, що показує текст помилки й іде далі.
+  const guarded = form.slice(0, importAt);
+  assert.match(guarded, /try\s*\{[^}]*relaySync\([^}]*\}\s*catch\s*\(/);
+  assert.match(guarded, /catch \(error\) \{[^}]*relayResult = `Ретранслятор:/);
+});
