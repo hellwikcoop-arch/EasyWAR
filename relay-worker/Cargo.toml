@@ -1,0 +1,31 @@
+# Окремий робочий простір Cargo: Worker збирається лише для wasm32-unknown-unknown
+# (`worker-build --release`), має свій Cargo.lock і не входить у збірку застосунку.
+[package]
+name = "easywar-relay-worker"
+version = "0.0.0"
+description = "EasyWAR Relay як Cloudflare Worker із Durable Objects (той самий вузол, що й --relay-server)"
+authors = ["EasyWAR contributors"]
+edition = "2021"
+rust-version = "1.90"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+collective-core = { path = "../src-tauri/crates/collective-core", default-features = false }
+js-sys = "0.3"
+wasm-bindgen = "0.2.130"
+worker = "0.9"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+collective-core = { path = "../src-tauri/crates/collective-core", default-features = false, features = ["test-support"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+
+[profile.release]
+# Менший .wasm: ліміт розміру скрипта на безкоштовному плані Cloudflare.
+opt-level = "z"
+lto = true
+codegen-units = 1

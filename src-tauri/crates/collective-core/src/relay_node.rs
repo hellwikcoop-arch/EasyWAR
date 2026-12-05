@@ -35,7 +35,8 @@ use super::store::{MailboxLimits, NodeStore};
 use super::{ID_LEN, KEY_LEN};
 use crate::fingerprint;
 
-/// Колектив, який оператор дозволив обслуговувати.
+/// Колектив, який оператор дозволив обслуговувати. Відбитки — як [`fingerprint`] (10
+/// символів base32, без роздільника), щоб порівнюватись із обчисленими.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct HostedCollective {
     pub collective: String,
@@ -43,21 +44,27 @@ pub struct HostedCollective {
 }
 
 impl HostedCollective {
-    /// Розбір `XXXXX-XXXXX/YYYYY-YYYYY` (регістр не важливий).
+    /// Розбір `XXXXX-XXXXX/YYYYY-YYYYY` (регістр не важливий; роздільник `-` можна
+    /// пропустити — вікно «Колективи» показує відбиток без нього).
     pub fn parse(text: &str) -> Result<Self, String> {
-        let valid = |part: &str| {
-            part.len() == 11
-                && part.as_bytes()[5] == b'-'
-                && part
-                    .bytes()
-                    .enumerate()
-                    .all(|(i, b)| i == 5 || matches!(b, b'A'..=b'Z' | b'2'..=b'7'))
+        let canonical = |part: &str| {
+            let part = match part.len() {
+                11 if part.as_bytes()[5] == b'-' => format!("{}{}", &part[..5], &part[6..]),
+                10 => part.to_owned(),
+                _ => return None,
+            };
+            part.bytes()
+                .all(|b| matches!(b, b'A'..=b'Z' | b'2'..=b'7'))
+                .then_some(part)
         };
         let upper = text.trim().to_ascii_uppercase();
-        match upper.split_once('/') {
-            Some((collective, founder)) if valid(collective) && valid(founder) => Ok(Self {
-                collective: collective.to_owned(),
-                founder: founder.to_owned(),
+        let parsed = upper
+            .split_once('/')
+            .and_then(|(collective, founder)| Some((canonical(collective)?, canonical(founder)?)));
+        match parsed {
+            Some((collective, founder)) => Ok(Self {
+                collective,
+                founder,
             }),
             _ => Err(format!(
                 "«{text}» — очікується відбиток колективу й засновника: XXXXX-XXXXX/YYYYY-YYYYY"
@@ -145,6 +152,20 @@ impl NodeDenied {
                     .find(|(_, known)| *known == code)
                     .map(|(denied, _)| *denied)
             })
+    }
+
+    /// HTTP-статус відповіді з цим кодом — однаковий для `--relay-server` і Cloudflare Worker.
+    pub fn http_status(self) -> u16 {
+        match self {
+            NodeDenied::NotHosted => 404,
+            NodeDenied::Malformed | NodeDenied::JournalInvalid | NodeDenied::InvalidExpiry => 400,
+            NodeDenied::JournalDiverged | NodeDenied::ConflictingEnvelope => 409,
+            NodeDenied::Capacity => 507,
+            NodeDenied::Storage => 500,
+            NodeDenied::Relay(RelayDenied::Busy) => 503,
+            NodeDenied::Relay(RelayDenied::InvalidEnvelope | RelayDenied::BadLimit) => 400,
+            NodeDenied::NotFounder | NodeDenied::Relay(_) => 403,
+        }
     }
 
     pub fn message(self) -> &'static str {
@@ -584,19 +605,47 @@ mod tests {
     }
 
     #[test]
+    fn every_denial_has_an_error_status() {
+        for denied in RELAY_CODES
+            .iter()
+            .map(|(relay, _)| NodeDenied::Relay(*relay))
+            .chain(NODE_CODES.iter().map(|(node, _)| *node))
+        {
+            assert!((400..600).contains(&denied.http_status()), "{denied:?}");
+        }
+        assert_eq!(NodeDenied::NotHosted.http_status(), 404);
+        assert_eq!(NodeDenied::Capacity.http_status(), 507);
+        assert_eq!(NodeDenied::Relay(RelayDenied::Replay).http_status(), 403);
+    }
+
+    #[test]
     fn hosted_collective_text_is_validated() {
         assert_eq!(
             HostedCollective::parse(" mzxw6-ytboi/MZXW6-YTBOJ ").unwrap(),
             HostedCollective {
-                collective: "MZXW6-YTBOI".into(),
-                founder: "MZXW6-YTBOJ".into(),
+                collective: "MZXW6YTBOI".into(),
+                founder: "MZXW6YTBOJ".into(),
             }
+        );
+        // Відбиток із вікна «Колективи» (без роздільника) дає той самий запис, що й
+        // обчислений `fingerprint` — інакше вузол не впізнав би жодного колективу зі списку.
+        assert_eq!(
+            HostedCollective::parse("MZXW6YTBOI/mzxw6-ytboj").unwrap(),
+            HostedCollective::parse("MZXW6-YTBOI/MZXW6-YTBOJ").unwrap()
+        );
+        assert_eq!(
+            HostedCollective::parse("MZXW6-YTBOI/MZXW6-YTBOJ")
+                .unwrap()
+                .collective,
+            fingerprint(b"foobar")
         );
         for bad in [
             "",
             "MZXW6-YTBOI",
-            "MZXW6YTBOI/MZXW6-YTBOJ",
+            "MZXW-6YTBOI/MZXW6-YTBOJ",
             "MZXW6-YTBO1/MZXW6-YTBOJ",
+            "MZXW6YTBOIX/MZXW6-YTBOJ",
+            "MZXW6-YTBOI/MZXW6-YTBOJ/X",
         ] {
             assert!(HostedCollective::parse(bad).is_err(), "{bad}");
         }

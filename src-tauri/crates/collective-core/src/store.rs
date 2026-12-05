@@ -23,6 +23,11 @@ mod file;
 #[cfg(feature = "fs")]
 pub use file::{FileMailboxStore, FileNodeStore};
 
+/// Спільна перевірка контракту [`MailboxStore`] для кожної реалізації (пам'ять, файл,
+/// SQLite Durable Object у `relay-worker/`).
+#[cfg(any(test, feature = "test-support"))]
+pub mod contract;
+
 /// Найдовший строк зберігання пакета на вузлі Relay: 7 діб.
 pub const RELAY_MAX_TTL_SECONDS: i64 = 7 * 24 * 60 * 60;
 
@@ -59,7 +64,9 @@ pub trait MailboxStore {
     ) -> Result<Option<(u64, [u8; KEY_LEN])>, MailboxError>;
     /// Чинні на `now` записи: (кількість, байтів).
     fn live_usage(&self, now: i64) -> Result<(usize, usize), MailboxError>;
-    /// Зберегти запис. `entry.seq` — значення [`Self::next_seq`]; разом із записом
+    /// Зберегти запис. `entry.seq` має дорівнювати [`Self::next_seq`] (інакше
+    /// [`MailboxError::Corrupt`] і нічого не змінюється: так виявляється і повтор номера, і
+    /// пропуск — втрачене оновлення між читанням `next_seq` і записом). Разом із записом
     /// `next_seq` стає `entry.seq + 1` (атомарно: або обидва, або нічого).
     fn insert(&mut self, entry: StoredEntry) -> Result<(), MailboxError>;
     /// Видалити запис за номером (немає — не помилка).
@@ -204,7 +211,7 @@ impl MailboxStore for MemoryMailboxStore {
     fn insert(&mut self, entry: StoredEntry) -> Result<(), MailboxError> {
         let mut state = locked(&self.state);
         let next_seq = entry.seq.checked_add(1).ok_or(MailboxError::Capacity)?;
-        if entry.seq < state.next_seq {
+        if entry.seq != state.next_seq {
             return Err(MailboxError::Corrupt);
         }
         state.next_seq = next_seq;
@@ -291,5 +298,22 @@ impl NodeStore for MemoryNodeStore {
             .entry(*id)
             .or_default()
             .clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn memory_mailbox_store_keeps_the_contract() {
+        contract::mailbox_store(MemoryMailboxStore::new());
+    }
+
+    #[cfg(feature = "fs")]
+    #[test]
+    fn file_mailbox_store_keeps_the_contract() {
+        let dir = tempfile::tempdir().unwrap();
+        contract::mailbox_store(FileMailboxStore::open(dir.path().join("queue"), 1 << 20).unwrap());
     }
 }

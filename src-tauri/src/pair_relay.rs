@@ -186,20 +186,7 @@ pub fn handle(
 }
 
 fn node_status(denied: NodeDenied) -> StatusCode {
-    use crate::collective::relay_auth::RelayDenied;
-    match denied {
-        NodeDenied::NotHosted => StatusCode::NOT_FOUND,
-        NodeDenied::Malformed | NodeDenied::JournalInvalid => StatusCode::BAD_REQUEST,
-        NodeDenied::JournalDiverged | NodeDenied::ConflictingEnvelope => StatusCode::CONFLICT,
-        NodeDenied::Capacity => StatusCode::INSUFFICIENT_STORAGE,
-        NodeDenied::InvalidExpiry => StatusCode::BAD_REQUEST,
-        NodeDenied::Storage => StatusCode::INTERNAL_SERVER_ERROR,
-        NodeDenied::Relay(RelayDenied::Busy) => StatusCode::SERVICE_UNAVAILABLE,
-        NodeDenied::Relay(RelayDenied::InvalidEnvelope | RelayDenied::BadLimit) => {
-            StatusCode::BAD_REQUEST
-        }
-        NodeDenied::NotFounder | NodeDenied::Relay(_) => StatusCode::FORBIDDEN,
-    }
+    StatusCode::from_u16(denied.http_status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 /// Обробити запит до Relay (без мережі — для тестів і `serve`).

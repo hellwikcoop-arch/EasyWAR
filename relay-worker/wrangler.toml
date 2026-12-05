@@ -1,0 +1,23 @@
+# EasyWAR Relay на Cloudflare (безкоштовний план). Розгортання — docs/RELAY_CLOUDFLARE.md.
+# Облікових даних тут немає: ключ вузла — секрет (`wrangler secret put RELAY_NODE_KEY`).
+name = "easywar-relay"
+main = "build/index.js"
+compatibility_date = "2026-11-01"
+
+[build]
+command = "worker-build --release"
+
+[vars]
+# Колективи, яким вузол дозволяє зберігати пакети: «відбиток колективу/відбиток засновника»
+# (XXXXX-XXXXX/YYYYY-YYYYY) через кому або з нового рядка. Порожньо — вузол нікого не
+# обслуговує. Заповнює власник; див. docs/RELAY_CLOUDFLARE.md, «Як додати колектив».
+RELAY_COLLECTIVES = ""
+
+[[durable_objects.bindings]]
+name = "RELAY"
+class_name = "RelayCollective"
+
+# Безкоштовний план: лише Durable Objects зі сховищем SQLite.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RelayCollective"]

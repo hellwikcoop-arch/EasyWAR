@@ -170,7 +170,7 @@ impl MailboxStore for FileMailboxStore {
 
     fn insert(&mut self, entry: StoredEntry) -> Result<(), MailboxError> {
         let next_seq = entry.seq.checked_add(1).ok_or(MailboxError::Capacity)?;
-        if entry.seq < self.next_seq {
+        if entry.seq != self.next_seq {
             return Err(MailboxError::Corrupt);
         }
         let mut entries = self.entries.clone();
