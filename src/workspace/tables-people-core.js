@@ -469,7 +469,31 @@ export function groupByRole(people = []) {
   for (const person of people) groups.get(crewRole(person.position)).push(person);
   // У вертолітників льотчики — це льотчики-штурмани: так і підписуємо групу.
   const titleOf = (title, members) => (title === 'Льотчики' && members.every(person => /льотчик-штурман/.test(lower(person.position))) ? 'Льотчики-штурмани' : title);
-  return [...groups].filter(([, members]) => members.length).map(([title, members]) => ({ title: titleOf(title, members), people: members }));
+  return [...groups].filter(([, members]) => members.length)
+    .map(([title, members]) => ({ title: titleOf(title, members), people: [...members].sort(byStaffOrder) }));
+}
+
+// Порядок за посадою, як у штаті: командир частини чи ескадрильї, заступники, начальник штабу, старший штурман,
+// командир і штурман загону чи ланки, начальники служб, далі решта — за рядком таблиці.
+const POSITION_RANKS = [
+  /^ком(андир)?\.?\s*((ае|ве|змае|в\/ч)(?![а-яіїєґ'])|ескадр|бригад)/,
+  /^(зк|заст)/,
+  /^(нш|нач\.?\s*штабу|начальник штабу)/,
+  /^(ст\.?\s*штурман|головний штурман)/,
+  /^ком\.?\s*(ав\.?\s*|верт\.?\s*)?(загон|ланк)/,
+  /^(шт\.?|штурман)\s*(ав\.?\s*|верт\.?\s*)?(загон|ланк)/,
+  /^(нач|начальник)/,
+];
+const positionRank = person => {
+  const text = lower(person?.position).replace(/\s+/g, ' ').trim();
+  const index = POSITION_RANKS.findIndex(pattern => pattern.test(text));
+  return index < 0 ? POSITION_RANKS.length : index;
+};
+const firstRow = person => Math.min(...(person?.entries ?? []).filter(entry => entry.section && entry.section !== NO_SECTION && Number.isFinite(entry.row)).map(entry => entry.row), Infinity);
+
+/** Порівняння для списку за штатом: спершу посада (POSITION_RANKS), далі рядок таблиці, далі прізвище. */
+export function byStaffOrder(a, b) {
+  return positionRank(a) - positionRank(b) || firstRow(a) - firstRow(b) || collator.compare(String(a?.surname ?? ''), String(b?.surname ?? ''));
 }
 
 // Порядок граф у картці військовослужбовця: спершу головне, далі решта в порядку таблиць.
@@ -508,7 +532,7 @@ export function ageText(value, today = new Date()) {
 export const letterOf = person => person.surname.charAt(0).toLocaleUpperCase('uk');
 
 /** Ескадрильї верхнього рівня «Льотного складу» в порядку показу (за штатом). */
-export const SQUADRONS = ['Авіаційна ескадрилья', 'Вертолітна ескадрилья', '35 ЗМАЕ', 'Управління бригади', 'Інші'];
+export const SQUADRONS = ['Управління бригади', 'Авіаційна ескадрилья', 'Вертолітна ескадрилья', '35 ЗМАЕ', 'Інші'];
 
 /** Ескадрилья особи: 35 ЗМАЕ — за підрозділом, решта — за назвою розділу таблиці. */
 export function squadronOf(person) {
@@ -523,7 +547,9 @@ export function squadronOf(person) {
 const COMMANDER_START = /^ком\.?\s*(ав\.?\s*|верт\.?\s*)?(загон|ланк)/;
 const NAVIGATOR_START = /^(шт\.?|штурман)\s*(ав\.?\s*|верт\.?\s*)?(загон|ланк)/;
 // Посади управління ескадрильї: командир, заступники, начальник штабу, старший штурман і штурман ескадрильї.
-const SQUADRON_COMMAND = /^(ком\.?\s*(ае|ве|змае|ескадр|в\/ч)|зк|заст|нач|начальник|ст\.?\s*штурман|штурман\s*(ае|ве|змае|ескадр|в\/ч)$|штурман$)/;
+// Після «ае/ве/змае» не може йти літера: «Ком. верт.» (командир вертольота) — не командир ескадрильї.
+const SQUADRON_COMMAND = /^(ком\.?\s*((ае|ве|змае|в\/ч)(?![а-яіїєґ'])|ескадр)|зк|заст|нач|начальник|ст\.?\s*штурман|штурман\s*(ае|ве|змае|ескадр|в\/ч)$|штурман$)/;
+const SQUADRON_COMMANDER = /^ком\.?\s*((ае|ве|змае|в\/ч)(?![а-яіїєґ'])|ескадр)/;
 const kindOf = position => (/ланк/.test(position) ? 'Ланка' : 'Загін');
 const positionOf = person => lower(person?.position).replace(/\s+/g, ' ').trim();
 
@@ -591,6 +617,49 @@ export function staffGroups(people = []) {
   return groups;
 }
 
+/**
+ * Керівник групи: командир загону чи ланки, інакше командир ескадрильї (не «Ком. верт.» — командир вертольота).
+ * → запис особи або null.
+ */
+export function groupLeader(members = []) {
+  return members.find(item => COMMANDER_START.test(positionOf(item)))
+    ?? members.find(item => SQUADRON_COMMANDER.test(positionOf(item)))
+    ?? null;
+}
+
+// Тип повітряного судна в посаді командира ланки: «Ком. ланки Мі-8» → «Мі-8».
+const AIRCRAFT_IN_POSITION = /(мі|ка|ан|л|су|saab)\s*-?\s*(\d+)/i;
+const aircraftOfPosition = position => {
+  const match = AIRCRAFT_IN_POSITION.exec(String(position ?? ''));
+  if (!match) return '';
+  const name = match[1].toLowerCase() === 'saab' ? 'SAAB' : match[1][0].toUpperCase() + match[1].slice(1).toLowerCase();
+  return name === 'SAAB' ? `SAAB ${match[2]}` : `${name}-${match[2]}`;
+};
+
+/** Назви для показу: «Командування ескадрильї», «Вертолітна ланка Мі-8» (тип — з посади командира ланки). */
+function displayTitles(squadron, groups) {
+  const types = new Map();
+  for (const group of groups) {
+    if (!/^Ланка \d+$/.test(group.title)) continue;
+    const type = aircraftOfPosition(groupLeader(group.people)?.position);
+    if (type) types.set(group.title, type);
+  }
+  const counts = new Map();
+  for (const type of types.values()) counts.set(type, (counts.get(type) ?? 0) + 1);
+  return groups.map(group => {
+    if (group.title === 'Командування') {
+      const title = squadron === 'Управління бригади' ? 'Командування бригади' : squadron === 'Інші' ? group.title : 'Командування ескадрильї';
+      return { ...group, title };
+    }
+    const type = types.get(group.title);
+    if (!type) return group;
+    const kind = /^(Мі|Ка)-/.test(type) ? 'Вертолітна ланка' : 'Ланка';
+    // Дві ланки з однаковим типом у таблиці — лишаємо номер, щоб не злити їх в одну плитку.
+    const title = counts.get(type) > 1 ? `${kind} ${group.title.split(' ')[1]} (${type})` : `${kind} ${type}`;
+    return { ...group, title };
+  });
+}
+
 /** Група тих, чий загін чи ланка з таблиць не визначаються. */
 export const UNASSIGNED = 'Загін чи ланку не вказано';
 
@@ -618,7 +687,8 @@ function mergeNamed(inner) {
 
 /**
  * Дерево «Льотного складу» за штатом: [{ title, people, groups: [{ title, people }] }] — ескадрильї в порядку SQUADRONS
- * (порожніх немає), у кожній — «Командування», загони й ланки, UNASSIGNED. Якщо в ескадрильї є загін, названий
+ * (порожніх немає), у кожній — «Командування ескадрильї», загони й ланки («Вертолітна ланка Мі-8», якщо тип
+ * названо в посаді командира ланки), UNASSIGNED. Якщо в ескадрильї є загін, названий
  * розділом таблиці («Авіаційний загін»), і стільки ж нумерованих загонів, «Загін K» зливається з K-м названим.
  */
 export function staffTree(people = [], groups = staffGroups(people)) {
@@ -633,10 +703,10 @@ export function staffTree(people = [], groups = staffGroups(people)) {
   return [...tree].filter(([, inner]) => inner.size).map(([title, inner]) => ({
     title,
     people: [...inner.values()].flat(),
-    groups: [...inner].map(([name, members]) => ({ title: name, people: members })).sort((a, b) => {
+    groups: displayTitles(title, [...inner].map(([name, members]) => ({ title: name, people: members })).sort((a, b) => {
       const [ka, na] = groupRank(a.title);
       const [kb, nb] = groupRank(b.title);
       return ka - kb || na - nb || collator.compare(a.title, b.title);
-    }),
+    })),
   }));
 }

@@ -4,7 +4,7 @@
 // textContent. Монтує дашборд теки (tables-dashboard.js), який уже прочитав таблиці.
 import { aircraftName } from './tables-aircraft-core.js';
 import { hoursText } from './tables-dashboard-core.js';
-import { filterPeople, letterOf, personModules, staffGroups, staffTree, personSubunit, personTabs, groupBySubunit, groupByRole, orderItems, ageText, PERSON_TABS, personTitle, rankFull } from './tables-people-core.js';
+import { filterPeople, groupLeader, letterOf, personModules, staffGroups, staffTree, personSubunit, personTabs, groupBySubunit, groupByRole, orderItems, ageText, PERSON_TABS, personTitle, rankFull } from './tables-people-core.js';
 
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -125,13 +125,16 @@ export function peopleView({ people = [], links = null, view, emblem = null, emb
       : [el('p', { class: 'ws-dash-empty', text: 'За цим пошуком нікого немає.' })];
   } else if (unit) {
     content = leaf(unit.people);
+  } else if (squadron && squadron.groups.length === 1) {
+    // Одна група (наприклад, «Управління бригади») — одразу люди, без проміжної плитки.
+    content = leaf(squadron.groups[0].people);
   } else if (squadron) {
     content = [el('div', { class: 'ws-people-tiles' }, squadron.groups.map(group => tile(group.title, group.people,
       leaderLine(group.people),
       () => set({ unit: group.title, letter: '' }))))];
   } else {
     content = [el('div', { class: 'ws-people-tiles is-top' }, tree.map(item => tile(item.title, item.people,
-      item.groups.map(group => group.title).join(' · '), () => set({ squadron: item.title, unit: '', letter: '' }), true)))];
+      item.groups.length === 1 ? leaderLine(item.groups[0].people) : item.groups.map(group => group.title).join(' · '), () => set({ squadron: item.title, unit: '', letter: '' }), true)))];
   }
 
   return el('section', { class: 'ws-dash-card ws-people', id: 'ws-dash-people', 'data-person': '' },
@@ -147,7 +150,7 @@ export function peopleView({ people = [], links = null, view, emblem = null, emb
 
 /** Підпис плитки загону: його командир («Ком. ланки Тестенко»), інакше — посади. */
 function leaderLine(members) {
-  const leader = members.find(item => /^ком\.?\s*(ав\.?\s*)?(загон|ланк|ае|ве|змае|в\/ч|ескадр)/i.test(String(item.position ?? '').trim()));
+  const leader = groupLeader(members);
   if (leader) return `${String(leader.position).replace(/\s+/g, ' ').trim()} ${leader.surname ?? ''}`.trim();
   return [...new Set(members.map(item => item.position).filter(Boolean))].slice(0, 3).join(', ');
 }

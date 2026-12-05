@@ -248,7 +248,51 @@ test('staffTree: ескадрильї → командування, загони
   assert.equal(groups.get('p12'), 'Загін 2', 'другий штурман загону — у другий загін');
   const tree = staffTree(people);
   assert.deepEqual(tree.map(item => item.title), [ae, ve, '35 ЗМАЕ']);
-  assert.deepEqual(tree[0].groups.map(group => [group.title, group.people.length]), [['Командування', 1], ['Загін 1', 2], ['Загін 2', 2], [UNASSIGNED, 1]]);
-  assert.deepEqual(tree[1].groups.map(group => group.title), ['Командування', 'Ланка 1', 'Ланка 2']);
-  assert.deepEqual(tree[2].groups.map(group => [group.title, group.people.length]), [['Командування', 1], ['Авіаційний загін', 2]], '«Загін 1» злився з названим «Авіаційний загін»');
+  assert.deepEqual(tree[0].groups.map(group => [group.title, group.people.length]), [['Командування ескадрильї', 1], ['Загін 1', 2], ['Загін 2', 2], [UNASSIGNED, 1]]);
+  assert.deepEqual(tree[1].groups.map(group => group.title), ['Командування ескадрильї', 'Ланка 1', 'Ланка 2']);
+  assert.deepEqual(tree[2].groups.map(group => [group.title, group.people.length]), [['Командування ескадрильї', 1], ['Авіаційний загін', 2]], '«Загін 1» злився з названим «Авіаційний загін»');
+});
+
+test('staffTree: «Ком. верт.» — не командир; тип ланки — з посади її командира', async () => {
+  const { staffTree, groupLeader } = await import('../src/workspace/tables-people-core.js');
+  let n = 0;
+  const p = (position, row) => ({
+    id: `q${++n}`, position, surname: `Особа${n}`, unit: '35-zmae', sections: ['Вертолітні ланки'],
+    entries: [{ formId: 'F|35', section: 'Вертолітні ланки', row }],
+  });
+  const people = [
+    p('Ком. змае', 1), p('Ком. верт.', 2),
+    p('Ком. Ланки Мі-8', 3), p('Ком. верт.', 4),
+    p('Ком. Ланки Мі-2', 5), p('Ком. верт.', 6), p('шт. ланки', 7),
+  ];
+  const [squadron] = staffTree(people);
+  assert.deepEqual(squadron.groups.map(group => [group.title, group.people.length]),
+    [['Командування ескадрильї', 1], ['Вертолітна ланка Мі-8', 2], ['Вертолітна ланка Мі-2', 3], ['Загін чи ланку не вказано', 1]]);
+  assert.equal(groupLeader(squadron.groups[2].people).position, 'Ком. Ланки Мі-2');
+  assert.equal(groupLeader([people[1], people[0]]).position, 'Ком. змае', '«Ком. верт.» не береться за командира');
+  // Дві ланки з однаковим типом не зливаються: номер лишається.
+  people[4].position = 'Ком. ланки Мі-8';
+  assert.deepEqual(staffTree(people)[0].groups.slice(1, 3).map(group => group.title), ['Вертолітна ланка 1 (Мі-8)', 'Вертолітна ланка 2 (Мі-8)']);
+});
+
+test('Управління бригади — першим; люди за посадою, далі за рядком', async () => {
+  const { staffTree, groupByRole, SQUADRONS } = await import('../src/workspace/tables-people-core.js');
+  assert.equal(SQUADRONS[0], 'Управління бригади');
+  let n = 0;
+  const p = (surname, position, formId, row) => ({
+    id: `b${++n}`, surname, position, unit: '456-brtra', sections: ['Управління бригади'],
+    entries: [{ formId, section: 'Управління бригади', row }],
+  });
+  const people = [
+    p('Аарон', 'Нач. розвідки', 'G', 17), p('Борис', 'Ст. штурман', 'G', 8), p('Вітер', 'ЗК з ЛП в/ч', 'F', 11),
+    p('Гліб', 'Ком. в/ч', 'F', 7), p('Дан', 'Нач СБП', 'F', 13), p('Ель', 'ЗК в/ч', 'F', 9), p('Жук', 'Штурман', 'G', 10),
+  ];
+  const [brigade] = staffTree(people);
+  assert.equal(brigade.title, 'Управління бригади');
+  assert.equal(brigade.groups.length, 1, 'управління бригади — одна група, без поділу');
+  const roles = groupByRole(brigade.groups[0].people);
+  assert.deepEqual(roles.map(role => [role.title, role.people.map(item => item.surname)]), [
+    ['Командування', ['Гліб', 'Ель', 'Вітер', 'Борис', 'Дан', 'Аарон']],
+    ['Штурмани', ['Жук']],
+  ]);
 });
