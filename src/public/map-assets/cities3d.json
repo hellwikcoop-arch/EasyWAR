@@ -16,7 +16,8 @@
   "sat": "dnipro_sat.jpg",
   "bld": "dnipro_buildings.png",
   "roads": "dnipro_roads.png",
-  "cover": "dnipro_cover.png"
+  "cover": "dnipro_cover.png",
+  "fields": "dnipro_fields.png"
  },
  {
   "slug": "kharkiv",
@@ -35,7 +36,8 @@
   "sat": "kharkiv_sat.jpg",
   "bld": "kharkiv_buildings.png",
   "roads": "kharkiv_roads.png",
-  "cover": "kharkiv_cover.png"
+  "cover": "kharkiv_cover.png",
+  "fields": "kharkiv_fields.png"
  },
  {
   "slug": "donetsk",
@@ -54,7 +56,8 @@
   "sat": "donetsk_sat.jpg",
   "bld": "donetsk_buildings.png",
   "roads": "donetsk_roads.png",
-  "cover": "donetsk_cover.png"
+  "cover": "donetsk_cover.png",
+  "fields": "donetsk_fields.png"
  },
  {
   "slug": "zaporizhzhia",
@@ -73,7 +76,8 @@
   "sat": "zaporizhzhia_sat.jpg",
   "bld": "zaporizhzhia_buildings.png",
   "roads": "zaporizhzhia_roads.png",
-  "cover": "zaporizhzhia_cover.png"
+  "cover": "zaporizhzhia_cover.png",
+  "fields": "zaporizhzhia_fields.png"
  },
  {
   "slug": "kryvyirih",
@@ -92,7 +96,8 @@
   "sat": "kryvyirih_sat.jpg",
   "bld": "kryvyirih_buildings.png",
   "roads": "kryvyirih_roads.png",
-  "cover": "kryvyirih_cover.png"
+  "cover": "kryvyirih_cover.png",
+  "fields": "kryvyirih_fields.png"
  },
  {
   "slug": "mariupol",
@@ -111,7 +116,8 @@
   "sat": "mariupol_sat.jpg",
   "bld": "mariupol_buildings.png",
   "roads": "mariupol_roads.png",
-  "cover": "mariupol_cover.png"
+  "cover": "mariupol_cover.png",
+  "fields": "mariupol_fields.png"
  },
  {
   "slug": "luhansk",
@@ -130,7 +136,8 @@
   "sat": "luhansk_sat.jpg",
   "bld": "luhansk_buildings.png",
   "roads": "luhansk_roads.png",
-  "cover": "luhansk_cover.png"
+  "cover": "luhansk_cover.png",
+  "fields": "luhansk_fields.png"
  },
  {
   "slug": "kramatorsk",
@@ -149,7 +156,8 @@
   "sat": "kramatorsk_sat.jpg",
   "bld": "kramatorsk_buildings.png",
   "roads": "kramatorsk_roads.png",
-  "cover": "kramatorsk_cover.png"
+  "cover": "kramatorsk_cover.png",
+  "fields": "kramatorsk_fields.png"
  },
  {
   "slug": "horlivka",
@@ -168,7 +176,8 @@
   "sat": "horlivka_sat.jpg",
   "bld": "horlivka_buildings.png",
   "roads": "horlivka_roads.png",
-  "cover": "horlivka_cover.png"
+  "cover": "horlivka_cover.png",
+  "fields": "horlivka_fields.png"
  },
  {
   "slug": "sievierodonetsk",
@@ -187,7 +196,8 @@
   "sat": "sievierodonetsk_sat.jpg",
   "bld": "sievierodonetsk_buildings.png",
   "roads": "sievierodonetsk_roads.png",
-  "cover": "sievierodonetsk_cover.png"
+  "cover": "sievierodonetsk_cover.png",
+  "fields": "sievierodonetsk_fields.png"
  },
  {
   "slug": "melitopol",
@@ -206,7 +216,8 @@
   "sat": "melitopol_sat.jpg",
   "bld": "melitopol_buildings.png",
   "roads": "melitopol_roads.png",
-  "cover": "melitopol_cover.png"
+  "cover": "melitopol_cover.png",
+  "fields": "melitopol_fields.png"
  },
  {
   "slug": "kamianske",
@@ -225,7 +236,8 @@
   "sat": "kamianske_sat.jpg",
   "bld": "kamianske_buildings.png",
   "roads": "kamianske_roads.png",
-  "cover": "kamianske_cover.png"
+  "cover": "kamianske_cover.png",
+  "fields": "kamianske_fields.png"
  },
  {
   "slug": "pavlohrad",
@@ -244,7 +256,8 @@
   "sat": "pavlohrad_sat.jpg",
   "bld": "pavlohrad_buildings.png",
   "roads": "pavlohrad_roads.png",
-  "cover": "pavlohrad_cover.png"
+  "cover": "pavlohrad_cover.png",
+  "fields": "pavlohrad_fields.png"
  },
  {
   "slug": "nikopol",
@@ -263,7 +276,8 @@
   "sat": "nikopol_sat.jpg",
   "bld": "nikopol_buildings.png",
   "roads": "nikopol_roads.png",
-  "cover": "nikopol_cover.png"
+  "cover": "nikopol_cover.png",
+  "fields": "nikopol_fields.png"
  },
  {
   "slug": "berdiansk",
@@ -282,7 +296,8 @@
   "sat": "berdiansk_sat.jpg",
   "bld": "berdiansk_buildings.png",
   "roads": "berdiansk_roads.png",
-  "cover": "berdiansk_cover.png"
+  "cover": "berdiansk_cover.png",
+  "fields": "berdiansk_fields.png"
  },
  {
   "slug": "alchevsk",
@@ -301,6 +316,7 @@
   "sat": "alchevsk_sat.jpg",
   "bld": "alchevsk_buildings.png",
   "roads": "alchevsk_roads.png",
-  "cover": "alchevsk_cover.png"
+  "cover": "alchevsk_cover.png",
+  "fields": "alchevsk_fields.png"
  }
 ]

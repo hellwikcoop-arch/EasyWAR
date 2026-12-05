@@ -552,11 +552,12 @@ const frag = /* glsl */`
   uniform sampler2D uData; uniform sampler2D uSat; uniform float uExag;
   uniform vec3 uSun; uniform int uMode; uniform vec3 uBg; uniform vec3 uGrid; uniform vec3 uRamp[7];
   uniform vec3 uInk; uniform vec3 uPaper; uniform vec2 uGridDiv;   // режими-креслення: туш, папір і крок сітки каркаса (клітинок на всю плиту)
-  uniform vec4 uHoles[96]; uniform float uHoleZ[96]; uniform int uHoleN; uniform int uHdN; uniform float uMyZ; uniform int uCityN; uniform int uFineN; uniform int uHoleMode; uniform sampler2D uBorders; uniform float uBorderOn; uniform float uFrontOn;
+  uniform vec4 uHoles[96]; uniform vec4 uHoleZ4[24]; uniform int uHoleN; uniform int uHdN; uniform float uMyZ; uniform int uCityN; uniform int uFineN; uniform int uHoleMode; uniform sampler2D uBorders; uniform float uBorderOn; uniform float uFrontOn;
   uniform sampler2D uMask; uniform vec2 uMaskTexel;   // precise national outline (OSM), 4096 px
   uniform float uTime; uniform float uAtmo; uniform float uNight;
   uniform sampler2D uCoverTex; uniform float uCoverOn; uniform float uWaterVis; uniform float uForestVis;   // маска покриву плитки з OSM у тій самій uv, що й знімок: R — вода (річки, озера), G — ліс; uCoverOn = 0 — маски немає, вода вгадується за кольором
   uniform sampler2D uForestTex; uniform float uForestTexOn;   // плитка крон лісу 80 × 80 м (Blender), повторюється у світових координатах
+  uniform sampler2D uFieldTex; uniform float uFieldOn; uniform float uFieldVis; uniform sampler2D uRowTex; uniform float uRowTexOn;   // маска ріллі (0 — ні, 128…255 — поле з кодом напрямку рядів) і плитка борозен 36 × 36 м
   varying vec2 vUvImg; varying vec2 vUvD; varying float vH; varying vec3 vWorldPos;
   vec3 ramp(float h){
     float s[7]; s[0]=0.0; s[1]=150.0; s[2]=300.0; s[3]=600.0; s[4]=1000.0; s[5]=1500.0; s[6]=2061.0;
@@ -578,9 +579,9 @@ const frag = /* glsl */`
   void main(){
     #include <logdepthbuf_fragment>
     if (texture2D(uMask, vUvD).r < 0.5) discard;   // clip the surface to the precise outline
-    // holes ordered HD tiles (online, uHoleZ = their zoom), city, fine(z12), coarse(z11): [0,uHdN) [uHdN,uCityN) [uCityN,uFineN) [uFineN,uHoleN).
+    // holes ordered HD tiles (online, uHoleZ4 = their zooms, four per vec4: a float array would take a whole register per element under ANGLE), city, fine(z12), coarse(z11): [0,uHdN) [uHdN,uCityN) [uCityN,uFineN) [uFineN,uHoleN).
     // mode 0 = base (all), 1 = coarse patch (HD+city+fine), 2 = fine patch (HD+city), 3 = city patch (HD), 4 = HD tile (only HD tiles of a finer zoom than its own uMyZ): every coarser surface is cut out under a finer one, so relief never pokes through
-    { int lim = uHoleMode == 0 ? uHoleN : uHoleMode == 1 ? uFineN : uHoleMode == 2 ? uCityN : uHdN; for (int i = 0; i < 96; i++){ if (i >= lim) break; if (uHoleMode == 4 && uHoleZ[i] <= uMyZ) continue; vec4 hh = uHoles[i]; if (vUvD.x > hh.x && vUvD.x < hh.z && vUvD.y > hh.y && vUvD.y < hh.w) discard; } }
+    { int lim = uHoleMode == 0 ? uHoleN : uHoleMode == 1 ? uFineN : uHoleMode == 2 ? uCityN : uHdN; for (int i = 0; i < 96; i++){ if (i >= lim) break; if (uHoleMode == 4){ vec4 zq = uHoleZ4[i/4]; int k = i - (i/4)*4; float hz = k == 0 ? zq.x : k == 1 ? zq.y : k == 2 ? zq.z : zq.w; if (hz <= uMyZ) continue; } vec4 hh = uHoles[i]; if (vUvD.x > hh.x && vUvD.x < hh.z && vUvD.y > hh.y && vUvD.y < hh.w) discard; } }
     vec3 L = normalize(uSun);
     vec3 V = normalize(cameraPosition - vWorldPos);
     float camDist = length(cameraPosition - vWorldPos);
@@ -609,6 +610,19 @@ const frag = /* glsl */`
         float tone = 0.55 + 1.5*dot(base, vec3(0.30, 0.59, 0.11));   // keep the season and exposure of the photograph
         vec3 fCol = crowns * tone * lit * (1.0 - 0.28*slope);
         col = mix(col, mix(col*vec3(0.80, 0.95, 0.76), fCol, 0.35 + 0.45*nearF), fm * (0.45 + 0.4*nearF));
+      }
+      // ploughland: furrows and tramlines laid along each field's own row direction (coded per field in the mask), multiplying the photograph's tone close up
+      if (uFieldOn*uFieldVis*uRowTexOn > 0.5){
+        float fp = smoothstep(0.3, 0.5, texture2D(uFieldTex, vUvImg).r);
+        float nearR = 1.0 - smoothstep(0.025, 0.11, camDist);   // ≈ 1.7 … 7.5 km from the camera
+        if (fp*nearR > 0.01){
+          ivec2 ts = textureSize(uFieldTex, 0);
+          float code = texelFetch(uFieldTex, clamp(ivec2(vUvImg*vec2(ts)), ivec2(0), ts - 1), 0).r;   // nearest texel: codes of neighbouring fields never blend
+          float ang = max(code*255.0 - 128.0, 0.0) / 127.0 * 3.14159265;
+          vec2 m = vec2(vWorldPos.x, -vWorldPos.z) * 68900.0;   // metres, x east, y north
+          vec2 ruv = vec2(dot(m, vec2(cos(ang), sin(ang))), dot(m, vec2(-sin(ang), cos(ang)))) / 36.0;
+          col *= mix(1.0, texture2D(uRowTex, ruv).r * 1.33, fp * nearR * 0.9);
+        }
       }
       // water detection & animated specular shimmer for rivers, reservoirs, and bays
       float waterBlue = smoothstep(0.008, 0.075, base.b - base.r*0.90) * smoothstep(0.36, 0.06, base.r);
@@ -725,8 +739,8 @@ const uniforms = {
   uMode:{value:0}, uWall:{value:cssColor('--wall')}, uBg:{value:cssColor('--bg')}, uGrid:{value:cssColor('--grid')},
   uInk:{value:new THREE.Color('#2b2b2b')}, uPaper:{value:new THREE.Color('#f3efe4')}, uGridDiv:{value:new THREE.Vector2((META.lon1-META.lon0)/0.25, (META.lat1-META.lat0)/0.25)},   // сітка каркаса: клітинка 0,25°
   uRamp:{value:rampHex.map(h=>new THREE.Color(h))},
-  uHoles:{value:Array.from({length:96}, () => new THREE.Vector4(0,0,0,0))}, uHoleZ:{value:new Float32Array(96)}, uHoleN:{value:0}, uHdN:{value:0}, uMyZ:{value:99}, uCityN:{value:0}, uFineN:{value:0}, uHoleMode:{value:0}, uLift:{value:0}, uBExag:{value:1},   // real-world scale: no vertical exaggeration for terrain or buildings
-  uBorders:{value:blackTex}, uBorderOn:{value:0}, uFrontOn:{value:1}, uCoverTex:{value:blackTex}, uCoverOn:{value:0}, uWaterVis:{value:1}, uForestVis:{value:1}, uForestTex:{value:blackTex}, uForestTexOn:{value:0}, uMask:{value:null}, uMaskTexel:{value:new THREE.Vector2(1/4096, 1/2796)},
+  uHoles:{value:Array.from({length:96}, () => new THREE.Vector4(0,0,0,0))}, uHoleZ4:{value:Array.from({length:24}, () => new THREE.Vector4(0,0,0,0))}, uHoleN:{value:0}, uHdN:{value:0}, uMyZ:{value:99}, uCityN:{value:0}, uFineN:{value:0}, uHoleMode:{value:0}, uLift:{value:0}, uBExag:{value:1},   // real-world scale: no vertical exaggeration for terrain or buildings
+  uBorders:{value:blackTex}, uBorderOn:{value:0}, uFrontOn:{value:1}, uCoverTex:{value:blackTex}, uCoverOn:{value:0}, uWaterVis:{value:1}, uForestVis:{value:1}, uForestTex:{value:blackTex}, uForestTexOn:{value:0}, uFieldTex:{value:blackTex}, uFieldOn:{value:0}, uFieldVis:{value:1}, uRowTex:{value:blackTex}, uRowTexOn:{value:0}, uMask:{value:null}, uMaskTexel:{value:new THREE.Vector2(1/4096, 1/2796)},
   uTime:{value:0}, uAtmo:{value:1}, uNight:{value:1}
 };
 const mat = new THREE.ShaderMaterial({uniforms, vertexShader:vert, fragmentShader:frag, side:THREE.DoubleSide});
@@ -775,10 +789,16 @@ async function coverTexture(src){
   try { return imageTexture(await loadImage(src), 'покрив', {rg:true}); }
   catch (e) { console.warn(src, e); return null; }
 }
-function dropCover(mat){ const u = mat.uniforms.uCoverTex; if (u && u.value && u.value !== blackTex) dropTex(u.value); }
-function patchMaterial(tex, mode, lift, b, water){
+function dropCover(mat){ for (const k of ['uCoverTex', 'uFieldTex']){ const u = mat.uniforms[k]; if (u && u.value && u.value !== blackTex && u.value !== uniforms[k].value) dropTex(u.value); } }
+// Ploughland mask of a tile (fields.png / <slug>_fields.png): one channel, read both filtered (soft edge) and per texel (row-direction code), so it must stay linear (no sRGB)
+async function fieldTexture(src){
+  if (!src) return null;
+  try { const tex = imageTexture(await loadImage(src), 'рілля', {red:true}); tex.colorSpace = THREE.NoColorSpace; return tex; }
+  catch (e) { console.warn(src, e); return null; }
+}
+function patchMaterial(tex, mode, lift, b, water, fields){
   const u0 = (b[0]-META.lon0)/(META.lon1-META.lon0), v0 = (META.lat1-b[3])/(META.lat1-META.lat0);
-  return new THREE.ShaderMaterial({uniforms:{...uniforms, uSat:{value:tex}, uHoleMode:{value:mode}, uLift:{value:lift}, uCoverTex:{value:water || blackTex}, uCoverOn:{value:water ? 1 : 0},
+  return new THREE.ShaderMaterial({uniforms:{...uniforms, uSat:{value:tex}, uHoleMode:{value:mode}, uLift:{value:lift}, uCoverTex:{value:water || blackTex}, uCoverOn:{value:water ? 1 : 0}, uFieldTex:{value:fields || blackTex}, uFieldOn:{value:fields ? 1 : 0},
     uRect:{value:new THREE.Vector4(u0, v0, (b[1]-b[0])/(META.lon1-META.lon0), (b[3]-b[2])/(META.lat1-META.lat0))}}, vertexShader:vert, fragmentShader:frag, side:THREE.DoubleSide});
 }
 function gridGeometry(g){
@@ -1213,7 +1233,7 @@ scene.add(sunLight, rimLight, hemiLight);
 const BLD_COLORS = ['#d8c8ae', '#c6ccd6', '#b9bfc8', '#d9b182', '#a39d95'].map(h => new THREE.Color(h));   // houses, apartments, industrial/commercial, public, garages
 // Facade tiles (facades.json): per category a repeating texture with its size in metres; UVs are written in tile units so floors stay 2.8 m.
 const FACADES = {};
-function patchBld(mat, lit = false){
+function patchBld(mat, lit = false, roof = false){
   mat.onBeforeCompile = sh => {
     sh.uniforms.uExag = uniforms.uExag; sh.uniforms.uBExag = uniforms.uBExag; sh.uniforms.uScale = uniforms.uScale;
     sh.uniforms.uNight = uniforms.uNight; sh.uniforms.uLit = {value:lit ? 1 : 0};
@@ -1222,13 +1242,18 @@ function patchBld(mat, lit = false){
       .replace('#include <begin_vertex>', 'vBldH = position.y;\nvBldPos = position.xz;\nvBldAo = clamp(0.66 + 0.34 * smoothstep(0.0, 18.0, position.y), 0.66, 1.0);\nvec3 transformed = vec3(position.x, (aGround*uExag + position.y*uBExag)*uScale + 0.00002*uExag, position.z);');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float uBExag; uniform float uNight; uniform float uLit; varying float vBldAo; varying float vBldH; varying vec2 vBldPos;')
-      .replace('#include <map_fragment>', '#ifdef USE_MAP\n vec4 sampledDiffuseColor = texture2D( map, vec2(vMapUv.x, vMapUv.y*uBExag) );\n diffuseColor *= sampledDiffuseColor;\n#endif\ndiffuseColor.rgb *= vBldAo;')
+      .replace('#include <map_fragment>', roof
+        // roofs reuse the walls' top vertices (wall uv), so the roof covering is laid in plan by position: one tile per ROOF_TILE metres; ×1.38 keeps the mean tone of the roof colour (texture mean ≈ 0.72)
+        ? '#ifdef USE_MAP\n vec4 sampledDiffuseColor = texture2D( map, vBldPos * ' + (1/(SCALE*ROOF_TILE)).toFixed(2) + ' );\n diffuseColor.rgb *= sampledDiffuseColor.rgb * 1.38;\n#endif\ndiffuseColor.rgb *= vBldAo;'
+        : '#ifdef USE_MAP\n vec4 sampledDiffuseColor = texture2D( map, vec2(vMapUv.x, vMapUv.y*uBExag) );\n diffuseColor *= sampledDiffuseColor;\n#endif\ndiffuseColor.rgb *= vBldAo;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (uLit > 0.5 && uNight > 0.5 && vBldH > 3.2){\n  float fl = fract(vBldH / 3.1);\n  float colGrid = fract((vBldPos.x + vBldPos.y) * 9500.0);\n  float win = step(0.28, fl) * step(fl, 0.72) * step(0.22, colGrid) * step(colGrid, 0.78);\n  float cellHash = fract(sin(floor(vBldH / 3.1)*127.1 + floor((vBldPos.x + vBldPos.y)*9500.0)*311.7)*43758.5453);\n  float litWin = win * step(0.64, cellHash);\n  totalEmissiveRadiance += vec3(1.0, 0.78, 0.44) * litWin * 0.38;\n}');
   };
   return mat;
 }
 const ROOF_COLORS = ['#8a6b50', '#6f6a62', '#8d8f90', '#7d7267', '#6e665c'];
-const roofMats = ROOF_COLORS.map(h => patchBld(new THREE.MeshLambertMaterial({color:h, vertexColors:true, flatShading:true})));   // roof colour per category modulated by per-building/apex shading
+const ROOF_TILE = 6;   // metres per roof texture tile (script/blender/bake_map_facades.py, ROOF_L)
+const ROOF_TEX = ['roof_tiles.jpg', 'roof_flat.jpg', 'roof_metal.jpg', 'roof_flat.jpg', 'roof_metal.jpg'];   // houses: tiles; apartments and public: bitumen; industrial and garages: metal
+const roofMats = ROOF_COLORS.map(h => patchBld(new THREE.MeshLambertMaterial({color:h, vertexColors:true, flatShading:true}), false, true));   // roof colour per category modulated by per-building/apex shading and the roof covering texture
 const wallMats = BLD_COLORS.map((_, idx) => patchBld(new THREE.MeshLambertMaterial({vertexColors:true, flatShading:true}), idx === 1 || idx === 3));
 const bldMats = [...roofMats, ...wallMats];
 // Режими-креслення малюють забудову без фасадів: білий макет, сіра відмивка, світлий каркас або неоновий каркас
@@ -1248,8 +1273,8 @@ function patchRoad(mat){
   };
   return mat;
 }
-const roadAsphalt = patchRoad(new THREE.MeshLambertMaterial({color:'#ffffff'}));
-const roadMono = patchRoad(new THREE.MeshLambertMaterial({color:'#767470'})), roadShade = patchRoad(new THREE.MeshLambertMaterial({color:'#6f6f6f'}));
+const roadAsphalt = patchRoad(new THREE.MeshLambertMaterial({color:'#ffffff', flatShading:true}));   // flat shading: the ribbons carry no normal attribute
+const roadMono = patchRoad(new THREE.MeshLambertMaterial({color:'#767470', flatShading:true})), roadShade = patchRoad(new THREE.MeshLambertMaterial({color:'#6f6f6f', flatShading:true}));
 const roadWire = patchRoad(new THREE.MeshBasicMaterial({color:'#9fc4ff', wireframe:true, transparent:true, opacity:0.35, depthWrite:false}));
 const roadNeon = patchRoad(new THREE.MeshBasicMaterial({color:'#ff9ad6', wireframe:true, transparent:true, opacity:0.4, depthWrite:false}));
 const roadMatFor = m => m === 3 || m === 2 ? roadMono : m === 5 ? roadShade : m === 4 || m === 6 ? roadWire : m === 7 ? roadNeon : roadAsphalt;
@@ -1273,6 +1298,10 @@ async function loadFacades(){
       wallMats[+k].map = tex; wallMats[+k].needsUpdate = true; roofMats[+k].color.set(f.roof);
     }
   } catch (e) { console.warn('facades.json', e); }
+  // roof coverings: one texture per file, shared by the categories that use it; a missing file leaves that roof plain
+  const roofTex = {};
+  for (const file of new Set(ROOF_TEX)) try { const t = imageTexture(await loadImage(file), 'дах'); t.wrapS = t.wrapT = THREE.RepeatWrapping; roofTex[file] = t; } catch (e) { console.warn(file, e); }
+  roofMats.forEach((m, k) => { const t = roofTex[ROOF_TEX[k]]; if (!t) return; if (m.map && m.map !== t && !Object.values(roofTex).includes(m.map)) dropTex(m.map); m.map = t; m.needsUpdate = true; });
 }
 const bldOpts = () => { const fac = {}; for (const k in FACADES) fac[k] = [FACADES[k].tileW, FACADES[k].tileH]; return {skipCat:isMobile ? 4 : -1, fac, colors:BLD_COLORS.map(c => [c.r, c.g, c.b])}; };
 let bldOn = true, totalBld = 0;
@@ -1281,7 +1310,7 @@ const rectUv = (c, inset) => [(c.tl.x+inset+MAPW/2)/MAPW, (c.tl.z+inset+MAPH/2)/
 function syncHoles(){
   const all = hdHoles.concat(cityHoles, fineHoles, coarseHoles).slice(0, 96);
   all.forEach((h, i) => uniforms.uHoles.value[i].set(h[0], h[1], h[2], h[3]));
-  const hz = uniforms.uHoleZ.value; for (let i = 0; i < 96; i++) hz[i] = i < hdHoles.length ? hdHoleZ[i] : 0;
+  const hz = uniforms.uHoleZ4.value; for (let i = 0; i < 96; i++) hz[i >> 2].setComponent(i & 3, i < hdHoles.length ? hdHoleZ[i] : 0);
   uniforms.uHoleN.value = all.length; uniforms.uHdN.value = Math.min(hdHoles.length, 96);
   uniforms.uCityN.value = Math.min(hdHoles.length + cityHoles.length, 96); uniforms.uFineN.value = Math.min(hdHoles.length + cityHoles.length + fineHoles.length, 96);
 }
@@ -1320,7 +1349,9 @@ async function loadCity(c){
       const tex = imageTexture(await loadImage(c.sat), 'місто');
       const w = c.br.x - c.tl.x, h = c.br.z - c.tl.z, seg = Math.round(Math.max(120, Math.min(300, w*700)));
       const g = await Geo.call('grid', {b:c.bbox, nx:seg, ny:Math.round(seg*h/w), skirt:true});
-      c.patch = new THREE.Mesh(gridGeometry(g), patchMaterial(tex, 3, 0.6, c.bbox, isMobile ? null : await coverTexture(c.cover))); c.patch.position.set(g.origin[0], 0, g.origin[1]); scene.add(c.patch);
+      const [cover, fields] = isMobile ? [null, null] : await Promise.all([coverTexture(c.cover), fieldTexture(c.fields)]);
+      if (c.state !== 'loading'){ dropTex(tex); dropTex(cover); dropTex(fields); return; }   // the layer was unloaded while the images were loading
+      c.patch = new THREE.Mesh(gridGeometry(g), patchMaterial(tex, 3, 0.6, c.bbox, cover, fields)); c.patch.position.set(g.origin[0], 0, g.origin[1]); scene.add(c.patch);
       c.hole = rectUv(c, 0); cityHoles.push(c.hole); syncHoles();   // the base surface is cut out exactly under the patch; the patch skirt closes the seam
     }
     // footprints travel as a lossless grayscale PNG (one byte per pixel) because the host serves images, not raw binaries; decoding and meshing run in the worker
@@ -1452,9 +1483,9 @@ async function regionTexture(rg, half){
 async function loadRegion(rg, half){
   const L = rg.layer; rg.state = 'loading';
   try {
-    const [tex, g, wt] = await Promise.all([regionTexture(rg, half), Geo.call('grid', {b:rg.bbox, nx:L.segX, ny:L.segY, skirt:true}), isMobile ? null : coverTexture(rg.cover)]);
-    if (rg.state !== 'loading'){ dropTex(tex); dropTex(wt); return; }
-    rg.mesh = new THREE.Mesh(gridGeometry(g), patchMaterial(tex, L.mode, L.lift, rg.bbox, wt)); rg.mesh.position.set(g.origin[0], 0, g.origin[1]); scene.add(rg.mesh);
+    const [tex, g, wt, ft] = await Promise.all([regionTexture(rg, half), Geo.call('grid', {b:rg.bbox, nx:L.segX, ny:L.segY, skirt:true}), isMobile ? null : coverTexture(rg.cover), isMobile ? null : fieldTexture(rg.fields)]);
+    if (rg.state !== 'loading'){ dropTex(tex); dropTex(wt); dropTex(ft); return; }
+    rg.mesh = new THREE.Mesh(gridGeometry(g), patchMaterial(tex, L.mode, L.lift, rg.bbox, wt, ft)); rg.mesh.position.set(g.origin[0], 0, g.origin[1]); scene.add(rg.mesh);
     rg.hole = rectUv(rg, 0); L.holes.push(rg.hole); syncHoles(); rg.half = half; rg.state = 'ready';
   } catch (err) { rg.state = 'error'; console.error(rg.slug, err); }
 }
@@ -1579,6 +1610,12 @@ defLayer('imagery', 'Супутникові знімки', async () => {
   const wt = isMobile ? null : await coverTexture('cover.png');
   if (uniforms.uCoverTex.value !== blackTex) dropTex(uniforms.uCoverTex.value);
   uniforms.uCoverTex.value = wt || blackTex; uniforms.uCoverOn.value = wt ? 1 : 0;
+  if (!isMobile && uniforms.uRowTex.value === blackTex) try {
+    const rt = imageTexture(await loadImage('field_rows.jpg'), 'борозни'); rt.wrapS = rt.wrapT = THREE.RepeatWrapping; uniforms.uRowTex.value = rt; uniforms.uRowTexOn.value = 1;
+  } catch (e) { console.warn('field_rows.jpg', e); }
+  const fl = isMobile ? null : await fieldTexture('fields.png');
+  if (uniforms.uFieldTex.value !== blackTex) dropTex(uniforms.uFieldTex.value);
+  uniforms.uFieldTex.value = fl || blackTex; uniforms.uFieldOn.value = fl ? 1 : 0;
   await registerRegions();
 }, () => { for (const L of REG_LAYERS){ for (const rg of L.list) unloadRegion(rg); L.list.length = 0; } });
 defLayer('borders', 'Кордони та лінія зіткнення', async () => {
@@ -1726,6 +1763,8 @@ const btnWater = $('t-water');
 if (btnWater) btnWater.addEventListener('click', () => { waterOn = !waterOn; uniforms.uWaterVis.value = waterOn ? 1 : 0; setPressed(btnWater, waterOn); applyTheme(); });
 const btnForest = $('t-forest');
 if (btnForest) btnForest.addEventListener('click', () => { const on = uniforms.uForestVis.value < 0.5; uniforms.uForestVis.value = on ? 1 : 0; setPressed(btnForest, on); });
+const btnFields = $('t-fields');
+if (btnFields) btnFields.addEventListener('click', () => { const on = uniforms.uFieldVis.value < 0.5; uniforms.uFieldVis.value = on ? 1 : 0; setPressed(btnFields, on); });
 $('t-wire').addEventListener('click', e => { wireOn = !wireOn; syncOverlays(); setPressed(e.currentTarget, wireOn); });
 let bordersOn = true, frontOn = true, labelsOn = true;
 $('t-front').addEventListener('click', e => { frontOn = !frontOn; uniforms.uFrontOn.value = frontOn ? 1 : 0; setPressed(e.currentTarget, frontOn); });
@@ -2252,14 +2291,17 @@ const HdTiles = (() => {
     }
   }
   // Rebuilds the shared hole list from the loaded tiles, finest zoom first, with each tile's zoom beside its rectangle.
+  let holesShown = false;
   function syncHdHoles(){
     hdHoles.length = 0; hdHoleZ.length = 0;
-    const ready = Array.from(tiles.values()).filter(t => t.hole).sort((a, b) => b.z - a.z);
+    holesShown = enabled && uniforms.uMode.value === MODE.sat;   // in other modes the HD tiles are hidden, so they must not cut the terrain either
+    const ready = holesShown ? Array.from(tiles.values()).filter(t => t.hole).sort((a, b) => b.z - a.z) : [];
     for (const t of ready){ hdHoles.push(t.hole); hdHoleZ.push(t.z); }
     syncHoles();
   }
   function update(){
     hdGroup.visible = enabled && uniforms.uMode.value === MODE.sat;
+    if (hdGroup.visible !== holesShown) syncHdHoles();
     if (!hdGroup.visible || !ready || EMBED) return;
     frameTick++;
     const src = source();

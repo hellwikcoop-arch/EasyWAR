@@ -8,7 +8,8 @@
    52.5
   ],
   "sat": "r00_sat.jpg",
-  "cover": "r00_cover.png"
+  "cover": "r00_cover.png",
+  "fields": "r00_fields.png"
  },
  {
   "slug": "r10",
@@ -19,7 +20,8 @@
    52.5
   ],
   "sat": "r10_sat.jpg",
-  "cover": "r10_cover.png"
+  "cover": "r10_cover.png",
+  "fields": "r10_fields.png"
  },
  {
   "slug": "r20",
@@ -30,7 +32,8 @@
    52.5
   ],
   "sat": "r20_sat.jpg",
-  "cover": "r20_cover.png"
+  "cover": "r20_cover.png",
+  "fields": "r20_fields.png"
  },
  {
   "slug": "r30",
@@ -41,7 +44,8 @@
    52.5
   ],
   "sat": "r30_sat.jpg",
-  "cover": "r30_cover.png"
+  "cover": "r30_cover.png",
+  "fields": "r30_fields.png"
  },
  {
   "slug": "r40",
@@ -52,7 +56,8 @@
    52.5
   ],
   "sat": "r40_sat.jpg",
-  "cover": "r40_cover.png"
+  "cover": "r40_cover.png",
+  "fields": "r40_fields.png"
  },
  {
   "slug": "r01",
@@ -63,7 +68,8 @@
    50.3875
   ],
   "sat": "r01_sat.jpg",
-  "cover": "r01_cover.png"
+  "cover": "r01_cover.png",
+  "fields": "r01_fields.png"
  },
  {
   "slug": "r11",
@@ -74,7 +80,8 @@
    50.3875
   ],
   "sat": "r11_sat.jpg",
-  "cover": "r11_cover.png"
+  "cover": "r11_cover.png",
+  "fields": "r11_fields.png"
  },
  {
   "slug": "r21",
@@ -85,7 +92,8 @@
    50.3875
   ],
   "sat": "r21_sat.jpg",
-  "cover": "r21_cover.png"
+  "cover": "r21_cover.png",
+  "fields": "r21_fields.png"
  },
  {
   "slug": "r31",
@@ -96,7 +104,8 @@
    50.3875
   ],
   "sat": "r31_sat.jpg",
-  "cover": "r31_cover.png"
+  "cover": "r31_cover.png",
+  "fields": "r31_fields.png"
  },
  {
   "slug": "r41",
@@ -107,7 +116,8 @@
    50.3875
   ],
   "sat": "r41_sat.jpg",
-  "cover": "r41_cover.png"
+  "cover": "r41_cover.png",
+  "fields": "r41_fields.png"
  },
  {
   "slug": "r51",
@@ -118,7 +128,8 @@
    50.3875
   ],
   "sat": "r51_sat.jpg",
-  "cover": "r51_cover.png"
+  "cover": "r51_cover.png",
+  "fields": "r51_fields.png"
  },
  {
   "slug": "r02",
@@ -129,7 +140,8 @@
    48.275
   ],
   "sat": "r02_sat.jpg",
-  "cover": "r02_cover.png"
+  "cover": "r02_cover.png",
+  "fields": "r02_fields.png"
  },
  {
   "slug": "r12",
@@ -140,7 +152,8 @@
    48.275
   ],
   "sat": "r12_sat.jpg",
-  "cover": "r12_cover.png"
+  "cover": "r12_cover.png",
+  "fields": "r12_fields.png"
  },
  {
   "slug": "r22",
@@ -151,7 +164,8 @@
    48.275
   ],
   "sat": "r22_sat.jpg",
-  "cover": "r22_cover.png"
+  "cover": "r22_cover.png",
+  "fields": "r22_fields.png"
  },
  {
   "slug": "r32",
@@ -162,7 +176,8 @@
    48.275
   ],
   "sat": "r32_sat.jpg",
-  "cover": "r32_cover.png"
+  "cover": "r32_cover.png",
+  "fields": "r32_fields.png"
  },
  {
   "slug": "r42",
@@ -173,7 +188,8 @@
    48.275
   ],
   "sat": "r42_sat.jpg",
-  "cover": "r42_cover.png"
+  "cover": "r42_cover.png",
+  "fields": "r42_fields.png"
  },
  {
   "slug": "r52",
@@ -184,7 +200,8 @@
    48.275
   ],
   "sat": "r52_sat.jpg",
-  "cover": "r52_cover.png"
+  "cover": "r52_cover.png",
+  "fields": "r52_fields.png"
  },
  {
   "slug": "r23",
@@ -195,7 +212,8 @@
    46.1625
   ],
   "sat": "r23_sat.jpg",
-  "cover": "r23_cover.png"
+  "cover": "r23_cover.png",
+  "fields": "r23_fields.png"
  },
  {
   "slug": "r33",
@@ -206,7 +224,8 @@
    46.1625
   ],
   "sat": "r33_sat.jpg",
-  "cover": "r33_cover.png"
+  "cover": "r33_cover.png",
+  "fields": "r33_fields.png"
  },
  {
   "slug": "r43",
@@ -217,6 +236,7 @@
    46.1625
   ],
   "sat": "r43_sat.jpg",
-  "cover": "r43_cover.png"
+  "cover": "r43_cover.png",
+  "fields": "r43_fields.png"
  }
 ]

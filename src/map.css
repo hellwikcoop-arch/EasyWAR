@@ -149,7 +149,7 @@ body.in-launcher #credits,body.in-launcher #hud{top:calc(108px + env(safe-area-i
 @media (prefers-reduced-motion:reduce){#loader,.seg button,.tog{transition:none}}
 
 /* Вбудований режим (?embed=1): карта стоїть усередині вкладки «Карта» модулів ПС і РВ. Заголовок і підписи джерел бере на себе модуль. */
-body.embed .card,body.embed .sep,body.embed #t-wire,body.embed #t-rot,body.embed #t-prof,body.embed #t-reset,body.embed #t-bld,body.embed #t-c3d,body.embed #t-views,body.embed #t-hd,body.embed #t-hd-opt,body.embed #t-water,body.embed #t-forest,body.embed #t-meas,body.embed #meas-panel,body.embed #pop2,body.embed #pop3,body.embed #pop-hd,body.embed #hud,body.embed .group:has(#sun),body.embed .group:has(#exag){display:none!important}
+body.embed .card,body.embed .sep,body.embed #t-wire,body.embed #t-rot,body.embed #t-prof,body.embed #t-reset,body.embed #t-bld,body.embed #t-c3d,body.embed #t-views,body.embed #t-hd,body.embed #t-hd-opt,body.embed #t-water,body.embed #t-forest,body.embed #t-fields,body.embed #t-meas,body.embed #meas-panel,body.embed #pop2,body.embed #pop3,body.embed #pop-hd,body.embed #hud,body.embed .group:has(#sun),body.embed .group:has(#exag){display:none!important}
 body.embed .bar{padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px))}
 body.embed .strip{flex-wrap:nowrap;justify-content:flex-start;overflow-x:auto;gap:8px}
 body.embed #pop{bottom:calc(78px + env(safe-area-inset-bottom,0px))}

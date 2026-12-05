@@ -610,3 +610,195 @@ def render_forest(out_dir, size=512):
     out = os.path.join(out_dir, "forest_canopy.jpg")
     img.save_render(out)
     return out
+
+
+# ---------- покрівлі (roof_tiles.jpg, roof_flat.jpg, roof_metal.jpg) ----------
+# Плитки ROOF_L × ROOF_L метрів, вид строго згори, світло-сірі: колір даху задає карта (roof у facades.json і відтінок
+# будинку), текстура лише додає рельєф і фактуру. Безшовні: усі ряди й шви періодичні на межі плитки.
+# map-app.js кладе їх на дахи у світових координатах (vBldPos), тож шви не залежать від форми контуру.
+ROOF_L = 6.0
+
+
+def _roof_scene(L):
+    scene = reset_scene()
+    next(n for n in scene.world.node_tree.nodes if n.type == "BACKGROUND").inputs[1].default_value = 0.35
+    sun = bpy.data.lights.new("sun", "SUN")
+    sun.energy = 2.2
+    sun.angle = math.radians(2.0)
+    sob = bpy.data.objects.new("sun", sun)
+    scene.collection.objects.link(sob)
+    sob.rotation_euler = (math.radians(62), 0.0, math.radians(-25))   # низьке сонце: рельєф рядів і фальців читається тінню
+    cam = bpy.data.cameras.new("cam")
+    cam.type = "ORTHO"
+    cam.sensor_fit = "HORIZONTAL"
+    cam.ortho_scale = L
+    cam.clip_start = 1.0
+    cam.clip_end = 100.0
+    cob = bpy.data.objects.new("cam", cam)
+    scene.collection.objects.link(cob)
+    cob.location = (L / 2, L / 2, 50.0)
+    scene.camera = cob
+    return scene
+
+
+def build_roof_tiles(L):
+    """Черепиця / металочерепиця: ряди по 0,375 м — кожен ряд похилий клин (нижній край виступає й кидає тінь
+    на наступний ряд), упоперек ряди розбиті вертикальними пазами з кроком 0,3 м, у сусідніх рядах зі зсувом."""
+    tile = mat_plaster("tile_base", (0.62, 0.62, 0.62), grain=180, strength=0.3, rough=0.7)
+    groove = mat_flat("groove", (0.18, 0.18, 0.18), 1.0)
+    rows, cols = 16, 20
+    rh, cw = L / rows, L / cols
+    bm = bmesh.new()
+    for r in range(-1, rows + 1):
+        y0, y1 = r * rh, (r + 1) * rh
+        # клин: верхній край ряду (більший y) низько, нижній край (менший y) піднятий на 6 см — уздовж осі x на всю ширину з запасом
+        vs = [bm.verts.new(p) for p in ((-1, y0, 0.07), (L + 1, y0, 0.07), (L + 1, y1, 0.0), (-1, y1, 0.0))]
+        bm.faces.new((vs[0], vs[1], vs[2], vs[3]))
+        front = [bm.verts.new(p) for p in ((-1, y0, 0.0), (L + 1, y0, 0.0))]
+        bm.faces.new((front[0], front[1], vs[1], vs[0]))
+    new_object("tile_rows", bm, tile)
+    n = 0
+    for r in range(-1, rows + 1):
+        off = cw / 2 if r % 2 else 0.0
+        for c in range(-1, cols + 1):
+            x = c * cw + off
+            if -0.2 < x < L + 0.2:
+                g = box(f"g{n}", x - 0.01, x + 0.01, r * rh, (r + 1) * rh, 0.0, 0.075, groove)
+                g.visible_shadow = False   # паз — лише темна лінія між черепицями, тіні не кидає
+                n += 1
+    box("under", -1, L + 1, -1, L + 1, -0.2, -0.01, mat_flat("under", (0.25, 0.25, 0.25), 1.0))
+
+
+def build_roof_flat(L):
+    """Плоский дах із наплавленого бітуму: смуги рулонів 1 м зі швами, гравійна посипка, водостічна лійка."""
+    bm_mat = mat_plaster("bitumen", (0.55, 0.55, 0.56), grain=600, strength=0.5, rough=0.95)
+    box("membrane", -1, L + 1, -1, L + 1, -0.1, 0.0, bm_mat)
+    seam = mat_flat("seam", (0.30, 0.30, 0.31), 0.9)
+    for i in range(int(L)):
+        box(f"seam{i}", i * 1.0 - 0.04, i * 1.0 + 0.04, -1, L + 1, 0.0, 0.02, seam)   # шов рулону (періодичний: 0 і L збігаються)
+    for (x, y) in ((L * 0.27, L * 0.62), (L * 0.78, L * 0.18)):
+        box(f"patch{x}", x - 0.55, x + 0.55, y - 0.4, y + 0.4, 0.0, 0.005, mat_plaster(f"patchm{x}", (0.47, 0.47, 0.48), grain=500, strength=0.4, rough=0.95))
+    box("drain", L * 0.5 - 0.15, L * 0.5 + 0.15, L * 0.42 - 0.15, L * 0.42 + 0.15, -0.002, 0.004, mat_flat("drain", (0.2, 0.2, 0.2), 0.6))
+
+
+def build_roof_metal(L):
+    """Фальцева покрівля / профнастил: смуги по 0,5 м із піднятими фальцами, легкі плями окислення."""
+    sheet = mat_corrugated("sheet", (0.74, 0.75, 0.76), pitch=0.5, strength=0.15, rough=0.45)
+    box("sheet", -1, L + 1, -1, L + 1, -0.1, 0.0, sheet)
+    rib = mat_flat("rib", (0.82, 0.83, 0.84), 0.35, metallic=0.4)
+    n = int(round(L / 0.5))
+    for i in range(n):
+        x = i * L / n
+        box(f"rib{i}", x - 0.02, x + 0.02, -1, L + 1, 0.0, 0.035, rib)
+
+
+ROOFS = {"roof_tiles.jpg": build_roof_tiles, "roof_flat.jpg": build_roof_flat, "roof_metal.jpg": build_roof_metal}
+
+
+def render_roofs(out_dir, size=256):
+    outs = []
+    for name, builder in ROOFS.items():
+        scene = _roof_scene(ROOF_L)
+        builder(ROOF_L)
+        scene.render.resolution_x = scene.render.resolution_y = size * 2
+        scene.render.image_settings.file_format = "PNG"
+        tmp = os.path.join(bpy.app.tempdir or "/tmp", name.replace(".jpg", ".png"))
+        scene.render.filepath = tmp
+        bpy.ops.render.render(write_still=True)
+        img = bpy.data.images.load(tmp)
+        img.scale(size, size)
+        # рівні: середня яскравість 0,72 і розмах ±0,22, щоб колір даху з карти множився на передбачувану фактуру
+        import numpy as np
+        px = np.array(img.pixels[:], dtype=np.float32).reshape(-1, 4)
+        lum = px[:, :3].mean(axis=1)
+        lo, hi = np.percentile(lum, 2), np.percentile(lum, 98)
+        t = np.clip((lum - lo) / max(1e-4, hi - lo), 0.0, 1.0)
+        px[:, :3] = (0.50 + 0.44 * t)[:, None]
+        img.pixels[:] = px.ravel()
+        scene.render.image_settings.file_format = "JPEG"
+        scene.render.image_settings.quality = 88
+        out = os.path.join(out_dir, name)
+        img.save_render(out)
+        outs.append(out)
+    return outs
+
+
+# ---------- рілля (field_rows.jpg) ----------
+# Плитка FIELD_L × FIELD_L метрів, вид згори: борозни вздовж осі x з кроком 0,75 м (гребені — трикутний профіль),
+# грудки ґрунту, дві технологічні колії (пари слідів шин 1,8 м) з кроком 18 м. Рівні вирівняно, як у покрівлях: карта
+# множить на текстуру колір знімка поля, тож сезон і культура лишаються з фотографії. Ряди безшовні по обох осях.
+FIELD_L = 36.0
+
+
+def build_field(L, seed=11):
+    import random
+    rnd = random.Random(seed)
+    soil = mat_plaster("soil", (0.55, 0.55, 0.55), grain=14, strength=0.25, rough=1.0)   # великі плями вологості, а не дрібний шум
+    bm = bmesh.new()
+    pitch = L / 48
+    for r in range(-1, 49):
+        y0 = r * pitch
+        # гребінь: трикутний профіль висотою 0,12 м на всю ширину плитки з запасом
+        a = [bm.verts.new(p) for p in ((-1, y0, 0.0), (L + 1, y0, 0.0))]
+        m = [bm.verts.new(p) for p in ((-1, y0 + pitch / 2, 0.07), (L + 1, y0 + pitch / 2, 0.07))]
+        b = [bm.verts.new(p) for p in ((-1, y0 + pitch, 0.0), (L + 1, y0 + pitch, 0.0))]
+        bm.faces.new((a[0], a[1], m[1], m[0]))
+        bm.faces.new((m[0], m[1], b[1], b[0]))
+    new_object("ridges", bm, soil)
+    # грудки: дрібні кубики на гребенях (періодично по x: ті, що вилазять за край, повторено з іншого боку)
+    clod = mat_plaster("clod", (0.48, 0.48, 0.48), grain=600, strength=0.8, rough=1.0)
+    bm = bmesh.new()
+    for _ in range(350):
+        x, y, s = rnd.uniform(0, L), rnd.uniform(0, L), rnd.uniform(0.03, 0.08)
+        for dx in (-L, 0.0, L):
+            for dy in (-L, 0.0, L):
+                if -0.3 < x + dx < L + 0.3 and -0.3 < y + dy < L + 0.3:
+                    cube_into(bm, x + dx - s, x + dx + s, y + dy - s, y + dy + s, 0.02, 0.05 + s)
+    new_object("clods", bm, clod)
+    # колії: пари слідів шин з кроком 18 м, утоплені (темніші) смуги вздовж рядів
+    track = mat_plaster("track", (0.36, 0.36, 0.36), grain=500, strength=0.5, rough=1.0)
+    for y in (L * 0.25, L * 0.75):
+        for off in (-0.9, 0.9):
+            box(f"track{y}{off}", -1, L + 1, y + off - 0.22, y + off + 0.22, 0.0, 0.13, track)
+
+
+def render_field(out_dir, size=512):
+    scene = reset_scene()
+    L = FIELD_L
+    next(n for n in scene.world.node_tree.nodes if n.type == "BACKGROUND").inputs[1].default_value = 0.35
+    build_field(L)
+    sun = bpy.data.lights.new("sun", "SUN")
+    sun.energy = 2.4
+    sun.angle = math.radians(2.0)
+    sob = bpy.data.objects.new("sun", sun)
+    scene.collection.objects.link(sob)
+    sob.rotation_euler = (math.radians(58), 0.0, math.radians(-15))   # сонце впоперек рядів: гребені мають світлий і тіньовий схил
+    cam = bpy.data.cameras.new("cam")
+    cam.type = "ORTHO"
+    cam.sensor_fit = "HORIZONTAL"
+    cam.ortho_scale = L
+    cam.clip_start = 1.0
+    cam.clip_end = 100.0
+    cob = bpy.data.objects.new("cam", cam)
+    scene.collection.objects.link(cob)
+    cob.location = (L / 2, L / 2, 50.0)
+    scene.camera = cob
+    scene.render.resolution_x = scene.render.resolution_y = size * 2
+    scene.render.image_settings.file_format = "PNG"
+    tmp = os.path.join(bpy.app.tempdir or "/tmp", "field_rows.png")
+    scene.render.filepath = tmp
+    bpy.ops.render.render(write_still=True)
+    img = bpy.data.images.load(tmp)
+    img.scale(size, size)
+    import numpy as np
+    px = np.array(img.pixels[:], dtype=np.float32).reshape(-1, 4)
+    lum = px[:, :3].mean(axis=1)
+    lo, hi = np.percentile(lum, 2), np.percentile(lum, 98)
+    t = np.clip((lum - lo) / max(1e-4, hi - lo), 0.0, 1.0)
+    px[:, :3] = (0.58 + 0.34 * t)[:, None]   # рілля м'якша за покрівлі: фактура не повинна перебивати фото
+    img.pixels[:] = px.ravel()
+    scene.render.image_settings.file_format = "JPEG"
+    scene.render.image_settings.quality = 88
+    out = os.path.join(out_dir, "field_rows.jpg")
+    img.save_render(out)
+    return out

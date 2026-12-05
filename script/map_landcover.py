@@ -16,8 +16,13 @@
 завантаження. Тека за замовчуванням — $EASYWAR_OSM_SHP або <тимчасова тека>/easywar-osm-shp; `--shp ТЕКА` задає іншу.
 Shapefile читається без сторонніх бібліотек (лише polygon/polyline), растеризує Pillow.
 
-Запуск: python3 script/map_landcover.py [--fetch] [--shp ТЕКА] [--only base|regions|fine|cities] [slug ...]
+Запуск: python3 script/map_landcover.py [--fetch] [--shp ТЕКА] [--fields] [--only base|regions|fine|cities] [slug ...]
 Результат: src/public/map-assets/cover.png, <slug>_cover.png і поле "cover" у відповідних JSON.
+
+--fields замість маски покриву пише маску ріллі fields.png / <slug>_fields.png (поле "fields"), одноканальну:
+  0 — не рілля; 128…255 — рілля (landuse = farmland), а саме значення кодує напрямок рядів цього поля
+  (128 + кут × 127 / 180°, кут — уздовж найдовшої сторони зовнішнього контуру в метрах). Пікселі не
+  усереднюються (найближчий сусід), щоб коди сусідніх полів не змішувалися; м'який край дає шейдер.
 """
 import io
 import json
@@ -41,6 +46,7 @@ LAYERS = ("gis_osm_water_a_free_1", "gis_osm_waterways_free_1", "gis_osm_landuse
 META = {"lon0": 21.9, "lon1": 40.5, "lat0": 44.05, "lat1": 52.5}
 POLY_CLASSES = {"water", "reservoir", "river", "riverbank", "dock"}
 FOREST_CLASSES = {"forest"}
+FIELD_CLASSES = {"farmland"}
 LINE_WIDTH_M = {"river": 60.0, "canal": 28.0, "stream": 9.0}   # ширина лінійних водотоків у метрах
 
 
@@ -216,20 +222,19 @@ def rasterize(bbox, size, polys, lines, forests, out_path):
         return list(zip(((pts[:, 0] - lon0) * sx).tolist(), ((lat1 - pts[:, 1]) * sy).tolist()))
 
     def fill_polys(dr, recs):
-        holes, count = [], 0
+        # кожен запис окремо: спершу його зовнішні кільця, потім його ж дірки, щоб галявина одного масиву не вирізала інший полігон усередині неї
+        count = 0
         for b, parts in recs:
             if not inside(b):
                 continue
             count += 1
-            for ring in parts:
-                if len(ring) < 3:
-                    continue
-                if ring_is_hole(ring):
-                    holes.append(ring)
-                else:
+            rings = [r for r in parts if len(r) >= 3]
+            for ring in rings:
+                if not ring_is_hole(ring):
                     dr.polygon(to_px(ring), fill=255)
-        for ring in holes:
-            dr.polygon(to_px(ring), fill=0)
+            for ring in rings:
+                if ring_is_hole(ring):
+                    dr.polygon(to_px(ring), fill=0)
         return count
 
     n_poly = fill_polys(draw, polys)
@@ -254,10 +259,59 @@ def rasterize(bbox, size, polys, lines, forests, out_path):
     return n_poly, n_line, n_forest
 
 
-def targets(only, slugs):
+def load_fields():
+    fields = []
+    cls = read_dbf_field(SHP / "gis_osm_landuse_a_free_1.dbf", "fclass")
+    for i, rec in enumerate(read_shp(SHP / "gis_osm_landuse_a_free_1.shp")):
+        if rec and cls[i] in FIELD_CLASSES:
+            fields.append(rec)
+    print(f"полів: {len(fields)}", flush=True)
+    return fields
+
+
+def row_angle(ring):
+    """Напрямок рядів поля: уздовж найдовшої сторони контуру, у метрах (довгота стиснута на cos широти); 0…180°."""
+    lat = float(ring[:, 1].mean())
+    kx = math.cos(math.radians(lat))
+    best, ang = -1.0, 0.0
+    for a, b in zip(ring[:-1], ring[1:]):
+        dx, dy = (b[0] - a[0]) * kx, b[1] - a[1]
+        d = dx * dx + dy * dy
+        if d > best:
+            best, ang = d, math.degrees(math.atan2(dy, dx)) % 180.0
+    return ang
+
+
+def rasterize_fields(bbox, size, fields, out_path):
+    lon0, lon1, lat0, lat1 = bbox
+    W, H = size
+    img = Image.new("L", (W, H), 0)
+    draw = ImageDraw.Draw(img)
+    sx, sy = W / (lon1 - lon0), H / (lat1 - lat0)
+    n = 0
+    for b, parts in fields:
+        if b[2] < lon0 or b[0] > lon1 or b[3] < lat0 or b[1] > lat1:
+            continue
+        rings = [r for r in parts if len(r) >= 3]
+        outer = [r for r in rings if not ring_is_hole(r)]
+        if not outer:
+            continue
+        code = 128 + int(round(row_angle(max(outer, key=len)) / 180.0 * 127)) % 128
+        to_px = lambda pts: list(zip(((pts[:, 0] - lon0) * sx).tolist(), ((lat1 - pts[:, 1]) * sy).tolist()))
+        for r in outer:
+            draw.polygon(to_px(r), fill=code)
+        for r in rings:
+            if ring_is_hole(r):
+                draw.polygon(to_px(r), fill=0)
+        n += 1
+    img.save(out_path, optimize=True)
+    return n
+
+
+def targets(only, slugs, suffix="cover"):
     out = []
     if only in (None, "base"):
-        out.append(("base", None, "cover.png", (META["lon0"], META["lon1"], META["lat0"], META["lat1"]), ASSETS / "sat.jpg"))
+        out.append(("base", None, f"{suffix}.png", (META["lon0"], META["lon1"], META["lat0"], META["lat1"]), ASSETS / "sat.jpg"))
     for kind, fname in (("regions", "regions.json"), ("fine", "regions12_east.json"), ("cities", "cities3d.json")):
         if only not in (None, kind):
             continue
@@ -266,7 +320,7 @@ def targets(only, slugs):
                 continue
             if not e.get("sat"):
                 continue
-            out.append((kind, fname, f"{e['slug']}_cover.png", tuple(e["bbox"]), ASSETS / e["sat"]))
+            out.append((kind, fname, f"{e['slug']}_{suffix}.png", tuple(e["bbox"]), ASSETS / e["sat"]))
     return out
 
 
@@ -284,7 +338,23 @@ def main(argv):
     if "--fetch" in argv:
         argv = [a for a in argv if a != "--fetch"]
         fetch_layers()
+    fields_mode = "--fields" in argv
+    argv = [a for a in argv if a != "--fields"]
     slugs = set(argv)
+    if fields_mode:
+        fields = load_fields()
+        registered = {}
+        for kind, fname, out_name, bbox, sat in targets(only, slugs, "fields"):
+            with Image.open(sat) as im:
+                cap = 4096 if kind == "base" else 2048   # один канал: 4 МБ на плитку 2048² разом із mip-рівнями
+                k = min(1.0, cap / max(im.size))
+                size = (round(im.width * k), round(im.height * k))
+            n = rasterize_fields(bbox, size, fields, ASSETS / out_name)
+            print(f"{out_name}: {size[0]}×{size[1]}, полів {n}", flush=True)
+            if fname:
+                registered.setdefault(fname, {})[out_name.replace("_fields.png", "")] = out_name
+        register(registered, "fields")
+        return
     polys, lines, forests = load_layers()
     registered = {}
     for kind, fname, out_name, bbox, sat in targets(only, slugs):
@@ -296,12 +366,16 @@ def main(argv):
         print(f"{out_name}: {size[0]}×{size[1]}, води {n_poly}, водотоків {n_line}, лісів {n_forest}", flush=True)
         if fname:
             registered.setdefault(fname, {})[out_name.replace("_cover.png", "")] = out_name
+    register(registered, "cover")
+
+
+def register(registered, key):
     for fname, by_slug in registered.items():
         path = ASSETS / fname
         entries = json.loads(path.read_text("utf8"))
         for e in entries:
             if e["slug"] in by_slug:
-                e["cover"] = by_slug[e["slug"]]
+                e[key] = by_slug[e["slug"]]
         path.write_text(json.dumps(entries, ensure_ascii=False, indent=1) + "\n", "utf8")
 
 
