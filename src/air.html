@@ -5076,7 +5076,8 @@ function renderPlatPanel(A) {
   if (!ent.length) { box.append(h('p', { class: 'empty-note', text: 'Немає даних про літаки.' })); return; }
   ent.slice(0, 5).forEach(([k, v]) => {
     // Усі типи в одному стилі: контур і силует із src/ref-art (власник: «зроби всі такі як Mirage та Су-25»); вбудоване фото — лише коли ref-art немає.
-    const key = carrierKey(k), ART = window.__EW_REF_ART || {}, ak = key || (/MIRAGE|М[ІИ]РАЖ/i.test(k) ? 'mirage' : /^\s*[SСC][UУ]\s*-?\s*25/i.test(k) ? 'su25' : '');
+    // Типи без вбудованого фото (Mirage, Су-25, Су-24, Мі-8, Мі-24 армійської авіації) також мають контур у src/ref-art.
+    const key = carrierKey(k), ART = window.__EW_REF_ART || {}, ak = key || (/MIRAGE|М[ІИ]РАЖ/i.test(k) ? 'mirage' : /^\s*[SСC][UУ]\s*-?\s*25/i.test(k) ? 'su25' : /^\s*[SСC][UУ]\s*-?\s*24/i.test(k) ? 'su24' : /^\s*M[IІ]\s*-?\s*8|^\s*М[ІИ]\s*-?\s*8/i.test(k) ? 'mi8' : /^\s*M[IІ]\s*-?\s*24|^\s*М[ІИ]\s*-?\s*24/i.test(k) ? 'mi24' : '');
     const art = ak && ART['./ref-art/' + ak + '-lin.webp'] || null, artSil = ak && ART['./ref-art/' + ak + '-sil.webp'] || null;
     const photo = art || key && IMG2.acp[key] || null, sil = artSil || key && IMG2.acs[key] || null;
     box.append(h('div', Object.assign({ class: 'pl-row', title: N0(v) + ' ' + plural(v, ['виліт', 'вильоти', 'вильотів']) + ' · ' + pctTxt(v, total) + '. Натисніть, щоб відкрити подробиці' }, rowKey(() => { D.acSel = k; openView('eff', 'aircraft', k); })),
@@ -6218,6 +6219,7 @@ document.addEventListener('DOMContentLoaded', init);
 <script type="module" src="./dashboard-module-catalog.js"></script>
 <script type="module" src="./munition-3d-loader.js"></script>
 <script type="module" src="./ref-wiki.js"></script>
+<script type="module" src="./dashboard-tiles.js"></script>
 <script type="module" src="./manual-entry.js"></script>
 <script type="module" src="./onboarding.js"></script>
 <script src="./module-editor-access.js"></script>

@@ -601,9 +601,15 @@ test('every ref-art file belongs to an article and comes as a silhouette + outli
   const files = (await readdir(new URL('../src/ref-art/', import.meta.url))).filter(f => f.endsWith('.webp'));
   assert.ok(files.length >= 10, 'ref-art is not empty');
   const ids = new Set(files.map(f => f.replace(/-(sil|lin)\.webp$/, '')));
+  // Контури боєприпасів для блока «Боєприпаси» дашборда ПС (air.html, renderMunPanel): статей у довіднику не мають.
+  const MUNITION_ART = new Set(['gbu39', 'gbu53', 'gbu62', 'aasm', 'agm88', 'blu140', 'c13', 'mun-other']);
+  // Лише контур (-lin), без силуету: РСЗВ і ракети РВ (rocket.html, renderPlatPanel/renderMunPanel) та типи ПС/АА без фото
+  // (air.html, renderPlatPanel). Контури техніки й вертольотів — рендери CC BY-моделей ангара, ракети — схематичні.
+  const LINE_ONLY = new Set(['m142', 'm270', 'm30', 'm31', 'm26', 'atacms', 'mi8', 'mi24', 'su24']);
   for (const id of ids) {
-    assert.ok(entryById(id), `${id}: ref-art file has no article`);
-    assert.ok(files.includes(`${id}-sil.webp`) && files.includes(`${id}-lin.webp`), `${id}: needs both -sil and -lin`);
+    assert.ok(entryById(id) || MUNITION_ART.has(id) || LINE_ONLY.has(id), `${id}: ref-art file has no article`);
+    assert.ok(files.includes(`${id}-lin.webp`), `${id}: needs -lin`);
+    if (!LINE_ONLY.has(id)) assert.ok(files.includes(`${id}-sil.webp`), `${id}: needs both -sil and -lin`);
   }
   const wiki = await readFile(new URL('../src/ref-wiki.js', import.meta.url), 'utf8');
   assert.match(wiki, /import\('\.\/ref-art-urls\.js'\)/, 'ref-wiki loads art lazily, not through a static import.meta.glob');

@@ -298,15 +298,21 @@ export function mount(host, options = {}) {
       h('p', { class: 'rw-fine', text: 'Фази, системи, вогні й озброєння перемикаються кнопками під сценою або клавішами, коли сцена в фокусі (клацніть по ній). Підвіска складена для моделі, це не заводська схема.' }));
   }
 
-  // Стаття, зіставлена з ангаром: кадр відкриває ту саму офлайн-сторінку, що й easyWIKI.
+  // Стаття, зіставлена з ангаром: без вкладеного кадру — кнопка одразу відкриває easyWIKI на повне вікно
+  // (накладка лаунчера window.EW_GUIDES; поза лаунчером — та сама сторінка в цьому вікні). Власник, 2026-12-05.
   function hangarBox(entry) {
     const target = hangarTarget(entry.id);
-    const frame = h('iframe', { class: 'rw-hangar-frame', src: hangarHref(target),
-      title: entry.name + ': ангар і гараж' });
-    aircraftFrame = frame;
+    const href = hangarHref(target);
+    const open = () => {
+      let guides = null;
+      try { guides = window.parent && window.parent !== window ? window.parent.EW_GUIDES : null; } catch { guides = null; }
+      if (guides?.open) guides.open(href); else window.location.assign(href);
+    };
     const note = target.note ? ' ' + target.note : '';
-    return h('div', { class: 'rw-hangar' }, frame,
-      h('p', { class: 'rw-fine', text: 'Модель відкрито в ангарі або гаражі. Назва статті, пошук і розділ «У вашій базі» лишаються тут.' + note }));
+    return h('div', { class: 'rw-hangar' },
+      h('button', { type: 'button', class: 'rw-wiki-btn', onclick: open, title: entry.name + ': відкрити в ангарі або гаражі easyWIKI' },
+        h('span', { class: 'rw-wiki-mark', text: 'easyWIKI' }), h('span', { text: target.mode === 'garage' || target.mode === 'enemy' ? 'Відкрити в гаражі' : 'Відкрити в ангарі' })),
+      h('p', { class: 'rw-fine', text: '3D-модель, ТТХ і озброєння відкриваються в easyWIKI на повне вікно. Назва статті, пошук і розділ «У вашій базі» лишаються тут.' + note }));
   }
 
   // ---------- стаття ----------

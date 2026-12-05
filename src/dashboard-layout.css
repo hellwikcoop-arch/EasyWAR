@@ -332,3 +332,27 @@ html:not([data-theme="light"]) :is(.ud-hero, .pvk-hero)::after { left: 16px; rig
   html[data-side-collapsed="1"][data-ew-module="air"] .snav-b { justify-content: center; padding: 8px 0 !important; gap: 0 !important; }
   html[data-side-collapsed="1"][data-ew-module="air"] .snav-b.on { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent) !important; }
 }
+
+/* ---------- Ручний розмір KPI-плиток (dashboard-tiles.js, власник 2026-12-05): сітка стає рядками з переносом,
+   кожна картка тримає свою ширину/висоту (--kt-w/--kt-h з localStorage), типова ширина менша за колишні 172px.
+   Три :is(#p-kpis, *) перекривають постерний скін РВ так само, як правила вище. ---------- */
+html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kpi-grid.kt:is(#p-kpis, *) { display: flex !important; flex-wrap: wrap !important; align-items: stretch !important; align-content: flex-start; gap: 8px !important; }
+html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kpi-grid.kt:is(#p-kpis, *) > .kc { position: relative; flex: 0 0 var(--kt-w, var(--kt-default-w, 150px)) !important; width: var(--kt-w, var(--kt-default-w, 150px)) !important; max-width: 100% !important; min-height: var(--kt-h, 0) !important; height: auto !important; box-sizing: border-box; }
+html .kpipanel .kpi-grid.kt > .kc.kt-drag { transition: none !important; user-select: none; }
+html .kpipanel .kpi-grid.kt > .kc > .kt-h { position: absolute; right: 2px; bottom: 2px; z-index: 3; width: 14px; height: 14px; cursor: nwse-resize; opacity: .3; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; border-radius: 0 0 4px 0; touch-action: none; transition: opacity .15s; }
+html .kpipanel .kpi-grid.kt > .kc:hover > .kt-h, html .kpipanel .kpi-grid.kt > .kc.kt-drag > .kt-h { opacity: .9; }
+@media (max-width: 640px) { html .kpipanel .kpi-grid.kt > .kc { flex-basis: calc(50% - 4px) !important; width: calc(50% - 4px) !important; } html .kpipanel .kpi-grid.kt > .kc > .kt-h { display: none; } }
+
+/* РВ: блоки «Платформа» і «Використані боєприпаси» показують контур із src/ref-art (m142/m270, m30/m31/m26/atacms)
+   замість фото-банера; у світлій темі лінії лишаються чорними (власник: «краще силуети, довідник з фото»). */
+.pl2.rcard .rc-media.art { background: #22291f; aspect-ratio: 1400/520 !important; }
+/* `.rcard .rc-media img` у rocket.html ставить padding:0 і filter:none з !important, а висота фігури
+   задана лише aspect-ratio, тож відсоткова висота картинки не розв'язується — звідси absolute і !important. */
+html .pl2.rcard .rc-media img.art { position: absolute; inset: 0; width: 100% !important; height: 100% !important; object-fit: contain !important; object-position: center !important; padding: 3% 4% !important; box-sizing: border-box; opacity: .94; }
+.mx-ban.art { background: #0e1310; }
+.mx-ban img.art { object-fit: contain; object-position: right center; padding: 5% 4% 5% 40%; box-sizing: border-box; opacity: .94; }
+html:not([data-theme="light"]) .pl2.rcard .rc-media img.art, html:not([data-theme="light"]) .mx-ban img.art { filter: invert(1) brightness(.92) !important; }
+html[data-theme="light"] .pl2.rcard .rc-media.art { background: #e9ecdf; }
+html[data-theme="light"] .mx-ban.art { background: #f1f2ea; }
+html[data-theme="light"] .mx-ban.art::before { background: linear-gradient(90deg, rgba(241, 242, 234, .96) 0, rgba(241, 242, 234, .6) 30%, transparent 55%); }
+html[data-theme="light"] .mx-ban.art .mx-ov b, html[data-theme="light"] .mx-ban.art .mx-il { color: #1b1f17; }
