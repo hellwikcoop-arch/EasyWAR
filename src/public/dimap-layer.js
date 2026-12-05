@@ -101,6 +101,7 @@
       // світла обводка під темною: значок читається і на супутнику, і на темній підкладці
       item.appendChild(svgEl('path', { d: m.d, fill: 'none', stroke: 'rgba(255,255,255,.9)', 'stroke-width': '2.6', 'stroke-linejoin': 'round' }));
       item.appendChild(svgEl('path', { d: m.d, fill: m.fill, stroke: 'rgba(0,0,0,.8)', 'stroke-width': '0.9', 'stroke-linejoin': 'round' }));
+      if (m.detail) item.appendChild(svgEl('path', { d: m.detail, fill: 'none', stroke: 'rgba(0,0,0,.6)', 'stroke-width': '0.55', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
       var title = svgEl('title', {});
       title.textContent = m.title;
       item.appendChild(title);
@@ -135,6 +136,7 @@
       var li = el('li', { title: item.count + ' на карті' });
       var ic = svgEl('svg', { viewBox: '-12 -12 24 24', width: '20', height: '20', 'aria-hidden': 'true' });
       ic.appendChild(svgEl('path', { d: item.d, fill: item.fill, stroke: 'rgba(0,0,0,.8)', 'stroke-width': '1' }));
+      if (item.detail) ic.appendChild(svgEl('path', { d: item.detail, fill: 'none', stroke: 'rgba(0,0,0,.6)', 'stroke-width': '0.6', 'stroke-linecap': 'round' }));
       li.appendChild(ic);
       li.appendChild(el('span', { class: 'rg', text: item.label + (item.count > 1 ? ' · ' + item.count : '') }));
       api.legend.appendChild(li);

@@ -13,6 +13,8 @@ test('розбір фікстури: п’ять типів, шахед окре
   const view = core.present(fixture);
   assert.equal(view.targets.length, 5);
   assert.equal(JSON.stringify(view.targets.map(item => item.glyph)), JSON.stringify(['shahed', 'fpv', 'jetshahed', 'plane', 'kab']));
+  // кожен силует має і контур, і тонкі лінії деталей
+  for (const item of view.targets) { assert.match(item.d, /^M[\d.,\- LQZMa]+Z$/); assert.ok(item.detail && item.detail.length > 20, item.glyph); }
   assert.notEqual(view.targets[0].d, view.targets[2].d);
   assert.equal(view.targets[0].traj.length, 4);
   assert.equal(view.targets[4].traj.length, 3);
