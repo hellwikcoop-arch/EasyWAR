@@ -23,6 +23,12 @@ See also `docs/PROJECT_CONTEXT.md` (project brief, glossary), `docs/WORKFLOW.md`
     destination is chosen by the owner and documented; the code is added only after a separate
     owner decision and is tested with synthetic data.
   - Any other automatic transfer needs a new owner decision and an edit here.
+- Owner decision (2026-12-05), separate from the exception above: collective envelopes, including
+  class D (personnel, e.g. EasyFLY pilot records), may travel through a Cloudflare relay owned by
+  the owner, **only end-to-end encrypted** (the relay stores ciphertext and the minimal service
+  fields of K4, never plaintext). Owner's words: «дозволяю особовий склад через Cloudflare у
+  зашифрованому вигляді». The relay design, its account, sending rules and code need an approved
+  spec first; details are in `docs/COLLECTIVES_PLAN.md`, section 4.
 - Ukrainian UI only.
 
 ## Source-of-truth rule
