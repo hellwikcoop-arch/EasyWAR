@@ -940,6 +940,9 @@ impl CollectiveStore {
             return Err(CollectiveStoreError::OperationSize);
         }
         let transport = parse_transport(transport)?;
+        // Для Relay явний вибір не береться від JS: адреса й ключ вузла мають бути задані
+        // користувачем (Task 6: наявність запису ретранслятора колективу в БД).
+        let explicit_wan = explicit_wan && transport != Transport::Relay;
         let (collective_id, _) = self.find_collective(profile_id, collective_fp).await?;
         let me = self.me(profile_id).await?;
         let (membership, _) = self.load_journal(profile_id, &collective_id).await?;
@@ -2052,6 +2055,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn js_cannot_enable_relay_with_explicit_wan() {
+        let (store, _dir, collective) = owner_with_collective().await;
+        let table = store
+            .set_table(
+                OWNER,
+                &collective,
+                None,
+                "Облік",
+                "C",
+                "after-fact",
+                None,
+                T1,
+            )
+            .await
+            .unwrap();
+        let outcome = store
+            .report_prepare(
+                OWNER,
+                &collective,
+                &table.fingerprint,
+                "relay",
+                true,
+                OP,
+                UNIX,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            (outcome.allowed, outcome.code),
+            (false, "relay-not-configured")
+        );
+        assert_eq!(
+            store.detail(OWNER, &collective, UNIX).await.unwrap().outbox,
+            0
+        );
+    }
+
+    #[tokio::test]
     async fn report_denials_come_back_as_codes_and_nothing_is_queued() {
         let (store, _dir, collective) = owner_with_collective().await;
         let table = store
@@ -2071,6 +2112,9 @@ mod tests {
             ("peer_wan", true, "wan-not-ready"),
             ("peer_wan", false, "wan-needs-user-choice"),
             ("base44", false, "base44-not-ready"),
+            // Явний вибір від JS для Relay ігнорується (Task 4, виправлення 1).
+            ("relay", true, "relay-not-configured"),
+            ("relay", false, "relay-not-configured"),
         ];
         for (transport, explicit, code) in cases {
             let outcome = report(
