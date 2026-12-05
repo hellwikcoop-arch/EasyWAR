@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { medicalExam } from '../src/workspace/tables-dashboard-core.js';
-import { filterPeople, letterOf, medicalState, personTitle, rankFull, peopleModel, peopleSections, roleColumns, splitName, unitOfText, personSubunit, entryModules, personModules, dayNightPivots, pivotHeader } from '../src/workspace/tables-people-core.js';
+import { filterPeople, letterOf, medicalState, personTitle, rankFull, peopleModel, peopleSections, roleColumns, splitName, unitOfText, personSubunit, entryModules, personModules, dayNightPivots, pivotHeader, personTabs, PERSON_TABS } from '../src/workspace/tables-people-core.js';
 
 const forms = [
   { id: 'a.xlsx|БР', label: 'a.xlsx · БР', columns: [
@@ -32,16 +32,25 @@ test('splitName виправляє ВЕЛИКЕ прізвище й дає ін�
   assert.equal(splitName('').surname, '—');
 });
 
-test('medicalExam: ЛЛК 12 міс., «амбул.» — ПМО 6 міс.; medicalState', () => {
+test('medicalExam: дата в графі — пройдена ЛЛК; далі ПМО через 6 міс., потім ЛЛК ще через 6', () => {
   const llk = medicalExam('18.12.2025');
-  assert.equal(llk.kind, 'ВЛК');
+  assert.equal(llk.kind, 'ЛЛК');
+  assert.equal(llk.ambulatory, false);
   assert.equal(medicalState(llk, now).due, '18.12.2026');
+  assert.deepEqual(medicalState(llk, now).next, { kind: 'ЛЛК', due: '18.12.2026' });
   assert.equal(medicalState(llk, now).tone, 'warn');
-  const pmo = medicalExam('амбул.\n06.10.26');
-  assert.equal(pmo.kind, 'ПМО');
-  assert.equal(medicalState(pmo, now).due, '06.04.2027');
-  assert.equal(medicalState(pmo, now).status, 'ПМО');
-  assert.equal(medicalState(medicalExam('амбул 12.03.26'), now).status, 'ПМО прострочено');
+  assert.equal(medicalState(llk, now).status, 'ЛЛК скоро');
+  const amb = medicalExam('амбул.\n06.01.26');
+  assert.equal(amb.kind, 'ЛЛК');
+  assert.equal(amb.ambulatory, true);
+  const state = medicalState(amb, now);
+  assert.deepEqual(state.next, { kind: 'ЛЛК', due: '06.01.2027' }, 'ПМО 06.07.26 минув → наступна ЛЛК 06.01.27');
+  assert.equal(state.status, 'ЛЛК', 'до 06.01.27 ще 32 дні');
+  const before = medicalState(amb, new Date(Date.UTC(2026, 2, 1, 12)));
+  assert.deepEqual(before.next, { kind: 'ПМО', due: '06.07.2026' }, 'до ПМО — наступне ПМО через півроку після ЛЛК');
+  assert.equal(before.status, 'ЛЛК');
+  assert.equal(medicalState(amb, new Date(Date.UTC(2026, 5, 20, 12))).status, 'ПМО скоро');
+  assert.equal(medicalState(medicalExam('амбул 12.03.25'), now).status, 'ЛЛК прострочено');
   assert.equal(medicalExam('немає'), null);
   assert.equal(medicalState(null), null);
 });
@@ -56,9 +65,9 @@ test('peopleModel: одна картка на людину з усіх форм'
   assert.equal(person.birth, '02.02.1990');
   assert.equal(person.hours, 150);
   assert.equal(person.forms, 2);
-  assert.equal(person.medical.status, 'ВЛК');
+  assert.equal(person.medical.status, 'ЛЛК');
   assert.equal(person.medical.tone, 'good');
-  assert.equal(people[0].medical.kind, 'ПМО');
+  assert.equal(people[0].medical.kind, 'ЛЛК');
   assert.deepEqual(person.sections, ['1 ланка', 'ТрАЕ']);
   assert.equal(person.entries.length, 2);
   assert.equal(person.entries[1].writable, false);
@@ -177,4 +186,34 @@ test('день/ніч зводиться в таблицю з галочками
   const header = pivotHeader([['Стрільба', 'НАР'], ['Стрільба', 'ГШ']]);
   assert.deepEqual(header[0].map(cell => [cell.text, cell.span]), [['Стрільба', 2]]);
   assert.deepEqual(header[1].map(cell => cell.text), ['НАР', 'ГШ']);
+});
+
+test('вкладки картки: особисті дані, підготовка, служба (вислуга, нагороди, інше — у службі)', () => {
+  const modules = ['Служба', 'Льотна підготовка', 'Підготовка до БД', 'Вислуга', 'Заплановано на 2026 рік', 'Бойова робота й нагороди', 'Особисті дані', 'Інше']
+    .map(title => ({ kind: 'grid', title, items: [] }));
+  const tabs = personTabs(modules);
+  assert.deepEqual(PERSON_TABS, ['Особисті дані', 'Підготовка', 'Служба']);
+  assert.deepEqual(tabs['Особисті дані'].map(m => m.title), ['Особисті дані']);
+  assert.deepEqual(tabs['Підготовка'].map(m => m.title), ['Льотна підготовка', 'Підготовка до БД', 'Заплановано на 2026 рік']);
+  assert.deepEqual(tabs['Служба'].map(m => m.title), ['Служба', 'Вислуга', 'Бойова робота й нагороди', 'Інше']);
+});
+
+test('льотний склад: групи за підрозділом і льотною посадою, порядок граф, вік', async () => {
+  const { crewRole, groupByRole, groupBySubunit, orderItems, ageText } = await import('../src/workspace/tables-people-core.js');
+  assert.equal(crewRole('ком. корабля'), 'Командири екіпажів');
+  assert.equal(crewRole('Ком. верт.'), 'Командири екіпажів');
+  assert.equal(crewRole('пом. ком. корабля'), 'Льотчики');
+  assert.equal(crewRole('льотчик-штурман'), 'Льотчики');
+  assert.equal(crewRole('штурман ланки'), 'Штурмани');
+  assert.equal(crewRole('ком. ланки'), 'Командування');
+  assert.equal(crewRole('бортовий авіаційний технік'), 'Бортові авіаційні техніки');
+  assert.equal(crewRole('бортрадист'), 'Бортрадисти');
+  assert.deepEqual(groupByRole([{ position: 'штурман' }, { position: 'ком. корабля' }]).map(g => g.title), ['Командири екіпажів', 'Штурмани']);
+  const groups = groupBySubunit([{ sections: ['Б-ескадрилья'] }, { sections: [] }, { sections: ['А-ескадрилья · 1 ланка'] }]);
+  assert.deepEqual(groups.map(g => g.title), ['А-ескадрилья', 'Б-ескадрилья', 'Підрозділ не вказано']);
+  assert.deepEqual(orderItems('Особисті дані', [{ label: 'Телефони' }, { label: 'Освіта' }, { label: 'Дата народження' }]).map(i => i.label), ['Дата народження', 'Освіта', 'Телефони']);
+  assert.equal(ageText('01.11.1997', new Date(2026, 11, 5)), '29 років');
+  assert.equal(ageText('06.12.2005', new Date(2026, 11, 5)), '20 років');
+  assert.equal(ageText('01.01.2005', new Date(2026, 11, 5)), '21 рік');
+  assert.equal(ageText('—'), '');
 });

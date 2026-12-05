@@ -88,17 +88,19 @@ const MEDICAL_MONTHS = 12;
 const PMO_MONTHS = 6;
 
 /**
- * Медичний огляд з графи «ЛЛК»: «18.12.2025» — ЛЛК (ВЛК), чинна 12 місяців; «амбул. 06.10.26» —
- * амбулаторний поглиблений медичний огляд (ПМО), чинний 6 місяців (правило власника). Дата може
- * стояти всередині тексту. Повертає { date, kind: 'ВЛК'|'ПМО', months, due } або null.
+ * Медичний огляд з графи «ЛЛК» (правило власника, 2026-12-05): дата в графі — день, коли ЛЛК
+ * пройдено (і «18.12.2025», і «амбул. 06.01.26» — амбулаторно). Наступна ЛЛК — через 12 місяців,
+ * ПМО — через 6 місяців після ЛЛК (як в EasyFLY). Дата може стояти всередині тексту.
+ * Повертає { date, kind: 'ЛЛК', ambulatory, months, due, pmoDue } або null.
  */
 export function medicalExam(text) {
   const raw = String(text ?? '');
   const date = parseDay(raw.match(/\d{1,2}\.\d{1,2}\.\d{2,4}/)?.[0]);
   if (!date) return null;
-  const pmo = /амбул|пмо/i.test(raw);
-  const months = pmo ? PMO_MONTHS : MEDICAL_MONTHS;
-  return { date, kind: pmo ? 'ПМО' : 'ВЛК', months, due: addMonths(date, months) };
+  return {
+    date, kind: 'ЛЛК', ambulatory: /амбул/i.test(raw), months: MEDICAL_MONTHS,
+    due: addMonths(date, MEDICAL_MONTHS), pmoDue: addMonths(date, PMO_MONTHS),
+  };
 }
 const SOON_DAYS = 30;
 

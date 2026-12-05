@@ -86,7 +86,14 @@ test('карта малює цілі шару 3D-моделями, що летя
   assert.match(app, /from '\.\/map-flight-models\.js'/);
   assert.match(app, /syncFleet\(targets\)/);
   assert.match(app, /if \(fleet\.size \|\| trailGeo\.drawRange\.count\) fly\(\)/);
-  assert.match(app, /n\.className = 'mk m3d'/);
+  assert.match(app, /n\.className = 'mk'/);
+  // здалеку й у 2D (камера згори) — значок; 3D-модель лише ближче ~15 км, назад у значок далі ~20 км (без мерехтіння на межі)
+  assert.match(app, /const MODEL_NEAR = 15\/KM_PER_UNIT, MODEL_FAR = 20\/KM_PER_UNIT/);
+  assert.match(app, /flat = controls\.maxPolarAngle < 0\.01/);
+  assert.match(app, /e\.near = !flat && dist < \(e\.near \? MODEL_FAR : MODEL_NEAR\)/);
+  assert.match(app, /g\.visible = e\.near/);
+  assert.match(app, /classList\.toggle\('m3d', !!\(f && f\.near\)\)/);
+  assert.match(app, /fidOf\.set\(item, id\)/, 'значок шукає модель за тим самим id, що й syncFleet (з запасним t+індекс)');
   assert.doesNotMatch(app, /DIMAP'/);
 });
 
