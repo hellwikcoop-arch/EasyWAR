@@ -1,6 +1,6 @@
 [package]
 name = "collective-core"
-version = "2.3.0"
+version = "0.0.0"
 description = "Криптографічне й релейне ядро колективів EasyWAR (збирається й для wasm32)"
 authors = ["EasyWAR contributors"]
 edition = "2021"
