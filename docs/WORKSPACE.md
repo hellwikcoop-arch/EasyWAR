@@ -494,6 +494,12 @@ export async function mount(container, host) {
 записів). `Prepared.replacement` записує байти копії як є (без `verify_written`), поточний файл перед
 тим лягає в історію звичайним порядком; у журнал іде «Повернуто з історії: <копія>». Без нових команд
 і дозволів. UI — `buildRestoreRequest`/`copyLabel` у `tables-core.js`, кнопки в «Історії записів».
+Зв'язки між таблицями: `src/workspace/tables-links-core.js` (`linksModel` з тих самих книг, що й
+`dashboardModel`): ключ особи — `personKey`; спільні графи `linkFieldsOf` (звання, дата народження,
+«Загальний наліт», «Наліт за/у РРРР»; графи з «/» — наліт на типі — пропускаються); `linkValue`
+нормалізує (дата → дд.мм.рррр, число, звання без пробілів і крапок). Повертає `linked`, `conflicts`
+(варіанти значень із записами, `suspect` для неможливої дати народження), `duplicates`, `pairs`, `fields`.
+Картка `linksCard` додається до смуги показників у `tables-dashboard.js`; блок `#ws-dash-links`.
 Нових команд, дозволів і міграцій дашборд не потребує.
 Плитки на «Мій дашборд»: `src/workspace/tables-mine.js` (окремий чанк, підвантажує
 `dashboard-module-catalog.js` у `renderHost`, якщо профіль відкрито) читає теки тими самими
