@@ -13,9 +13,10 @@ use tauri_plugin_dialog::DialogExt;
 use super::files::{list_history, HistoryEntry};
 use super::store::{NewWrite, RepositoryFolder, TableRepositoryStore, WriteJournalEntry};
 use super::{
-    copy_for_date, document_snapshot, docx::DocCellEdit, inspect_book, plan::parse_date,
-    preview_write, read_document, read_form, resolve_file, scan_folder, write_form, BookSummary,
-    DocSnapshotOutcome, DocView, FormView, RepoFile, WriteOutcome, WritePreview, WriteRequest,
+    copy_for_date, document_convert, document_snapshot, docx::DocCellEdit, inspect_book,
+    plan::parse_date, preview_write, read_document, read_form, resolve_file, scan_folder,
+    write_form, BookSummary, DocSnapshotOutcome, DocView, FormView, RepoFile, WriteOutcome,
+    WritePreview, WriteRequest,
 };
 use crate::{active_profile_id, desktop_shell, ProfileSession};
 
@@ -282,6 +283,7 @@ pub(crate) async fn doc_table_read(
 }
 
 /// Новий .docx на дату з правками клітинок; шаблон не змінюється.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub(crate) async fn doc_table_snapshot(
     window: tauri::WebviewWindow,
@@ -291,9 +293,14 @@ pub(crate) async fn doc_table_snapshot(
     file_name: String,
     date: String,
     edits: Vec<DocCellEdit>,
+    convert_only: Option<bool>,
 ) -> Result<DocSnapshotOutcome, String> {
     main_window(&window)?;
-    let date = parse_date(&date).ok_or_else(|| INVALID_DATE.to_owned())?;
     let (_, path) = file_in_folder(&store, &session, &folder_id, &file_name).await?;
+    if convert_only.unwrap_or(false) {
+        // Копія .doc → .docx поруч з оригіналом: та сама команда, без дати й правок.
+        return blocking(move || document_convert(&path)).await;
+    }
+    let date = parse_date(&date).ok_or_else(|| INVALID_DATE.to_owned())?;
     blocking(move || document_snapshot(&path, date, &edits)).await
 }
