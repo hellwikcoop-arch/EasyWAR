@@ -77,6 +77,12 @@ test('Таблиці: силуети й плакат є у файлах і пі�
   }
   assert.ok(AIRCRAFT.every(type => type.art), 'у кожного типу є силует');
   assert.doesNotMatch(ui, /innerHTML/);
+  for (const name of ['35-zmae', '456-brtra']) {
+    assert.ok(existsSync(new URL(`../src/brand-art/emblems/${name}.webp`, import.meta.url)), name);
+    assert.ok(ui.includes(`brand-art/emblems/${name}.webp`), `знак ${name} підключено`);
+  }
+  assert.match(ui, /'Знак підрозділу в шапці'/);
+  assert.match(read('src/workspace/tables.js'), /folderKey: folderId/);
   const css = read('src/workspace/workspace.css');
   assert.match(css, /\.ws-dash-hero\.has-art\{[^}]*tables-hero\.webp/);
   assert.match(css, /\.ws-dash-type-art\{[^}]*mask:var\(--art\)/);

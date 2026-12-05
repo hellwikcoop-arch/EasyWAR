@@ -161,6 +161,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
         folderId,
         view: import('./tables-dashboard.js').then(module => {
           const view = module.mountTablesDashboard(dashHost, {
+            folderKey: folderId,
             folderLabel: folder.label,
             focus: pendingFocus,
             load: async () => loadDashboardBooks(api, folderId, sortRepoFiles(await api.scan(folderId))),
