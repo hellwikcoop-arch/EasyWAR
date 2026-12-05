@@ -60,7 +60,7 @@ use crate::collective::relay::{Page, MAX_CAPACITY_BYTES, MAX_ENVELOPE_BYTES};
 use crate::collective::relay_auth::{
     AckRequest, AckStatus, FetchRequest, JournalRequest, PutRequest, StoredReceipt,
 };
-use crate::collective::relay_node::{HostedCollective, NodeDenied, RelayNode};
+use crate::collective::relay_node::{HostedCollective, HostedPolicy, NodeDenied, RelayNode};
 use crate::collective::rendezvous::{
     Rendezvous, RendezvousDenied, SlotToken, MAX_MESSAGE, MAX_QUEUED,
 };
@@ -283,6 +283,8 @@ pub struct ServerOptions {
     pub address: String,
     pub data_dir: Option<PathBuf>,
     pub collectives: Vec<HostedCollective>,
+    /// `--collective '*'`: відкритий режим, будь-який колектив (засновник — перший `Join`).
+    pub open: bool,
 }
 
 impl ServerOptions {
@@ -302,14 +304,22 @@ impl ServerOptions {
                 }
                 "--collective" => {
                     let text = args.next().ok_or("після --collective потрібні відбитки")?;
-                    options.collectives.push(HostedCollective::parse(text)?);
+                    if text.trim() == "*" {
+                        options.open = true;
+                    } else {
+                        options.collectives.push(HostedCollective::parse(text)?);
+                    }
                 }
                 other if first && !other.starts_with("--") => options.address = other.to_owned(),
                 other => return Err(format!("невідомий параметр «{other}»")),
             }
             first = false;
         }
-        if options.collectives.is_empty() != options.data_dir.is_none() {
+        if options.open && !options.collectives.is_empty() {
+            return Err("--collective '*' не поєднується зі списком колективів".to_owned());
+        }
+        let hosts_anyone = options.open || !options.collectives.is_empty();
+        if hosts_anyone != options.data_dir.is_some() {
             return Err("для Relay потрібні разом --data і хоча б один --collective".to_owned());
         }
         Ok(options)
@@ -324,15 +334,24 @@ pub fn run_server_blocking(options: ServerOptions) -> Result<(), String> {
         .map_err(|_| format!("адреса «{address}» не розбирається, приклад: 127.0.0.1:7443"))?;
     let relay = match &options.data_dir {
         Some(dir) => {
-            let capacity = MAX_CAPACITY_BYTES / options.collectives.len();
-            Some(RelayNode::open(dir, options.collectives.clone(), capacity)?)
+            if options.open {
+                // Квота — на кожен колектив окремо, як у Worker.
+                Some(RelayNode::open(dir, HostedPolicy::Any, MAX_CAPACITY_BYTES)?)
+            } else {
+                let capacity = MAX_CAPACITY_BYTES / options.collectives.len();
+                Some(RelayNode::open(dir, options.collectives.clone(), capacity)?)
+            }
         }
         None => None,
     };
     if let Some(node) = &relay {
         eprintln!(
             "EasyWAR Relay: колективів у списку {}, відбиток ключа вузла {}",
-            options.collectives.len(),
+            if options.open {
+                "будь-які (відкритий режим)".to_owned()
+            } else {
+                options.collectives.len().to_string()
+            },
             crate::collective_store::fingerprint(&node.node_public())
         );
     }
@@ -715,7 +734,13 @@ mod tests {
         assert_eq!(options.address, "127.0.0.1:7443");
         assert_eq!(options.data_dir, Some(PathBuf::from("/srv/relay")));
         assert_eq!(options.collectives.len(), 2);
+        assert!(!options.open);
+        let open = ServerOptions::parse(&args("--data /srv/relay --collective *")).unwrap();
+        assert!(open.open && open.collectives.is_empty());
         for bad in [
+            "--collective * --data",
+            "--data /x --collective * --collective MZXW6-YTBOI/MZXW6-YTBOJ",
+            "--collective *",
             "--data /srv/relay",
             "--collective MZXW6-YTBOI/MZXW6-YTBOJ",
             "--data",

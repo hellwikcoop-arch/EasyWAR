@@ -73,6 +73,63 @@ impl HostedCollective {
     }
 }
 
+/// Що вузол обслуговує: будь-який колектив («відкритий режим», значення `*`) або лише
+/// колективи зі списку оператора. У обох режимах перший журнал колективу приймається лише від
+/// його засновника (першого `Join`).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum HostedPolicy {
+    Any,
+    Listed(Vec<HostedCollective>),
+}
+
+impl From<Vec<HostedCollective>> for HostedPolicy {
+    fn from(list: Vec<HostedCollective>) -> Self {
+        Self::Listed(list)
+    }
+}
+
+impl HostedPolicy {
+    /// Текст `RELAY_COLLECTIVES`: рівно `*` (після trim) — відкритий режим; інакше рядки
+    /// `XXXXX-XXXXX/YYYYY-YYYYY` через кому чи перенесення; порожньо — нікого. Зірочку зі
+    /// списком не змішують.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        if text.trim() == "*" {
+            return Ok(Self::Any);
+        }
+        let lines = || {
+            text.split([',', '\n', '\r'])
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+        };
+        if lines().any(|line| line.contains('*')) {
+            return Err(
+                "«*» (відкритий режим) не можна поєднувати зі списком колективів".to_owned(),
+            );
+        }
+        lines()
+            .map(HostedCollective::parse)
+            .collect::<Result<_, _>>()
+            .map(Self::Listed)
+    }
+
+    /// Чи є колектив у списку (за відбитком); відкритий режим не відсікає нікого.
+    pub fn lists_collective(&self, collective: &str) -> bool {
+        match self {
+            Self::Any => true,
+            Self::Listed(list) => list.iter().any(|entry| entry.collective == collective),
+        }
+    }
+
+    fn allows(&self, collective: &str, founder: &str) -> bool {
+        match self {
+            Self::Any => true,
+            Self::Listed(list) => list
+                .iter()
+                .any(|entry| entry.collective == collective && entry.founder == founder),
+        }
+    }
+}
+
 /// Відмова вузла. Код іде в тілі відповіді, текст — для користувача.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NodeDenied {
@@ -253,7 +310,7 @@ struct Hosted<M: super::store::MailboxStore> {
 pub struct RelayNode<S: NodeStore> {
     store: S,
     node_secret: [u8; KEY_LEN],
-    allowed: Vec<HostedCollective>,
+    allowed: HostedPolicy,
     limits: MailboxLimits,
     hosted: HashMap<CollectiveId, Hosted<S::Mailbox>>,
 }
@@ -264,7 +321,7 @@ impl RelayNode<FileNodeStore> {
     /// списку. Журнал колективу, якого вже немає в списку, не завантажується й не видаляється.
     pub fn open(
         dir: impl AsRef<Path>,
-        allowed: Vec<HostedCollective>,
+        allowed: impl Into<HostedPolicy>,
         capacity_bytes: usize,
     ) -> Result<Self, String> {
         Self::with_store(
@@ -283,7 +340,7 @@ impl<S: NodeStore> RelayNode<S> {
     /// колективів зі списку. Журнал колективу поза списком не завантажується й не видаляється.
     pub fn with_store(
         mut store: S,
-        allowed: Vec<HostedCollective>,
+        allowed: impl Into<HostedPolicy>,
         limits: MailboxLimits,
     ) -> Result<Self, String> {
         let node_secret = store.node_secret()?;
@@ -291,7 +348,7 @@ impl<S: NodeStore> RelayNode<S> {
         let mut node = Self {
             store,
             node_secret,
-            allowed,
+            allowed: allowed.into(),
             limits,
             hosted: HashMap::new(),
         };
@@ -331,9 +388,7 @@ impl<S: NodeStore> RelayNode<S> {
             return false;
         };
         let (collective, founder) = (fingerprint(collective_id), fingerprint(&founder));
-        self.allowed
-            .iter()
-            .any(|entry| entry.collective == collective && entry.founder == founder)
+        self.allowed.allows(&collective, &founder)
     }
 
     fn relay_for(
@@ -619,6 +674,8 @@ mod tests {
             journal_grows_only_from_members_and_never_diverges,
             node_keeps_packets_up_to_seven_days,
             journal_with_member_names_is_refused,
+            open_mode_accepts_any_founder_journal,
+            open_mode_still_refuses_non_founder_first_journal,
         );
     }
 
@@ -667,6 +724,67 @@ mod tests {
         ] {
             assert!(HostedCollective::parse(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn hosted_policy_text_is_validated() {
+        assert_eq!(HostedPolicy::parse("*").unwrap(), HostedPolicy::Any);
+        assert_eq!(HostedPolicy::parse(" * \n").unwrap(), HostedPolicy::Any);
+        assert_eq!(
+            HostedPolicy::parse("").unwrap(),
+            HostedPolicy::Listed(vec![])
+        );
+        assert_eq!(
+            HostedPolicy::parse("MZXW6-YTBOI/MZXW6-YTBOJ,\n mzxw6ytboa/MZXW6-YTBOB\r\n\n").unwrap(),
+            HostedPolicy::Listed(vec![
+                HostedCollective::parse("MZXW6-YTBOI/MZXW6-YTBOJ").unwrap(),
+                HostedCollective::parse("MZXW6YTBOA/MZXW6YTBOB").unwrap(),
+            ])
+        );
+        for bad in [
+            "*,MZXW6-YTBOI/MZXW6-YTBOJ",
+            "MZXW6-YTBOI/MZXW6-YTBOJ,*",
+            "**",
+            "* *",
+            "MZXW6-YTBOI/MZXW6-YTBOJ, погано",
+        ] {
+            assert!(HostedPolicy::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    fn open_node<S: NodeStore>(make: &impl Fn() -> S) -> RelayNode<S> {
+        RelayNode::with_store(make(), HostedPolicy::Any, limits()).unwrap()
+    }
+
+    fn open_mode_accepts_any_founder_journal<S: NodeStore>(make: impl Fn() -> S) {
+        // Два колективи, жодного у списку: обидва приймаються, а після «перезапуску» вузол
+        // їх знову обслуговує.
+        let (one, two) = (World::new(), World::new());
+        let mut relay = open_node(&make);
+        for world in [&one, &two] {
+            assert!(relay
+                .handle("journal", &world.journal(&world.founder, 4), NOW)
+                .is_ok());
+        }
+        assert_eq!(relay.hosted_len(), 2);
+        drop(relay);
+        assert_eq!(open_node(&make).hosted_len(), 2);
+        // Порожній список, як і раніше, не обслуговує нікого.
+        let mut closed = RelayNode::with_store(make(), Vec::new(), limits()).unwrap();
+        assert_eq!(
+            closed.handle("journal", &one.journal(&one.founder, 4), NOW),
+            Err(NodeDenied::NotHosted)
+        );
+    }
+
+    fn open_mode_still_refuses_non_founder_first_journal<S: NodeStore>(make: impl Fn() -> S) {
+        let world = World::new();
+        let mut relay = open_node(&make);
+        assert_eq!(
+            relay.handle("journal", &world.journal(&world.bob, 4), NOW),
+            Err(NodeDenied::NotFounder)
+        );
+        assert_eq!(relay.hosted_len(), 0);
     }
 
     fn founder_journal_then_put_fetch_ack_survive_restart<S: NodeStore>(make: impl Fn() -> S) {

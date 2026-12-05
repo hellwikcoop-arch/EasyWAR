@@ -2,7 +2,7 @@
 
 use collective_core::epoch::CollectiveId;
 use collective_core::relay::MAX_ENVELOPE_BYTES;
-use collective_core::relay_node::HostedCollective;
+use collective_core::relay_node::HostedPolicy;
 use collective_core::{fingerprint, KEY_LEN};
 use futures_util::{Stream, StreamExt};
 
@@ -63,20 +63,18 @@ pub fn parse_node_key(text: &str) -> Result<[u8; KEY_LEN], String> {
     Ok(key)
 }
 
-/// Змінна `RELAY_COLLECTIVES`: рядки `XXXXX-XXXXX/YYYYY-YYYYY` через кому чи перенесення.
-pub fn parse_collectives(text: &str) -> Result<Vec<HostedCollective>, String> {
-    text.split([',', '\n', '\r'])
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .map(HostedCollective::parse)
-        .collect()
+/// Змінна `RELAY_COLLECTIVES`: `*` (відкритий режим) або рядки `XXXXX-XXXXX/YYYYY-YYYYY`
+/// через кому чи перенесення.
+pub fn parse_collectives(text: &str) -> Result<HostedPolicy, String> {
+    HostedPolicy::parse(text)
 }
 
-/// Чи є колектив у списку оператора (за відбитком колективу). Перевірка до звернення до
-/// Durable Object: сторонні ідентифікатори не створюють об'єктів і не займають сховища.
-pub fn listed(allowed: &[HostedCollective], collective: &CollectiveId) -> bool {
-    let wanted = fingerprint(collective);
-    allowed.iter().any(|entry| entry.collective == wanted)
+/// Чи обслуговує оператор колектив (за відбитком колективу). Перевірка до звернення до
+/// Durable Object: у режимі списку сторонні ідентифікатори не створюють об'єктів і не займають
+/// сховища; у відкритому режимі не відсікається ніхто (захист — засновник першого журналу й
+/// квота на колектив).
+pub fn listed(allowed: &HostedPolicy, collective: &CollectiveId) -> bool {
+    allowed.lists_collective(&fingerprint(collective))
 }
 
 /// Ім'я Durable Object колективу: `hex(колектив)`.
@@ -162,9 +160,14 @@ mod tests {
 
         let list =
             parse_collectives("MZXW6-YTBOI/MZXW6-YTBOJ,\n mzxw6ytboa/MZXW6-YTBOB\r\n\n").unwrap();
+        let HostedPolicy::Listed(list) = list else {
+            panic!("очікувався список")
+        };
         assert_eq!(list.len(), 2);
         assert_eq!(list[1].collective, "MZXW6YTBOA");
-        assert!(parse_collectives("").unwrap().is_empty());
+        assert_eq!(parse_collectives("").unwrap(), HostedPolicy::Listed(vec![]));
+        assert_eq!(parse_collectives(" * ").unwrap(), HostedPolicy::Any);
+        assert!(parse_collectives("*,MZXW6-YTBOI/MZXW6-YTBOJ").is_err());
         assert!(parse_collectives("MZXW6-YTBOI/MZXW6-YTBOJ, погано").is_err());
     }
 
@@ -175,6 +178,14 @@ mod tests {
             parse_collectives(&format!("{}/MZXW6-YTBOJ", fingerprint(&collective))).unwrap();
         assert!(listed(&allowed, &collective));
         assert!(!listed(&allowed, &[7; 16]));
+        assert!(!listed(&parse_collectives("").unwrap(), &collective));
         assert_eq!(object_name(&[0xab; 16]), "ab".repeat(16));
+    }
+
+    #[test]
+    fn open_mode_does_not_filter_before_the_durable_object() {
+        let open = parse_collectives("*").unwrap();
+        assert!(listed(&open, &[7; 16]));
+        assert!(listed(&open, &[0; 16]));
     }
 }

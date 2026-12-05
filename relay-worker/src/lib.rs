@@ -5,7 +5,7 @@
 //! - `node` (порожнє тіло) — відкритий ключ із секрету `RELAY_NODE_KEY`, без Durable Object.
 //! - `journal`, `put`, `fetch`, `ack` — перші 16 байтів тіла (колектив) →
 //!   `idFromName(hex(колектив))` → Durable Object [`RelayCollective`] зі сховищем SQLite. Колектив
-//!   поза змінною `RELAY_COLLECTIVES` отримує `not-hosted` ще у Worker, об'єкт не створюється.
+//!   поза змінною `RELAY_COLLECTIVES` (крім відкритого режиму `*`) отримує `not-hosted` ще у Worker, об'єкт не створюється.
 //! - Помилка — статус 4xx/5xx і код [`NodeDenied::code`] у тілі; інші шляхи — 404.
 //!
 //! Конверти зашифровані наскрізно: ключів епох у Worker немає, вміст він не читає.
@@ -15,7 +15,7 @@ use std::cell::RefCell;
 use collective_core::epoch::CollectiveId;
 use collective_core::identity::DeviceIdentity;
 use collective_core::relay::MAX_CAPACITY_BYTES;
-use collective_core::relay_node::{NodeDenied, RelayNode};
+use collective_core::relay_node::{HostedPolicy, NodeDenied, RelayNode};
 use collective_core::store::{MailboxLimits, RELAY_MAX_TTL_SECONDS};
 use collective_core::{fingerprint, ID_LEN};
 use worker::{
@@ -94,9 +94,7 @@ fn node_secret(env: &Env) -> std::result::Result<[u8; 32], String> {
     parse_node_key(&secret.to_string())
 }
 
-fn allowed(
-    env: &Env,
-) -> std::result::Result<Vec<collective_core::relay_node::HostedCollective>, String> {
+fn allowed(env: &Env) -> std::result::Result<HostedPolicy, String> {
     let text = env
         .var("RELAY_COLLECTIVES")
         .map(|var| var.to_string())
@@ -183,10 +181,15 @@ impl RelayCollective {
     ) -> std::result::Result<RelayNode<SqlNodeStore<WorkerSql>>, String> {
         let secret = node_secret(&self.env)?;
         let wanted = fingerprint(&collective);
-        let allowed = allowed(&self.env)?
-            .into_iter()
-            .filter(|entry| entry.collective == wanted)
-            .collect();
+        // Один колектив на об'єкт: зі списку лишається лише його рядок; відкритий режим — як є.
+        let allowed = match allowed(&self.env)? {
+            HostedPolicy::Listed(list) => HostedPolicy::Listed(
+                list.into_iter()
+                    .filter(|entry| entry.collective == wanted)
+                    .collect(),
+            ),
+            open => open,
+        };
         let store = SqlNodeStore::open(WorkerSql(self.state.storage().sql()), secret, collective)?;
         RelayNode::with_store(
             store,

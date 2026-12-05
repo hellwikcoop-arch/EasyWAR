@@ -11,7 +11,9 @@ Durable Object на колектив і сховище SQLite (`src/sql_store.rs
 - `POST /v1/relay/node` (порожнє тіло) — відкритий ключ вузла із секрету `RELAY_NODE_KEY`.
 - `POST /v1/relay/{journal,put,fetch,ack}` — перші 16 байтів тіла (колектив) →
   `idFromName(hex(колектив))` → Durable Object `RelayCollective` → `RelayNode::handle`.
-  Колектив поза `RELAY_COLLECTIVES` отримує `404 not-hosted` ще у Worker.
+  Колектив поза `RELAY_COLLECTIVES` отримує `404 not-hosted` ще у Worker. Значення `*` —
+  відкритий режим: Worker не фільтрує, перший журнал приймається лише від засновника
+  (див. `docs/RELAY_CLOUDFLARE.md`, «Відкритий режим»).
 - Помилка — статус 4xx/5xx (`NodeDenied::http_status`) і код (`NodeDenied::code`) у тілі,
   як у `src-tauri/src/pair_relay.rs`. Інші шляхи, зокрема `/v1/pair/*`, — `404`.
 - Таблиці Durable Object: `journal`, `mailbox`, `meta` (див. заголовок `src/sql_store.rs`).
