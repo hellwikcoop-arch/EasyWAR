@@ -75,7 +75,8 @@ test('вкладка «Карта» ПС і РВ показує 3D за замо
     const html = read(page);
     assert.match(html, /<script src="\.\/map-3d-bridge\.js"><\/script>/, `${page}: міст підключено`);
     assert.match(html, /el\.m3 = Map3D\.create\(\{ wrap: el\.mapWrap/, `${page}: міст створюється разом з панеллю карти`);
-    assert.match(html, /el\.m3\.toggle, h\('button'/, `${page}: перемикач у шапці панелі`);
+    assert.match(html, /el\.m3\.toggle, el\.mapSelect/, `${page}: перемикач у шапці панелі`);
+    assert.doesNotMatch(html, /openDimap|dimap\.live|dialog\.dimap/, `${page}: сайт DIMAP не відкривається вікном`);
     assert.match(html, /el\.m3\.init\(\);/);
     assert.match(html, /el\.m3\.sync\(false\);\n  fitAnim\(\);/, `${page}: точки йдуть у 3D після кожного перерахунку`);
     assert.match(html, /function zoomAt\(f, px, py\) \{\n  if \(el\.m3 && el\.m3\.active\)/);
@@ -92,7 +93,7 @@ test('міст і сторінка карти розуміють одні й т�
   const bridge = read('public/map-3d-bridge.js');
   const app = read('map-app.js');
   new vm.Script(bridge);
-  for (const t of ['points', 'fit', 'select', 'zoom', 'theme']) {
+  for (const t of ['points', 'fit', 'select', 'zoom', 'theme', 'dimap']) {
     assert.ok(bridge.includes(`'${t}'`), `міст надсилає ${t}`);
     assert.ok(app.includes(`'${t}'`), `карта обробляє ${t}`);
   }

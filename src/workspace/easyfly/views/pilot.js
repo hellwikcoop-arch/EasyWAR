@@ -1,21 +1,25 @@
-// Профіль пілота: вкладки «Перевірки», «Допуски», «Льотна книжка», «Штурманські документи».
+// Профіль пілота: «Комісація», «Перевірки», «Допуски», «Льотна книжка», «Штурманські документи», «Відпустки».
 // Червона плашка «Польоти заборонені» — з flightBlockers. Допуск пілот відмічає сам, без затвердження.
 import {
-  CLASS_LABELS, CLASS_QUALS, ROLES, exerciseName, formatDate, pluralDays,
+  CLASS_LABELS, daysLeft, exerciseName, formatDate, hasSubordinates, keBoard, keStatusLabel, leaveTotals, medicalState, pluralDays,
 } from '../fly-core.js';
 import {
-  PILOT_TABS, admissionRows, blockerBanner, deleteFlight, effectiveSettings, logbookView, lostAdmissions,
-  monthLabel, pluralMonths, profileCards, updatePerson,
+  PILOT_TABS, admissionRows, blockerBanner, deleteFlight, effectiveSettings, lapsingAdmissionRows, leaveRows, logbookView,
+  lostAdmissions, monthLabel, pluralMonths, profileCards, updateUnit,
 } from '../fly-state.js';
 import {
-  button, card, confirmDialog, dash, dateText, el, emptyState, notice, pageHeader, select, stat,
+  button, card, confirmDialog, dash, dateText, el, emptyState, notice, numberInput, pageHeader, select, stat,
   statusChip, table, textInput, toast,
 } from '../ui.js';
 import { icon } from '../icons.js';
 import {
-  confirmDeletePerson, openAdmissionForm, openPilotForm, removeAdmission, setAdmissionLost,
+  confirmDeletePerson, openAdmissionForm, openPilotForm, openTrainingForm, removeAdmission, setAdmissionLost,
 } from './card.js';
 import { openEntry } from './entry.js';
+import { nearestDeadline } from '../glow-core.js';
+import { daysHero } from './summary.js';
+import { openLeaveForm } from './leaves-form.js';
+import { leaveColumns } from './leaves.js';
 
 /** Перша літера малою, крім абревіатур (ОНБ, БЗ). */
 const lowerFirst = label => (/^[А-ЯІЇЄҐ]{2}/.test(label) ? label : label.charAt(0).toLowerCase() + label.slice(1));
@@ -23,32 +27,117 @@ const lowerFirst = label => (/^[А-ЯІЇЄҐ]{2}/.test(label) ? label : label.c
 const logbookFilter = { month: '', dayNight: '', exercise: '' };
 let logbookPerson = null;
 
-const TAB_SUBTITLES = {
-  checks: 'Особисті перевірки та допуски',
-  admissions: 'Особисті перевірки й допуски',
-  logbook: 'Особистий облік польотів · юридичний оригінал — паперова льотна книжка',
-  navdocs: 'Штурманські документи пілота',
-};
+function komisTab(ctx, person) {
+  const settings = effectiveSettings(ctx.data);
+  const med = medicalState(person, ctx.today, settings.soonDays);
+  const cards = profileCards(person, ctx.data, ctx.today).filter(card => card.key.startsWith('medical:'));
+  const vlkLeft = med ? daysLeft(med.vlkDue, ctx.today) : null;
+  const nextLeave = leaveRows(person, ctx.data, ctx.today).find(row => row.timing !== 'past' && row.medical?.near);
+  return el('div', { class: 'ef-stack ef-komis' },
+    el('section', { class: 'ef-glow-card ef-komis-hero' },
+      el('div', { class: 'ef-komis-num' },
+        el('strong', { text: vlkLeft === null ? '—' : String(Math.abs(vlkLeft)) }),
+        el('span', { text: vlkLeft === null ? 'немає дати ВЛК' : `${pluralDays(vlkLeft)} ${vlkLeft < 0 ? 'ВЛК прострочено' : 'до ВЛК'}` })),
+      med?.vlkDue ? el('p', { class: 'ef-glow-quiet', text: `строк ${formatDate(med.vlkDue)}` }) : null,
+      button('Внести ВЛК', { variant: 'primary', onClick: () => openEntry(ctx, { mode: 'check', personId: person.id, kind: 'medical:ВЛК', lockPilot: true }) })),
+    el('section', { class: 'ef-glow-card' },
+      el('div', { class: 'ef-glow-card-head' }, el('h2', { text: 'ВЛК · ПМО' })),
+      cards.map(card => el('div', { class: 'ef-ban-row ef-flight-row' },
+        el('span', { class: 'ef-ban-who' },
+          el('strong', { text: card.title }),
+          el('span', { text: card.lines[0] || 'Дата не внесена' })),
+        el('span', { class: 'ef-glow-quiet', text: card.footer || '' })))),
+    nextLeave
+      ? el('p', { class: 'ef-glow-quiet', text: `${nextLeave.medical.kind} до ${formatDate(nextLeave.medical.dueDate)} — ${nextLeave.medical.position === 'after' ? 'одразу після відпустки' : nextLeave.medical.position === 'during' ? 'припадає на відпустку' : 'перед відпусткою'} ${formatDate(nextLeave.leave.from)}–${formatDate(nextLeave.leave.to)}.` })
+      : null,
+    trainingBlock(ctx, person),
+    lapsingBlock(ctx, person),
+    keBoardSection(ctx, person));
+}
+
+function keBoardSection(ctx, person) {
+  const rows = keBoard(person, ctx.data, ctx.today);
+  if (!rows.length) return null;
+  return el('section', { class: 'ef-glow-card', 'data-ef': 'ke-board' },
+    el('div', { class: 'ef-glow-card-head' }, el('h2', { text: 'Комісування' })),
+    rows.map(row => {
+      const when = row.lastDate ? `остання ${formatDate(row.lastDate)}` : 'дату не внесено';
+      const due = row.dueDate ? `до ${formatDate(row.dueDate)}` : '';
+      const months = row.assumed ? numberInput(row.months || '', { min: 1, max: 60 }) : null;
+      if (months) {
+        months.classList.add('ef-ke-months');
+        months.setAttribute('aria-label', `Період у місяцях: ${row.label}`);
+        months.addEventListener('change', () => {
+          const value = Number(months.value);
+          if (!Number.isInteger(value)) return;
+          const result = ctx.mutate(data => updateUnit(data, { settings: { keMonths: { [row.id]: value } } }));
+          if (!result.ok) toast(result.result.errors.join(' '), 'error');
+        });
+      }
+      return el('div', { class: 'ef-ke-row' },
+        el('span', { class: 'ef-ban-who' },
+          el('strong', { text: row.label }),
+          el('span', { text: [when, due].filter(Boolean).join(' · ') })),
+        el('span', { class: 'ef-ke-meta' },
+          months || (row.months ? el('span', { class: 'ef-glow-quiet', text: `${row.months} міс.` }) : null),
+          row.assumed ? el('span', { class: 'ef-glow-quiet', text: 'припущення' }) : null,
+          el('span', { class: row.status === 'overdue' ? 'ef-ban-days' : 'ef-glow-quiet', text: keStatusLabel(row.status) })),
+        button('Дата', {
+          variant: 'ghost', small: true,
+          onClick: () => openEntry(ctx, { mode: 'check', personId: person.id, kind: row.entryKind, lockPilot: true }),
+          ariaLabel: `Внести дату: ${row.label}`,
+        }));
+    }));
+}
+
+function trainingBlock(ctx, person) {
+  const ids = new Set(person.training?.ids || []);
+  const marked = admissionRows(person, ctx.data, ctx.today).filter(row => ids.has(row.kind.id));
+  const custom = person.training?.custom || [];
+  return el('section', { class: 'ef-glow-card' },
+    el('div', { class: 'ef-glow-card-head' }, el('h2', { text: 'Рівень підготовки' })),
+    marked.length || custom.length || person.training?.instructor
+      ? el('ul', { class: 'ef-level-saved' },
+        ...marked.map(row => el('li', { text: row.kind.label })),
+        ...custom.map(label => el('li', { text: label })),
+        person.training?.instructor ? el('li', { text: 'Інструкторський рівень підготовки' }) : null)
+      : el('p', { class: 'ef-glow-quiet', text: 'Позначок ще немає.' }),
+    button('Змінити рівень', { variant: 'secondary', onClick: () => openTrainingForm(ctx, person.id) }));
+}
+
+function lapsingBlock(ctx, person) {
+  const rows = lapsingAdmissionRows(person, ctx.data, ctx.today);
+  return el('section', { class: 'ef-glow-card' },
+    el('div', { class: 'ef-glow-card-head' }, el('h2', { text: 'Допуски з перервою' })),
+    rows.length
+      ? rows.map(row => {
+        const when = row.status === 'lost' ? 'втрачено через перерву' : row.evaluation?.limitDate ? `до ${formatDate(row.evaluation.limitDate)}` : 'дату не внесено';
+        return el('div', { class: 'ef-ban-row ef-flight-row' },
+          el('span', { class: 'ef-ban-who' },
+            el('strong', { text: row.kind.label }),
+            el('span', { text: when })),
+          button(row.admission ? 'Оновити дату' : 'Вказати дату', {
+            variant: 'ghost', small: true,
+            onClick: () => openAdmissionForm(ctx, person, { kindId: row.kind.id, admission: row.admission, dayNight: row.admission?.dayNight }),
+          }));
+      })
+      : el('p', { class: 'ef-glow-quiet', text: 'Немає позначених допусків із нормою перерви.' }));
+}
 
 function identity(ctx, person) {
-  const role = select(ROLES, person.role, { onChange: () => change({ role: role.value }) });
-  const cls = select(CLASS_QUALS.map(c => ({ value: c, label: CLASS_LABELS[c] })), person.classQual || 'none', { onChange: () => change({ classQual: cls.value }) });
-  const type = textInput(person.aircraftType || '', { maxLength: 30, placeholder: '—' });
-  type.addEventListener('change', () => change({ aircraftType: type.value }));
-  function change(patch) {
-    const result = ctx.mutate(data => updatePerson(data, person.id, patch));
-    if (!result.ok) toast(result.result.errors.join(' '), 'error');
-  }
-  const labelled = (label, control) => {
-    control.setAttribute('aria-label', label);
-    return el('label', { class: 'ef-meta-box' }, el('span', { class: 'ef-meta-label', text: label }), control);
-  };
+  const place = [ctx.data.unit?.name, person.link].filter(Boolean).join(' · ');
+  const meta = (label, value) => el('div', { class: 'ef-meta-box' },
+    el('span', { class: 'ef-meta-label', text: label }),
+    el('strong', { text: value || '—' }));
   return el('div', { class: 'ef-identity' },
     el('div', { class: 'ef-avatar', 'aria-hidden': 'true', text: person.callsign.charAt(0).toUpperCase() }),
     el('div', { class: 'ef-identity-name' },
       el('h2', { class: 'ef-pilot-name', text: person.callsign }),
-      el('span', { class: 'ef-muted', text: `${ctx.data.unit.name || 'Частина'} · ${person.link ? person.link.toLowerCase() : 'ланку не вказано'}` })),
-    el('div', { class: 'ef-meta-boxes' }, labelled('Роль', role), labelled('Клас', cls), labelled('Тип ПС', type)));
+      place ? el('span', { class: 'ef-muted', text: place }) : null),
+    el('div', { class: 'ef-meta-boxes' },
+      meta('Роль', person.role),
+      meta('Клас', CLASS_LABELS[person.classQual] || '—'),
+      meta('Тип ПС', person.aircraftType)));
 }
 
 function checkCard(ctx, person, c) {
@@ -75,9 +164,10 @@ function checkCard(ctx, person, c) {
 function checksTab(ctx, person) {
   const cards = profileCards(person, ctx.data, ctx.today);
   return el('div', { class: 'ef-stack' },
-    el('div', { class: 'ef-toolbar' },
-      el('p', { class: 'ef-muted', text: `Дані станом на ${formatDate(ctx.today)} · самооблік пілота, без затвердження` }),
-      button('Внести перевірку', { variant: 'primary', iconName: 'vnesty', onClick: () => openEntry(ctx, { mode: 'check', personId: person.id, lockPilot: true }) })),
+    daysHero(nearestDeadline(person, ctx.data, ctx.today), {
+      actionLabel: 'Внести перевірку',
+      onClick: () => openEntry(ctx, { mode: 'check', personId: person.id, lockPilot: true }),
+    }),
     el('div', { class: 'ef-check-grid' }, cards.map(c => checkCard(ctx, person, c))));
 }
 
@@ -142,7 +232,9 @@ function logbookTab(ctx, person) {
     { label: 'Тривалість', render: e => el('strong', { text: Number.isInteger(e.airtimeMin) ? `${Math.floor(e.airtimeMin / 60)}:${String(e.airtimeMin % 60).padStart(2, '0')}` : '—' }) },
     { label: 'К-сть', render: e => String(e.count) },
     { label: 'Характер', render: e => dash(e.note) },
-    { label: 'Дія', class: 'ef-col-actions', render: e => button('', { variant: 'icon', iconName: 'zakryty', title: 'Видалити запис', ariaLabel: `Видалити запис польоту ${dateText(e.date)}`, onClick: () => removeFlight(ctx, e) }) },
+    { label: 'Дія', class: 'ef-col-actions', render: e => el('span', { class: 'ef-row-actions' },
+      button('Змінити', { variant: 'link', onClick: () => openEntry(ctx, { flightId: e.id, personId: person.id, lockPilot: true }) }),
+      button('', { variant: 'icon', iconName: 'zakryty', title: 'Видалити запис', ariaLabel: `Видалити запис польоту ${dateText(e.date)}`, onClick: () => removeFlight(ctx, e) })) },
   ], view.entries, { caption: 'Записи льотної книжки' });
 
   const longBreak = view.longBreak;
@@ -161,14 +253,12 @@ function logbookTab(ctx, person) {
       el('div', { class: 'ef-filter-row' }, monthSel, dn, ex,
         button('Додати політ', { variant: 'primary', iconName: 'vnesty', onClick: () => openEntry(ctx, { mode: 'flight', personId: person.id, lockPilot: true }) }))),
     view.entries.length ? entriesTable : emptyState('Немає даних', 'Записів польотів за вибраними фільтрами немає.'),
-    el('p', { class: 'ef-muted ef-pad', text: 'Показано лише внесені записи. Невідомі значення позначено тире. Звіряйте з паперовою льотною книжкою — вона лишається юридичним оригіналом.' }),
     view.monthIncomplete ? notice('Є записи без нальоту.', 'Наліт за місяць показано лише за відомими значеннями.', { tone: 'amber' }) : null,
     el('div', { class: 'ef-split ef-split-even' },
       card('Підсумки за видами', el('div', { class: 'ef-sum-row' },
         el('span', { class: 'ef-muted', text: 'День' }), el('strong', { text: dash(view.dayAirtime) }),
         el('span', { class: 'ef-muted', text: 'Ніч' }), el('strong', { text: dash(view.nightAirtime) }))),
-      card('Перерви в польотах', el('p', { text: breakText }))),
-    el('p', { class: 'ef-muted ef-pad', text: 'Дані внесено пілотом · без підтвердження й затвердження у застосунку' }));
+      card('Перерви в польотах', el('p', { text: breakText }))));
 }
 
 async function removeFlight(ctx, entry) {
@@ -185,11 +275,34 @@ async function removeFlight(ctx, entry) {
 function navDocsTab(ctx, person) {
   return el('div', { class: 'ef-split ef-split-even' },
     card('Штурманські документи',
-      el('p', { text: 'ІШР, бортжурнал і розрахунки маси, пального та маршруту формуються на екрані «Штурман». Вони допомагають підготуватися і не замінюють паперові документи.' }),
-      el('div', { class: 'ef-actions' }, button('Відкрити «Штурман»', { variant: 'primary', iconName: 'shturman', onClick: () => ctx.go('navigator', { pilot: person.id }) }))),
+      el('div', { class: 'ef-actions' }, button('ІШР, бортжурнал, ШПП', { variant: 'primary', iconName: 'shturman', onClick: () => ctx.go('navigator', { pilot: person.id }) }))),
     card('Сонце і Місяць',
-      el('p', { text: 'Схід і захід Сонця, фаза Місяця та довідковий індикатор освітленості для ОНБ. Індикатор не є допуском.' }),
-      el('div', { class: 'ef-actions' }, button('Відкрити «Сонце і Місяць»', { variant: 'secondary', iconName: 'sontse-misiats', onClick: () => ctx.go('sunmoon') }))));
+      el('div', { class: 'ef-actions' }, button('Сонце і Місяць', { variant: 'secondary', iconName: 'sontse-misiats', onClick: () => ctx.go('sunmoon') }))));
+}
+
+function leavesTab(ctx, person) {
+  const rows = leaveRows(person, ctx.data, ctx.today);
+  const year = ctx.today.slice(0, 4);
+  const nextYear = String(Number(year) + 1);
+  const totals = leaveTotals(rows.map(r => r.leave), nextYear);
+  const totalsNow = leaveTotals(rows.map(r => r.leave), year);
+  const upcoming = rows.filter(r => r.timing !== 'past');
+  const nearMedical = upcoming.find(r => r.medical?.near);
+  return el('div', { class: 'ef-stack' },
+    el('div', { class: 'ef-toolbar' },
+      el('p', { class: 'ef-muted', text: `Відпустки ${person.callsign}` }),
+      button('Додати відпустку', { variant: 'primary', iconName: 'vnesty', onClick: () => openLeaveForm(ctx, { personId: person.id, lockPilot: true }) })),
+    el('div', { class: 'ef-stats' },
+      stat(`Основна за ${nextYear}`, `${totals.basicDays} ${pluralDays(totals.basicDays)} · ${totals.basicParts} ${totals.basicParts === 1 ? 'частина' : totals.basicParts >= 2 && totals.basicParts <= 4 ? 'частини' : 'частин'}`, { tone: totals.basicDays ? 'blue' : '' }),
+      stat(`УБД за ${nextYear}`, `${totals.ubdDays} ${pluralDays(totals.ubdDays)}`),
+      stat(`Усього за ${year}`, `${totalsNow.basicDays + totalsNow.ubdDays + totalsNow.otherDays} ${pluralDays(totalsNow.basicDays + totalsNow.ubdDays + totalsNow.otherDays)}`),
+      stat('Застережень', String(rows.filter(r => r.warnings.length).length), { tone: rows.some(r => r.warnings.length) ? 'red' : 'green' })),
+    rows.length
+      ? table(leaveColumns(ctx, { withPilot: false }), rows, { caption: `Відпустки ${person.callsign}`, rowClass: r => (r.warnings.length ? 'ef-row-lost' : r.timing === 'past' ? 'ef-row-past' : null) })
+      : emptyState('Відпусток ще немає', 'Додайте частини основної відпустки (по 15 діб), відпустку УБД або іншу з датами з–по.'),
+    nearMedical
+      ? notice('ВЛК / ПМО біля відпустки.', `${nearMedical.medical.kind} до ${formatDate(nearMedical.medical.dueDate)} — ${nearMedical.medical.position === 'before' ? 'пройти до відпустки' : nearMedical.medical.position === 'during' ? 'строк припадає на відпустку, пройти перед нею' : 'запланувати одразу після відпустки'} ${formatDate(nearMedical.leave.from)}–${formatDate(nearMedical.leave.to)}.`, { tone: 'amber' })
+      : null);
 }
 
 export function render(ctx) {
@@ -202,13 +315,15 @@ export function render(ctx) {
       emptyState('Пілота не знайдено', 'Можливо, його видалено. Поверніться до списку.', button('До списку', { variant: 'primary', iconName: 'nazad', onClick: () => ctx.go('pilots') })));
     return root;
   }
-  const tab = params.tab || 'checks';
+  const tab = params.tab || 'komis';
+  const personal = !hasSubordinates(data);
   root.append(pageHeader({
-    crumbs: [{ label: 'EasyFLY' }, { label: 'Колектив', onClick: () => ctx.go('pilots') }, { label: person.callsign }],
-    title: 'Профіль пілота',
-    subtitle: TAB_SUBTITLES[tab],
+    crumbs: personal
+      ? [{ label: 'EasyFLY' }, { label: person.callsign }]
+      : [{ label: 'EasyFLY' }, { label: 'Колектив', onClick: () => ctx.go('pilots') }, { label: person.callsign }],
+    title: person.callsign,
     actions: [
-      button('До списку', { variant: 'secondary', iconName: 'nazad', onClick: () => ctx.go('pilots') }),
+      personal ? null : button('До списку', { variant: 'secondary', iconName: 'nazad', onClick: () => ctx.go('pilots') }),
       button('Змінити', { variant: 'ghost', onClick: () => openPilotForm(ctx, person.id) }),
       button('Видалити', { variant: 'ghost-danger', onClick: () => confirmDeletePerson(ctx, person) }),
     ],
@@ -249,7 +364,7 @@ export function render(ctx) {
     if (next) { event.preventDefault(); ctx.go('pilot', { id: person.id, tab: next }, { focus: `#ef-tab-${next}` }); }
   });
   root.append(tabs);
-  const builders = { checks: checksTab, admissions: admissionsTab, logbook: logbookTab, navdocs: navDocsTab };
+  const builders = { komis: komisTab, checks: checksTab, logbook: logbookTab, navdocs: navDocsTab, leaves: leavesTab };
   root.append(el('div', { id: 'ef-tabpanel', class: 'ef-tabpanel', role: 'tabpanel', 'aria-labelledby': `ef-tab-${tab}`, tabindex: '0' }, builders[tab](ctx, person)));
   return root;
 }

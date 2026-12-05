@@ -17,7 +17,9 @@ pub mod epoch;
 mod fingerprint;
 pub mod identity;
 pub mod invite;
+pub mod join_request;
 pub mod pairing;
+pub mod receipt;
 pub mod relay;
 pub mod relay_auth;
 pub mod relay_node;
@@ -52,6 +54,7 @@ pub mod labels {
     pub const INVITATION: &[u8] = b"easywar/collective/v1/invitation";
     pub const JOIN_REQUEST: &[u8] = b"easywar/collective/v1/join-request";
     pub const MEMBER_NAME: &[u8] = b"easywar/collective/v1/member-name";
+    pub const MEMBER_ROLE: &[u8] = b"easywar/collective/v1/member-role";
     pub const MEMBER_SCOPE: &[u8] = b"easywar/collective/v1/member-scope";
     pub const RELAY_PUT: &[u8] = b"easywar/collective/v1/relay-put";
     pub const RELAY_FETCH: &[u8] = b"easywar/collective/v1/relay-fetch";

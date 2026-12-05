@@ -57,14 +57,14 @@ const KPI_NAMES = {
   kia: 'Противник: знищено о/с (200)',
   wia: 'Противник: поранено о/с (300)',
   personnel: 'Противник: втрати о/с разом',
-  ovtDestroyed: 'Противник: ОВТ знищено',
-  ovtDamaged: 'Противник: ОВТ пошкоджено',
-  ovtSuppressed: 'Противник: ОВТ подавлено',
+  ovtDestroyed: 'Противник: знищено об’єктів противника',
+  ovtDamaged: 'Противник: пошкоджено об’єктів противника',
+  ovtSuppressed: 'Противник: подавлено об’єктів противника',
   objDestroyed: 'Противник: об’єкти знищено',
   objDamaged: 'Противник: об’єкти пошкоджено',
   objSuppressed: 'Противник: об’єкти подавлено',
   ammo: 'Витрата БК',
-  affected: 'Противник: уражено (ОВТ + об’єкти)',
+  affected: 'Противник: уражено (об’єкти противника + об’єкти)',
   ammoPerTarget: 'БК на одиницю ураженого',
   vgz: 'ВгЗ',
   kbb: 'КББ',
@@ -230,7 +230,7 @@ function chartFor(model, kpis) {
     },
     {
       id: 'targets', title: 'Техніка та об’єкти противника', bucket: model.bucket, categories,
-      series: [{ name: 'ОВТ знищено + пошкоджено', values: pick('ovtDestroyed', 'ovtDamaged') }, { name: 'Об’єкти знищено + пошкоджено', values: pick('objDestroyed', 'objDamaged') }],
+      series: [{ name: 'Об’єкти противника: знищено + пошкоджено', values: pick('ovtDestroyed', 'ovtDamaged') }, { name: 'Об’єкти знищено + пошкоджено', values: pick('objDestroyed', 'objDamaged') }],
     },
   ];
 }

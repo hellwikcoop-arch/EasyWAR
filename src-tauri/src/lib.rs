@@ -5,11 +5,14 @@ pub mod base_tables;
 pub mod collective;
 pub mod collective_store;
 pub mod collective_sync;
+mod collective_workspace_net;
 use collective_store::CollectiveStore;
 pub mod dashboard_layout;
 pub mod dashboard_modules;
 mod database;
 mod desktop_shell;
+pub mod dimap;
+pub mod excel_forms;
 pub mod local_model;
 pub mod local_profiles;
 mod migration_startup;
@@ -42,6 +45,7 @@ pub mod weather_online;
 pub mod workspace_files;
 pub mod workspace_tables;
 pub mod workspace_templates;
+mod xlsx_compat;
 pub mod xlsx_export;
 pub mod xlsx_import;
 
@@ -55,6 +59,11 @@ use dashboard_modules::{
     NewImportCorrection,
 };
 use database::{DatabaseStatus, DatabaseStatusStore};
+use excel_forms::commands::{
+    doc_table_read, doc_table_snapshot, excel_form_copy_for_date, excel_form_history,
+    excel_form_inspect, excel_form_preview, excel_form_read, excel_form_write,
+    table_repo_add_folder, table_repo_list_folders, table_repo_remove_folder, table_repo_scan,
+};
 use local_model::{
     GenerationRequest, LocalModelRuntime, LocalModelSettings, LocalModelStatus, LocalModelStore,
     ModelEvent,
@@ -146,6 +155,22 @@ pub(crate) fn install_tls_provider() {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
+}
+
+/// Обмін колективного файлового середовища з адресою, яку ввів користувач.
+/// Вікно «Колективи» лише передає дію; з’єднання робить оболонка.
+#[tauri::command]
+async fn collective_workspace_call(
+    webview: tauri::Webview,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    url: String,
+    operation: String,
+    token: Option<String>,
+    body: Option<serde_json::Value>,
+) -> Result<serde_json::Value, String> {
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
+    collective_workspace_net::exchange(url, operation, token, body).await
 }
 
 #[tauri::command]
@@ -1107,12 +1132,16 @@ struct InstallResult {
 #[tauri::command]
 async fn install_local_model(
     app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
     store: tauri::State<'_, LocalModelStore>,
     runtime: tauri::State<'_, LocalModelRuntime>,
     installer: tauri::State<'_, InstallController>,
     session: tauri::State<'_, ProfileSession>,
     on_event: tauri::ipc::Channel<InstallEvent>,
 ) -> Result<InstallResult, String> {
+    if window.label() != network_policy::MAIN_WINDOW_LABEL {
+        return Err(network_policy::Denied::WindowNotAllowed.to_string());
+    }
     local_model_signed_in(&session)?;
     let guard = installer.begin().map_err(|error| error.to_string())?;
     let source = model_install::qwen3_4b_q4km();
@@ -1120,9 +1149,12 @@ async fn install_local_model(
     let emit: model_install::Emit = std::sync::Arc::new(move |event| {
         let _ = on_event.send(event);
     });
-    match model_install::install_model(&source, &dir, &guard, emit, model_install::native_consent())
-        .await
-    {
+    let consent = model_install::consent_under_network_policy(
+        window.label().to_owned(),
+        session.get().is_some(),
+        model_install::native_consent(),
+    );
+    match model_install::install_model(&source, &dir, &guard, emit, consent).await {
         Ok(_) => {}
         Err(
             error
@@ -1580,6 +1612,24 @@ async fn office_open_file(
     if let Some(pending) = pending {
         let version_id = match pending.source {
             office_files::PendingSource::Library { version_id } => version_id,
+            office_files::PendingSource::Disk { path } => {
+                let read_path = path.clone();
+                let bytes = tauri::async_runtime::spawn_blocking(move || {
+                    office_files::read_regular_file(
+                        &read_path,
+                        office_files::MAX_FILE_BYTES,
+                        &office_files::OfficeFileError::TooLarge.to_string(),
+                    )
+                })
+                .await
+                .map_err(|error| error.to_string())??;
+                let handle = handles.remember(&profile_id, webview.label(), path);
+                return Ok(Some(OfficeOpenedFile {
+                    handle,
+                    name: pending.name,
+                    bytes,
+                }));
+            }
             office_files::PendingSource::Store { dir, id } => {
                 // Зашифрований файл сховища «Робочого середовища»: ключ бібліотеки без
                 // продовження часу до автоблокування; номер запечатує «Зберегти» назад у блоб.
@@ -1854,13 +1904,45 @@ fn office_close_file(
     Ok(())
 }
 
+/// Перед будь-яким запитом погоди Rust звіряє дозвіл із зашифрованим
+/// `weather.state` поточного профілю. JS-прапорець не є авторитетним дозволом.
+fn ensure_weather_network_permission(
+    window: &tauri::WebviewWindow,
+    session: &ProfileSession,
+    data: &ProfileDataSession,
+    store: &ProfileDataStore,
+) -> Result<(), String> {
+    let mut context = network_policy::NetworkContext::closed(window.label());
+    if let Some(profile_id) = session.get() {
+        context.profile_open = true;
+        if window.label() == network_policy::MAIN_WINDOW_LABEL {
+            let keys = data.keys(&profile_id).map_err(|error| error.to_string())?;
+            let saved = store
+                .get(&keys, "weather.state")
+                .map_err(|error| error.to_string())?;
+            context.weather_online_enabled = weather_online::saved_online_enabled(
+                saved.as_ref().map(|record| record.value.as_str()),
+            );
+        }
+    }
+    match network_policy::network_policy(&context, network_policy::Purpose::WeatherOnline) {
+        network_policy::Verdict::Allowed => Ok(()),
+        network_policy::Verdict::Denied(reason) => Err(reason.to_string()),
+    }
+}
+
 /// Застосунок «Погода»: поточні умови в пункті з Open-Meteo. Назовні йдуть лише
-/// координати, округлені до 0,01°. Викликається тільки після явного ввімкнення онлайн-оновлення.
+/// координати, округлені до 0,01°. Потрібен дозвіл поточного профілю.
 #[tauri::command]
 async fn weather_online_fetch(
+    window: tauri::WebviewWindow,
+    session: tauri::State<'_, ProfileSession>,
+    data: tauri::State<'_, ProfileDataSession>,
+    store: tauri::State<'_, ProfileDataStore>,
     latitude: f64,
     longitude: f64,
 ) -> Result<weather_online::WeatherObservation, String> {
+    ensure_weather_network_permission(&window, &session, &data, &store)?;
     let url =
         weather_online::forecast_url(latitude, longitude).map_err(|error| error.to_string())?;
     let body = weather_online::fetch_json(url).await?;
@@ -1869,10 +1951,56 @@ async fn weather_online_fetch(
 
 /// Застосунок «Погода»: пошук населеного пункту за назвою (Open-Meteo, лише Україна).
 #[tauri::command]
-async fn weather_online_search(name: String) -> Result<Vec<weather_online::WeatherPlace>, String> {
+async fn weather_online_search(
+    window: tauri::WebviewWindow,
+    session: tauri::State<'_, ProfileSession>,
+    data: tauri::State<'_, ProfileDataSession>,
+    store: tauri::State<'_, ProfileDataStore>,
+    name: String,
+) -> Result<Vec<weather_online::WeatherPlace>, String> {
+    ensure_weather_network_permission(&window, &session, &data, &store)?;
     let url = weather_online::geocode_url(&name).map_err(|error| error.to_string())?;
     let body = weather_online::fetch_json(url).await?;
     weather_online::parse_places(&body).map_err(|error| error.to_string())
+}
+
+/// Дозвіл шару DIMAP лежить у зашифрованому `dimap.state` поточного профілю.
+/// Немає запису або помилка читання — шар вимкнено, запиту немає.
+fn ensure_dimap_network_permission(
+    window: &tauri::WebviewWindow,
+    session: &ProfileSession,
+    data: &ProfileDataSession,
+    store: &ProfileDataStore,
+) -> Result<(), String> {
+    let mut context = network_policy::NetworkContext::closed(window.label());
+    if let Some(profile_id) = session.get() {
+        context.profile_open = true;
+        if window.label() == network_policy::MAIN_WINDOW_LABEL {
+            if let Ok(keys) = data.keys(&profile_id) {
+                if let Ok(saved) = store.get(&keys, "dimap.state") {
+                    context.dimap_live_enabled =
+                        dimap::saved_enabled(saved.as_ref().map(|record| record.value.as_str()));
+                }
+            }
+        }
+    }
+    match network_policy::network_policy(&context, network_policy::Purpose::DimapLive) {
+        network_policy::Verdict::Allowed => Ok(()),
+        network_policy::Verdict::Denied(reason) => Err(reason.to_string()),
+    }
+}
+
+/// Публічний знімок DIMAP для карти дашборда. Назовні йде лише If-None-Match.
+#[tauri::command]
+async fn dimap_poll(
+    window: tauri::WebviewWindow,
+    session: tauri::State<'_, ProfileSession>,
+    data: tauri::State<'_, ProfileDataSession>,
+    store: tauri::State<'_, ProfileDataStore>,
+    cache: tauri::State<'_, dimap::DimapCache>,
+) -> Result<dimap::DimapPoll, String> {
+    ensure_dimap_network_permission(&window, &session, &data, &store)?;
+    Ok(cache.poll_once().await)
 }
 
 /// Головне вікно відкриває застосунок «Офісу» в окремому вікні редактора (F-01): код
@@ -1910,8 +2038,10 @@ async fn collective_status(
     webview: tauri::Webview,
     session: tauri::State<'_, ProfileSession>,
     collectives: tauri::State<'_, CollectiveStore>,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
 ) -> Result<collective_store::CollectiveStatus, String> {
-    office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     collectives
         .status(&profile_id)
@@ -1926,9 +2056,11 @@ async fn collective_create_identity(
     profiles: tauri::State<'_, LocalProfileStore>,
     session: tauri::State<'_, ProfileSession>,
     collectives: tauri::State<'_, CollectiveStore>,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
     password: String,
 ) -> Result<collective_store::CreatedIdentity, String> {
-    office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
     let password = zeroize::Zeroizing::new(password);
     let profile_id = active_profile_id(&session)?;
     if !profiles
@@ -1947,16 +2079,19 @@ async fn collective_create_identity(
 
 /// Створює захищений колектив, де власник — учасник цього профілю.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn collective_create(
     webview: tauri::Webview,
     profiles: tauri::State<'_, LocalProfileStore>,
     session: tauri::State<'_, ProfileSession>,
     collectives: tauri::State<'_, CollectiveStore>,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
     password: String,
     name: String,
     member_name: String,
 ) -> Result<collective_store::CollectiveSummary, String> {
-    office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
     let password = zeroize::Zeroizing::new(password);
     let profile_id = active_profile_id(&session)?;
     verify_library_password(&profiles, &profile_id, &password).await?;
@@ -2001,9 +2136,11 @@ async fn collective_detail(
     webview: tauri::Webview,
     session: tauri::State<'_, ProfileSession>,
     collectives: tauri::State<'_, CollectiveStore>,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
     collective: String,
 ) -> Result<collective_sync::CollectiveDetail, String> {
-    office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     collectives
         .detail(&profile_id, &collective, Utc::now().timestamp())
@@ -2018,6 +2155,7 @@ async fn collective_table_set(
     webview: tauri::Webview,
     session: tauri::State<'_, ProfileSession>,
     collectives: tauri::State<'_, CollectiveStore>,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
     collective: String,
     table: Option<String>,
     title: String,
@@ -2025,7 +2163,8 @@ async fn collective_table_set(
     purpose: String,
     columns: Option<Vec<String>>,
 ) -> Result<collective_sync::TableSummary, String> {
-    office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     collectives
         .set_table(
@@ -2051,12 +2190,14 @@ async fn collective_table_read(
     profiles: tauri::State<'_, LocalProfileStore>,
     session: tauri::State<'_, ProfileSession>,
     collectives: tauri::State<'_, CollectiveStore>,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
     password: String,
     collective: String,
     table: String,
     refresh: Option<bool>,
 ) -> Result<collective_sync::TableData, String> {
-    office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     let password = collective_password(&profiles, &profile_id, password).await?;
     // `refresh` — лише натискання «Оновити таблицю» без пакета оновлення (з пакетом перевірка
@@ -2073,16 +2214,19 @@ async fn collective_table_read(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn collective_invite_create(
     webview: tauri::Webview,
     profiles: tauri::State<'_, LocalProfileStore>,
     session: tauri::State<'_, ProfileSession>,
     collectives: tauri::State<'_, CollectiveStore>,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
     password: String,
     collective: String,
     hours: i64,
 ) -> Result<collective_sync::InvitationText, String> {
-    office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     let password = collective_password(&profiles, &profile_id, password).await?;
     collectives
@@ -2098,16 +2242,19 @@ async fn collective_invite_create(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn collective_join_request(
     webview: tauri::Webview,
     profiles: tauri::State<'_, LocalProfileStore>,
     session: tauri::State<'_, ProfileSession>,
     collectives: tauri::State<'_, CollectiveStore>,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
     password: String,
     invitation: String,
     member_name: String,
 ) -> Result<collective_sync::JoinRequestText, String> {
-    office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     let password = collective_password(&profiles, &profile_id, password).await?;
     collectives
@@ -2123,16 +2270,19 @@ async fn collective_join_request(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn collective_invite_admit(
     webview: tauri::Webview,
     profiles: tauri::State<'_, LocalProfileStore>,
     session: tauri::State<'_, ProfileSession>,
     collectives: tauri::State<'_, CollectiveStore>,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
     password: String,
     collective: String,
     request: String,
 ) -> Result<collective_sync::AdmissionText, String> {
-    office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     let password = collective_password(&profiles, &profile_id, password).await?;
     collectives
@@ -2154,10 +2304,12 @@ async fn collective_join_accept(
     profiles: tauri::State<'_, LocalProfileStore>,
     session: tauri::State<'_, ProfileSession>,
     collectives: tauri::State<'_, CollectiveStore>,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
     password: String,
     keys: String,
 ) -> Result<collective_sync::JoinedCollective, String> {
-    office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     let password = collective_password(&profiles, &profile_id, password).await?;
     let joined = collectives
@@ -2182,13 +2334,15 @@ async fn collective_report_prepare(
     webview: tauri::Webview,
     session: tauri::State<'_, ProfileSession>,
     collectives: tauri::State<'_, CollectiveStore>,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
     collective: String,
     table: String,
     transport: String,
     explicit_wan: bool,
     operation: String,
 ) -> Result<collective_sync::PrepareOutcome, String> {
-    office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     collectives
         .report_prepare(
@@ -2212,10 +2366,12 @@ async fn collective_report_confirm(
     profiles: tauri::State<'_, LocalProfileStore>,
     session: tauri::State<'_, ProfileSession>,
     collectives: tauri::State<'_, CollectiveStore>,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
     password: String,
     intent: String,
 ) -> Result<collective_sync::ReportOutcome, String> {
-    office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     let password = collective_password(&profiles, &profile_id, password).await?;
     collectives
@@ -2233,10 +2389,12 @@ async fn collective_sync_export(
     profiles: tauri::State<'_, LocalProfileStore>,
     session: tauri::State<'_, ProfileSession>,
     collectives: tauri::State<'_, CollectiveStore>,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
     password: String,
     collective: String,
 ) -> Result<collective_sync::SyncText, String> {
-    office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     let password = collective_password(&profiles, &profile_id, password).await?;
     collectives
@@ -2252,10 +2410,12 @@ async fn collective_sync_import(
     profiles: tauri::State<'_, LocalProfileStore>,
     session: tauri::State<'_, ProfileSession>,
     collectives: tauri::State<'_, CollectiveStore>,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
     password: String,
     text: String,
 ) -> Result<collective_sync::SyncOutcome, String> {
-    office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     let password = collective_password(&profiles, &profile_id, password).await?;
     let outcome = collectives
@@ -2275,11 +2435,13 @@ async fn collective_sync_import(
 #[tauri::command]
 async fn collective_relay_probe(
     webview: tauri::Webview,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
     session: tauri::State<'_, ProfileSession>,
     collectives: tauri::State<'_, CollectiveStore>,
     url: String,
 ) -> Result<collective_sync::RelayProbe, String> {
-    office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
     active_profile_id(&session)?;
     collectives
         .relay_probe(&url)
@@ -2291,13 +2453,15 @@ async fn collective_relay_probe(
 #[tauri::command]
 async fn collective_relay_connect(
     webview: tauri::Webview,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
     session: tauri::State<'_, ProfileSession>,
     collectives: tauri::State<'_, CollectiveStore>,
     collective: String,
     url: String,
     node_fingerprint: String,
 ) -> Result<collective_sync::RelayStatus, String> {
-    office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     collectives
         .relay_connect(&profile_id, &collective, &url, &node_fingerprint)
@@ -2309,11 +2473,13 @@ async fn collective_relay_connect(
 #[tauri::command]
 async fn collective_relay_share(
     webview: tauri::Webview,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
     session: tauri::State<'_, ProfileSession>,
     collectives: tauri::State<'_, CollectiveStore>,
     collective: String,
 ) -> Result<String, String> {
-    office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     collectives
         .relay_share(&profile_id, &collective)
@@ -2325,12 +2491,14 @@ async fn collective_relay_share(
 #[tauri::command]
 async fn collective_relay_join(
     webview: tauri::Webview,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
     session: tauri::State<'_, ProfileSession>,
     collectives: tauri::State<'_, CollectiveStore>,
     collective: String,
     text: String,
 ) -> Result<collective_sync::RelayStatus, String> {
-    office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     collectives
         .relay_join(&profile_id, &collective, &text)
@@ -2342,11 +2510,13 @@ async fn collective_relay_join(
 #[tauri::command]
 async fn collective_relay_disable(
     webview: tauri::Webview,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
     session: tauri::State<'_, ProfileSession>,
     collectives: tauri::State<'_, CollectiveStore>,
     collective: String,
 ) -> Result<(), String> {
-    office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     collectives
         .relay_disable(&profile_id, &collective)
@@ -2358,11 +2528,13 @@ async fn collective_relay_disable(
 #[tauri::command]
 async fn collective_relay_status(
     webview: tauri::Webview,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
     session: tauri::State<'_, ProfileSession>,
     collectives: tauri::State<'_, CollectiveStore>,
     collective: String,
 ) -> Result<Option<collective_sync::RelayStatus>, String> {
-    office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     collectives
         .relay_status(&profile_id, &collective)
@@ -2397,13 +2569,15 @@ async fn collective_relay_auto(
 #[tauri::command]
 async fn collective_relay_enable_builtin(
     webview: tauri::Webview,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
     profiles: tauri::State<'_, LocalProfileStore>,
     session: tauri::State<'_, ProfileSession>,
     collectives: tauri::State<'_, CollectiveStore>,
     password: String,
     collective: String,
 ) -> Result<collective_sync::RelaySyncOutcome, String> {
-    office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     let password = collective_password(&profiles, &profile_id, password).await?;
     collectives
@@ -2417,13 +2591,15 @@ async fn collective_relay_enable_builtin(
 #[tauri::command]
 async fn collective_relay_sync(
     webview: tauri::Webview,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
     profiles: tauri::State<'_, LocalProfileStore>,
     session: tauri::State<'_, ProfileSession>,
     collectives: tauri::State<'_, CollectiveStore>,
     password: String,
     collective: String,
 ) -> Result<collective_sync::RelaySyncOutcome, String> {
-    office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     let password = collective_password(&profiles, &profile_id, password).await?;
     collectives
@@ -3947,6 +4123,85 @@ async fn workspace_files_open(
     })
 }
 
+/// Редактор «Офісу» для файла теки вкладки «Таблиці»: таблиці — EasyGreen, документи — EasyDoc.
+fn table_repo_editor_app(file_name: &str) -> Option<&'static str> {
+    let ext = std::path::Path::new(file_name)
+        .extension()?
+        .to_string_lossy()
+        .to_lowercase();
+    match ext.as_str() {
+        "xlsx" | "xlsm" | "xls" => Some("easygreen"),
+        "docx" | "doc" => Some("easydoc"),
+        _ => None,
+    }
+}
+
+/// Відкриває файл теки вкладки «Таблиці» у вікні EasyGreen чи EasyDoc (як
+/// `workspace_files_open`): файл чекає на перший `office_open_file` редактора й
+/// відкривається на місці. Перед цим його поточні байти лягають у теку історії
+/// (`<назва>.easywar-history/`), якщо там ще немає такої самої копії: «Зберегти» в
+/// редакторі можна відкотити кнопкою «Повернути». .xls і .doc редактор зберігає лише
+/// «Зберегти як…» новим файлом, сам файл не переписується.
+#[tauri::command]
+async fn table_repo_open_in_editor(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    session: tauri::State<'_, ProfileSession>,
+    store: tauri::State<'_, excel_forms::store::TableRepositoryStore>,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    folder_id: String,
+    file_name: String,
+) -> Result<(), String> {
+    if window.label() != desktop_shell::MAIN_WINDOW_LABEL {
+        return Err("редактор відкривається лише з головного вікна".to_owned());
+    }
+    let profile_id = active_profile_id(&session)?;
+    let folder = store
+        .folder(&profile_id, &folder_id)
+        .await
+        .map_err(|error| error.to_string())?;
+    let path = excel_forms::resolve_file(std::path::Path::new(&folder.path), &file_name)
+        .map_err(|error| error.to_string())?;
+    let app_id = table_repo_editor_app(&file_name)
+        .ok_or_else(|| format!("«{file_name}» не відкривається в редакторі «Офісу»"))?;
+    let app_id = office_files::editor_app(app_id).map_err(|error| error.to_string())?;
+    if editor_open(&app, &handles) {
+        return Err(EDITOR_OPEN_MESSAGE.to_owned());
+    }
+    let copy_path = path.clone();
+    let note_name = file_name.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = office_files::read_regular_file(
+            &copy_path,
+            office_files::MAX_FILE_BYTES,
+            &office_files::OfficeFileError::TooLarge.to_string(),
+        )?;
+        excel_forms::files::save_history_copy_if_changed(
+            &copy_path,
+            &bytes,
+            &serde_json::json!({ "action": "editor", "file": note_name }),
+        )
+        .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    let ext = path
+        .extension()
+        .map(|ext| ext.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    handles.set_pending(office_files::PendingFile {
+        profile_id,
+        app: app_id,
+        source: office_files::PendingSource::Disk { path },
+        ext,
+        name: file_name.clone(),
+    });
+    desktop_shell::open_office_editor(&app, &window, app_id, Some(&file_name)).map_err(|error| {
+        handles.clear_pending();
+        error.to_string()
+    })
+}
+
 /// Зберігає порожню базову таблицю в новий файл і прив'язує її до профілю
 /// для того роду військ, чий модуль її відкриває.
 #[tauri::command]
@@ -5159,6 +5414,7 @@ pub fn run() {
             app.manage(DashboardLayoutStore::new(pool.clone()));
             app.manage(module_source_selection::SourceSelections::default());
             app.manage(office_files::OfficeFileHandles::default());
+            app.manage(excel_forms::store::TableRepositoryStore::new(pool.clone()));
             let collective_keys_dir = startup_recovery::or_exit(
                 &dialogs,
                 app.path().app_local_data_dir(),
@@ -5176,6 +5432,7 @@ pub fn run() {
             .join(profile_data::ROOT_DIR_NAME);
             app.manage(ProfileDataStore::new(profile_data_root));
             app.manage(ProfileDataSession::default());
+            app.manage(dimap::DimapCache::default());
             app.manage(LibraryStateEvents::default());
             let notify_app = app.handle().clone();
             app.state::<LibrarySession>()
@@ -5269,6 +5526,7 @@ pub fn run() {
             office_close_file,
             weather_online_fetch,
             weather_online_search,
+            dimap_poll,
             office_editor_close,
             workspace_open_editor,
             collective_status,
@@ -5293,6 +5551,7 @@ pub fn run() {
             collective_relay_status,
             collective_relay_sync,
             collective_relay_enable_builtin,
+            collective_workspace_call,
             clear_profile_database,
             read_profile_database,
             write_profile_database,
@@ -5360,10 +5619,23 @@ pub fn run() {
             profile_data_list,
             profile_data_backup_create,
             profile_data_backup_restore,
+            table_repo_list_folders,
+            table_repo_add_folder,
+            table_repo_remove_folder,
+            table_repo_scan,
+            excel_form_inspect,
+            excel_form_read,
+            excel_form_preview,
+            excel_form_write,
+            excel_form_copy_for_date,
+            excel_form_history,
+            doc_table_read,
+            doc_table_snapshot,
             workspace_files_add,
             workspace_files_delete,
             workspace_files_export,
             workspace_files_open,
+            table_repo_open_in_editor,
             workspace_files_list_tables,
             workspace_files_export_table,
             workspace_files_delete_table,
@@ -5385,6 +5657,16 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn table_repo_files_open_in_their_editor() {
+        assert_eq!(table_repo_editor_app("ПММ.xlsx"), Some("easygreen"));
+        assert_eq!(table_repo_editor_app("БР.XLS"), Some("easygreen"));
+        assert_eq!(table_repo_editor_app("Д_1.doc"), Some("easydoc"));
+        assert_eq!(table_repo_editor_app("Звіт.docx"), Some("easydoc"));
+        assert_eq!(table_repo_editor_app("план.pdf"), None);
+        assert_eq!(table_repo_editor_app("без розширення"), None);
+    }
 
     #[test]
     fn profile_data_windows_see_only_what_they_are_allowed() {

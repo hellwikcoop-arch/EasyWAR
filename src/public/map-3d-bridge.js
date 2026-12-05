@@ -41,11 +41,17 @@
       if (frame && hello) { try { frame.contentWindow.postMessage(m, location.origin === 'null' ? '*' : location.origin); } catch (e) { /* iframe закрито */ } }
       else {
         // до відповіді iframe зберігаємо лише останній набір точок і один запит «показати все»
+        if (m.type === 'dimap') queue = queue.filter(function (q) { return q.type !== 'dimap'; });
         queue = queue.filter(function (q) { return q.type !== m.type || (m.type !== 'points' && m.type !== 'fit'); });
         queue.push(m);
       }
     }
-    function pressed() { b3.setAttribute('aria-pressed', String(is3d)); b2.setAttribute('aria-pressed', String(!is3d)); }
+    function pressed() {
+      b3.setAttribute('aria-pressed', String(is3d)); b2.setAttribute('aria-pressed', String(!is3d));
+      // повзунок перемикача малює сторінка (segThumb) лише при перерахунку розкладки, тож після кліку пересуваємо його самі
+      var th = toggle.querySelector('.seg-thumb'), b = is3d ? b3 : b2;
+      if (th && b.offsetWidth) { th.style.setProperty('--tx', b.offsetLeft + 'px'); th.style.setProperty('--tw', b.offsetWidth + 'px'); }
+    }
     function apply(on) {
       is3d = on; wrap.classList.toggle('m3d', on); hint.hidden = !on; pressed();
       if (on) lazyStart(); if (opts.onMode) opts.onMode(on);
@@ -96,6 +102,7 @@
       fit: function () { if (is3d) post({ type: 'fit' }); },
       zoom: function (k) { if (is3d) post({ type: 'zoom', k: k }); },
       select: function (id) { post({ type: 'select', id: id }); },
+      post: post,
       // викликається, коли сторінка вже побудувала решту панелі
       init: function () { if (!hint.parentNode && wrap.parentNode) wrap.after(hint); if (want) { apply(true); sync(true); } else apply(false); }
     };

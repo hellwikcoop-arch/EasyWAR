@@ -112,7 +112,16 @@ empty means every member, owner decision 2026-10-30). The owner's node signs it 
 оновлення»; received tables keep the owner's bytes so any member can relay them. The
 `EWSYNC1.` update package (journal, table records, envelopes, encrypted with the epoch key)
 is never stored; only what passes verification on import is written.
-Migration `0024_collective_relay.sql` (owner decision 2026-12-05, Cloudflare relay for collectives)
+Migration `0024_table_repository.sql` (tab «Таблиці» in «Робоче середовище», 2026-12-04)
+adds `table_repository_folders` (one row per folder the user linked: `id`, `profile_id`,
+absolute `path`, `label`, `created_at`; unique per profile and path) and
+`table_repository_writes` (journal of writes made through EasyWAR forms: folder, file name,
+sheet, record key, JSON array of changed cell references, SHA-256 of the file before and
+after, name of the backup copy, `written_at`). Both cascade with the profile, the journal
+also with the folder. The user's files are **not** copied into the database or encrypted:
+they stay in their folder and are patched in place, with a backup copy in
+`<name>.easywar-history/` next to the file. Cell values are not stored in the journal.
+Migration `0025_collective_relay.sql` (owner decision 2026-12-05, Cloudflare relay for collectives)
 adds `collective_relays`: at most one row per `(profile_id, collective_id)` (cascades with the
 collective) with the relay `url`, the pinned `node_key` (32 bytes; the key that signs receipts —
 pinned only after the founder compared its fingerprint with the operator's, or taken from the
@@ -120,7 +129,7 @@ founder's `EWRELAY1.` text), the fetch cursors `cursor_member` / `cursor_collect
 and the last exchange `last_sync_at` / `last_code`. No secrets and no plaintext data are stored;
 the relay holds ciphertext only. The code that fills the cursors and the last exchange is the
 sync task; this migration and `collective_sync::relay` only keep the settings.
-Migration `0025_collective_relay_retries.sql` adds `collective_relay_retries`
+Migration `0026_collective_relay_retries.sql` adds `collective_relay_retries`
 (`profile_id`, `collective_id`, `envelope_id` of 16 bytes, `attempts` ≥ 1, `first_seen_at` Unix
 time; cascades with `collective_relays`): relay envelopes that cannot be verified yet (author or
 table from a membership journal that has not arrived, missing epoch key) hold the fetch cursor for
@@ -129,7 +138,7 @@ not an error); the update package brings the table's history. Rows older than th
 envelope lifetime plus a day are pruned at each exchange. No envelope content is stored. When an
 update package adds journal records or tables, both relay cursors return to 0 and the
 collective's rows are deleted, so skipped envelopes still on the relay are fetched again.
-Migration `0026_collective_relay_origin.sql` (owner decision 2026-12-05, EasyWAR server built
+Migration `0027_collective_relay_origin.sql` (owner decision 2026-12-05, EasyWAR server built
 into the app) adds `collective_relays.origin` (`user` by default — the user enabled the relay
 with the founder's switch, their own address or an `EWRELAY1.` text; `founder` — the automatic
 check during a member's action found the collective on the built-in server, because the founder

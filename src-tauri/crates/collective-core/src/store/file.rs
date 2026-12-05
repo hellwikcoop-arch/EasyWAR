@@ -148,6 +148,18 @@ impl FileMailboxStore {
         File::open(parent)?.sync_all()?;
         Ok(())
     }
+
+    /// Чинний запис конверта (для підпису квитанції `STORED` з фактичним строком).
+    pub(crate) fn live_entry(
+        &self,
+        scope: [u8; ID_LEN],
+        id: [u8; ID_LEN],
+        now: i64,
+    ) -> Option<&StoredEntry> {
+        self.entries
+            .iter()
+            .find(|entry| entry.expires_at > now && entry.scope == scope && entry.id == id)
+    }
 }
 
 impl MailboxStore for FileMailboxStore {

@@ -1,6 +1,6 @@
 [package]
 name = "easywar"
-version = "2.3.0"
+version = "2.3.1"
 description = "Local-first EasyWAR desktop shell"
 authors = ["EasyWAR contributors"]
 edition = "2021"
@@ -20,7 +20,8 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 base64 = "0.22"
 collective-core = { path = "crates/collective-core" }
-calamine = { version = "=0.26.1", features = ["dates"] }
+calamine = { version = "=0.39.0", features = ["dates"] }
+cfb = "=0.16.0"
 # Захищена бібліотека «Офісу»: AEAD для вмісту й обгорток ключа, HKDF-підключі, HMAC ідентифікаторів.
 chacha20poly1305 = "0.11"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
@@ -28,7 +29,7 @@ dirs = "7"
 fs2 = "0.4"
 hkdf = "0.12"
 hmac = "0.12"
-quick-xml = "=0.31.0"
+quick-xml = "=0.42.0"
 regex = "=1.13.1"
 # Нативні повідомлення до створення вікна. З 0.17 бекенд на Linux треба вказати самим (gtk3):
 # tauri-plugin-dialog тягне власну rfd 0.16 і для цієї копії бекенд не вмикає.
@@ -64,3 +65,21 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 [dev-dependencies]
 collective-core = { path = "crates/collective-core", features = ["test-support"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+# Розробницькі збірки (npm run tauri dev, cargo test, tauri build --debug): криптокрейти входу
+# з оптимізацією. Без неї Argon2id 64 МіБ / 3 проходи триває ≈3,8 с замість ≈0,5 с, а вхід у
+# профіль виводить ключ до трьох разів поспіль (пароль, дані профілю, бібліотека), тож екран
+# входу «зависає» на 4–8 с. sha2 і poly1305 пришвидшують розшифрування бібліотеки після входу.
+# Release-профіль не змінюється (там уже opt-level = 3), результати KDF ті самі; debug-assertions
+# і overflow-checks лишаються як у dev.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.poly1305]
+opt-level = 3

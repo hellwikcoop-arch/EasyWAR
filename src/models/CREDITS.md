@@ -10,12 +10,12 @@
 - `mi8.js` — «helicopter mi-8», mamont nikita (<https://sketchfab.com/mamontnikita62>), <https://sketchfab.com/3d-models/helicopter-mi-8-aaa58674609e40feafe816909de65ff9>, CC BY 4.0. Текстуру перефарбовано, гвинти виділено з моделі.
 - `mi24.js` — «Ukrainian Mil Mi-24P», 42manako, <https://sketchfab.com/3d-models/ukrainian-mil-mi-24p-2d8a8f13daae4757be0ff95195a6d6f3>, CC BY 4.0. Гвинти й стійки шасі виділено з моделі, блоки Б-8В20 — власної роботи.
 - `il76.js` — «Ukrainian Il-76MD», 42manako, <https://sketchfab.com/3d-models/ukrainian-il-76md-1acd000e27764cddb7b9b1255de86e0c>, CC BY 4.0. Кабіну й салон прибрано, масштаб ×0,5, шасі відокремлено.
-- `su24.js` — фюзеляж і крила: «Su-24M (Ukraine)», 42manako, <https://sketchfab.com/3d-models/su-24m-ukraine-f51d49fa06d940f581728131a766884f>, **CC BY-NC 4.0 (лише некомерційне використання)**; шасі: «Ukrainian Su-24 with Storm Shadow AGMs», 42manako, <https://sketchfab.com/3d-models/ukrainian-su-24-with-storm-shadow-agms-277154c4744c4313baab1d4011e3b872>, CC BY 4.0. Підвіски оригіналу прибрано, крило й шасі відокремлено.
+- `su24.js` — «Ukrainian Su-24 with Storm Shadow AGMs», 42manako, <https://sketchfab.com/3d-models/ukrainian-su-24-with-storm-shadow-agms-277154c4744c4313baab1d4011e3b872>, CC BY 4.0. Підвіски Storm Shadow прибрано, крило й шасі відокремлено у вузли, масштаб ×2,45; бомби й пілони — власної роботи.
 - `m2k.js` — «Ukrainian Mirage 2000-5F», 42manako, <https://sketchfab.com/3d-models/ukrainian-mirage-2000-5f-808fc97e2cc640ea90b8401348e82c5e>, CC BY 4.0. Текстуру стиснуто, шасі відокремлено.
 - `landscape.js` — «75 Acres Land w Creek», mrwrightphoto (<https://sketchfab.com/mrwrightphoto>), CC BY 4.0. Обрізано й спрощено.
-- Усередині `aircraft-viewer.html` (base64): AIM-120 — «US Weapon Pack», Rhine_Lab_Muelsyse, CC BY 4.0; JDAM і Р-27 — «Missile & Bomb Collection - Fighter Jets - Free», bohmerang, **CC BY-NC-SA 4.0** (лише некомерційне використання, зміни поширюються на тих самих умовах).
+- Усередині `aircraft-viewer.html` (base64): AIM-120 — «US Weapon Pack», Rhine_Lab_Muelsyse, CC BY 4.0; JDAM — «GBU-31 JDAM Bomb - Low Poly, Textured», xFORTUNAx (<https://sketchfab.com/xFORTUNAx>), <https://sketchfab.com/3d-models/8dedf70020a540558b75e21eb78870dd>, CC BY 4.0; Р-27 — «R-27 missile», nitfright (<https://sketchfab.com/nitfright>), <https://sketchfab.com/3d-models/591da8c5de134ebab061cf98dcb4f077>, CC BY 4.0. Обидва відцентровано, ніс уздовж −z, стиснуто.
 
-Шасі, форсаж, вогні, парашут, заслінки й підвіска — власної роботи; схему підвіски складено для моделі, це не заводська схема. Ліцензії CC BY-NC й CC BY-NC-SA не дозволяють комерційного використання: перед поширенням застосунку на комерційних умовах ці моделі треба замінити.
+Шасі, форсаж, вогні, парашут, заслінки й підвіска — власної роботи; схему підвіски складено для моделі, це не заводська схема. Усі моделі переглядача — CC BY 4.0 (моделі з некомерційними ліцензіями замінено 2026-12-04).
 
 ## storm-shadow.glb — згенерована модель
 
@@ -49,15 +49,37 @@
 
 Змінено: зі збірки виокремлено три ракети (AIM-120, AIM-9X, AGM-65 разом зі склом), кожна збережена окремим файлом; текстури перекодовано в JPEG, геометрію стиснуто meshopt. Форма ракет не змінювалася.
 
-## r-27.glb, r-77.glb, kh-29.glb, kab-500l.glb — боєприпаси зі збірки «Missile & Bomb Collection»
+## r-27.glb — Р-27
 
-- Автор: bohmerang (<https://sketchfab.com/bohmerang>)
-- Джерело: <https://sketchfab.com/3d-models/missile-bomb-collection-fighter-jets-free-d203b678424a43568703bf85ba680f47>
-- Ліцензія: Creative Commons Attribution-NonCommercial-ShareAlike 4.0 (CC BY-NC-SA 4.0), <http://creativecommons.org/licenses/by-nc-sa/4.0/>
+- Автор: nitfright (<https://sketchfab.com/nitfright>)
+- Джерело: «R-27 missile», <https://sketchfab.com/3d-models/591da8c5de134ebab061cf98dcb4f077>
+- Ліцензія: Creative Commons Attribution 4.0 (CC BY 4.0), <http://creativecommons.org/licenses/by/4.0/>
 
-**Обмеження ліцензії.** CC BY-NC-SA дозволяє лише некомерційне використання, а змінені файли треба поширювати на тих самих умовах. Ці чотири файли — змінені копії (див. нижче), тож вони лишаються під CC BY-NC-SA 4.0 навіть усередині застосунку. Якщо застосунок колись поширюватиметься на комерційних умовах, ці файли слід вилучити (разом із рядками `r-27`, `r-77`, `kh-29`, `kab-500l` у `MODEL_FILES` і статтями Р-27, Р-77, Х-29, КАБ-500Л у `ref-data.js`).
+Змінено: відцентровано, ніс уздовж −z, геометрію стиснуто meshopt. Форма моделі не змінювалася.
 
-Змінено: зі збірки виокремлено чотири боєприпаси (Р-27, Р-77, Х-29, КАБ-500Л), кожен збережений окремим файлом; текстури перекодовано в JPEG, геометрію стиснуто meshopt. Форма моделей не змінювалася.
+## r-77.glb — Р-77
+
+- Автор: MustafaGarip (<https://sketchfab.com/MustafaGarip>)
+- Джерело: «Game Ready Low Poly R-77», <https://sketchfab.com/3d-models/0da27c5b53f24542843a4a423c59b96a>
+- Ліцензія: Creative Commons Attribution 4.0 (CC BY 4.0), <http://creativecommons.org/licenses/by/4.0/>
+
+Змінено: відцентровано, ніс уздовж −z, текстури WebP, геометрію стиснуто meshopt. Форма моделі не змінювалася.
+
+## kh-29.glb — Х-29
+
+- Автор: xFORTUNAx (<https://sketchfab.com/xFORTUNAx>)
+- Джерело: «Kh-29T Air-to-Surface Missile — Low Poly», <https://sketchfab.com/3d-models/d13c7039142d46b5b61baef9db11fa80>
+- Ліцензія: Creative Commons Attribution 4.0 (CC BY 4.0), <http://creativecommons.org/licenses/by/4.0/>
+
+Змінено: відцентровано, ніс уздовж −z, текстури WebP, геометрію стиснуто meshopt. Форма моделі не змінювалася.
+
+## kab-500l.glb — КАБ-500Л
+
+- Автор: xFORTUNAx (<https://sketchfab.com/xFORTUNAx>)
+- Джерело: «KAB-500L Laser-Guided Bomb - Low Poly, Textured», <https://sketchfab.com/3d-models/1c62622133414296887802cc43e03f14>
+- Ліцензія: Creative Commons Attribution 4.0 (CC BY 4.0), <http://creativecommons.org/licenses/by/4.0/>
+
+Змінено: відцентровано, ніс уздовж −z, текстури WebP, геометрію стиснуто meshopt. Форма моделі не змінювалася. (Раніше ці чотири файли були зі збірки «Missile & Bomb Collection», bohmerang, CC BY-NC-SA 4.0; їх замінено 2026-12-04, і вони більше не входять до застосунку.)
 
 ## m142-himars.glb — згенерована модель
 
@@ -281,3 +303,11 @@
 - Шрифти Oswald, PT Sans, JetBrains Mono, IBM Plex Sans і IBM Plex Mono лежать у `src/guides/fonts/` (з пакетів @fontsource), ліцензія SIL OFL 1.1, тексти ліцензій — у `src/guides/fonts/licenses/`.
 - `src/guides/room-env.js` — копія класу `RoomEnvironment` із three.js r160 (MIT, © three.js authors): у новішому three цей клас дає інше освітлення, а довідники налаштовано під старе.
 <!-- guides-credits:end -->
+
+## Моделі цілей 3D-карти (`src/public/map-assets/flight/`)
+
+Шар МУЛЯЖ-ПЛАНШЕТ на 3D-карті показує ці моделі над мітками цілей (`src/map-flight-models.js`, `FLIGHT_GLB`); це копії моделей ангара easyWIKI (`hangar/models/g_a_*.js`), автори ті самі, що в `hangar/CREDITS.md`. Підпис карти (`src/map.html`, `#credits`) називає авторів.
+
+- `geran-2.glb` — Шахед / Герань-2: «Iranian Shahed-136 military drone», Chenzoss, <https://sketchfab.com/3d-models/iranian-shahed-136-military-drone-af8ac3d45ade494fb280c99922513ae2>, CC BY 4.0; текстуру перефарбовано в чорний.
+- `geran-3.glb` — реактивний Шахед / Герань-3: «Shahed 238 Drone», Rudy (Rudy27), <https://sketchfab.com/3d-models/shahed-238-drone-10b7f80a149247748d8912bd0f59d517>, CC BY 4.0; спрощено, чорний.
+- `orlan-10.glb` — розвідувальний БпЛА: «Orlan-10», FLIGHTCLUB (flightclubua), <https://sketchfab.com/3d-models/orlan-10-e2efb223c1814b7291818a9a7b4e80c5>, CC BY 4.0.

@@ -9,7 +9,12 @@
 // Вкладка «Бібліотека» (лише в головному вікні застосунку) — library.js, окремий чанк, що
 // вантажиться при першому відкритті вкладки; закриття сторінки блокує бібліотеку (library_lock).
 // Вкладка «Файли» (теж лише в головному вікні) — files.js, окремий чанк: сховище файлів
-// профілю в теці на диску (команди workspace_files_*).
+// профілю в теці на диску (команди workspace_files_*). З 2026-12-04 кнопку вкладки сховано
+// (`hidden` в index.html, рішення власника): сховище й «Таблиці дашбордів» працюють далі через
+// «Профілі», а код вкладки лишається, щоб повернути її або замінити на «Таблиці».
+// Вкладка «Таблиці» (лише в головному вікні) — tables.js, окремий чанк: репозиторій таблиць
+// користувача (теки на диску без копіювання, команди table_repo_* / excel_form_* / doc_table_*):
+// внесення даних у форми .xlsx з «було → стане» й резервною копією, .xls — перегляд, .docx — знімок.
 // У вікні редактора смуга підказує, як відкрити документ, що чекає з бібліотеки (EasyDoc, EasySlide).
 import {
   CLOSE_MESSAGE,
@@ -27,6 +32,7 @@ import {
   titleParts,
 } from './workspace-core.js';
 import { findInvoke, findPendingFile } from './workspace-host.js';
+import { tablesDeepLink } from './tables-mine-core.js';
 import { appIcon, arrowIcon, element as make } from './workspace-dom.js';
 import { isConnected } from './workspace-registry.js';
 
@@ -51,6 +57,7 @@ const tabs = document.getElementById('ws-tabs');
 const libraryPanel = document.getElementById('ws-library');
 const libraryBadge = document.getElementById('ws-library-badge');
 const filesPanel = document.getElementById('ws-files');
+const tablesPanel = document.getElementById('ws-tables');
 const notice = document.getElementById('ws-notice');
 
 const invoke = findInvoke(window);
@@ -61,6 +68,7 @@ let pendingConfirm = null; // resolve смуги підтвердження
 let pendingClose = null;   // проміс, який чекає на відповідь
 let library = null;        // проміс { activate } вкладки «Бібліотека» після першого відкриття
 let files = null;          // проміс { activate } вкладки «Файли» після першого відкриття
+let tables = null;         // проміс { activate } вкладки «Таблиці» після першого відкриття
 
 const element = (tag, className, text) => make(document, tag, className, text);
 
@@ -123,8 +131,9 @@ function renderSections() {
   }
 }
 
-// Вкладки «Розділи», «Бібліотека» і «Файли» (шаблон WAI-ARIA tabs: стрілки, Home, End).
-const tabButtons = () => [...tabs.querySelectorAll('[role="tab"]')];
+// Вкладки «Розділи», «Бібліотека» і «Таблиці» (шаблон WAI-ARIA tabs: стрілки, Home, End); схована кнопка
+// («Файли») до переліку не входить, тож стрілки й Home/End її минають.
+const tabButtons = () => [...tabs.querySelectorAll('[role="tab"]')].filter(tab => !tab.hidden);
 
 function selectTab(id, focus = false) {
   for (const tab of tabButtons()) {
@@ -136,8 +145,10 @@ function selectTab(id, focus = false) {
   sections.hidden = id !== 'office';
   libraryPanel.hidden = id !== 'library';
   filesPanel.hidden = id !== 'files';
+  tablesPanel.hidden = id !== 'tables';
   if (id === 'library') openLibrary();
   if (id === 'files') openFiles();
+  if (id === 'tables') openTables();
 }
 
 function setLibraryBadge(count) {
@@ -173,6 +184,22 @@ function openFiles() {
     filesPanel.replaceChildren(element('p', 'ws-lib-note', 'Не вдалося відкрити сховище файлів. Закрийте «Робоче середовище» й відкрийте його знову.'));
   });
 }
+
+function openTables() {
+  if (shell.mode !== 'desktop') {
+    if (!tablesPanel.childElementCount) tablesPanel.append(element('p', 'ws-lib-note', 'Репозиторій таблиць доступний лише в застосунку EasyWAR.'));
+    return;
+  }
+  if (!tables) tables = import('./tables.js').then(module => module.mountTables(tablesPanel, { invoke, initial: tablesLink }));
+  tables.then(mounted => mounted.activate()).catch(error => {
+    console.error(error);
+    tables = null;
+    tablesPanel.replaceChildren(element('p', 'ws-lib-note', 'Не вдалося відкрити репозиторій таблиць. Закрийте «Робоче середовище» й відкрийте його знову.'));
+  });
+}
+
+// Адреса з плитки «Мого дашборда» (?tab=tables&mode=dash&folder=…): одразу вкладка «Таблиці».
+const tablesLink = tablesDeepLink(location.search);
 
 tabs.addEventListener('click', event => {
   const tab = event.target.closest('[role="tab"]');
@@ -328,4 +355,5 @@ if (shell.mode === 'editor') {
     // Закриття «Робочого середовища» в головному вікні блокує бібліотеку: ключі в Rust знищуються.
     window.addEventListener('pagehide', () => { invoke('library_lock').catch(() => {}); });
   }
+  if (tablesLink) selectTab('tables');
 }

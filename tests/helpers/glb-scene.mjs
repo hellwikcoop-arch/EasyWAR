@@ -33,8 +33,8 @@ function stripTextures(buf) {
   return out;
 }
 
-function parse(name) {
-  const raw = readFileSync(new URL(name + '.glb', MODELS));
+function parse(name, base = MODELS) {
+  const raw = readFileSync(new URL(name + '.glb', base));
   const buf = stripTextures(raw);
   const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
   return new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(ab, '');
@@ -42,9 +42,11 @@ function parse(name) {
 
 // name — ім'я файлу без розширення (наприклад, 'm142-himars'). Повертає { scene, animations }; результат кешується.
 // fresh — окрема копія, яку можна різати й міняти, не зачіпаючи кеш (інші тести читають оригінал).
-export async function loadGlbScene(name, { fresh = false } = {}) {
-  if (fresh) { const gltf = await parse(name); return { scene: gltf.scene, animations: gltf.animations }; }
-  if (!cache.has(name)) cache.set(name, parse(name));
-  const gltf = await cache.get(name);
+// base — інший каталог (URL із кінцевою «/»), наприклад моделі цілей 3D-карти в src/public/map-assets/flight/.
+export async function loadGlbScene(name, { fresh = false, base = MODELS } = {}) {
+  if (fresh) { const gltf = await parse(name, base); return { scene: gltf.scene, animations: gltf.animations }; }
+  const key = base.href + name;
+  if (!cache.has(key)) cache.set(key, parse(name, base));
+  const gltf = await cache.get(key);
   return { scene: gltf.scene, animations: gltf.animations };
 }

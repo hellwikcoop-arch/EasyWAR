@@ -131,6 +131,26 @@ module script before `</body>`. `script/import_unified_html.mjs` rewrites
   (backlog P2-6), so do not commit iterations.
 
 
+## Ознайомлення
+
+Допомога — за запитом. `src/onboarding-shell.js` (тест `tests/onboarding-help.test.mjs`)
+додає в шапку кожної сторінки круглу кнопку `.ew-help-trigger` («?»: у `.ew-start-tools`
+лаунчера, в `.appbar-right` дашбордів, у `.appbar`, `.ws-topbar-home`, `.hx-mode` чи `header`
+інших сторінок; у `.appbar` без `.appbar-right` її притискає праворуч `margin-inline-start: auto`)
+і бічну панель `<dialog id="ew-help-dialog">` з кроками для цього модуля. Пропозиція
+«Почати» / «Не зараз» показується лише на лаунчері й запам'ятовується ключем
+`easywar.help.intro.v1:<profileId>` (у веб-збірці — `:browser`); прапорець `dismissed`
+старого туру (`src/onboarding-core.js`, ключ `easywar.onboarding.v1`) теж вимикає її.
+Сторінки Vite підключають `src/onboarding.js`; ангар не проходить через бандлер HTML, тому
+`hangar/EasyWAR_hangar.html` вантажить сталий `onboarding-hangar.js` з кореня збірки
+(`mountGalleryChrome` переносить підписи `.hx-band` під сцену, щоб вони не лягали на
+вкладки й вигляд; тест `tests/gallery-chrome.test.mjs`). Кнопка easyWIKI має
+`data-ew-tour="wiki"` і віддає `window.EW_GUIDES.open`.
+Логіка без DOM — `src/onboarding-core.js` (тест `tests/onboarding.test.mjs`): визначення
+модуля, стан у `localStorage`, демо-записи і заборона віддавати їх в експорт. Демо-картка не
+пишеться в таблицю модуля. Файл `src/onboarding-style.js` (стилі турів) видалено 04.12.2026
+як невикористаний; стилі довідки вбудовані в `src/onboarding-shell.js`.
+
 ## Технологічний шар стартового екрана
 
 Поверх фону лаунчера і під картками лежить декоративний шар у стилі HUD: мережа вузлів на `<canvas>`,
@@ -225,7 +245,7 @@ ends, and the launcher stays `inert` until sign-in.
 
 ## Робоче середовище (розділи «Офіс» і «Обстановка»)
 
-Кнопка «Робоче середовище» на головному екрані відкриває модуль `workspace` у накладці поверх лаунчера, так само як 3D-довідники; legacy HTML не змінювався. Модуль — окремі сторінки збірки `workspace/index.html` (оболонка з розділом «Офіс» і картками EasyGreen, EasyDoc, EasySlide, розділом «Обстановка» з карткою «Погода» та вкладками «Бібліотека» — зашифроване сховище документів у базі — і «Файли» — сховище файлів будь-якого типу в теці на диску, зашифрованих ключем бібліотеки, з окремим розділом «Таблиці дашбордів»: таблиці, які дашборди читають і записують у тому самому зашифрованому сховищі замість файла на диску, прив'язка `ewstore:<id>:<назва>` у `local_profile_tables.path`) і `workspace/app.html?app=<id>` (сторінка одного застосунку в `<iframe>` оболонки). Контракт підключення застосунку, команди відкриття й збереження файлів і перелік файлів — у [WORKSPACE.md](WORKSPACE.md).
+Кнопка «Робоче середовище» на головному екрані відкриває модуль `workspace` у накладці поверх лаунчера, так само як 3D-довідники; legacy HTML не змінювався. Модуль — окремі сторінки збірки `workspace/index.html` (оболонка з розділом «Офіс» і картками EasyGreen, EasyDoc, EasySlide, розділом «Обстановка» з карткою «Погода» та вкладками «Бібліотека» — зашифроване сховище документів у базі — «Таблиці» — репозиторій таблиць користувача в його теці (`tables.js`; дашборд теки — окремий чанк `tables-dashboard.js` з діаграмами ядра «Мого дашборда» блоком «Зв'язки між таблицями» (`tables-links-core.js`) і блоком «Типи повітряних суден» (`tables-aircraft-core.js`, силуети `src/brand-art/aircraft/*.png`, плакат шапки `src/brand-art/tables-hero.webp`; картка запису блоками за шапкою форми — `fieldBlocks`/`markFieldIds`/`recordSummary` у `tables-core.js`, таблиця форми «Бази даних» — `formTableModel` у `tables-dashboard-core.js`; вигляд «Особи» — картки осіб `tables-people.js` з моделлю `tables-people-core.js`); плитки теки на самому «Моєму дашборді» — чанк `tables-mine.js`, перехід до вкладки — повідомлення `easywar-workspace-open-tables` головному екрану й адреса `?tab=tables&mode=dash&folder=…`, команди `table_repo_*`/`excel_form_*`/`doc_table_*`, файли змінюються на місці з копією в `<назва>.easywar-history`) — і «Файли» (кнопку вкладки сховано з 2026-12-04 атрибутом `hidden`, код і сховище лишаються) — сховище файлів будь-якого типу в теці на диску, зашифрованих ключем бібліотеки, з окремим розділом «Таблиці дашбордів»: таблиці, які дашборди читають і записують у тому самому зашифрованому сховищі замість файла на диску, прив'язка `ewstore:<id>:<назва>` у `local_profile_tables.path`) і `workspace/app.html?app=<id>` (сторінка одного застосунку в `<iframe>` оболонки). Контракт підключення застосунку, команди відкриття й збереження файлів і перелік файлів — у [WORKSPACE.md](WORKSPACE.md).
 
 - `src/workspace-launcher.js` імпортується в `launcher-tools.js` після `guides-launcher.js`, тож кнопка стоїть крайньою ліворуч; перед закриттям накладки питає `EW_WORKSPACE.requestClose()` (незбережені зміни).
 - Код застосунку — `src/workspace/<id>/app.js` з `mount(container, host)`; оболонка знаходить його через `import.meta.glob`, без змін у самій оболонці. Поки файлу немає, картка відкриває заглушку «у розробці».
@@ -405,7 +425,24 @@ editor.
 - Вкладка «Довідник» Артилерії викликає `ref-wiki.mount(..., { illustrationOnly })`: лише список, 3D-сцена й підпис про походження моделі; повну
   статтю вмикає прапорець `REF_ILLUSTRATION_ONLY = false` в `artillery-app.js`.
 
+## Карта дашборда: кордон, межі областей, шар DIMAP
+
+`src/public/map-borders.js` (класичний скрипт, `window.EWBorders`; тест `tests/map-borders.test.mjs`) читає локальний
+`map-assets/oblast-borders.json` (генерує `script/map_borders.py`) і в `drawMap()` обох сторінок (`air.html`, `rocket.html`)
+малює після сітки групу `.ew-borders`: межі областей і державний кордон. Контури лежать у градусах і накладаються одним
+`transform="matrix(…)"`, бо проєкція карти лінійна; товщина ліній тримається через `vector-effect: non-scaling-stroke`.
+Шар DIMAP (`src/public/dimap-layer-core.js` — логіка, `dimap-layer.js` — DOM) віддає `view.zones` (область і рівень
+тривоги) і малює їх через `EWBorders.paintZones`; поки файл меж не завантажився, лишається пляма в центрі області.
+Тривога рівня `local` несе `place`; `paintZones` шукає район у `map-assets/raion-borders.json` (139 районів, генерує
+`script/map_borders.py --raions`, довантажується один раз із першою такою тривогою) і обводить його, інакше — пунктир
+області. У видимих підписах шар називається «МУЛЯЖ-ПЛАНШЕТ»; назви файлів, класів і команд лишилися `dimap`.
+
 ## Довідник: сцена «Інтерактивної моделі»
+
+Стан на 05.12.2026: у `air.html` і `rocket.html` кнопка `#tab-ref` має підпис «easyWIKI», а `showView('ref')`
+викликає `wikiOpen()` (накладка лаунчера `window.parent.EW_GUIDES.open()`, поза лаунчером — `guides/index.html`)
+і не перемикає вигляд. `#view-ref` і `RefWiki.mount` у ПС/РВ лишились у коді, але з інтерфейсу не відкриваються;
+Артилерія далі показує свій довідник.
 
 Вкладка «Довідник» (ПС і РВіА) складається з ES-модулів у `src/`, які збирає Vite (three — з npm). Усе працює без мережі:
 моделі лежать у `src/models/*.glb`, ландшафт — у `src/public/aircraft-3d/landscape.js`. `aircraft-viewer.html` лишається окремою
@@ -547,6 +584,15 @@ by hand with narrow anchored patches (see `AGENTS.md`), then run
 перебивати підсвітку. У вбудованій карті (`src/map.css`) на вікнах ≤640 і ≤420 px панель шарів піднято над
 підписами джерел.
 
+Компактні шапки (2.3.2). Кінець `src/dashboard-layout.css` (підключений у `air.html` і `rocket.html`) тримає
+спільні правила з `!important`, бо вбудовані стилі сторінок стоять пізніше: `.appbar:has(> .tabs)` — один ряд
+із меншими відступами, від 1240 px і вужче дії `.appbar-right` переносяться окремим рядком праворуч (вкладки не
+займають власного рядка); `html .kpipanel .kh` — заголовок, підзаголовок і «Ефективність» в один рядок, декоративні
+`.kh-c`, `.kh-slogan`, `.kh-tr` приховано; `html .kpipanel .kpi-grid` і `.kc` — єдина сітка плиток
+`repeat(auto-fill, minmax(172px, 1fr))`, однакові відступи, іконка 24 px, число `clamp(24px, 1.9vw, 32px)`
+(для РВ вага правила піднята через `:is(#p-kpis, *)`, бо skin `.rocket-ref24` задає розмір через `#p-kpis`);
+`.pvk-hero`, `.pvk-base-hero`, `.ud-hero` — один рядок з емблемою 44 px, заголовком 20 px і діями.
+
 ### Стартовий екран (лаунчер)
 
 `src/index.html` має `<style id="easywar-start-shared-look">`: картки командувань і родів військ — скляні, з кадрами
@@ -556,6 +602,14 @@ by hand with narrow anchored patches (see `AGENTS.md`), then run
 малюються псевдоелементами `.branch-cards::before/::after`), картки командувань горизонтальні, ряд родів військ —
 ПС, РВ, Артилерія, Армійська авіація. Розмітка, обробники й дані лаунчера не змінюються, тому картки командувань
 і далі розкриваються за кліком, а РВ й Артилерія лишаються окремими картками. Світлої теми лаунчер не має.
+
+Кнопки над відкритим модулем. Лаунчер показує модулі в iframe того самого походження, тому `adoptControls()`
+у `src/index.html` після `openBranch()` і події `load` фрейма вставляє в шапку сторінки (`.appbar-right`, інакше
+`header.appbar`/`.appbar`) кнопку `#ew-launcher-home` «← Рід військ», а для сторінок без власного `#themeBtn`
+(артилерія, власний модуль) ще й `#ew-launcher-theme`; стилі — рядок `ADOPT_CSS`, вставлений у `<style id="ew-launcher-style">`
+сторінки. Коли це вдалося, `body[data-controls-adopted="1"]` ховає плаваючі `#branch-controls` і `#module-label`;
+сторінки без шапки (3D-карта, ангар) лишаються з плаваючими кнопками. `syncThemeButton()` оновлює гліф обох
+перемикачів теми.
 
 ### Довідник: силует і контур літаків
 
@@ -578,8 +632,21 @@ by hand with narrow anchored patches (see `AGENTS.md`), then run
 | `src/dashboard-module-source-core.js` | чиста логіка підтягування даних з таблиці без DOM і Tauri: нормалізація заголовків (`normalizeHeader`: регістр, пунктуація, `№`, латинські двійники в кириличних словах), зіставлення заголовків із полями шаблону за назвою поля, словником назв журналу польотів і загальним словником (`sourceProfile`, `matchHeaders`; повторені колонки «Вправа» — за порядком, кілька колонок «Інший екіпаж» — одне поле, метеоумови однією клітинкою — чотири поля), пошук рядка заголовків у перших 25 рядках (`findHeaderRow`), оцінка аркушів (`rankSheets`, `enoughMatches`: достатньо всіх обов'язкових і 5 колонок або 60 % шаблону), перетворення клітинок на значення полів (`convertCell`: тривалості лише `год:хв`, висота, паливо з кілограмами, час доби, СМУ, дати), план підтягування (`planImport`: записи, пропущені рядки з причинами, попередження, зауваження правил форми через `rowRuleProblem`, ліміт 10 000, `plan.carry` — метеоумови, які можна протягнути на записи без них: набір одного запису переходить на наступні записи тієї ж льотної зміни за `flight_shift_number`, поки таблиця не дасть нове значення; не переходить через зміну зміни, без номера зміни, після нерозібраної клітинки метеоумов і з погоди, що порушує правило НМХ/ВМХ; пропущений рядок теж зсуває погоду; поля метеоумов беруться з груп форми `fieldSections`), `importRows` (записи для створення модуля з протягнутою погодою або без неї), шар виправлень екрана «Перевірка» (`plan.timeline` — рядки з даними по порядку, `plan.issues` — зауваження з рядком, колонкою й сирим текстом; `correctionOutcome`, `buildImport` — записи з виправленнями на копіях, повернення пропущених записів і нове протягування погоди; `reviewState`, `correctionRecords`) і підписи для вікна (`describePlan`, `sheetOptionLabel`). Те, що неоднозначне, не вгадується. |
 | `src/dashboard-module-mapping-core.js` | чиста логіка ручного вибору стовпців без DOM і Tauri: профіль стовпців аркуша (`detectHeaderIndex`, `profileColumns`, `columnSummary` — тип, кількість різних значень, перші з них; «лічильник» № за порядком не годиться ні в метрику, ні в категорію), сумісність стовпця з колонкою шаблону (`fieldNeed`, `compatibility`), «кількість записів» як константа 1 на непорожній рядок (`COUNT`, `canCount`, `countAllowed`: лише для видів діаграм з `COUNTABLE_KINDS`; обраний числовий стовпець сильніший за `COUNT`), розкладка обраних стовпців по колонках шаблону (`suggestBinding` → `{picks, used, missing, unused, fit}`, `bindTemplate`, `describeBinding`) і ранжування всіх шаблонів каталогу за обраним (`rankTemplates`: спершу ті, що беруть усе обране). Зіставлення передається в `planImport(..., { binding })` з `dashboard-module-source-core.js` (гілка `bindingMatch`; константи `COUNT` лягають у рядки в `readRow`), тож перевірка, зауваження, виправлення й `importRows` ті самі, що й після підбору за назвами; тести — `tests/dashboard-module-mapping.test.mjs` |
 | `src/dashboard-module-picker.js` | DOM вибору стовпців мишею (`columnPicker`): рядок заголовків, кнопка «∑ Кількість записів», таблиця перших рядків із клікабельними заголовками (`aria-pressed`, фокус лишається на стовпці), розділ «Куди піде» (по `select` на колонку шаблону), статус і пропозиції — міні-картки `visual()` з рядками користувача та кнопка «Створити такий модуль», що через `onChoose` переносить вибір (`handoff`) у форму іншого шаблону. Лише `textContent`; клавіатура: Tab/Enter/Space на заголовках. Підключається з `sourceBlock` (`openManual`, `startManual`, `applyBinding`) у `dashboard-module-catalog.js`; картка зразка вгорі вікна створення (`.ewmc-create-live`, `position: sticky`, на низьких вікнах — звичайна) малюється з рядків користувача (`paintPreview`, `previewRows`); стилі — `.ewmc-pick*`, `.ewmc-suggest*` у `dashboard-module-catalog.css` |
+| `src/dashboard-module-quick-core.js` | чиста логіка екрана «Створити з моєї таблиці» без DOM і Tauri: стовпці, позначені за замовчуванням (`autoSelect`: перша категорія з 2+ значеннями, перша дата, перше число не-лічильник, без числа — `COUNT`), аркуш за замовчуванням (`defaultSheet`: найбільше рядків), назва модуля «шаблон: головний стовпець» (`quickTitle`, до 80 символів), пропозиції (`quickSuggestions`: `rankTemplates` + `planImport`/`importRows`/`importGaps`, без порожніх, до 6; `ready` — імпорт повний і чистий) і запит створення одним натисканням (`quickCreateRequest`, стиль `standard`); тести — `tests/dashboard-module-quick.test.mjs` |
+| `src/dashboard-module-quick.js` | DOM екрана «Створити з моєї таблиці» (`quickModule`) у вікні каталогу (`showQuick`, кнопка `data-action="show-quick"`): таблиця профілю (`inspect_linked_module_source`) або файл (`pick_module_source`), вибір аркуша, позначки-стовпці (`aria-pressed`), перші рядки, картки-пропозиції з кнопками «Створити» (лише для `ready`, через `create_dashboard_module`) і «Налаштувати…» — звичайна форма `showCreate` з `preset` (таблиця, аркуш, рядок заголовків, позначені стовпці, назва; огляд таблиці в Rust переходить формі). Огляд забувається (`release`) при закритті й поверненні до каталогу. Після будь-якого створення модуля `confirmDates` у `dashboard-module-catalog.js` викликає `confirmNewModuleDates` (`profile-schema-client.js` → `autoEventDate` у `profile-schema-modules-core.js`): єдина колонка дати нового модуля одразу отримує роль «Дата події». Стилі — `.ewmq*` у `dashboard-module-catalog.css` |
 
 `air.html` і `rocket.html` підключають CSS у `<head>`, а модуль — останнім `<script type="module">` (правка в обох файлах). Модуль викликає дев'ять Tauri-команд: `get_dashboard_module_catalog`, `list_dashboard_modules`, `delete_dashboard_module` (кнопка «Видалити модуль і дані» у картці з підтвердженням у самій картці: метадані, виправлення й таблиця `dashboard_data_<id>` зникають однією транзакцією; команда приймає `expectedUpdatedAt` — `updatedAt` картки, без нього нічого не видаляє, а при застарілій версії відповідає «таблицю змінено в іншому вікні» (`Conflict`); інтерфейс перечитує картки й чекає нового підтвердження, `runModuleDelete` у ядрі), `create_dashboard_module` (необов'язковий `rows` — записи, підтягнуті з таблиці користувача: модуль і записи створюються однією транзакцією, а некоректний запис скасовує створення; необов'язковий `style` — стиль оформлення з `MODULE_STYLES` ядра: `standard`, `branch` або `heightwell`, колір дає гілка модуля через `data-branch`, а шрифти «Пункт керування» підвантажує `window.EWUiSkin.loadCss()` з `ui-kit.js`; стиль готового модуля змінює перемикач «Стиль» у шапці сторінки модуля через `set_dashboard_module_style` — лише вигляд, `updatedAt` модуля не змінюється, тож відкрита таблиця не отримує конфлікту; правила карток — у `src/public/module-styles.css`, який каталог підключає лише в застосунку), `get_dashboard_module_data`, `replace_dashboard_module_rows` і три команди читання таблиці — `inspect_linked_module_source` (аркуші таблиці профілю й перші 25 рядків кожного; `null`, якщо таблицю не прив'язано), `pick_module_source` (вікно вибору .xlsx; шлях лишається лише в пам'яті Rust, інтерфейс шляхів не передає) і `read_module_source_sheet({ selection, sheet })` (усі непорожні рядки одного аркуша). Обидва огляди повертають непрозорий `selection` (`src-tauri/src/module_source_selection.rs`): Rust тримає за ним шлях, мітку вікна, профіль, номер сеансу входу й SHA-256 вмісту; аркуш читається лише за цим ідентифікатором у тому самому вікні, профілі й сеансі та лише якщо вміст (а для таблиці профілю — і прив'язка) не змінився, інакше помилка з проханням перечитати. `read_module_source_sheet({ selection, release: true })` забуває огляд після закриття форми; закриття вікна й вихід з профілю теж його забувають. Нових команд і дозволів для цього немає. Підтягування вмикається само лише для повного чистого плану (`importGaps(plan, build).complete` у ядрі); неповний імпорт потребує галочки підтвердження (`source.unconfirmed()` блокує кнопку створення). Значення `date`/`datetime` перевіряються повністю і в ядрі (`isCalendarDate`, `isLocalDateTime`), і в Rust (`validate_value`): дата без часу в полі `datetime` не стає північчю; усі, крім каталогу, потребують активного локального профілю. Читач (`src-tauri/src/module_source.rs`, `calamine`) лише читає: XLSX не змінюється й нічого в нього не дописується; capabilities Tauri для цього не змінювалися. Збереження транзакційно переписує весь набір рядків модуля: рядок із `rowId` зберігає свій номер і `created_at`, рядок, якого немає у списку, видаляється (кнопка «Видалити запис» із підтвердженням у самому діалозі, без системних діалогів браузера). Клієнт завжди передає `expectedUpdatedAt` — `updatedAt` модуля, з яким відкрито таблицю (у Rust вона обов'язкова: без неї чи з порожньою запис відхиляється й нічого не змінює); застаріла версія дає відповідь «таблицю змінено в іншому вікні», після чого інтерфейс перечитує дані (`reopenFresh`) і нічого не перезаписує. Таблиця, яку не вдалося прочитати (`failed`), і таблиця понад 10 000 рядків відкриваються лише для читання (`tableEditState`): запис замінив би рядки, яких користувач не бачить.
+
+## EasyFLY для телефона (`src/mobile/easyfly/`, один HTML-файл)
+
+Основний шлях (рішення власника 2026-11-02 «поки як html»): `npm run build:easyfly-html` → `script/build_easyfly_html.mjs` збирає сторінку Vite без запису на диск і вбудовує стилі й модулі в один `dist-standalone/EasyFLY.html` (без маніфесту й значків, без зовнішніх посилань — `leftoverReferences` перевіряє). Додатково є PWA-збірка `npm run build:easyfly-phone` (`vite.easyfly-phone.config.js`, dev: `dev:easyfly-phone` на 5174, preview: `preview:easyfly-phone` на 4174) з коренем `src/mobile/easyfly`, виходом `dist-easyfly-phone/` і власним `public/` (маніфест `easyfly.webmanifest`, значки). У головну збірку `npm run build` і кеш `viewerServiceWorker` сторінка не входить. Нативної оболонки Tauri для iOS немає (власник відмовився 2026-11-02). Склад:
+
+- `index.html` + `main.js` — екран замка (створити / відкрити сховище парольною фразою, стерти сховище, автозамок через 5 хв у фоні) і монтування того самого `src/workspace/easyfly/app.js` через `mount(container, host)`; DOM лише через `createElement`.
+- `phone-host-core.js` — host за контрактом `docs/WORKSPACE.md` без Tauri: `profile` = сховище, `openFile` через `<input type="file">`, `saveFileAs` через Web Share API (`shareViaNavigator`: 'shared' | 'cancelled' | 'unsupported') із запасним завантаженням; `desktop: false`, `phone: true`, `collectives: null`.
+- `vault-core.js` — усі дані профілю в одному зашифрованому записі (`easyfly.vault.v1`): PBKDF2-SHA-256 (310 000 ітерацій) → AES-256-GCM, новий nonce на кожен запис; інтерфейс `read/write/remove/list` як у `profile-store.js`. Сховище обирає `selectStorage`: IndexedDB → localStorage → пам'ять (пробний запис; у файлі з `file://` чи в приватному режимі перші два можуть бути вимкнені, тоді екран замка попереджає).
+- Головний екран «Сьогодні» (тема «тепле світіння», шрифт Manrope локально): модель `todayHome` у `glow-core.js`, екран `views/summary.js` (дуга готовності, картка зміни, заборони, стан за пілотами; без підлеглих — особистий екран і, для ролі КЕ, список комісування). Нижня панель: Сьогодні / Пілоти / Польоти / Штурман / Ще (`PHONE_NAV`). **Польоти** (`views/flights.js`) — огляд нальоту. У штурмані поруч з ІШР / бортжурналом / ШПП — маршрути `timing` і `sheet` (`timing-core.js`, `views/timing.js`, `views/sheet.js`, `sheet-html.js`): живий хронометраж і чернетка польотного листа. Колонки комісування КЕ — `keBoard` у `fly-core.js`. Калькулятори штурмана — `nav-calc-core.js` і `views/calculators.js`, без мережі. Тести `tests/easyfly-glow.test.mjs`, `tests/easyfly-dashboard.test.mjs`, `tests/easyfly-timing.test.mjs`, `tests/easyfly-ke-board.test.mjs`. Модель `dashboardView` лишається для плиток і часток.
+- Відпустки (спільні з настільною версією): `fly-core.js` (`LEAVE_KINDS`, `leaveDays`, `leaveWarnings`, `medicalAfterLeave`, `leaveTotals`), `fly-store.js` (необов'язкова колекція `leaves`, перевірка полів), `fly-state.js` (`addLeave`/`updateLeave`/`deleteLeave`, `leaveRows`, `leaveSchedule`, маршрут `leaves`, вкладка профілю `leaves`), екран `views/leaves.js`, форма `views/leaves-form.js`, тести `tests/easyfly-leaves.test.mjs`.
+- Тести: `tests/easyfly-phone.test.mjs` (WebCrypto з Node, вибір сховища, `inlinePage` збірки, текстові контракти: без `invoke`, `fetch`, адрес).
 
 ## EasySlide (прототип)
 

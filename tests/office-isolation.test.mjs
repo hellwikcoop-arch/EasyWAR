@@ -12,7 +12,7 @@
 import assert from 'node:assert/strict';
 import { access, readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
-import { SITUATION_APPS, WORKSPACE_APPS } from '../src/workspace/workspace-core.js';
+import { WORKSPACE_APPS, opensInEditorWindow } from '../src/workspace/workspace-core.js';
 
 const root = new URL('../', import.meta.url);
 const read = path => readFile(new URL(path, root), 'utf8');
@@ -24,7 +24,7 @@ const EDITOR_COMMANDS = ['office_open_file', 'office_save_file', 'office_save_fi
   'collective_table_read', 'collective_sync_export', 'collective_sync_import',
   'collective_relay_probe', 'collective_relay_connect', 'collective_relay_share', 'collective_relay_join',
   'collective_relay_disable', 'collective_relay_status', 'collective_relay_sync',
-  'collective_relay_enable_builtin'];
+  'collective_relay_enable_builtin', 'collective_workspace_call'];
 // Дані профілю: вікно редактора бачить лише простір імен свого застосунку (Rust: profile_data_window_allows).
 const PROFILE_EDITOR_COMMANDS = ['profile_data_get', 'profile_data_set', 'profile_data_remove', 'profile_data_list'];
 const EDITOR_GRANTED = [...EDITOR_COMMANDS, ...PROFILE_EDITOR_COMMANDS];
@@ -106,11 +106,15 @@ test('жодна capability не застосовується до всіх ві
   }
 });
 
-test('кожна команда office_* перевіряє мітку вікна, яку дає Tauri', async () => {
+test('команди редактора перевіряють мітку Tauri, а колективів — також активний застосунок', async () => {
   const lib = await read('src-tauri/src/lib.rs');
   for (const command of EDITOR_COMMANDS) {
     const body = lib.slice(lib.indexOf(`fn ${command}(`)).split('\n#[tauri::command]')[0];
-    assert.match(body, /office_files::ensure_editor_window\((webview|window)\.label\(\)\)/, command);
+    if (command.startsWith('collective_')) {
+      assert.match(body, /office_files::ensure_collectives_editor\(webview\.label\(\), &handles\)/, command);
+    } else {
+      assert.match(body, /office_files::ensure_editor_window\((webview|window)\.label\(\)\)/, command);
+    }
   }
   const open = lib.slice(lib.indexOf('fn workspace_open_editor(')).split('\n#[tauri::command]')[0];
   assert.match(open, /window\.label\(\) != desktop_shell::MAIN_WINDOW_LABEL/);
@@ -126,6 +130,9 @@ test('кожна команда office_* перевіряє мітку вікн�
   assert.match(status, /window\.label\(\) != desktop_shell::MAIN_WINDOW_LABEL/);
   const files = await read('src-tauri/src/office_files.rs');
   assert.match(files, /pub const EDITOR_WINDOW_LABEL: &str = "office-editor";/);
+  assert.match(files, /pub fn ensure_collectives_editor\(/);
+  assert.match(files, /ensure_editor_window\(label\)\?/);
+  assert.match(files, /handles\.editor_window_app\(\) == Some\("collectives"\)/);
 });
 
 test('оболонка відкриває застосунок в окремому вікні, а не в iframe головного вікна', async () => {
@@ -174,8 +181,13 @@ test('вікно редактора відкриває всі підключен
   const allowed = [...list[2].matchAll(/"([a-z0-9]+)"/g)].map(match => match[1]);
   assert.equal(Number(list[1]), allowed.length, 'довжина масиву збігається зі списком');
   const connected = [];
-  // Застосунки «Обстановки» (погода) лишаються в головному вікні й у вікно редактора не потрапляють.
-  for (const app of WORKSPACE_APPS.filter(entry => !SITUATION_APPS.includes(entry))) {
+  // Застосунки без файлів («Обстановка», «Колектив (демо)») лишаються в головному вікні й у вікно
+  // редактора не потрапляють — те саме правило, що й в оболонці (opensInEditorWindow).
+  // Явний перелік застосунків головного вікна: якщо opensInEditorWindow помилково виключить застосунок
+  // «Офісу», тест це помітить (зауваження C3 до PR #196).
+  const MAIN_WINDOW_APPS = ['weather', 'sun', 'collective-demo'];
+  for (const entry of WORKSPACE_APPS) assert.equal(opensInEditorWindow(entry.id), !MAIN_WINDOW_APPS.includes(entry.id), `${entry.id}: вікно`);
+  for (const app of WORKSPACE_APPS.filter(entry => !MAIN_WINDOW_APPS.includes(entry.id))) {
     const present = await access(new URL(`src/workspace/${app.id}/app.js`, root)).then(() => true, () => false);
     if (present) connected.push(app.id);
   }

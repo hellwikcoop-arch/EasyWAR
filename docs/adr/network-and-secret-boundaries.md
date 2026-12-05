@@ -32,12 +32,13 @@ CSP головного вікна = `null`. Перед будь-яким про�
 | `model_install` | `model_install.rs` | адреса джерела моделі (типово `huggingface.co`, HTTPS; `allow_insecure` лише явно) | кнопка встановлення моделі + нативний діалог з хостом і розміром | User-Agent, діапазон байтів для дозавантаження | діалог підтвердження на кожне завантаження; HTTPS або явний `allow_insecure` | є (докачування, перевірка розміру); скасування — закриття діалогу прогресу |
 | `app_update` | `app_update.rs`, `update_settings.rs` (`tauri-plugin-updater`) | endpoint з `tauri.conf.json` (`latest.json` релізів), пакет оновлення | кнопка «Перевірити оновлення» або щоденна автоперевірка, якщо ввімкнена | версія застосунку й платформа (плагін) | автоперевірка — лише за `AutoUpdateSettings.enabled`; підпис пакета перевіряється `pubkey` | плагін; скасування — ні |
 | `signal_daemon` | `signal_daemon.rs`, `signal_session.rs`, політика `signal_policy.rs` | лише loopback (`127.0.0.1`/`::1`/unix socket; інша адреса → помилка політики) | увімкнення приймання Signal, перелік відправників непорожній | JSON-RPC до локального `signal-cli` | `SignalAdapterConfig.intake_enabled` + allowlist; loopback перевіряє `signal_policy` | таймаути клієнта |
+| `dimap_live` | `dimap.rs`, команда `dimap_poll` (`lib.rs`) | `api.dimap.live` (HTTPS GET `/api/polling`, без редиректів) | перемикач «Шар DIMAP» на карті дашборда; опитування кожні 10 с, поки дашборд видно | нічого, крім `If-None-Match`: таблиці, профіль і координати карти не надсилаються | `network_policy` і запис профілю `dimap.state` (`enabled: true`); вимкнено, доки користувач не ввімкне | таймаут 8 с; після помилки пауза від 10 с до 5 хв |
 | `collective_lan` (майбутнє, C6a) | немає | LAN-адреса, яку вводить користувач | — | зашифровані конверти (ADR crypto) | **відхилено завжди** до C3b, JE-17, JE-21 | — |
 | `collective_base44` (майбутнє, C4) | немає | проєкт Base44 власника | — | зашифровані конверти класів A–C | **відхилено завжди** до G01–G05 | — |
 | `collective_peer_wan` (ціль, C8) | `pair_relay.rs` і `pair_session.rs` (етапи 2а–3а, 30.10.2026; другий лише проганяє сеанс вступу, `tokio::net` у ньому тільки в тестах на localhost): клієнти `PairServer` (сервер зустрічі для вступу за кодом) і `RelayClient` (EasyWAR Relay для зашифрованих пакетів); HTTP-сервер — лише в окремому режимі `easywar --relay-server`, Relay — лише з `--data` і списком колективів оператора | прямий Інтернет-канал або погоджений проміжний EasyWAR | ручний вибір WAN після «Доповісти»; вступ за кодом | лише зашифровані конверти (будь-який клас за явним вибором, рішення JE 30.10.2026 00:21Z і 09:47Z); для вступу — номер скриньки, повідомлення PAKE і зашифровані кадри; relay не читає дані | **`PairServer` (вступ за кодом, `/v1/pair/*`) відхилено завжди**: клієнт не створюється без `GatePolicy.wan_transport_accepted` (`CURRENT` = false) до незалежного огляду й правки `AGENTS.md`. **`RelayClient` для ретранслятора колективу має власний прапор `GatePolicy.relay_accepted`** (`CURRENT` = true, рішення власника 05.12.2026, `AGENTS.md`): лише наскрізно зашифровані конверти через Cloudflare-вузол власника, за явним підключенням колективу (`docs/RELAY_CLOUDFLARE.md`); `PeerWan` і Base44 для класу D лишаються відхиленими | таймаут клієнта 20 с, тіло сервера ≤ 1 MiB і 20 с; черга Relay ≤ 100 МБ на колектив, пакет ≤ 7 днів (рішення власника 05.12.2026) |
 
-Виклики з webview (не через Rust): плитки карт і dimap у legacy `air.html`/`rocket.html`
-(розділ 5), решта `fetch` у `src/*.js` — лише власні ресурси застосунку (`asset`/`tauri`
+Виклики з webview (не через Rust): плитки карт у legacy `air.html`/`rocket.html`
+(розділ 5). Шар DIMAP webview не викликає — запит робить `dimap_poll`. Решта `fetch` у `src/*.js` — лише власні ресурси застосунку (`asset`/`tauri`
 походження: `.glb`, відео заставки, map-assets, довідники, шаблони телефону). Тест
 `tests/network-boundary.test.mjs` закріплює цей перелік як регресійний тест (межі тесту — розділ 6):
 новий `fetch`/`XMLHttpRequest`/`WebSocket`/`EventSource`/`sendBeacon` поза ним ламає тест.
@@ -62,6 +63,19 @@ loopback `http://127.0.0.1:8765`. Передаються введені кори
 регресійна перевірка, а не доказ відсутності інших динамічних аліасів чи повний аудит
 мережі; поведінкові перевірки — `tests/assistant-cloud.test.mjs` та
 `tests/kombat-proxy.test.mjs`.
+
+### Сервер колективного файлового середовища (рішення власника 2026-11-21)
+
+Окремий канал, не `collective_lan` / `collective_base44` / `collective_peer_wan` (ті й далі
+відхилені). Код: `src-tauri/src/collective_workspace_net.rs`, команда
+`collective_workspace_call` лише у вікні «Колективи». Адреса — та, що користувач вписав на
+екрані: лише HTTPS без шляху, облікових даних і перенаправлень, або `http://127.0.0.1` /
+`localhost` / `::1` для локальної перевірки. Сервер — `server/collective-workspace/`
+(Cloudflare Worker). CSP webview не отримує цей хост: `connect-src` лишається переліком
+розділу 5, бо webview не відкриває з’єднання. Назовні йдуть назва колективу, імена, ролі,
+вміст файлів і журнал редагувань — лише після збереження адреси й явної дії (створити,
+вступити, запросити, змінити роль, зберегти файл). Код запрошення і жетон у спільний знімок
+не входять.
 
 ## 2. `networkPolicy(profile, purpose)` — перший шар єдиної політики
 
@@ -126,6 +140,16 @@ network_policy(&NetworkContext, Purpose) -> Verdict::Allowed | Verdict::Denied(r
 
 ## 5. Додаток: перелік ресурсів для CSP (вхід для JE-21; CSP у R3 не змінюється)
 
+**Статус 29.10.2026 (T-0018, JE-21 варіант а):** CSP увімкнено в `src-tauri/tauri.conf.json` за
+таблицею нижче з уточненнями, які виявила перевірка сценаріїв (`docs/evidence/csp/2026-10-29-csp-t0018.md`):
+`frame-src 'self' https://dimap.live` (модулі лаунчера, Офіс, довідники — iframe власних сторінок),
+`font-src 'self' data:` (шрифти legacy), `media-src 'self' blob:` (заставка через blob),
+`connect-src 'self' blob: data: ipc: http://ipc.localhost` (GLTFLoader читає текстури .glb через
+`fetch(blob:)`), `form-action 'self'`; `devCsp` = те саме + `ws://localhost:5173 http://localhost:5173`;
+`dangerousDisableAssetCspModification: ["style-src"]` (Tauri додає хеші inline-скриптів — для
+`script-src` `'unsafe-inline'` у webview не діє; для стилів потрібен). Контракт —
+`tests/network-boundary.test.mjs`. Залишок P2-1 — у `docs/BACKLOG.md`.
+
 Що завантажує webview сьогодні (інвентар для майбутньої політики замість `null`; «надто вузька
 політика без перевірки не вважається виправленням», план P1):
 
@@ -135,13 +159,13 @@ network_policy(&NetworkContext, Purpose) -> Verdict::Allowed | Verdict::Denied(r
 | `script-src 'self' 'unsafe-inline'` (або хеші/nonce Tauri) | 22 + 19 + 4 inline-скрипти в `air.html`, `rocket.html`, `index.html` (legacy, «Legacy HTML editing»); модулі Vite | legacy HTML |
 | `script-src 'wasm-unsafe-eval'` | WASM «Офісу»: `workspace/easygreen/app/*`, `easydoc/wordcraft-web_bg.wasm`, `easyslide/deckcraft-web_bg.wasm` | `src/workspace/*/app.js` |
 | `worker-src 'self' blob:` | web worker карти з `Blob` (`src/map-app.js`), worker-и редакторів | `map-app.js`, `src/public/workspace/*` |
-| `img-src 'self' data: blob: https://tile.openstreetmap.org https://server.arcgisonline.com https://clarity.maptiles.arcgis.com https://tiles.planet.com` | плитки карт через `img.src` (`air.html`/`rocket.html`), вбудовані зображення (`data:`), експорт у `blob:` | legacy HTML, `tilesStatus` |
-| `frame-src https://dimap.live` | вбудований dimap («Підключення до dimap.live», `dm-gate`) | `air.html`/`rocket.html` |
+| `img-src 'self' data: blob: https://tile.openstreetmap.org https://server.arcgisonline.com https://clarity.maptiles.arcgis.com https://tiles.planet.com https://elevation-tiles-prod.s3.amazonaws.com` | плитки карт через `img.src` (`air.html`/`rocket.html`), вбудовані зображення (`data:`), експорт у `blob:`; висоти Mapzen Terrain Tiles для онлайн-рельєфу 3D-карти (лише з увімкненим «Онлайн HD», рішення власника 2026-12-05); HD-знімки Esri 3D-карти теж ідуть картинкою (`corsImage`), не `fetch`, бо `connect-src` хостів тайлів не має | legacy HTML, `tilesStatus`, `src/map-app.js` (`DemOnline`, `HdTiles`) |
+| `frame-src https://dimap.live` | директиву не змінювали; інтерфейс сайту прибрано, дані шару йдуть через `dimap_poll` | `tauri.conf.json` (CSP без змін) |
 | `media-src 'self'` | відео заставки `splash/easywar-intro.mp4` | `startup-splash.js` |
-| `connect-src 'self' ipc: http://ipc.localhost` | `fetch` власних ресурсів (`.glb`, `map-assets`, довідники, шаблони), IPC Tauri | `guide-kit.js`, `map-app.js`, `phone-export.js`, `presentation-art.js`, `dashboard-module-weather-3d.js` |
+| `connect-src 'self' ipc: http://ipc.localhost` | `fetch` власних ресурсів (`.glb`, `map-assets`, довідники, шаблони), IPC Tauri | `guide-kit.js`, `map-app.js`, `phone-export.js`, `presentation-art.js`, `dashboard-module-weather-3d.js`, `workspace/easyfly/views/route-board.js` (`map-assets/regions.json`) |
 | `style-src 'self' 'unsafe-inline'` | inline-стилі legacy і Vite | legacy HTML |
 | `object-src 'none'`, `base-uri 'self'` | — | беклог P2-1 |
-| **Не потрібно в CSP** | Open-Meteo, оновлення, модель, Signal — усе через Rust (`reqwest`/плагін), не через webview | розділ 1 |
+| **Не потрібно в CSP** | Open-Meteo, оновлення, модель, Signal, опитування DIMAP (`api.dimap.live`) — усе через Rust (`reqwest`/плагін), не через webview | розділ 1 |
 | Зовнішні посилання | `signal.me` (`index.html`), джерела довідників — відкриваються в системному браузері (`is_external_link`), у CSP не входять | `desktop_shell.rs` |
 
 Ризики, які JE-21 має врахувати: ключ Planet зараз у `localStorage` (`aviahub.planetKey`,

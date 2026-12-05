@@ -227,11 +227,11 @@ function summaryPage(model, go) {
     h('div', { class: 'ud-grid-2' },
       section('Втрати о/с противника', model.bucket === 'day' ? 'по днях' : model.bucket === 'week' ? 'по тижнях' : 'по місяцях',
         stackedBars(model.personnelSeries, PERSONNEL_KEYS, model.bucket, { label: 'Втрати о/с по днях', onPick: pick })),
-      section('ОВТ: знищено / пошкоджено / подавлено', null,
-        stackedBars(model.ovtSeries, OVT_KEYS, model.bucket, { label: 'ОВТ по днях', onPick: pick }))),
+      section('Об’єкти противника: знищено / пошкоджено / подавлено', null,
+        stackedBars(model.ovtSeries, OVT_KEYS, model.bucket, { label: 'Об’єкти противника по днях', onPick: pick }))),
     h('div', { class: 'ud-grid-3' },
       section('Підрозділи за втратами о/с', null, rankBars(units.filter(u => u.personnel).map(u => ({ name: u.unit, total: u.personnel })), 'var(--ud-violet)', 13, null, true)),
-      section('Знищено ОВТ — топ', null, rankBars(model.groups.destroyed, OVT_COLORS.destroyed, 10)),
+      section('Знищено об’єктів противника — топ', null, rankBars(model.groups.destroyed, OVT_COLORS.destroyed, 10)),
       section('Втрати за категоріями', null, rankBars(model.groups.categories, 'var(--ud-green)', 10))));
 }
 
@@ -274,7 +274,7 @@ function ovtPage(model, go) {
     h('div', { class: 'ud-kpis ud-kpis-3' }, model.kpis.filter(k => OVT_GROUPS.includes(k.key)).map(k => kpiCard(k, () => { state.ovt = k.key; go(); }))),
     h('div', { class: 'ud-tabs' }, OVT_GROUPS.map(g => h('button', { type: 'button', 'aria-pressed': String(g === key), onclick: () => { state.ovt = g; go(); }, text: groupInfo(g).name }))),
     h('div', { class: 'ud-grid-2' },
-      section(`${groupInfo(key).name}: типи ОВТ`, `усього ${number(model.kpis.find(k => k.key === key).total)} за період · ${number(model.ovtOverall[key])} за весь час`, rankBars(model.groups[key], color, 24)),
+      section(`${groupInfo(key).name}: типи об’єктів противника`, `усього ${number(model.kpis.find(k => k.key === key).total)} за період · ${number(model.ovtOverall[key])} за весь час`, rankBars(model.groups[key], color, 24)),
       section('Динаміка', null, stackedBars(model.ovtSeries.map(s => ({ ...s, value: { [key]: s.value[key] } })), OVT_KEYS.filter(k => k.key === key), model.bucket))),
     section(`${groupInfo(key).name}: підрозділ × тип`, null, heatmap(model.matrix[key], color, unit => { state.units = [unit]; go(); })));
 }
@@ -471,7 +471,7 @@ export function render(host, workbook, options = {}) {
   const range = currentRange();
   const model = createDashboardModel(workbook, { range, unit: state.units, preset: state.preset });
   // «Наші втрати» — окрема таблиця з власним файлом і періодом: потребує читача xlsx від модуля.
-  const nav = [['summary', 'Дашборд УДШВ'], ['units', 'Підрозділи'], ['personnel', 'Втрати о/с'], ...(options.readSheets ? [['own', 'Наші втрати']] : []), ['ovt', 'ОВТ'], ['ammo', 'Витрата БК'], ['freshness', 'Актуальність'], ['table', 'Зведена таблиця'], ['base', 'База даних'], ['quality', 'Перевірка даних'], personalNavItem()].filter(Boolean);
+  const nav = [['summary', 'Дашборд УДШВ'], ['units', 'Підрозділи'], ['personnel', 'Втрати о/с'], ...(options.readSheets ? [['own', 'Наші втрати']] : []), ['ovt', 'Об’єкти противника'], ['ammo', 'Витрата БК'], ['freshness', 'Актуальність'], ['table', 'Зведена таблиця'], ['base', 'База даних'], ['quality', 'Перевірка даних'], personalNavItem()].filter(Boolean);
   if (!nav.some(([k]) => k === state.view)) state.view = 'summary';
   const own = state.view === 'own';
   const mine = state.view === MINE_VIEW;

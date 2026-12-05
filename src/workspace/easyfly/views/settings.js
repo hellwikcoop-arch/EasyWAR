@@ -24,8 +24,7 @@ export function render(ctx) {
   const root = el('div', { class: 'ef-view' });
   root.append(pageHeader({
     crumbs: [{ label: 'EasyFLY' }, { label: 'Налаштування' }],
-    title: 'Налаштування частини',
-    subtitle: 'Локальні параметри штурманських документів, повідомлень і обліку',
+    title: 'Налаштування',
   }));
 
   const first = signerBlock('Начальник ІАС', 'first', unit.signersFull?.first, unit.signers?.first);
@@ -43,6 +42,7 @@ export function render(ctx) {
   const people = [...ctx.data.persons].sort((x, y) => x.callsign.localeCompare(y.callsign, 'uk'));
   const me = select([{ value: '', label: 'Не обрано' }, ...people.map(p => ({ value: p.id, label: p.callsign }))], s.mePersonId || '');
   const ovpBlocks = el('input', { type: 'checkbox', id: 'ef-ovp-blocks', checked: s.ovpBlocks });
+  const subordinates = el('input', { type: 'checkbox', id: 'ef-subordinates', checked: s.subordinates === true });
 
   root.append(el('div', { class: 'ef-settings-grid' },
     card('Мій позивний',
@@ -53,22 +53,18 @@ export function render(ctx) {
         field('Назва частини', unitName).root,
         field('Аеродром базування', airfield).root,
         field('Часовий пояс', tz).root, el('span'),
-        field('Широта', lat).root, field('Довгота', lon).root),
-      el('p', { class: 'ef-hint ef-hint-block', text: 'Координати користувач заповнює сам; вони потрібні лише для розрахунку Сонця й Місяця. Порожні поля означають «невідомо».' })),
+        field('Широта', lat).root, field('Довгота', lon).root)),
     card('Параметри ОНБ',
-      field('Поріг освітленості Місяця, %', onb).root,
-      el('p', { text: '«Сприятлива ніч» — при освітленості не менш ніж задане значення.' }),
-      el('p', { class: 'ef-hint ef-hint-block', text: 'Розрахунок є довідковим і не підтверджує допуск.' })),
+      field('Поріг освітленості Місяця, %', onb).root),
     card('Норми льотної зміни',
-      field('Пілотаж · максимум польотів', aero).root,
-      el('p', { text: 'Попереджати при досягненні встановленого максимуму.' }),
-      el('p', { class: 'ef-hint ef-hint-block', text: 'Не є інструментом затвердження польотів.' })),
+      field('Пілотаж · максимум польотів', aero).root),
     card('Пороги строків',
       el('div', { class: 'ef-form-grid' },
         field('«Скоро» — днів до строку', soon, { hint: 'Типово 30.' }).root,
         field('Строк Статті 205, міс.', a205Months).root,
         field('Строк ОВП, міс.', ovpMonths, { hint: 'Припущення частини; уточніть у керівних документах.' }).root,
-        el('div', { class: 'ef-field ef-check-field' }, ovpBlocks, el('label', { for: 'ef-ovp-blocks', text: 'Прострочена ОВП забороняє польоти' }))))));
+        el('div', { class: 'ef-field ef-check-field' }, ovpBlocks, el('label', { for: 'ef-ovp-blocks', text: 'Прострочена ОВП забороняє польоти' })),
+        el('div', { class: 'ef-field ef-check-field' }, subordinates, el('label', { for: 'ef-subordinates', text: 'Є підлеглі — зведення командира і список пілотів' }))))));
 
   const save = () => {
     errors.clear();
@@ -79,7 +75,7 @@ export function render(ctx) {
       settings: {
         timezone: tz.value, airfieldLat: lat.value, airfieldLon: lon.value, onbCriterionPercent: onb.value,
         aerobaticsLimit: aero.value, soonDays: soon.value, article205Months: a205Months.value, ovpMonths: ovpMonths.value,
-        ovpBlocks: ovpBlocks.checked,
+        ovpBlocks: ovpBlocks.checked, subordinates: subordinates.checked,
         mePersonId: me.value,
       },
     }));
