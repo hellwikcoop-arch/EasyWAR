@@ -2,15 +2,16 @@
 // Install and control a localhost-only Kombat LaunchAgent on macOS.
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { copyFile, mkdir, open, readFile, writeFile, chmod } from 'node:fs/promises';
+import { copyFile, mkdir, open, readFile, rm, writeFile, chmod } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { OWNER_APPROVAL_FILE, approvalRecord, parseOwnerApproval } from '../server/kombat/owner-approval.mjs';
 
 const SOURCE = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const LABEL = 'com.hellwikcoop.easywar.kombat';
 const FILES = ['server/kombat/start.mjs', 'server/kombat/proxy.mjs', 'server/kombat/admin.mjs',
-  'server/kombat/local-runner.mjs', 'src/assistant/assistant-persona-prompt-core.js', 'src/assistant/kombat-persona.json'];
+  'server/kombat/local-runner.mjs', 'server/kombat/owner-approval.mjs', 'src/assistant/assistant-persona-prompt-core.js', 'src/assistant/kombat-persona.json'];
 
 export function localPaths(home = homedir()) {
   const base = join(home, 'Library', 'Application Support', 'EasyWAR', 'Kombat');
@@ -72,7 +73,7 @@ export async function main([command, argument] = process.argv.slice(2)) {
     if (loaded(paths)) { process.stdout.write('Комбат уже запущений.\n'); return; }
     launchctl(['enable', paths.service]);
     launchctl(['bootstrap', `gui/${process.getuid()}`, paths.plist]);
-    process.stdout.write('Комбат запущений на 127.0.0.1:8765; реальний API вимкнено.\n');
+    process.stdout.write('Комбат запущений на 127.0.0.1:8765. Стан шлюзу: status.\n');
     return;
   }
   if (command === 'stop') {
@@ -81,12 +82,31 @@ export async function main([command, argument] = process.argv.slice(2)) {
     process.stdout.write('Комбат зупинений; автозапуск вимкнено.\n');
     return;
   }
-  if (command === 'status') {
-    process.stdout.write(`launchd: ${loaded(paths) ? 'завантажено' : 'зупинено'}; адреса: 127.0.0.1:8765; ліміт: $2.00; реальний API вимкнено.\n`);
+  if (command === 'approve') {
+    // JE decision: open the paid gate with this budget. Takes effect after stop/start, then `enable`.
+    const record = approvalRecord(argument);
+    await mkdir(paths.data, { recursive: true, mode: 0o700 });
+    await writeFile(join(paths.data, OWNER_APPROVAL_FILE), `${JSON.stringify(record)}\n`, { mode: 0o600 });
+    await chmod(join(paths.data, OWNER_APPROVAL_FILE), 0o600);
+    process.stdout.write(`Дозвіл записано: ліміт $${(record.budgetCents / 100).toFixed(2)}. Далі: stop, start, enable.\n`);
     return;
   }
-  if (['issue', 'revoke', 'disable'].includes(command)) return admin(paths, command, argument);
-  throw new Error('usage: node script/kombat-local.mjs install|start|stop|status|issue <label>|revoke <id>|disable');
+  if (command === 'withdraw') {
+    await rm(join(paths.data, OWNER_APPROVAL_FILE), { force: true });
+    if (loaded(paths)) await admin(paths, 'disable');
+    process.stdout.write('Дозвіл відкликано; після перезапуску шлюз платних запитів закритий.\n');
+    return;
+  }
+  if (command === 'status') {
+    let approval = null;
+    try { approval = parseOwnerApproval(await readFile(join(paths.data, OWNER_APPROVAL_FILE), 'utf8')); } catch { approval = null; }
+    const gate = approval ? `дозвіл JE: ліміт $${(approval.budgetCents / 100).toFixed(2)}` : 'ліміт: $2.00; реальний API вимкнено';
+    process.stdout.write(`launchd: ${loaded(paths) ? 'завантажено' : 'зупинено'}; адреса: 127.0.0.1:8765; ${gate}.\n`);
+    if (approval && loaded(paths)) await admin(paths, 'status');
+    return;
+  }
+  if (['issue', 'revoke', 'disable', 'enable'].includes(command)) return admin(paths, command, argument);
+  throw new Error('usage: node script/kombat-local.mjs install|start|stop|status|approve <usd>|withdraw|enable|disable|issue <label>|revoke <id>');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

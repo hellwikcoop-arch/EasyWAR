@@ -58,7 +58,8 @@ test('streams Sonnet 5.5 with medium effort, history, server-only key and centra
     assert.equal(upstreamBody.stream, true);
     assert.deepEqual(upstreamBody.messages, history);
     assert.equal(ledger.state.requests, 1);
-    assert.ok(ledger.state.committedCents >= reservationCents(100));
+    assert.ok(reservationCents(100) > ledger.state.actualCents);
+    assert.equal(ledger.state.committedCents, ledger.state.actualCents);
     assert.ok(ledger.state.actualCents > 0);
   });
 });
@@ -278,4 +279,32 @@ test('long Cyrillic online history is trimmed by the client and accepted by the 
   assert.equal(single.length, 1);
   assert.equal(single[0].content.length, KOMBAT_PAYLOAD_LIMITS.messageChars);
   assert.ok(fitsProxyLimits(single));
+});
+
+test('owner-approved budget may raise a persisted cap; without approval it stays', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'kombat-raise-test-'));
+  const path = join(directory, 'ledger.json');
+  try {
+    const first = new BudgetLedger(path, 200); await first.start(); await first.close();
+    const plain = new BudgetLedger(path, 5000); await plain.start();
+    assert.equal(plain.capCents, 200); await plain.close();
+    const approved = new BudgetLedger(path, 5000, { allowRaise: true }); await approved.start();
+    assert.equal(approved.capCents, 5000);
+    assert.equal(JSON.parse(await readFile(path, 'utf8')).capCents, 5000);
+    await approved.close();
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test('incomplete stream keeps the whole reservation; completed stream settles to reported usage', async () => {
+  const partial = [stream.split('event: message_stop')[0]].join('');
+  await withProxy({ fetchImpl: async () => new Response(partial, { status: 200 }) }, async ({ url, ledger, issued }) => {
+    const response = await post(url, issued.token); await response.text();
+    assert.ok(ledger.state.committedCents >= 10);
+    assert.ok(ledger.state.committedCents > ledger.state.actualCents);
+    const before = ledger.state.committedCents;
+    const id = ledger.state.tokens[0].id;
+    assert.equal(await ledger.settle(before, 50, 12, id), before - 1);
+    assert.equal(ledger.state.committedCents, 1);
+    assert.equal(await ledger.settle(before, 0, 0, id), 0);
+  });
 });

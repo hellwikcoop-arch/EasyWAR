@@ -51,10 +51,13 @@ export function reservationCents(inputBytes) {
 }
 
 export class BudgetLedger {
-  constructor(path, capCents) {
+  // allowRaise is set only by an owner-approved local configuration; otherwise a larger
+  // environment limit never raises the cap persisted in the ledger.
+  constructor(path, capCents, { allowRaise = false } = {}) {
     if (!Number.isSafeInteger(capCents) || capCents < 1 || capCents > 10000) throw new Error('invalid-cap');
     this.path = path;
     this.capCents = capCents;
+    this.allowRaise = allowRaise === true;
     this.lock = null;
     this.state = null;
     this.pending = Promise.resolve();
@@ -82,7 +85,7 @@ export class BudgetLedger {
             || typeof item.label !== 'string' || (item.revokedAt !== null && typeof item.revokedAt !== 'string')
             || !Number.isSafeInteger(item.requests) || !Number.isSafeInteger(item.reservedCents)
             || !Number.isSafeInteger(item.actualCents))))) throw new Error('invalid-ledger');
-      if (this.capCents < this.state.capCents) {
+      if (this.capCents < this.state.capCents || (this.allowRaise && this.capCents > this.state.capCents)) {
         this.state.capCents = this.capCents;
         await this.save();
       } else this.capCents = this.state.capCents;
@@ -126,6 +129,23 @@ export class BudgetLedger {
       const token = this.state.tokens.find(item => item.id === tokenId);
       if (token) token.actualCents += cents;
       await this.save();
+    });
+  }
+  // After a completed stream with a usage report, release the part of the reservation
+  // above the provider-reported cost. Failed or aborted requests keep the whole reservation.
+  settle(reservedCents, inputTokens, outputTokens, tokenId) {
+    return this.serialized(async () => {
+      if (!Number.isSafeInteger(reservedCents) || !Number.isSafeInteger(inputTokens) || !Number.isSafeInteger(outputTokens)
+        || inputTokens <= 0 || outputTokens < 0) return 0;
+      const actual = Math.ceil(100 * ((inputTokens * INPUT_USD_PER_MILLION
+        + outputTokens * OUTPUT_USD_PER_MILLION) / 1_000_000));
+      const refund = Math.max(0, Math.min(reservedCents - actual, this.state.committedCents));
+      const token = this.state.tokens.find(item => item.id === tokenId);
+      if (refund === 0 || !token || token.reservedCents < refund) return 0;
+      this.state.committedCents -= refund;
+      token.reservedCents -= refund;
+      await this.save();
+      return refund;
     });
   }
   disable() { return this.serialized(async () => { this.state.enabled = false; await this.save(); }); }
@@ -252,7 +272,8 @@ export function createKombatProxy({ ledger, apiKey, adminToken, allowedOrigins =
         try { parsed = validateMessages(await readBody(request)); } catch { return fail(response, 400, 'invalid-request'); }
         if (!parsed) return fail(response, 400, 'invalid-request');
         if (ledger.tokenId(bearer(request.headers.authorization)) !== tokenId) return fail(response, 401, 'unauthorized');
-        const reserveError = await ledger.reserve(reservationCents(parsed.inputBytes), tokenId);
+        const reserved = reservationCents(parsed.inputBytes);
+        const reserveError = await ledger.reserve(reserved, tokenId);
         if (reserveError) return fail(response, reserveError === 'unauthorized' ? 401 : 503, reserveError);
         const controller = new AbortController(); active.set(controller, tokenId);
         response.on('close', () => controller.abort());
@@ -277,6 +298,7 @@ export function createKombatProxy({ ledger, apiKey, adminToken, allowedOrigins =
           }
           await ledger.recordUsage(inputTokens, outputTokens, tokenId);
           if (!completed) return fail(response, 502, 'incomplete-stream');
+          await ledger.settle(reserved, inputTokens, outputTokens, tokenId);
           response.write('event: done\ndata: {}\n\n'); response.end();
         } catch { fail(response, 502, 'upstream-unavailable'); }
         finally { active.delete(controller); }

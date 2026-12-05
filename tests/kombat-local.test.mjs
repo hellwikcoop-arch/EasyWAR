@@ -25,3 +25,19 @@ test('disabled proxy can start without a provider key, but an approved gate requ
   assert.doesNotThrow(() => createKombatProxy(config));
   assert.throws(() => createKombatProxy({ ...config, allowEnable: true }), /proxy-not-configured/u);
 });
+
+test('owner approval opens the gate only with a valid budget file and a Keychain key', async () => {
+  const { approvalRecord, parseOwnerApproval, runnerEnvironment } = await import('../server/kombat/owner-approval.mjs');
+  const record = approvalRecord('50', new Date('2026-12-05T19:00:00Z'));
+  assert.deepEqual(record, { version: 1, budgetCents: 5000, approvedAt: '2026-12-05T19:00:00.000Z' });
+  for (const bad of ['0', '0.5', '101', '-5', '1e2', '20.555', '', undefined]) assert.throws(() => approvalRecord(bad), /invalid-budget/u);
+  assert.deepEqual(parseOwnerApproval(JSON.stringify(record)), record);
+  for (const bad of ['', '{', '{"version":1,"budgetCents":20000,"approvedAt":"2026-12-05T19:00:00Z"}',
+    JSON.stringify({ ...record, apiKey: 'synthetic' }), JSON.stringify({ ...record, approvedAt: 'never' })]) {
+    assert.equal(parseOwnerApproval(bad), null);
+  }
+  assert.deepEqual(runnerEnvironment(null, 'synthetic-key'), { KOMBAT_BUDGET_CENTS: '200' });
+  assert.deepEqual(runnerEnvironment(record, ''), { KOMBAT_BUDGET_CENTS: '5000', KOMBAT_OWNER_BUDGET_APPROVED: '1' });
+  assert.deepEqual(runnerEnvironment(record, 'synthetic-key'),
+    { KOMBAT_BUDGET_CENTS: '5000', KOMBAT_OWNER_BUDGET_APPROVED: '1', KOMBAT_ENABLE_AFTER_JE_APPROVAL: '1' });
+});
