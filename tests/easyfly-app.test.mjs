@@ -10,6 +10,7 @@ import {
   parseDelimited, parseRoute, pilotOverview, pluralEvents, profileCards, rangeLabel, recordCheck,
   renewAdmissionRecord, shiftReport, suggestedFileName, summaryView, todayIso, toggleReminderDay,
   updatePerson, updateUnit, worstStatus, addNavFlight, updateNavFlight, removeNavFlight, sanitizeNavFlight,
+  addMark, updateMark, deleteMark, migrationBackup, MIGRATION_BACKUP_KEY,
 } from '../src/workspace/easyfly/fly-state.js';
 import { IMPORT_COLUMN_COUNT } from '../src/workspace/easyfly/fly-core.js';
 import { createDemo, DEMO_TODAY } from '../src/workspace/easyfly/fly-demo.js';
@@ -481,4 +482,34 @@ test('мій позивний: збереження, очищення, неіс�
   assert.match(bad.errors.join(' '), /Пілота не знайдено/);
   const gone = deletePerson(set.data, 'p02', { confirmed: true });
   assert.equal(effectiveSettings(gone.data).mePersonId, null);
+});
+
+// ───────────── позначки календаря ─────────────
+
+test('позначки: додати, змінити, видалити лише свої', () => {
+  const data = createDemo(); data.unit.settings = { ...data.unit.settings, mePersonId: 'p01' };
+  const a = addMark(data, { kind: 'vacation', from: '2026-11-02', to: '2026-11-15', note: 'море' });
+  assert.equal(a.ok, true);
+  const m = a.data.marks.find(x => x.id === a.id);
+  assert.deepEqual({ p: m.personId, k: m.kind, f: m.from, t: m.to, n: m.note }, { p: 'p01', k: 'vacation', f: '2026-11-02', t: '2026-11-15', n: 'море' });
+  assert.equal(addMark(data, { kind: 'trip', from: '2026-11-02' }).data.marks.at(-1).to, '2026-11-02');
+  assert.equal(updateMark(a.data, a.id, { to: '2026-11-01' }).ok, false);
+  assert.equal(updateMark(a.data, a.id, { note: '' }).data.marks.find(x => x.id === a.id).note, undefined);
+  const other = structuredClone(a.data); other.unit.settings.mePersonId = 'p02';
+  assert.deepEqual(updateMark(other, a.id, { note: 'x' }).errors, ['Позначку не знайдено.']);
+  assert.equal(deleteMark(a.data, a.id).ok, false);
+  assert.equal(deleteMark(a.data, a.id, { confirmed: true }).data.marks.some(x => x.id === a.id), false);
+  assert.equal(validate(a.data).ok, true);
+});
+
+test('позначки: без «я» — відмова', () => {
+  assert.deepEqual(addMark(createEmpty(), { kind: 'vacation', from: '2026-11-02' }).errors, ['Спершу оберіть себе в Налаштуваннях.']);
+});
+
+test('резервна копія міграції: лише для 1 → 2 і лише один раз', () => {
+  assert.equal(MIGRATION_BACKUP_KEY, 'easyfly.backup.v1');
+  assert.deepEqual(migrationBackup({ migratedFrom: 1, raw: '{"version":1}', existing: null }), { key: 'easyfly.backup.v1', value: '{"version":1}' });
+  assert.equal(migrationBackup({ migratedFrom: 1, raw: '{"version":1}', existing: { value: 'old' } }), null);
+  assert.equal(migrationBackup({ migratedFrom: null, raw: '{}', existing: null }), null);
+  assert.equal(migrationBackup({ migratedFrom: 1, raw: '', existing: null }), null);
 });

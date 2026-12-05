@@ -8,7 +8,7 @@ import { formatDate } from './fly-core.js';
 import { DEMO_TODAY, createDemo } from './fly-demo.js';
 import {
   NAV_ITEMS, PHONE_NAV, applyMutation, buildRoute, effectiveSettings, fingerprint, isDirty, navFor,
-  parseRoute, suggestedFileName, todayIso,
+  MIGRATION_BACKUP_KEY, migrationBackup, parseRoute, suggestedFileName, todayIso,
 } from './fly-state.js';
 import { createEmpty, parse, serialize } from './fly-store.js';
 import { icon } from './icons.js';
@@ -141,7 +141,7 @@ export async function mount(container, host) {
     if (!record) return { empty: true };
     const result = parse(new TextEncoder().encode(record.value));
     if (!result.ok) return { error: `Дані EasyFLY у профілі не вдалося прочитати: ${result.errors.slice(0, 3).join(' ')}` };
-    return { data: result.data, warnings: result.warnings, migratedFrom: result.migratedFrom };
+    return { data: result.data, warnings: result.warnings, migratedFrom: result.migratedFrom, raw: record.value };
   }
 
   /** Нова порожня база стає даними профілю. */
@@ -233,6 +233,19 @@ export async function mount(container, host) {
     await bootstrap();
   }
 
+  /** Перед першим записом оновлених даних — незмінна копія старої версії в профілі (один раз). */
+  async function backupBeforeMigration(stored) {
+    let existing = null;
+    try { existing = await host.profile.read(MIGRATION_BACKUP_KEY); } catch { existing = null; }
+    const backup = migrationBackup({ migratedFrom: stored.migratedFrom, raw: stored.raw, existing });
+    if (!backup) return;
+    try {
+      await host.profile.write(backup.key, backup.value);
+    } catch (error) {
+      toast(`Не вдалося зберегти резервну копію даних перед оновленням: ${error?.message || error}`, 'error');
+    }
+  }
+
   async function bootstrap() {
     const stored = await loadStored();
     if (destroyed) return;
@@ -240,7 +253,10 @@ export async function mount(container, host) {
       openDoc({ data: stored.data, name: 'Дані профілю', stored: true });
       if (stored.warnings?.length) toast(stored.warnings.slice(0, 2).join(' '));
       else if (stored.migratedFrom) toast(`Дані оновлено з версії ${stored.migratedFrom}.`);
-      if (stored.migratedFrom) await persist();
+      if (stored.migratedFrom) {
+        await backupBeforeMigration(stored);
+        await persist();
+      }
       return;
     }
     doc = null;

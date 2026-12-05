@@ -503,6 +503,66 @@ export function removeNavFlight(data, id, { confirmed = false } = {}) {
   return { ok: true, data: { ...data, navFlights: removeById(data.navFlights, id) } };
 }
 
+// ───────────────────────────── Позначки календаря ─────────────────────────────
+
+/** Ключ профілю для незмінної копії даних версії 1 перед оновленням до версії 2. */
+export const MIGRATION_BACKUP_KEY = 'easyfly.backup.v1';
+
+/**
+ * Що записати як резервну копію перед першим збереженням оновлених даних профілю:
+ * { key, value } або null (не міграція 1 → 2, немає сирого запису чи копія вже є).
+ */
+export function migrationBackup({ migratedFrom, raw, existing } = {}) {
+  if (migratedFrom !== 1 || typeof raw !== 'string' || raw === '' || existing) return null;
+  return { key: MIGRATION_BACKUP_KEY, value: raw };
+}
+
+/** Перевіряє позначки в контексті даних; → масив повідомлень або null. */
+function checkMarks(data, marks) {
+  const result = validate({ ...data, marks });
+  const errors = result.errors.filter(e => e.path.startsWith('marks'));
+  return errors.length ? errors.map(e => e.message) : null;
+}
+
+const meId = data => effectiveSettings(data).mePersonId;
+
+/** Додає позначку «я». input: kind, from, to (порожнє — як from), note. */
+export function addMark(data, input = {}) {
+  const personId = meId(data);
+  if (!personId) return fail('Спершу оберіть себе в Налаштуваннях.');
+  const list = data.marks || [];
+  const id = nextId('m', list);
+  const from = text(input.from);
+  const record = { id, personId, kind: text(input.kind), from, to: text(input.to) || from };
+  if (orNull(input.note)) record.note = text(input.note);
+  const marks = [...list, record];
+  const errors = checkMarks(data, marks);
+  if (errors) return fail(errors);
+  return { ok: true, id, data: { ...data, marks } };
+}
+
+/** Змінює позначку «я» (patch: kind, from, to, note; порожня примітка прибирається). */
+export function updateMark(data, id, patch = {}) {
+  const current = (data.marks || []).find(m => m.id === id && m.personId === meId(data));
+  if (!current) return fail('Позначку не знайдено.');
+  const record = { ...current };
+  for (const key of ['kind', 'from', 'to']) if (patch[key] !== undefined) record[key] = text(patch[key]);
+  if (patch.note !== undefined) {
+    if (orNull(patch.note)) record.note = text(patch.note); else delete record.note;
+  }
+  const marks = upsertById(data.marks, record);
+  const errors = checkMarks(data, marks);
+  if (errors) return fail(errors);
+  return { ok: true, data: { ...data, marks } };
+}
+
+/** Видаляє позначку «я» (з підтвердженням). */
+export function deleteMark(data, id, { confirmed = false } = {}) {
+  if (!confirmed) return fail('Видалення потрібно підтвердити.');
+  if (!(data.marks || []).some(m => m.id === id && m.personId === meId(data))) return fail('Позначку не знайдено.');
+  return { ok: true, data: { ...data, marks: removeById(data.marks, id) } };
+}
+
 /** Дати змін для вибору в хронометражі: усі зміни й сьогодні, за спаданням. */
 export function shiftDates(data, today) {
   return [...new Set([...data.shifts.map(s => s.date), ...(today ? [today] : [])])].sort().reverse();
