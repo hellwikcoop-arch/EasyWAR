@@ -7,7 +7,7 @@
 обов'язкова незалежна перевірка протоколу обгортки ключів і векторів перед production —
 розділ 5, G12); JE-16 — варіант а (`expiry` лише всередині payload); JE-18 — варіант Ф (файл +
 Argon2id, ADR P1). Код C2 (наказ T-0017, R4): модуль `src-tauri/src/collective/` (`identity`,
-`epoch`, `envelope`, `codec`, `replay`, `secret_store`) без команд Tauri, без мережі й міграцій;
+`epoch`, `envelope`, `codec`, `replay`, `secret_store`; з 05.12.2026 усе, крім `secret_store`, живе в крейті `src-tauri/crates/collective-core/src/`) без команд Tauri, без мережі й міграцій;
 фікстура `tests/fixtures/collective-crypto-vectors.json` читається і `cargo test collective::`,
 і `tests/collective-crypto-vectors.test.mjs` (незалежна перевірка `node:crypto`). Фактична зміна
 `Cargo.lock`: +7 крейтів (`curve25519-dalek`, `curve25519-dalek-derive`, `ed25519`, `ed25519-dalek`,
@@ -226,7 +226,7 @@ HKDF-SHA256 + XChaCha20-Poly1305 + Argon2id (для сховища). Інший 
 ## 3. Канонічне кодування
 
 Рекомендація J3: фіксована бінарна схема з версією (big-endian, довжини перед змінними
-полями, порядок полів як у розділі 2.4), реалізована в `src-tauri/src/collective/codec.rs`
+полями, порядок полів як у розділі 2.4), реалізована в `src-tauri/crates/collective-core/src/codec.rs`
 без нового крейта; другу, незалежну реалізацію тієї самої схеми (розбір і перевірка конвертів,
 обгорток і записів пристрою на `node:crypto`) містить лише тест `tests/collective-crypto-vectors.test.mjs`
 з фікстурою `tests/fixtures/collective-crypto-vectors.json`; окремого JS-модуля в застосунку немає. Якщо JE обере CBOR: `ciborium 0.2` + детермінований

@@ -38,7 +38,7 @@
 npm ci
 npm run test:unit
 npm run build
-cargo fmt --manifest-path src-tauri/Cargo.toml --check
+cargo fmt --all --manifest-path src-tauri/Cargo.toml --check
 cargo test --manifest-path src-tauri/Cargo.toml
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --all-features -- -D warnings
 ```
