@@ -90,7 +90,7 @@ test('applyTheme бере папір, туш і тло з таблиці виг�
   assert.match(set, /legend\.classList\.toggle\('neon', m === MODE\.neon\)/);
   assert.match(set, /legend\.style\.display = m === MODE\.hyp \|\| m === MODE\.neon \? 'flex' : 'none'/);
   assert.match(set, /dotsOn = m === MODE\.dots; syncOverlays\(\)/);
-  assert.match(set, /const set = bldSetFor\(m\); for \(const c of CITY3D\) if \(c\.bldMesh\) c\.bldMesh\.material = set;/);
+  assert.match(set, /const set = bldSetFor\(m\), rm = roadMatFor\(m\); for \(const c of CITY3D\)\{ if \(c\.bldMesh\) c\.bldMesh\.material = set; if \(c\.roadMesh\) c\.roadMesh\.material = rm; \}/);
   assert.match(set, /localStorage\.setItem\('ukr3d\.mode', m\)/);
   assert.match(js, /if \(!\(m in modeBtns\)\) m = MODE\.sat;/, 'невідоме збережене значення повертає до супутника');
   // забудова: глиняний макет, папір, сіра відмивка, білий і блакитний каркас — за режимом, фото-фасади лише в супутнику й рельєфі

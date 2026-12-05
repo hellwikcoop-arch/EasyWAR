@@ -336,7 +336,56 @@ function geoCore(){
     idxWall.forEach((a, k) => { if (a.length){ idx.set(a, off); groups.push([off, a.length, 5 + k]); off += a.length; } });
     return {pos:usedPos.slice(), grd:usedGrd.slice(), col:usedCol.slice(), uv:usedUv.slice(), idx, groups, origin:org, radius:Math.sqrt(r2)};
   }
-  return {setup, fwd, inv, setHeights, sampleH, processHeights, buildGrid, buildCity};
+  // road centrelines (DNR1 packs: 'DNR1', u32 count, per way u8 class, u16 n, n × (u16 x, u16 y) metres from the north-west corner) -> draped ribbons:
+  // two vertices per point, u runs along the road in tile lengths (o.tile metres), v across it 0..1 so the asphalt texture's lane markings follow the road
+  function buildRoads(u8, c, o){
+    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    if (String.fromCharCode(u8[0], u8[1], u8[2], u8[3]) !== 'DNR1') throw new Error('формат доріг');
+    const count = dv.getUint32(4, true), widths = o.widths, tile = o.tile || 12, maxSeg = o.maxSeg || 80, skipCls = o.skipCls == null ? -1 : o.skipCls;
+    const sc = P.s, org = fwd((c.b[0] + c.b[1])/2, (c.b[2] + c.b[3])/2, [0, 0]), q = [0, 0], lon0 = c.b[0], lat1 = c.b[3], lonM = c.lonM;
+    let p = 8, np = 0;   // first pass: number of chain points after subdivision
+    for (let w = 0; w < count; w++){
+      const cls = u8[p], n = dv.getUint16(p + 1, true); p += 3;
+      let px = 0, py = 0;
+      for (let i = 0; i < n; i++){ const x = dv.getUint16(p, true), y = dv.getUint16(p + 2, true); p += 4;
+        if (cls !== skipCls){ np += i === 0 ? 1 : Math.max(1, Math.ceil(Math.hypot(x - px, y - py) / maxSeg)); }
+        px = x; py = y; }
+    }
+    const pos = new Float32Array(np*6), grd = new Float32Array(np*2), uv = new Float32Array(np*4), idx = new Uint32Array(Math.max(0, (np - count)*6));
+    const ax = new Float64Array(2048), ay = new Float64Array(2048), al = new Float64Array(2048);   // chain of one way, metres
+    let v = 0, k = 0, r2 = 0; p = 8;
+    for (let w = 0; w < count; w++){
+      const cls = u8[p], n = dv.getUint16(p + 1, true); p += 3;
+      const halfW = (widths[cls] || 5) / 2;
+      let m = 0, px = 0, py = 0, run = 0;
+      for (let i = 0; i < n; i++){ const x = dv.getUint16(p, true), y = dv.getUint16(p + 2, true); p += 4;
+        if (cls === skipCls) continue;
+        if (i === 0){ ax[0] = x; ay[0] = y; al[0] = 0; m = 1; }
+        else { const d = Math.hypot(x - px, y - py), steps = Math.max(1, Math.ceil(d / maxSeg));
+          for (let s = 1; s <= steps && m < 2048; s++){ const t = s/steps; ax[m] = px + (x - px)*t; ay[m] = py + (y - py)*t; run += d/steps; al[m] = run; m++; } }
+        px = x; py = y; }
+      if (m < 2) continue;
+      const base = v;
+      for (let i = 0; i < m; i++){
+        // direction: average of the adjacent segments, in metres (y points south)
+        const i0 = Math.max(0, i - 1), i1 = Math.min(m - 1, i + 1);
+        let dx = ax[i1] - ax[i0], dy = ay[i1] - ay[i0]; const len = Math.hypot(dx, dy) || 1; dx /= len; dy /= len;
+        const nx = -dy*halfW, ny = dx*halfW;   // left normal in metres
+        const lon = lon0 + ax[i]/lonM, lat = lat1 - ay[i]/111320, g = sampleH(lon, lat);
+        for (let side = 0; side < 2; side++){
+          const sgn = side === 0 ? 1 : -1;
+          fwd(lon0 + (ax[i] + nx*sgn)/lonM, lat1 - (ay[i] + ny*sgn)/111320, q);
+          const sx = q[0] - org[0], sz = q[1] - org[1], vi = v + side;
+          pos[vi*3] = sx; pos[vi*3 + 1] = 0; pos[vi*3 + 2] = sz; grd[vi] = g; uv[vi*2] = al[i]/tile; uv[vi*2 + 1] = side;
+          r2 = Math.max(r2, sx*sx + sz*sz);
+        }
+        if (i > 0){ const a = v - 2; idx[k++] = a; idx[k++] = a + 1; idx[k++] = a + 2; idx[k++] = a + 1; idx[k++] = a + 3; idx[k++] = a + 2; }
+        v += 2;
+      }
+    }
+    return {pos:pos.slice(0, v*3), grd:grd.slice(0, v), uv:uv.slice(0, v*2), idx:idx.slice(0, k), origin:org, radius:Math.sqrt(r2), count};
+  }
+  return {setup, fwd, inv, setHeights, sampleH, processHeights, buildGrid, buildCity, buildRoads};
 }
 
 // Worker body: decodes PNGs off the main thread and runs the heavy steps (heightfield, tile grids, building meshes); results come back as transferables.
@@ -356,6 +405,8 @@ function workerMain(geoCore){
       else if (op === 'grid'){ r = core.buildGrid(a.b, a.nx, a.ny, a.skirt); tr = [r.pos.buffer, r.uvg.buffer, r.idx.buffer]; }
       else if (op === 'city'){ const d = await decode(a.blob), u8 = new Uint8Array(d.width*d.height); for (let i = 0; i < u8.length; i++) u8[i] = d.data[i*4];
         r = core.buildCity(u8, a.c, a.opts); tr = [r.pos.buffer, r.grd.buffer, r.col.buffer, r.uv.buffer, r.idx.buffer]; }
+      else if (op === 'roads'){ const d = await decode(a.blob), u8 = new Uint8Array(d.width*d.height); for (let i = 0; i < u8.length; i++) u8[i] = d.data[i*4];
+        r = core.buildRoads(u8, a.c, a.opts); tr = [r.pos.buffer, r.grd.buffer, r.uv.buffer, r.idx.buffer]; }
       self.postMessage({id, r}, tr);
     } catch (err) { self.postMessage({id, err:String(err && err.message || err)}); }
   };
@@ -466,12 +517,13 @@ const liveTex = new Set();
 function track(tex, w, h, bytesPerPx, label){ tex.userData.bytes = w*h*bytesPerPx*(tex.generateMipmaps ? 4/3 : 1); tex.userData.label = label; liveTex.add(tex); return tex; }
 function dropTex(tex){ if (!tex) return; liveTex.delete(tex); tex.dispose(); }
 function imageTexture(img, label, o = {}){
-  const tex = new THREE.Texture(img); tex.colorSpace = o.data ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+  const tex = new THREE.Texture(img); tex.colorSpace = o.data || o.rg ? THREE.NoColorSpace : THREE.SRGBColorSpace;
   if (o.data) tex.flipY = false;                       // data rasters are sampled by plate uv, row 0 = north
   if (o.red) tex.format = THREE.RedFormat;             // single-channel upload: a quarter of the RGBA footprint
+  if (o.rg) tex.format = THREE.RGFormat;               // two-channel mask (land cover): half of the RGBA footprint
   if (o.mips === false){ tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter; } else { tex.minFilter = THREE.LinearMipmapLinearFilter; tex.anisotropy = ANISO; }
   tex.magFilter = THREE.LinearFilter; tex.needsUpdate = true;
-  return track(tex, img.naturalWidth || img.width, img.naturalHeight || img.height, o.red ? 1 : 4, label);
+  return track(tex, img.naturalWidth || img.width, img.naturalHeight || img.height, o.red ? 1 : o.rg ? 2 : 4, label);
 }
 
 // ---------- shaders ----------
@@ -500,9 +552,12 @@ const frag = /* glsl */`
   uniform sampler2D uData; uniform sampler2D uSat; uniform float uExag;
   uniform vec3 uSun; uniform int uMode; uniform vec3 uBg; uniform vec3 uGrid; uniform vec3 uRamp[7];
   uniform vec3 uInk; uniform vec3 uPaper; uniform vec2 uGridDiv;   // режими-креслення: туш, папір і крок сітки каркаса (клітинок на всю плиту)
-  uniform vec4 uHoles[48]; uniform int uHoleN; uniform int uCityN; uniform int uFineN; uniform int uHoleMode; uniform sampler2D uBorders; uniform float uBorderOn; uniform float uFrontOn;
+  uniform vec4 uHoles[96]; uniform vec4 uHoleZ4[24]; uniform int uHoleN; uniform int uHdN; uniform float uMyZ; uniform int uCityN; uniform int uFineN; uniform int uHoleMode; uniform sampler2D uBorders; uniform float uBorderOn; uniform float uFrontOn;
   uniform sampler2D uMask; uniform vec2 uMaskTexel;   // precise national outline (OSM), 4096 px
   uniform float uTime; uniform float uAtmo; uniform float uNight;
+  uniform sampler2D uCoverTex; uniform float uCoverOn; uniform float uWaterVis; uniform float uForestVis;   // маска покриву плитки з OSM у тій самій uv, що й знімок: R — вода (річки, озера), G — ліс; uCoverOn = 0 — маски немає, вода вгадується за кольором
+  uniform sampler2D uForestTex; uniform float uForestTexOn;   // плитка крон лісу 80 × 80 м (Blender), повторюється у світових координатах
+  uniform sampler2D uFieldTex; uniform float uFieldOn; uniform float uFieldVis; uniform sampler2D uRowTex; uniform float uRowTexOn;   // маска ріллі (0 — ні, 128…255 — поле з кодом напрямку рядів) і плитка борозен 36 × 36 м
   varying vec2 vUvImg; varying vec2 vUvD; varying float vH; varying vec3 vWorldPos;
   vec3 ramp(float h){
     float s[7]; s[0]=0.0; s[1]=150.0; s[2]=300.0; s[3]=600.0; s[4]=1000.0; s[5]=1500.0; s[6]=2061.0;
@@ -524,8 +579,9 @@ const frag = /* glsl */`
   void main(){
     #include <logdepthbuf_fragment>
     if (texture2D(uMask, vUvD).r < 0.5) discard;   // clip the surface to the precise outline
-    // holes ordered city, fine(z12), coarse(z11): [0,uCityN) [uCityN,uFineN) [uFineN,uHoleN). mode 0 = base (all), 1 = coarse patch (city+fine), 2 = fine patch (city), 3 = city patch (none)
-    if (uHoleMode < 3){ int lim = uHoleMode == 0 ? uHoleN : uHoleMode == 1 ? uFineN : uCityN; for (int i = 0; i < 48; i++){ if (i >= lim) break; vec4 hh = uHoles[i]; if (vUvD.x > hh.x && vUvD.x < hh.z && vUvD.y > hh.y && vUvD.y < hh.w) discard; } }
+    // holes ordered HD tiles (online, uHoleZ4 = their zooms, four per vec4: a float array would take a whole register per element under ANGLE), city, fine(z12), coarse(z11): [0,uHdN) [uHdN,uCityN) [uCityN,uFineN) [uFineN,uHoleN).
+    // mode 0 = base (all), 1 = coarse patch (HD+city+fine), 2 = fine patch (HD+city), 3 = city patch (HD), 4 = HD tile (only HD tiles of a finer zoom than its own uMyZ): every coarser surface is cut out under a finer one, so relief never pokes through
+    { int lim = uHoleMode == 0 ? uHoleN : uHoleMode == 1 ? uFineN : uHoleMode == 2 ? uCityN : uHdN; for (int i = 0; i < 96; i++){ if (i >= lim) break; if (uHoleMode == 4){ vec4 zq = uHoleZ4[i/4]; int k = i - (i/4)*4; float hz = k == 0 ? zq.x : k == 1 ? zq.y : k == 2 ? zq.z : zq.w; if (hz <= uMyZ) continue; } vec4 hh = uHoles[i]; if (vUvD.x > hh.x && vUvD.x < hh.z && vUvD.y > hh.y && vUvD.y < hh.w) discard; } }
     vec3 L = normalize(uSun);
     vec3 V = normalize(cameraPosition - vWorldPos);
     float camDist = length(cameraPosition - vWorldPos);
@@ -542,22 +598,60 @@ const frag = /* glsl */`
       vec3 base = texture2D(uSat, vUvImg).rgb;
       vec3 lit = (0.38*hemi*skyTint + 0.80*diff*sunTint + 0.08*backDiff*skyTint);
       col = base * lit * (1.0 - 0.28*slope);
+      // forest canopy from the land-cover mask: crowns (Blender tile, two scales against repetition) take over the imagery's tone close up, a green deepening remains far away
+      if (uCoverOn*uForestVis > 0.5){
+        float fm = smoothstep(0.25, 0.75, texture2D(uCoverTex, vUvImg).g);
+        vec2 fuv = vWorldPos.xz * 861.25;   // 68.9 km per scene unit / 80 m per tile
+        // three scales of the same tile, cross-faded by distance: true size close up (80 m), then 4× and 16× so the canopy still reads as tree clumps from kilometres away
+        float wNear = 1.0 - smoothstep(0.008, 0.035, camDist), wFar = smoothstep(0.07, 0.28, camDist);
+        vec3 crowns = texture2D(uForestTex, fuv).rgb * wNear + texture2D(uForestTex, fuv*0.25 + vec2(0.37, 0.11)).rgb * (1.0 - wNear - wFar) + texture2D(uForestTex, fuv*0.0625 + vec2(0.71, 0.53)).rgb * wFar;
+        crowns = mix(vec3(0.17, 0.27, 0.12), crowns, uForestTexOn);
+        float nearF = 1.0 - smoothstep(0.5, 2.2, camDist);
+        float tone = 0.55 + 1.5*dot(base, vec3(0.30, 0.59, 0.11));   // keep the season and exposure of the photograph
+        vec3 fCol = crowns * tone * lit * (1.0 - 0.28*slope);
+        col = mix(col, mix(col*vec3(0.80, 0.95, 0.76), fCol, 0.35 + 0.45*nearF), fm * (0.45 + 0.4*nearF));
+      }
+      // ploughland: furrows and tramlines laid along each field's own row direction (coded per field in the mask), multiplying the photograph's tone close up
+      if (uFieldOn*uFieldVis*uRowTexOn > 0.5){
+        float fp = smoothstep(0.3, 0.5, texture2D(uFieldTex, vUvImg).r);
+        float nearR = 1.0 - smoothstep(0.025, 0.11, camDist);   // ≈ 1.7 … 7.5 km from the camera
+        if (fp*nearR > 0.01){
+          ivec2 ts = textureSize(uFieldTex, 0);
+          float code = texelFetch(uFieldTex, clamp(ivec2(vUvImg*vec2(ts)), ivec2(0), ts - 1), 0).r;   // nearest texel: codes of neighbouring fields never blend
+          float ang = max(code*255.0 - 128.0, 0.0) / 127.0 * 3.14159265;
+          vec2 m = vec2(vWorldPos.x, -vWorldPos.z) * 68900.0;   // metres, x east, y north
+          vec2 ruv = vec2(dot(m, vec2(cos(ang), sin(ang))), dot(m, vec2(-sin(ang), cos(ang)))) / 36.0;
+          col *= mix(1.0, texture2D(uRowTex, ruv).r * 1.33, fp * nearR * 0.9);
+        }
+      }
       // water detection & animated specular shimmer for rivers, reservoirs, and bays
       float waterBlue = smoothstep(0.008, 0.075, base.b - base.r*0.90) * smoothstep(0.36, 0.06, base.r);
       float waterDark = smoothstep(0.22, 0.09, max(base.r, base.g)) * smoothstep(0.0, 0.04, base.b - base.r*0.85);
       float waterFlat = (1.0 - smoothstep(0.004, 0.022, slope)) * (1.0 - smoothstep(190.0, 320.0, vH));
       float waterMask = clamp(max(waterBlue, waterDark*0.8), 0.0, 1.0) * waterFlat;
+      float wm = 0.0;
+      if (uCoverOn*uWaterVis > 0.5){ wm = texture2D(uCoverTex, vUvImg).r; waterMask = smoothstep(0.12, 0.6, wm); }   // real shoreline from OSM beats the colour guess
       if (waterMask > 0.01) {
+        // ripples: three travelling waves of different scale, plus a slow large swell, bent into a normal
         float w1 = sin(vWorldPos.x*52.0 + vWorldPos.z*18.0 + uTime*1.5)*cos(vWorldPos.z*48.0 - uTime*1.2);
         float w2 = sin(vWorldPos.x*110.0 - vWorldPos.z*76.0 - uTime*2.1)*0.5;
-        vec3 wn = normalize(vec3((w1 + w2)*0.024, 1.0, (w2 - w1)*0.022));
+        float w3 = sin(vWorldPos.x*260.0 + vWorldPos.z*190.0 + uTime*3.1)*sin(vWorldPos.z*230.0 - vWorldPos.x*140.0 - uTime*2.6)*0.35;
+        float w4 = sin(vWorldPos.x*9.0 - vWorldPos.z*7.0 + uTime*0.35)*0.6;
+        vec3 wn = normalize(vec3((w1 + w2 + w3)*0.026 + w4*0.01, 1.0, (w2 - w1 + w3)*0.024 - w4*0.01));
         vec3 H = normalize(L + V);
-        float spec = pow(max(dot(wn, H), 0.0), 56.0);
+        float spec = pow(max(dot(wn, H), 0.0), 64.0);
+        float glint = pow(max(dot(wn, H), 0.0), 900.0);
         float fres = pow(1.0 - max(dot(wn, V), 0.0), 3.0);
         vec3 deepWater = mix(vec3(0.05, 0.22, 0.36), vec3(0.03, 0.13, 0.25), uNight);
+        vec3 shallow = mix(vec3(0.16, 0.46, 0.52), vec3(0.08, 0.26, 0.36), uNight);
         vec3 skyRef = mix(vec3(0.55, 0.76, 0.96), vec3(0.18, 0.36, 0.62), uNight);
-        vec3 wCol = mix(mix(base*0.72, deepWater, 0.42), skyRef, fres*0.48) + sunTint*spec*0.85;
-        col = mix(col, wCol, waterMask*0.9);
+        // with a real mask the shore band (soft mask edge) is lighter and greener: shallows and reeds; the interior is deep
+        float shore = uCoverOn*uWaterVis > 0.5 ? (1.0 - smoothstep(0.35, 0.95, wm)) : 0.0;
+        vec3 body = mix(mix(base*0.62, deepWater, 0.55), shallow, shore*0.6);
+        float caustic = 0.5 + 0.5*sin(vWorldPos.x*620.0 + vWorldPos.z*410.0 + uTime*1.7)*sin(vWorldPos.z*570.0 - vWorldPos.x*330.0 - uTime*1.3);
+        body *= 0.94 + 0.12*caustic*(0.4 + 0.6*shore);
+        vec3 wCol = mix(body, skyRef, fres*0.5) + sunTint*(spec*0.8 + glint*1.6);
+        col = mix(col, wCol, waterMask*0.92);
       }
       // subtle atmospheric aerial perspective when viewing at low angles / long distances
       float viewGrazing = 1.0 - clamp(V.y, 0.0, 1.0);
@@ -602,6 +696,20 @@ const frag = /* glsl */`
       col = neon(vH) * (0.32 + 0.80*diff) * (1.0 - 0.25*slope);
       col += vec3(0.55, 0.95, 1.0) * (minor*0.22 + major*0.5);
     }
+    if (uMode != 0 && uMode != 5 && uMode != 6 && uCoverOn*uForestVis > 0.5){
+      // ліс у кресленнях: зелена заливка як на топографічній карті (світлі режими — множенням, темні — додаванням), зі штрихом крон зблизька
+      float fm = smoothstep(0.25, 0.75, texture2D(uCoverTex, vUvImg).g);
+      float crown = mix(1.0, 0.70 + 1.5*texture2D(uForestTex, vWorldPos.xz * 215.3).g, uForestTexOn * (1.0 - smoothstep(0.5, 2.2, camDist)));
+      bool darkSheet = uMode == 4 || uMode == 7 || dot(uPaper, vec3(0.3333)) < 0.4;   // каркас, неон і креслення на темному папері
+      if (darkSheet) col += vec3(0.02, 0.11, 0.045) * fm * crown;
+      else col *= mix(vec3(1.0), (uMode == 3 ? vec3(0.86, 0.95, 0.83) : vec3(0.70, 0.90, 0.66)) * crown, fm);
+    }
+    if (uMode != 0 && uCoverOn*uWaterVis > 0.5){
+      // креслення й рельєф: річки й озера заливкою з маски, тон за режимом (рельєф — синій, папір — блідо-блакитний, каркас/неон — ціан)
+      float wm = smoothstep(0.3, 0.7, texture2D(uCoverTex, vUvImg).r);
+      vec3 wInk = uMode == 1 ? mix(vec3(0.14, 0.40, 0.70), vec3(0.08, 0.24, 0.46), uNight) : (uMode == 4 || uMode == 6 || uMode == 7) ? vec3(0.12, 0.72, 0.92) : mix(uPaper, vec3(0.42, 0.60, 0.80), 0.62);
+      col = mix(col, wInk, wm * ((uMode == 4 || uMode == 6) ? 0.45 : 0.9));
+    }
     // black line along the top edge of the plinth: land mask drops within ~0.7 texel of the border/coast
     float mE = min(min(texture2D(uMask, vUvD + vec2(uMaskTexel.x*3.0, 0.0)).r, texture2D(uMask, vUvD - vec2(uMaskTexel.x*3.0, 0.0)).r),
                    min(texture2D(uMask, vUvD + vec2(0.0, uMaskTexel.y*3.0)).r, texture2D(uMask, vUvD - vec2(0.0, uMaskTexel.y*3.0)).r));
@@ -631,8 +739,8 @@ const uniforms = {
   uMode:{value:0}, uWall:{value:cssColor('--wall')}, uBg:{value:cssColor('--bg')}, uGrid:{value:cssColor('--grid')},
   uInk:{value:new THREE.Color('#2b2b2b')}, uPaper:{value:new THREE.Color('#f3efe4')}, uGridDiv:{value:new THREE.Vector2((META.lon1-META.lon0)/0.25, (META.lat1-META.lat0)/0.25)},   // сітка каркаса: клітинка 0,25°
   uRamp:{value:rampHex.map(h=>new THREE.Color(h))},
-  uHoles:{value:Array.from({length:48}, () => new THREE.Vector4(0,0,0,0))}, uHoleN:{value:0}, uCityN:{value:0}, uFineN:{value:0}, uHoleMode:{value:0}, uLift:{value:0}, uBExag:{value:1},   // real-world scale: no vertical exaggeration for terrain or buildings
-  uBorders:{value:blackTex}, uBorderOn:{value:0}, uFrontOn:{value:1}, uMask:{value:null}, uMaskTexel:{value:new THREE.Vector2(1/4096, 1/2796)},
+  uHoles:{value:Array.from({length:96}, () => new THREE.Vector4(0,0,0,0))}, uHoleZ4:{value:Array.from({length:24}, () => new THREE.Vector4(0,0,0,0))}, uHoleN:{value:0}, uHdN:{value:0}, uMyZ:{value:99}, uCityN:{value:0}, uFineN:{value:0}, uHoleMode:{value:0}, uLift:{value:0}, uBExag:{value:1},   // real-world scale: no vertical exaggeration for terrain or buildings
+  uBorders:{value:blackTex}, uBorderOn:{value:0}, uFrontOn:{value:1}, uCoverTex:{value:blackTex}, uCoverOn:{value:0}, uWaterVis:{value:1}, uForestVis:{value:1}, uForestTex:{value:blackTex}, uForestTexOn:{value:0}, uFieldTex:{value:blackTex}, uFieldOn:{value:0}, uFieldVis:{value:1}, uRowTex:{value:blackTex}, uRowTexOn:{value:0}, uMask:{value:null}, uMaskTexel:{value:new THREE.Vector2(1/4096, 1/2796)},
   uTime:{value:0}, uAtmo:{value:1}, uNight:{value:1}
 };
 const mat = new THREE.ShaderMaterial({uniforms, vertexShader:vert, fragmentShader:frag, side:THREE.DoubleSide});
@@ -674,9 +782,23 @@ const dotsMat = new THREE.ShaderMaterial({
 });
 let dotsOn = false;
 // a patch (regional or city imagery) shares every uniform with the base terrain except its own texture, hole mode, lift and uv rectangle
-function patchMaterial(tex, mode, lift, b){
+// Land-cover mask of a tile (cover.png / <slug>_cover.png from OSM): R = water (rivers, lakes), G = forest; two channels, same pixel grid and uv as the tile's imagery.
+// A missing or broken mask is not an error: the tile then falls back to guessing water from the imagery colour and draws no forest.
+async function coverTexture(src){
+  if (!src) return null;
+  try { return imageTexture(await loadImage(src), 'покрив', {rg:true}); }
+  catch (e) { console.warn(src, e); return null; }
+}
+function dropCover(mat){ for (const k of ['uCoverTex', 'uFieldTex']){ const u = mat.uniforms[k]; if (u && u.value && u.value !== blackTex && u.value !== uniforms[k].value) dropTex(u.value); } }
+// Ploughland mask of a tile (fields.png / <slug>_fields.png): one channel, read both filtered (soft edge) and per texel (row-direction code), so it must stay linear (no sRGB)
+async function fieldTexture(src){
+  if (!src) return null;
+  try { const tex = imageTexture(await loadImage(src), 'рілля', {red:true}); tex.colorSpace = THREE.NoColorSpace; return tex; }
+  catch (e) { console.warn(src, e); return null; }
+}
+function patchMaterial(tex, mode, lift, b, water, fields){
   const u0 = (b[0]-META.lon0)/(META.lon1-META.lon0), v0 = (META.lat1-b[3])/(META.lat1-META.lat0);
-  return new THREE.ShaderMaterial({uniforms:{...uniforms, uSat:{value:tex}, uHoleMode:{value:mode}, uLift:{value:lift},
+  return new THREE.ShaderMaterial({uniforms:{...uniforms, uSat:{value:tex}, uHoleMode:{value:mode}, uLift:{value:lift}, uCoverTex:{value:water || blackTex}, uCoverOn:{value:water ? 1 : 0}, uFieldTex:{value:fields || blackTex}, uFieldOn:{value:fields ? 1 : 0},
     uRect:{value:new THREE.Vector4(u0, v0, (b[1]-b[0])/(META.lon1-META.lon0), (b[3]-b[2])/(META.lat1-META.lat0))}}, vertexShader:vert, fragmentShader:frag, side:THREE.DoubleSide});
 }
 function gridGeometry(g){
@@ -1111,7 +1233,7 @@ scene.add(sunLight, rimLight, hemiLight);
 const BLD_COLORS = ['#d8c8ae', '#c6ccd6', '#b9bfc8', '#d9b182', '#a39d95'].map(h => new THREE.Color(h));   // houses, apartments, industrial/commercial, public, garages
 // Facade tiles (facades.json): per category a repeating texture with its size in metres; UVs are written in tile units so floors stay 2.8 m.
 const FACADES = {};
-function patchBld(mat, lit = false){
+function patchBld(mat, lit = false, roof = false){
   mat.onBeforeCompile = sh => {
     sh.uniforms.uExag = uniforms.uExag; sh.uniforms.uBExag = uniforms.uBExag; sh.uniforms.uScale = uniforms.uScale;
     sh.uniforms.uNight = uniforms.uNight; sh.uniforms.uLit = {value:lit ? 1 : 0};
@@ -1120,13 +1242,18 @@ function patchBld(mat, lit = false){
       .replace('#include <begin_vertex>', 'vBldH = position.y;\nvBldPos = position.xz;\nvBldAo = clamp(0.66 + 0.34 * smoothstep(0.0, 18.0, position.y), 0.66, 1.0);\nvec3 transformed = vec3(position.x, (aGround*uExag + position.y*uBExag)*uScale + 0.00002*uExag, position.z);');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float uBExag; uniform float uNight; uniform float uLit; varying float vBldAo; varying float vBldH; varying vec2 vBldPos;')
-      .replace('#include <map_fragment>', '#ifdef USE_MAP\n vec4 sampledDiffuseColor = texture2D( map, vec2(vMapUv.x, vMapUv.y*uBExag) );\n diffuseColor *= sampledDiffuseColor;\n#endif\ndiffuseColor.rgb *= vBldAo;')
+      .replace('#include <map_fragment>', roof
+        // roofs reuse the walls' top vertices (wall uv), so the roof covering is laid in plan by position: one tile per ROOF_TILE metres; ×1.38 keeps the mean tone of the roof colour (texture mean ≈ 0.72)
+        ? '#ifdef USE_MAP\n vec4 sampledDiffuseColor = texture2D( map, vBldPos * ' + (1/(SCALE*ROOF_TILE)).toFixed(2) + ' );\n diffuseColor.rgb *= sampledDiffuseColor.rgb * 1.38;\n#endif\ndiffuseColor.rgb *= vBldAo;'
+        : '#ifdef USE_MAP\n vec4 sampledDiffuseColor = texture2D( map, vec2(vMapUv.x, vMapUv.y*uBExag) );\n diffuseColor *= sampledDiffuseColor;\n#endif\ndiffuseColor.rgb *= vBldAo;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (uLit > 0.5 && uNight > 0.5 && vBldH > 3.2){\n  float fl = fract(vBldH / 3.1);\n  float colGrid = fract((vBldPos.x + vBldPos.y) * 9500.0);\n  float win = step(0.28, fl) * step(fl, 0.72) * step(0.22, colGrid) * step(colGrid, 0.78);\n  float cellHash = fract(sin(floor(vBldH / 3.1)*127.1 + floor((vBldPos.x + vBldPos.y)*9500.0)*311.7)*43758.5453);\n  float litWin = win * step(0.64, cellHash);\n  totalEmissiveRadiance += vec3(1.0, 0.78, 0.44) * litWin * 0.38;\n}');
   };
   return mat;
 }
 const ROOF_COLORS = ['#8a6b50', '#6f6a62', '#8d8f90', '#7d7267', '#6e665c'];
-const roofMats = ROOF_COLORS.map(h => patchBld(new THREE.MeshLambertMaterial({color:h, vertexColors:true, flatShading:true})));   // roof colour per category modulated by per-building/apex shading
+const ROOF_TILE = 6;   // metres per roof texture tile (script/blender/bake_map_facades.py, ROOF_L)
+const ROOF_TEX = ['roof_tiles.jpg', 'roof_flat.jpg', 'roof_metal.jpg', 'roof_flat.jpg', 'roof_metal.jpg'];   // houses: tiles; apartments and public: bitumen; industrial and garages: metal
+const roofMats = ROOF_COLORS.map(h => patchBld(new THREE.MeshLambertMaterial({color:h, vertexColors:true, flatShading:true}), false, true));   // roof colour per category modulated by per-building/apex shading and the roof covering texture
 const wallMats = BLD_COLORS.map((_, idx) => patchBld(new THREE.MeshLambertMaterial({vertexColors:true, flatShading:true}), idx === 1 || idx === 3));
 const bldMats = [...roofMats, ...wallMats];
 // Режими-креслення малюють забудову без фасадів: білий макет, сіра відмивка, світлий каркас або неоновий каркас
@@ -1135,6 +1262,32 @@ const monoMats = (color, wire = false) => Array.from({length:10}, () => patchBld
   : new THREE.MeshLambertMaterial({color, vertexColors:true, flatShading:true})));
 const clayMats = monoMats('#f4f4f2'), paperMats = monoMats('#e9e4d6'), shadeMats = monoMats('#cfcfcf'), wireBld = monoMats('#e6f0ff', true), neonBld = monoMats('#8df3ff', true);
 const bldSetFor = m => m === 3 ? clayMats : m === 2 ? paperMats : m === 5 ? shadeMats : m === 4 || m === 6 ? wireBld : m === 7 ? neonBld : bldMats;
+// Roads of the city packs (<slug>_roads.png, OSM): draped ribbons 1.3 m above the ground so they sit over the city patch (0.6 m) and HD tiles (≤ 1.04 m) at any exaggeration
+const ROAD_WIDTHS = [14, 11, 9, 7, 5.5], ROAD_TILE = 12, ROAD_LIFT = 1.3;   // metres: motorway/trunk, primary, secondary, tertiary, residential; texture tile along the road
+function patchRoad(mat){
+  mat.onBeforeCompile = sh => {
+    sh.uniforms.uExag = uniforms.uExag; sh.uniforms.uScale = uniforms.uScale;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aGround; uniform float uExag; uniform float uScale;')
+      .replace('#include <begin_vertex>', 'vec3 transformed = vec3(position.x, (aGround + ' + ROAD_LIFT.toFixed(2) + ')*uExag*uScale, position.z);');
+  };
+  return mat;
+}
+const roadAsphalt = patchRoad(new THREE.MeshLambertMaterial({color:'#ffffff', flatShading:true}));   // flat shading: the ribbons carry no normal attribute
+const roadMono = patchRoad(new THREE.MeshLambertMaterial({color:'#767470', flatShading:true})), roadShade = patchRoad(new THREE.MeshLambertMaterial({color:'#6f6f6f', flatShading:true}));
+const roadWire = patchRoad(new THREE.MeshBasicMaterial({color:'#9fc4ff', wireframe:true, transparent:true, opacity:0.35, depthWrite:false}));
+const roadNeon = patchRoad(new THREE.MeshBasicMaterial({color:'#ff9ad6', wireframe:true, transparent:true, opacity:0.4, depthWrite:false}));
+const roadMatFor = m => m === 3 || m === 2 ? roadMono : m === 5 ? roadShade : m === 4 || m === 6 ? roadWire : m === 7 ? roadNeon : roadAsphalt;
+async function loadRoadTexture(){
+  try { const tex = imageTexture(await loadImage('road_asphalt.jpg'), 'асфальт'); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; dropTex(roadAsphalt.map); roadAsphalt.map = tex; roadAsphalt.needsUpdate = true; }
+  catch (e) { console.warn('road_asphalt.jpg', e); }
+}
+function roadMesh(r){
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(r.pos, 3)); geo.setAttribute('aGround', new THREE.BufferAttribute(r.grd, 1)); geo.setAttribute('uv', new THREE.BufferAttribute(r.uv, 2));
+  geo.setIndex(new THREE.BufferAttribute(r.idx, 1)); geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), r.radius + 0.05);
+  const m = new THREE.Mesh(geo, roadMatFor(uniforms.uMode.value)); m.position.set(r.origin[0], 0, r.origin[1]); m.visible = false; m.renderOrder = 1; return m;
+}
 async function loadFacades(){
   try {
     const spec = await fetchJson('facades.json');
@@ -1145,19 +1298,26 @@ async function loadFacades(){
       wallMats[+k].map = tex; wallMats[+k].needsUpdate = true; roofMats[+k].color.set(f.roof);
     }
   } catch (e) { console.warn('facades.json', e); }
+  // roof coverings: one texture per file, shared by the categories that use it; a missing file leaves that roof plain
+  const roofTex = {};
+  for (const file of new Set(ROOF_TEX)) try { const t = imageTexture(await loadImage(file), 'дах'); t.wrapS = t.wrapT = THREE.RepeatWrapping; roofTex[file] = t; } catch (e) { console.warn(file, e); }
+  roofMats.forEach((m, k) => { const t = roofTex[ROOF_TEX[k]]; if (!t) return; if (m.map && m.map !== t && !Object.values(roofTex).includes(m.map)) dropTex(m.map); m.map = t; m.needsUpdate = true; });
 }
 const bldOpts = () => { const fac = {}; for (const k in FACADES) fac[k] = [FACADES[k].tileW, FACADES[k].tileH]; return {skipCat:isMobile ? 4 : -1, fac, colors:BLD_COLORS.map(c => [c.r, c.g, c.b])}; };
 let bldOn = true, totalBld = 0;
-const cityHoles = [], fineHoles = [], coarseHoles = [];
+const cityHoles = [], fineHoles = [], coarseHoles = [], hdHoles = [], hdHoleZ = [];   // hdHoles: online HD tiles cut every offline surface beneath them and every HD tile of a coarser zoom (hdHoleZ)
 const rectUv = (c, inset) => [(c.tl.x+inset+MAPW/2)/MAPW, (c.tl.z+inset+MAPH/2)/MAPH, (c.br.x-inset+MAPW/2)/MAPW, (c.br.z-inset+MAPH/2)/MAPH];
 function syncHoles(){
-  const all = cityHoles.concat(fineHoles, coarseHoles).slice(0, 48);
+  const all = hdHoles.concat(cityHoles, fineHoles, coarseHoles).slice(0, 96);
   all.forEach((h, i) => uniforms.uHoles.value[i].set(h[0], h[1], h[2], h[3]));
-  uniforms.uHoleN.value = all.length; uniforms.uCityN.value = Math.min(cityHoles.length, 48); uniforms.uFineN.value = Math.min(cityHoles.length + fineHoles.length, 48);
+  const hz = uniforms.uHoleZ4.value; for (let i = 0; i < 96; i++) hz[i >> 2].setComponent(i & 3, i < hdHoles.length ? hdHoleZ[i] : 0);
+  uniforms.uHoleN.value = all.length; uniforms.uHdN.value = Math.min(hdHoles.length, 96);
+  uniforms.uCityN.value = Math.min(hdHoles.length + cityHoles.length, 96); uniforms.uFineN.value = Math.min(hdHoles.length + cityHoles.length + fineHoles.length, 96);
 }
 function dropHole(list, h){ const i = list.indexOf(h); if (i >= 0) list.splice(i, 1); syncHoles(); }
 async function registerCities(){
   await loadFacades();
+  if (!isMobile) await loadRoadTexture();
   const entries = await fetchJson('cities3d.json');
   try { for (const e of await fetchJson('villages.json')) entries.push({...e, kind:'villages'}); } catch (e) { console.warn('villages.json', e); }
   for (const e of entries){
@@ -1189,18 +1349,29 @@ async function loadCity(c){
       const tex = imageTexture(await loadImage(c.sat), 'місто');
       const w = c.br.x - c.tl.x, h = c.br.z - c.tl.z, seg = Math.round(Math.max(120, Math.min(300, w*700)));
       const g = await Geo.call('grid', {b:c.bbox, nx:seg, ny:Math.round(seg*h/w), skirt:true});
-      c.patch = new THREE.Mesh(gridGeometry(g), patchMaterial(tex, 3, 0.6, c.bbox)); c.patch.position.set(g.origin[0], 0, g.origin[1]); scene.add(c.patch);
+      const [cover, fields] = isMobile ? [null, null] : await Promise.all([coverTexture(c.cover), fieldTexture(c.fields)]);
+      if (c.state !== 'loading'){ dropTex(tex); dropTex(cover); dropTex(fields); return; }   // the layer was unloaded while the images were loading
+      c.patch = new THREE.Mesh(gridGeometry(g), patchMaterial(tex, 3, 0.6, c.bbox, cover, fields)); c.patch.position.set(g.origin[0], 0, g.origin[1]); scene.add(c.patch);
       c.hole = rectUv(c, 0); cityHoles.push(c.hole); syncHoles();   // the base surface is cut out exactly under the patch; the patch skirt closes the seam
     }
     // footprints travel as a lossless grayscale PNG (one byte per pixel) because the host serves images, not raw binaries; decoding and meshing run in the worker
     const r = await Geo.call('city', {blob:await loadBlob(c.bld), c:{b:c.bbox, lonM:c.lonM}, opts:bldOpts()});
     if (c.state !== 'loading') return;   // the layer was reloaded meanwhile
-    c.bldMesh = cityMesh(r); scene.add(c.bldMesh); c.state = 'ready';
+    c.bldMesh = cityMesh(r); scene.add(c.bldMesh);
+    if (c.roads && !isMobile){   // roads are optional: a missing or broken pack leaves the buildings as they are
+      try {
+        const rr = await Geo.call('roads', {blob:await loadBlob(c.roads), c:{b:c.bbox, lonM:c.lonM}, opts:{widths:ROAD_WIDTHS, tile:ROAD_TILE, maxSeg:80}});
+        if (c.state !== 'loading') return;
+        c.roadMesh = roadMesh(rr); scene.add(c.roadMesh);
+      } catch (err) { console.warn(c.slug, 'дороги', err); }
+    }
+    c.state = 'ready';
   } catch (err) { c.state = 'error'; console.error(c.slug, err); }
 }
 function unloadCity(c){
   if (c.bldMesh){ scene.remove(c.bldMesh); c.bldMesh.geometry.dispose(); c.bldMesh = null; }
-  if (c.patch){ scene.remove(c.patch); dropTex(c.patch.material.uniforms.uSat.value); c.patch.geometry.dispose(); c.patch.material.dispose(); c.patch = null; dropHole(cityHoles, c.hole); c.hole = null; }
+  if (c.roadMesh){ scene.remove(c.roadMesh); c.roadMesh.geometry.dispose(); c.roadMesh = null; }
+  if (c.patch){ scene.remove(c.patch); dropTex(c.patch.material.uniforms.uSat.value); dropCover(c.patch.material); c.patch.geometry.dispose(); c.patch.material.dispose(); c.patch = null; dropHole(cityHoles, c.hole); c.hole = null; }
   c.state = 'idle';
 }
 let nearestCity = null;
@@ -1218,7 +1389,7 @@ function updateCities(){
     }
     const d = camera.position.distanceTo(c.centre);
     if (d < bestD){ bestD = d; best = c; }
-    if (c.state === 'ready'){ c.bldMesh.visible = bldOn && d < SHOW_DIST; if (d > UNLOAD_DIST) unloadCity(c); }
+    if (c.state === 'ready'){ c.bldMesh.visible = bldOn && d < SHOW_DIST; if (c.roadMesh) c.roadMesh.visible = c.bldMesh.visible; if (d > UNLOAD_DIST) unloadCity(c); }
   }
   if (!loading){
     let pick = null;
@@ -1312,9 +1483,9 @@ async function regionTexture(rg, half){
 async function loadRegion(rg, half){
   const L = rg.layer; rg.state = 'loading';
   try {
-    const [tex, g] = await Promise.all([regionTexture(rg, half), Geo.call('grid', {b:rg.bbox, nx:L.segX, ny:L.segY, skirt:true})]);
-    if (rg.state !== 'loading'){ dropTex(tex); return; }
-    rg.mesh = new THREE.Mesh(gridGeometry(g), patchMaterial(tex, L.mode, L.lift, rg.bbox)); rg.mesh.position.set(g.origin[0], 0, g.origin[1]); scene.add(rg.mesh);
+    const [tex, g, wt, ft] = await Promise.all([regionTexture(rg, half), Geo.call('grid', {b:rg.bbox, nx:L.segX, ny:L.segY, skirt:true}), isMobile ? null : coverTexture(rg.cover), isMobile ? null : fieldTexture(rg.fields)]);
+    if (rg.state !== 'loading'){ dropTex(tex); dropTex(wt); dropTex(ft); return; }
+    rg.mesh = new THREE.Mesh(gridGeometry(g), patchMaterial(tex, L.mode, L.lift, rg.bbox, wt, ft)); rg.mesh.position.set(g.origin[0], 0, g.origin[1]); scene.add(rg.mesh);
     rg.hole = rectUv(rg, 0); L.holes.push(rg.hole); syncHoles(); rg.half = half; rg.state = 'ready';
   } catch (err) { rg.state = 'error'; console.error(rg.slug, err); }
 }
@@ -1325,7 +1496,7 @@ async function sharpenRegion(rg){
 }
 function unloadRegion(rg){
   if (!rg.mesh){ rg.state = 'idle'; return; }
-  scene.remove(rg.mesh); dropTex(rg.mesh.material.uniforms.uSat.value); rg.mesh.geometry.dispose(); rg.mesh.material.dispose(); rg.mesh = null;
+  scene.remove(rg.mesh); dropTex(rg.mesh.material.uniforms.uSat.value); dropCover(rg.mesh.material); rg.mesh.geometry.dispose(); rg.mesh.material.dispose(); rg.mesh = null;
   dropHole(rg.layer.holes, rg.hole); rg.hole = null; rg.state = 'idle';
 }
 function updateRegions(){
@@ -1433,6 +1604,18 @@ defLayer('places', 'Міста й підписи', async () => {
 defLayer('imagery', 'Супутникові знімки', async () => {
   const satImg = await loadImage('sat.jpg', p => { if (booting) setProgress(0.7 + p*0.3, 'Завантаження знімків…'); });
   const sat = imageTexture(satImg, 'знімок України'); dropTex(uniforms.uSat.value); uniforms.uSat.value = sat;
+  if (!isMobile && uniforms.uForestTex.value === blackTex) try {
+    const ft = imageTexture(await loadImage('forest_canopy.jpg'), 'крони лісу'); ft.wrapS = ft.wrapT = THREE.RepeatWrapping; uniforms.uForestTex.value = ft; uniforms.uForestTexOn.value = 1;
+  } catch (e) { console.warn('forest_canopy.jpg', e); }
+  const wt = isMobile ? null : await coverTexture('cover.png');
+  if (uniforms.uCoverTex.value !== blackTex) dropTex(uniforms.uCoverTex.value);
+  uniforms.uCoverTex.value = wt || blackTex; uniforms.uCoverOn.value = wt ? 1 : 0;
+  if (!isMobile && uniforms.uRowTex.value === blackTex) try {
+    const rt = imageTexture(await loadImage('field_rows.jpg'), 'борозни'); rt.wrapS = rt.wrapT = THREE.RepeatWrapping; uniforms.uRowTex.value = rt; uniforms.uRowTexOn.value = 1;
+  } catch (e) { console.warn('field_rows.jpg', e); }
+  const fl = isMobile ? null : await fieldTexture('fields.png');
+  if (uniforms.uFieldTex.value !== blackTex) dropTex(uniforms.uFieldTex.value);
+  uniforms.uFieldTex.value = fl || blackTex; uniforms.uFieldOn.value = fl ? 1 : 0;
   await registerRegions();
 }, () => { for (const L of REG_LAYERS){ for (const rg of L.list) unloadRegion(rg); L.list.length = 0; } });
 defLayer('borders', 'Кордони та лінія зіткнення', async () => {
@@ -1504,7 +1687,7 @@ function setMode(m){
   uniforms.uMode.value = m; for (const k in modeBtns) setPressed(modeBtns[k], +k === m);
   const legend = $('legend'); legend.style.display = m === MODE.hyp || m === MODE.neon ? 'flex' : 'none'; legend.classList.toggle('neon', m === MODE.neon);
   dotsOn = m === MODE.dots; syncOverlays();
-  const set = bldSetFor(m); for (const c of CITY3D) if (c.bldMesh) c.bldMesh.material = set;
+  const set = bldSetFor(m), rm = roadMatFor(m); for (const c of CITY3D){ if (c.bldMesh) c.bldMesh.material = set; if (c.roadMesh) c.roadMesh.material = rm; }
   applyTheme();
   try{localStorage.setItem('ukr3d.mode', m)}catch(e){}
 }
@@ -1530,10 +1713,10 @@ $('sun').addEventListener('input', setSun); setSun();
 $('t-bld').addEventListener('click', e => { bldOn = !bldOn; setPressed(e.currentTarget, bldOn); });
 const pop2 = $('pop2'), btnC3d = $('t-c3d');
 const pop3 = $('pop3'), btnViews = $('t-views');
-const popHd = $('pop-hd'), btnHd = $('t-hd');
+const popHd = $('pop-hd'), btnHd = $('t-hd'), btnHdOpt = $('t-hd-opt');
 function togglePopHd(open){
-  if (!popHd || !btnHd) return;
-  popHd.hidden = !open; btnHd.setAttribute('aria-expanded', String(open));
+  if (!popHd || !btnHdOpt) return;
+  popHd.hidden = !open; btnHdOpt.setAttribute('aria-expanded', String(open));
   if (open){ togglePop(false); togglePop2(false); togglePop3(false); }
 }
 function togglePop3(open){ if (!pop3 || !btnViews) return; pop3.hidden = !open; btnViews.setAttribute('aria-expanded', String(open)); btnViews.setAttribute('aria-pressed', String(open)); if (open){ togglePop(false); togglePop2(false); togglePopHd(false); } }
@@ -1577,7 +1760,11 @@ if (btnViews && pop3){
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !pop3.hidden) togglePop3(false); });
 }
 const btnWater = $('t-water');
-if (btnWater) btnWater.addEventListener('click', () => { waterOn = !waterOn; setPressed(btnWater, waterOn); applyTheme(); });
+if (btnWater) btnWater.addEventListener('click', () => { waterOn = !waterOn; uniforms.uWaterVis.value = waterOn ? 1 : 0; setPressed(btnWater, waterOn); applyTheme(); });
+const btnForest = $('t-forest');
+if (btnForest) btnForest.addEventListener('click', () => { const on = uniforms.uForestVis.value < 0.5; uniforms.uForestVis.value = on ? 1 : 0; setPressed(btnForest, on); });
+const btnFields = $('t-fields');
+if (btnFields) btnFields.addEventListener('click', () => { const on = uniforms.uFieldVis.value < 0.5; uniforms.uFieldVis.value = on ? 1 : 0; setPressed(btnFields, on); });
 $('t-wire').addEventListener('click', e => { wireOn = !wireOn; syncOverlays(); setPressed(e.currentTarget, wireOn); });
 let bordersOn = true, frontOn = true, labelsOn = true;
 $('t-front').addEventListener('click', e => { frontOn = !frontOn; uniforms.uFrontOn.value = frontOn ? 1 : 0; setPressed(e.currentTarget, frontOn); });
@@ -1720,6 +1907,7 @@ const Measure = (() => {
   const elElev = $('ms-elev'), profWrap = $('ms-prof-wrap'), profMeta = $('ms-prof-meta'), profCanvas = $('meas-profile');
 
   let active = false, mode = 'dist';   // 'dist' | 'area'
+  let done = false;                    // the measurement is closed: the cursor no longer drags a preview segment and the next click starts a new one
   const pts = [];                      // [{lon, lat, h}]
   let preview = null, lastExag = -1;
 
@@ -1744,7 +1932,7 @@ const Measure = (() => {
   const polyObj = new THREE.Mesh(polyGeo, polyMat); polyObj.renderOrder = 44; polyObj.frustumCulled = false;
 
   const pinGeo = new THREE.BufferGeometry();
-  const pinMat = new THREE.PointsMaterial({color:0xffd500, size:11, sizeAttenuation:false, depthTest:false, transparent:true, opacity:1});
+  const pinMat = new THREE.PointsMaterial({color:0xffd500, size:8, sizeAttenuation:false, depthTest:false, transparent:true, opacity:1});
   const pinObj = new THREE.Points(pinGeo, pinMat); pinObj.renderOrder = 50; pinObj.frustumCulled = false;
 
   group.add(polyObj, haloObj, lineObj, prevObj, pinObj);
@@ -1772,18 +1960,18 @@ const Measure = (() => {
       );
     }
   }
-  function ribbonWidth(){ return Math.max(0.003, Math.min(0.048, camera.position.distanceTo(controls.target) * 0.0022)); }
+  function ribbonWidth(){ return Math.max(0.0012, Math.min(0.02, camera.position.distanceTo(controls.target) * 0.0009)); }   // a thin draped line (≈ 2.5 px at any distance), not a road
   function rebuild3d(){
     lastExag = uniforms.uExag.value;
     const verts = [], hVerts = [], w = ribbonWidth();
     const list = pts;
     for (let i = 0; i < list.length - 1; i++){
       pushRibbon(verts, list[i], list[i + 1], w, 0.0045);
-      pushRibbon(hVerts, list[i], list[i + 1], w * 1.9, 0.0035);
+      pushRibbon(hVerts, list[i], list[i + 1], w * 1.6, 0.0035);
     }
     if (mode === 'area' && list.length >= 3){
       pushRibbon(verts, list[list.length - 1], list[0], w, 0.0045);
-      pushRibbon(hVerts, list[list.length - 1], list[0], w * 1.9, 0.0035);
+      pushRibbon(hVerts, list[list.length - 1], list[0], w * 1.6, 0.0035);
     }
     lineGeo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
     lineGeo.computeBoundingSphere();
@@ -1815,7 +2003,7 @@ const Measure = (() => {
     rebuildPreview();
   }
   function rebuildPreview(){
-    if (!active || !preview || !pts.length || haversineKm(pts[pts.length - 1].lon, pts[pts.length - 1].lat, preview.lon, preview.lat) < 0.05){ prevObj.visible = false; return; }
+    if (!active || done || !preview || !pts.length || haversineKm(pts[pts.length - 1].lon, pts[pts.length - 1].lat, preview.lon, preview.lat) < 0.05){ prevObj.visible = false; return; }
     const pv = [], w = ribbonWidth() * 0.78;
     pushRibbon(pv, pts[pts.length - 1], preview, w, 0.0042);
     if (mode === 'area' && pts.length >= 2) pushRibbon(pv, preview, pts[0], w, 0.0042);
@@ -1872,7 +2060,7 @@ const Measure = (() => {
   }
   function updateUI(){
     if (!panel) return;
-    const usePrev = !!(preview && active && pts.length && haversineKm(pts[pts.length - 1].lon, pts[pts.length - 1].lat, preview.lon, preview.lat) >= 0.05);
+    const usePrev = !!(preview && active && !done && pts.length && haversineKm(pts[pts.length - 1].lon, pts[pts.length - 1].lat, preview.lon, preview.lat) >= 0.05);
     const list = usePrev ? pts.concat([preview]) : pts;
     elPts.textContent = String(pts.length);
     if (btnUndo) btnUndo.disabled = pts.length === 0;
@@ -1885,8 +2073,9 @@ const Measure = (() => {
     if (elAreaVal) elAreaVal.hidden = !isArea;
     if (elHint){
       if (!pts.length) elHint.textContent = isArea ? 'Поставте щонайменше 3 точки для розрахунку площі' : 'Клікайте по карті, щоб виміряти відстань і профіль';
+      else if (done) elHint.textContent = 'Вимір завершено · Клік — новий вимір · Назад — продовжити · Esc — вихід';
       else if (isArea && pts.length < 3) elHint.textContent = 'Додайте ще ' + (3 - pts.length) + ' т. для замикання контуру';
-      else elHint.textContent = 'Клік — нова точка · Backspace — назад · Esc — вихід';
+      else elHint.textContent = 'Клік — нова точка · Подвійний клік, Enter або клік по останній точці — завершити · Backspace — назад · Esc — вихід';
     }
     if (list.length < 2){
       elLen.textContent = '—'; elAz.textContent = '—'; elAreaVal.textContent = '—';
@@ -1932,11 +2121,23 @@ const Measure = (() => {
   }
   function addPoint(g){
     if (!g) return;
+    if (done){ pts.length = 0; done = false; }   // a closed measurement is replaced by a new one
     pts.push({lon:g.lon, lat:g.lat, h:g.h});
     rebuild3d(); updateUI();
   }
-  function undo(){ if (!pts.length) return; pts.pop(); rebuild3d(); updateUI(); }
-  function clear(){ pts.length = 0; preview = null; rebuild3d(); updateUI(); }
+  function finish(){
+    if (done || !pts.length) return;
+    done = true; rebuild3d(); updateUI();
+  }
+  function undo(){ if (!pts.length) return; if (done) done = false; else pts.pop(); rebuild3d(); updateUI(); }   // after a finish the first «Назад» reopens the line, the next ones remove points
+  function clear(){ pts.length = 0; preview = null; done = false; rebuild3d(); updateUI(); }
+  // a click within a few pixels of the last pin closes the measurement instead of adding a duplicate point
+  function hitsLastPin(e){
+    if (!pts.length) return false;
+    const p = pts[pts.length - 1], v = toDrapeVec(p.lon, p.lat, 0.006), s = new THREE.Vector3(v[0], v[1], v[2]).project(camera);
+    if (s.z > 1) return false;
+    return Math.hypot((s.x + 1)/2*innerWidth - e.clientX, (1 - s.y)/2*innerHeight - e.clientY) <= 9;
+  }
   function setPreview(g){
     preview = g;
     if (active && pts.length){ rebuildPreview(); updateUI(); }
@@ -1958,6 +2159,8 @@ const Measure = (() => {
     const moved = Math.hypot(e.clientX - pDown.x, e.clientY - pDown.y);
     pDown = null;
     if (moved > 5) return;
+    if (e.detail >= 2){ if (!done) finish(); return; }   // the second click of a double-click: close the line instead of adding a point
+    if (!done && pts.length >= 2 && hitsLastPin(e)){ finish(); return; }
     const pt = new THREE.Vector2(e.clientX/innerWidth*2 - 1, -(e.clientY/innerHeight)*2 + 1);
     const g = pickGeo(pt);
     if (g) addPoint(g);
@@ -1976,15 +2179,15 @@ const Measure = (() => {
     if (controls.autoRotate){ controls.autoRotate = false; setPressed(btnRot, false); }
   });
   document.addEventListener('keydown', e => {
-    if (EMBED) return;
     const tag = document.activeElement && document.activeElement.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-    if (e.key === 'm' || e.key === 'M' || e.key === 'ь' || e.key === 'Ь'){ toggle(); }
+    if (!EMBED && (e.key === 'm' || e.key === 'M' || e.key === 'ь' || e.key === 'Ь')){ toggle(); }
     else if (active && (e.key === 'Backspace' || (e.key === 'z' && (e.metaKey || e.ctrlKey)))){ e.preventDefault(); undo(); }
-    else if (active && e.key === 'Escape'){ toggle(false); }
+    else if (active && e.key === 'Enter'){ e.preventDefault(); finish(); }
+    else if (active && e.key === 'Escape'){ e.preventDefault(); toggle(false); }   // Esc leaves the mode (the embedded map too); the points stay for the next time
   });
 
-  return {get active(){ return active; }, toggle, addPoint, undo, clear, setMode, setPreview, syncExag, get points(){ return pts; }};
+  return {get active(){ return active; }, get done(){ return done; }, toggle, addPoint, finish, undo, clear, setMode, setPreview, syncExag, get points(){ return pts; }};
 })();
 
 // ---------- optional online HD satellite tile streaming (OFF by default — explicit user opt-in) ----------
@@ -1998,10 +2201,10 @@ const HdTiles = (() => {
   let enabled = false;
   let sourceId = 'esri';
   let lastErr = '';
-  const tiles = new Map();       // key -> {key, z, mesh, state, lastUsed, ac}
+  const tiles = new Map();       // key -> {key, z, mesh, state, lastUsed, ac, hole}
   let inflight = 0, curZ = 0, frameTick = 0;
-  const MAX_TILES = isMobile ? 16 : 36;
-  const MAX_INFLIGHT = 6;
+  const MAX_TILES = isMobile ? 36 : 90;   // three rings (2r+1)² of the current zoom and two coarser ones, plus the previous zoom's tiles kept as a fallback while the new rings load
+  const MAX_INFLIGHT = 8;
 
   try {
     const savedSrc = localStorage.getItem('ukr3d.hdSrc');
@@ -2041,6 +2244,7 @@ const HdTiles = (() => {
       t.mesh = null;
     }
     tiles.delete(t.key);
+    syncHdHoles();
   }
   function clearTiles(){
     for (const t of Array.from(tiles.values())) dropTile(t);
@@ -2062,13 +2266,19 @@ const HdTiles = (() => {
       const img = await blobImage(blob);
       if (tiles.get(spec.key) !== entry || !enabled) return;
       const tex = imageTexture(img, 'HD z' + spec.z);
-      const g = core.buildGrid(spec.bbox, 12, 12, true);
+      const g = core.buildGrid(spec.bbox, 16, 16, true);
       const lift = 0.72 + (spec.z - 10) * 0.04;
-      const mesh = new THREE.Mesh(gridGeometry(g), patchMaterial(tex, 3, lift, spec.bbox));
+      const mesh = new THREE.Mesh(gridGeometry(g), patchMaterial(tex, 4, lift, spec.bbox));   // mode 4: cut only under HD tiles of a finer zoom (uMyZ)
+      mesh.material.uniforms.uMyZ = {value:spec.z};
       mesh.position.set(g.origin[0], 0, g.origin[1]);
       mesh.renderOrder = spec.z - 10;
+      // the tile cuts the offline surfaces (base, regional and city patches) exactly under itself: without the hole the coarser base relief
+      // rises through the tile wherever its linear interpolation runs above the finer grid, leaving blurred islands inside sharp imagery
+      const [lon0, lon1, lat0, lat1] = spec.bbox;
+      entry.hole = rectUv({tl:toPlate(lon0, lat1), br:toPlate(lon1, lat0)}, 0);
       entry.mesh = mesh; entry.state = 'ready'; entry.ac = null;
       hdGroup.add(mesh);
+      syncHdHoles();
       lastErr = '';
     } catch (err) {
       if (entry.ac && entry.ac.signal && entry.ac.signal.aborted){ tiles.delete(spec.key); return; }
@@ -2080,8 +2290,18 @@ const HdTiles = (() => {
       refreshStatus();
     }
   }
+  // Rebuilds the shared hole list from the loaded tiles, finest zoom first, with each tile's zoom beside its rectangle.
+  let holesShown = false;
+  function syncHdHoles(){
+    hdHoles.length = 0; hdHoleZ.length = 0;
+    holesShown = enabled && uniforms.uMode.value === MODE.sat;   // in other modes the HD tiles are hidden, so they must not cut the terrain either
+    const ready = holesShown ? Array.from(tiles.values()).filter(t => t.hole).sort((a, b) => b.z - a.z) : [];
+    for (const t of ready){ hdHoles.push(t.hole); hdHoleZ.push(t.z); }
+    syncHoles();
+  }
   function update(){
     hdGroup.visible = enabled && uniforms.uMode.value === MODE.sat;
+    if (hdGroup.visible !== holesShown) syncHdHoles();
     if (!hdGroup.visible || !ready || EMBED) return;
     frameTick++;
     const src = source();
@@ -2089,8 +2309,11 @@ const HdTiles = (() => {
     if (z !== curZ){ curZ = z; refreshStatus(); }
     if (!z) return;
     core.inv(controls.target.x, controls.target.z, _q);
-    const radius = z >= 15 ? 2 : 1;
-    const want = visibleTileSpecs(_q[0], _q[1], z, radius, META);
+    // Three rings around the look-at point: the current zoom close by, then two and four zooms coarser around it (each coarser tile spans
+    // 4 × 4 of the finer ones), so the sharp area reaches the horizon of an oblique view instead of ending in one blurred square.
+    const r = isMobile ? 1 : 2;
+    const want = visibleTileSpecs(_q[0], _q[1], z, r, META);
+    for (const zc of [z - 2, z - 4]) if (zc >= src.minZoom) want.push(...visibleTileSpecs(_q[0], _q[1], zc, r, META));
     const keepKeys = new Set();
     for (const s of want){
       keepKeys.add(s.key);
@@ -2105,20 +2328,25 @@ const HdTiles = (() => {
       while (tiles.size > MAX_TILES && victims.length) dropTile(victims.shift());
     }
     for (const t of Array.from(tiles.values())){
-      if (Math.abs(t.z - z) > 2 && t.state !== 'loading') dropTile(t);
+      if (Math.abs(t.z - z) > 5 && t.state !== 'loading') dropTile(t);
     }
+    // the previous zoom's tiles stay as a fallback only until the current rings are complete; afterwards they are released so the hole list stays short
+    let pending = 0;
+    for (const s of want) if (!tiles.has(s.key) || tiles.get(s.key).state !== 'ready') pending++;
+    if (!pending) for (const t of Array.from(tiles.values())) if (!keepKeys.has(t.key) && t.state !== 'loading') dropTile(t);
     for (const s of want){
       if (inflight >= MAX_INFLIGHT) break;
       if (tiles.has(s.key)) continue;
       loadTile(s);
     }
   }
-  function setEnabled(on){
+  function setEnabled(on, remember = true){
     enabled = !!on;
     if (hdOnEl) hdOnEl.checked = enabled;
     lastErr = '';
     if (!enabled) clearTiles();
     hdGroup.visible = enabled && uniforms.uMode.value === MODE.sat;
+    if (remember) try { enabled ? localStorage.setItem('ukr3d.hdOn', '1') : localStorage.removeItem('ukr3d.hdOn'); } catch (e) {}   // the user's explicit choice is kept on this device
     updateAttr(); refreshStatus();
   }
   function setSource(id){
@@ -2129,14 +2357,16 @@ const HdTiles = (() => {
     clearTiles(); updateAttr(); refreshStatus();
   }
 
-  if (btnHd && popHd){
-    btnHd.addEventListener('click', () => togglePopHd(popHd.hidden));
-    document.addEventListener('pointerdown', e => { if (!popHd.hidden && !popHd.contains(e.target) && e.target !== btnHd) togglePopHd(false); });
+  if (btnHd) btnHd.addEventListener('click', () => setEnabled(!enabled));   // one click switches the online HD imagery on or off; the source lives behind the settings button
+  if (btnHdOpt && popHd){
+    btnHdOpt.addEventListener('click', () => togglePopHd(popHd.hidden));
+    document.addEventListener('pointerdown', e => { if (!popHd.hidden && !popHd.contains(e.target) && e.target !== btnHdOpt) togglePopHd(false); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && !popHd.hidden) togglePopHd(false); });
   }
   if (hdOnEl) hdOnEl.addEventListener('change', () => setEnabled(hdOnEl.checked));
   if (hdSrcEl){ hdSrcEl.value = sourceId; hdSrcEl.addEventListener('change', () => setSource(hdSrcEl.value)); }
   updateAttr(); refreshStatus();
+  try { if (!EMBED && localStorage.getItem('ukr3d.hdOn') === '1') setEnabled(true, false); } catch (e) {}   // restore the choice the user made earlier on this device
   return {update, setEnabled, setSource, clear:clearTiles, get active(){ return enabled; }, get count(){ return tiles.size; }};
 })();
 
