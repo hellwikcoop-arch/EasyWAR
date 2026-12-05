@@ -279,12 +279,12 @@ test('Управління бригади — першим; люди за пос
   const { staffTree, groupByRole, SQUADRONS } = await import('../src/workspace/tables-people-core.js');
   assert.equal(SQUADRONS[0], 'Управління бригади');
   let n = 0;
-  const p = (surname, position, formId, row) => ({
-    id: `b${++n}`, surname, position, unit: '456-brtra', sections: ['Управління бригади'],
-    entries: [{ formId, section: 'Управління бригади', row }],
+  const p = (surname, position, formId, row, section = 'Управління бригади') => ({
+    id: `b${++n}`, surname, position, unit: '456-brtra', sections: [section],
+    entries: [{ formId, section, row }],
   });
   const people = [
-    p('Аарон', 'Нач. розвідки', 'G', 17), p('Борис', 'Ст. штурман', 'G', 8), p('Вітер', 'ЗК з ЛП в/ч', 'F', 11),
+    p('Аарон', 'Нач. розвідки', 'G', 17, 'Управління бригади · Штурмани'), p('Борис', 'Ст. штурман', 'G', 8), p('Вітер', 'ЗК з ЛП в/ч', 'F', 11),
     p('Гліб', 'Ком. в/ч', 'F', 7), p('Дан', 'Нач СБП', 'F', 13), p('Ель', 'ЗК в/ч', 'F', 9), p('Жук', 'Штурман', 'G', 10),
   ];
   const [brigade] = staffTree(people);
@@ -292,7 +292,7 @@ test('Управління бригади — першим; люди за пос
   assert.equal(brigade.groups.length, 1, 'управління бригади — одна група, без поділу');
   const roles = groupByRole(brigade.groups[0].people);
   assert.deepEqual(roles.map(role => [role.title, role.people.map(item => item.surname)]), [
-    ['Командування', ['Гліб', 'Ель', 'Вітер', 'Борис', 'Дан', 'Аарон']],
-    ['Штурмани', ['Жук']],
+    ['Командування', ['Гліб', 'Ель', 'Вітер', 'Дан']],
+    ['Штурмани', ['Борис', 'Аарон', 'Жук']],
   ]);
 });
