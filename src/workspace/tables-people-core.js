@@ -66,19 +66,21 @@ export function splitName(text) {
 }
 
 /**
- * Стан медогляду за medicalExam: ЛЛК дійсна 12 місяців від дати в графі, ПМО — теж раз на 12 місяців,
- * зі зсувом на 6 місяців від ЛЛК (найближчий строк ПМО після сьогодні). Тон і статус — за ЛЛК (дійсна — просто «ЛЛК» зеленим); ПМО — довідково:
- * { kind, text, due, days, status, tone, pmo: { due, passed } }. Без огляду → null.
+ * Стан медогляду за medicalExam. Огляди чергуються кожні 6 місяців: ЛЛК (дата в графі) → через 6 місяців ПМО →
+ * ще через 6 місяців наступна ЛЛК. Показується лише наступна подія (next). Тон і статус — за нею
+ * (дійсна — просто «ЛЛК» зеленим, «ПМО скоро» / «ЛЛК скоро» жовтим, «ЛЛК прострочено» червоним):
+ * { kind, text, due, next: { kind, due }, days, status, tone }. Без огляду → null.
  */
 export function medicalState(exam, now = new Date()) {
   if (!exam) return null;
-  const days = Math.floor((exam.due.getTime() - now.getTime()) / 86400000);
-  const status = days < 0 ? `${exam.kind} прострочено` : days <= SOON_DAYS ? `${exam.kind} скоро` : exam.kind;
-  // ПМО теж раз на 12 місяців, зі зсувом на півроку від ЛЛК: щось проходиться кожні 6 місяців.
-  let pmoDue = exam.pmoDue ? new Date(exam.pmoDue.getTime()) : null;
-  while (pmoDue && pmoDue.getTime() < now.getTime() && pmoDue.getTime() < exam.due.getTime()) pmoDue.setUTCMonth(pmoDue.getUTCMonth() + 12);
-  const pmo = pmoDue ? { due: dayText(pmoDue), passed: pmoDue.getTime() < now.getTime() } : null;
-  return { kind: exam.kind, text: dayText(exam.date), due: dayText(exam.due), days, status, tone: days < 0 ? 'bad' : days <= SOON_DAYS ? 'warn' : 'good', pmo };
+  const pmoAhead = exam.pmoDue && exam.pmoDue.getTime() > now.getTime();
+  const next = pmoAhead ? { kind: 'ПМО', date: exam.pmoDue } : { kind: exam.kind, date: exam.due };
+  const days = Math.floor((next.date.getTime() - now.getTime()) / 86400000);
+  const status = days < 0 ? `${exam.kind} прострочено` : days <= SOON_DAYS ? `${next.kind} скоро` : exam.kind;
+  return {
+    kind: exam.kind, text: dayText(exam.date), due: dayText(exam.due), next: { kind: next.kind, due: dayText(next.date) },
+    days, status, tone: days < 0 ? 'bad' : days <= SOON_DAYS ? 'warn' : 'good',
+  };
 }
 
 /**

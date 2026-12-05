@@ -32,20 +32,24 @@ test('splitName виправляє ВЕЛИКЕ прізвище й дає ін�
   assert.equal(splitName('').surname, '—');
 });
 
-test('medicalExam: дата в графі — пройдена ЛЛК; наступна через 12 міс., ПМО через 6 міс.', () => {
+test('medicalExam: дата в графі — пройдена ЛЛК; далі ПМО через 6 міс., потім ЛЛК ще через 6', () => {
   const llk = medicalExam('18.12.2025');
   assert.equal(llk.kind, 'ЛЛК');
   assert.equal(llk.ambulatory, false);
   assert.equal(medicalState(llk, now).due, '18.12.2026');
+  assert.deepEqual(medicalState(llk, now).next, { kind: 'ЛЛК', due: '18.12.2026' });
   assert.equal(medicalState(llk, now).tone, 'warn');
+  assert.equal(medicalState(llk, now).status, 'ЛЛК скоро');
   const amb = medicalExam('амбул.\n06.01.26');
   assert.equal(amb.kind, 'ЛЛК');
   assert.equal(amb.ambulatory, true);
   const state = medicalState(amb, now);
-  assert.equal(state.due, '06.01.2027', 'амбулаторна ЛЛК 06.01.26 → наступна 06.01.27');
-  assert.deepEqual(state.pmo, { due: '06.07.2027', passed: false }, 'ПМО 06.07.26 минув → наступний через 12 міс.');
-  assert.deepEqual(medicalState(amb, new Date(Date.UTC(2026, 2, 1, 12))).pmo, { due: '06.07.2026', passed: false }, 'до першого ПМО — через півроку після ЛЛК');
+  assert.deepEqual(state.next, { kind: 'ЛЛК', due: '06.01.2027' }, 'ПМО 06.07.26 минув → наступна ЛЛК 06.01.27');
   assert.equal(state.status, 'ЛЛК', 'до 06.01.27 ще 32 дні');
+  const before = medicalState(amb, new Date(Date.UTC(2026, 2, 1, 12)));
+  assert.deepEqual(before.next, { kind: 'ПМО', due: '06.07.2026' }, 'до ПМО — наступне ПМО через півроку після ЛЛК');
+  assert.equal(before.status, 'ЛЛК');
+  assert.equal(medicalState(amb, new Date(Date.UTC(2026, 5, 20, 12))).status, 'ПМО скоро');
   assert.equal(medicalState(medicalExam('амбул 12.03.25'), now).status, 'ЛЛК прострочено');
   assert.equal(medicalExam('немає'), null);
   assert.equal(medicalState(null), null);
