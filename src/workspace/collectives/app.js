@@ -527,7 +527,8 @@ export async function mount(container, host) {
         if (result.kind === 'ok') openSections.delete('relay'); else openSections.add('relay');
       }, 'relay'));
     }
-    if (relayNotice) out.push($('p', 'ec-status', relayNotice.text));
+    // Після очікувального ввімкнення той самий текст уже показує `lastNote` — не дублюємо.
+    if (relayNotice && !(sw.on && sw.lastNote === relayNotice.text)) out.push($('p', 'ec-status', relayNotice.text));
     if (relay?.url) {
       out.push(withError(passwordForm('Синхронізувати', [], async password => {
         relayResult = relaySyncText(await host.collectives.relaySync(password, exchangeFp));

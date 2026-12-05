@@ -81,7 +81,7 @@ pub enum RelayAutoOutcome {
 }
 
 /// Підсумок синхронізації через ретранслятор. `code`: `ok`, `not-configured`, `not-hosted`,
-/// `node-key-changed`, `stale-clock`, `unreachable`, `limit`, `relay-denied`.
+/// `node-key-changed`, `stale-clock`, `unreachable`, `limit`, `not-yet-known`, `relay-denied`.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RelaySyncOutcome {
@@ -109,6 +109,8 @@ const NODE_KEY_CHANGED: &str = "Ключ ретранслятора змінив
 const STALE_CLOCK: &str = "Час на комп'ютері розходиться з ретранслятором — перевірте годинник";
 const UNREACHABLE: &str = "Ретранслятор недоступний — доповіді лишаються в черзі";
 const LIMIT: &str = "Ретранслятор тимчасово відмовляє (ліміт) — спробуйте пізніше";
+const NOT_YET_KNOWN: &str =
+    "Сервер ще не знає вас — обмін запрацює після наступної синхронізації засновника";
 /// Скільки обмінів поспіль відкладений конверт тримає курсор, перш ніж його пропустити.
 /// Крім того, вузол зберігає конверт не довше 7 діб.
 pub(super) const RELAY_RETRY_LIMIT: u32 = 5;
@@ -149,6 +151,12 @@ impl Stop {
             ) => Self::new("stale-clock", STALE_CLOCK),
             RelayClientError::Denied(NodeDenied::NotHosted | NodeDenied::NotFounder) => {
                 Self::new("not-hosted", NOT_HOSTED)
+            }
+            // Колектив на вузлі є, але журнал вузла ще без цього учасника (вступив після
+            // ввімкнення). Сам себе він не допише: записи вступу підписує сам учасник, тож вузол
+            // приймає продовження журналу лише від того, кого вже знає. Це очікування, не заборона.
+            RelayClientError::Denied(NodeDenied::Relay(RelayDenied::DeviceNotValid)) => {
+                Self::new("not-yet-known", NOT_YET_KNOWN)
             }
             other => Self {
                 code: "relay-denied",
@@ -2768,6 +2776,13 @@ mod tests {
             panic!("ретранслятор мав увімкнутися");
         };
         assert!(!first.allowed);
+        assert_eq!(first.code, "not-yet-known", "{}", first.message);
+        let status = guest
+            .relay_status(GUEST, &collective)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(status.last_code.as_deref(), Some("not-yet-known"));
         assert_eq!(
             guest
                 .relay_status(GUEST, &collective)

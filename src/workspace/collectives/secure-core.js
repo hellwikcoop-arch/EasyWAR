@@ -224,6 +224,7 @@ export function relaySyncText(outcome) {
 }
 
 const NOT_HOSTED_TEXT = 'Засновник ще не ввімкнув обмін через сервер.';
+const NOT_YET_KNOWN_TEXT = 'Сервер ще не знає вас — обмін запрацює після наступної синхронізації засновника.';
 const RELAY_CODE_TEXT = {
   'not-configured': 'Обмін через сервер не ввімкнено.',
   'not-hosted': NOT_HOSTED_TEXT,
@@ -231,6 +232,7 @@ const RELAY_CODE_TEXT = {
   'stale-clock': 'Годинник комп’ютера розходиться з сервером більш ніж на 5 хвилин. Виправте час і повторіть.',
   unreachable: 'Сервер недоступний. Перевірте з’єднання й повторіть пізніше.',
   limit: 'Перевищено ліміт сервера (квоту або розмір). Зміни дійдуть пакетом оновлення.',
+  'not-yet-known': NOT_YET_KNOWN_TEXT,
   'relay-denied': 'Цей колектив не дозволяє обмін через сервер.',
 };
 
@@ -241,12 +243,15 @@ export function relayCodeText(code) {
 }
 
 /**
- * Підсумок ввімкнення перемикача. `not-hosted` у учасника — очікування засновника, а не помилка:
- * нічого не збережено, перемикач лишається вимкненим.
+ * Підсумок ввімкнення перемикача. `not-hosted` (засновник ще не ввімкнув) і `not-yet-known`
+ * (сервер ще не має учасника в журналі) — очікування, а не помилка: рядок сервера збережено,
+ * перемикач показано ввімкненим, і обмін почнеться сам, щойно засновник увімкне обмін або
+ * синхронізується.
  */
 export function relayEnableResult(outcome) {
   if (outcome?.allowed) return { kind: 'ok', text: relaySyncText(outcome) };
   if (outcome?.code === 'not-hosted') return { kind: 'pending', text: NOT_HOSTED_TEXT };
+  if (outcome?.code === 'not-yet-known') return { kind: 'pending', text: NOT_YET_KNOWN_TEXT };
   return { kind: 'error', text: relaySyncText(outcome) };
 }
 

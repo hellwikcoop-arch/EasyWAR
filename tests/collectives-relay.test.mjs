@@ -47,7 +47,7 @@ test('relaySyncText: відмова — український текст за �
 });
 
 test('relayCodeText: кожен код Rust має український текст', () => {
-  for (const code of ['not-configured', 'not-hosted', 'node-key-changed', 'stale-clock', 'unreachable', 'limit', 'relay-denied']) {
+  for (const code of ['not-configured', 'not-hosted', 'node-key-changed', 'stale-clock', 'unreachable', 'limit', 'relay-denied', 'not-yet-known']) {
     const text = relayCodeText(code);
     assert.match(text, /[А-Яа-яІіЇїЄєҐґ]/, code);
     assert.doesNotMatch(text, new RegExp(code));
@@ -63,6 +63,9 @@ test('relayEnableResult: not-hosted — не помилка, а очікуван
   const bad = relayEnableResult({ allowed: false, code: 'unreachable' });
   assert.equal(bad.kind, 'error');
   assert.doesNotMatch(bad.text, /unreachable/);
+  const unknown = relayEnableResult({ allowed: false, code: 'not-yet-known' });
+  assert.equal(unknown.kind, 'pending');
+  assert.equal(unknown.text, 'Сервер ще не знає вас — обмін запрацює після наступної синхронізації засновника.');
   const ok = relayEnableResult({ allowed: true, code: 'ok', sent: 1, received: 0 });
   assert.equal(ok.kind, 'ok');
   assert.match(ok.text, /Надіслано 1/);
@@ -176,4 +179,11 @@ test('власний сервер: перемикач вимкнено з поя
   assert.doesNotMatch(source, /section\('relay', 'Обмін через сервер EasyWAR'/);
   // У вимкненому стані лише один рядок про стан.
   assert.doesNotMatch(source, /dataset\.state = sw\.on \? 'on' : 'off'/);
+});
+
+test('relaySwitch: учасник, якого сервер ще не знає, бачить очікування, а не заборону', () => {
+  const sw = relaySwitch({ url: 'https://r.example.workers.dev', builtin: true, origin: 'founder', lastCode: 'not-yet-known' }, false);
+  assert.equal(sw.status, 'Обмін через сервер: увімкнено засновником');
+  assert.match(sw.lastNote, /Сервер ще не знає вас/);
+  assert.doesNotMatch(sw.lastNote, /не дозволяє/);
 });
