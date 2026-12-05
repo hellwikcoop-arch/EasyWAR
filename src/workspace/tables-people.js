@@ -1,4 +1,4 @@
-// Картки осіб теки (вкладка «Таблиці» → «Особи»): сітка карток з прізвищем, званням і посадою,
+// Картки льотного складу теки (вкладка «Таблиці» → «Льотний склад»): сітка карток з прізвищем, званням і посадою,
 // пошук, розділи, алфавіт; натиск на картку — усі записи цієї людини в таблицях теки, з яких
 // можна відкрити потрібний. Дані дає tables-people-core.js; тут лише DOM через createElement і
 // textContent. Монтує дашборд теки (tables-dashboard.js), який уже прочитав таблиці.
@@ -23,7 +23,7 @@ function el(tag, props = {}, ...children) {
 const tablesText = count => (count === 1 ? 'в 1 таблиці' : `у ${count} таблицях`);
 
 /**
- * Вигляд «Особи». `view` — стан, що живе в дашборді: { query, section, letter, attention, linked, person }.
+ * Вигляд «Льотний склад». `view` — стан, що живе в дашборді: { query, section, letter, attention, linked, person }.
  * `rerender()` — перебудувати вигляд після зміни стану; `onOpenRecord(entry)` — відкрити запис у формі.
  */
 export function peopleView({ people = [], links = null, view, rerender, onOpenRecord }) {
@@ -45,7 +45,7 @@ export function peopleView({ people = [], links = null, view, rerender, onOpenRe
   });
 
   return el('section', { class: 'ws-dash-card ws-people', id: 'ws-dash-people' },
-    el('header', {}, el('h3', { text: 'Особи' }),
+    el('header', {}, el('h3', { text: 'Льотний склад' }),
       el('small', { text: `Картка на кожну людину з усіх таблиць теки (без дублів між формами). Натисніть картку — побачите всі її записи й відкриєте потрібний. Показано ${shown.length} з ${people.length}.` })),
     el('div', { class: 'ws-lib-searchbar ws-people-bar' },
       search,
@@ -95,7 +95,7 @@ function personCard(person, open) {
 }
 
 function personSheet(person, { links, view, rerender, onOpenRecord }) {
-  const back = el('button', { type: 'button', class: 'ws-btn', text: '← Усі особи', onclick: () => { view.person = ''; rerender(); } });
+  const back = el('button', { type: 'button', class: 'ws-btn', text: '← Весь льотний склад', onclick: () => { view.person = ''; rerender(); } });
   const facts = [
     person.rank && ['Звання', person.rank],
     person.position && ['Посада', person.position],
