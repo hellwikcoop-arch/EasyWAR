@@ -7,6 +7,7 @@ import { solarPosition, lightElevation, sunLabel } from './map-sun-core.js';
 import { rand01, formationOffsets, steerHeading, flapRate } from './map-birds-core.js';
 import { modelKind, speedKmh, fixTime, coast, blendPose, turnDeg, bankDeg, hash01, destination, BLEND_S } from './map-flight-core.js';
 import { buildFlightModel } from './map-flight-models.js';
+import { adaptPixelRatio, recentMedian } from './map-perf-core.js';
 import { SLOPE_K, RELIEF_SLOTS, RELIEF_FADE, reliefRect, pickTiles, reliefWeight } from './map-relief-core.js';
 import { WEATHER_REFRESH_MINUTES, CLOUD_CELL_KM, weatherGridPoints, weatherField, sampleWeather, fallbackWeather, cellDegrees, cloudCells, cloudPuffs, rainStreaks, cloudSourceText, windText, windFlowSpeed } from './map-weather-core.js';
 // Армійська авіація відкриває карту з ?module=army: тло, панелі й сітка в її зеленому кольорі (map.css).
@@ -489,7 +490,8 @@ const Geo = (() => {
 // ---------- renderer / scene ----------
 const stage = $('stage');
 const renderer = new THREE.WebGLRenderer({antialias:true, powerPreference:'high-performance', logarithmicDepthBuffer:true});
-renderer.setPixelRatio(Math.min(devicePixelRatio, isMobile?1.5:2));
+const MAX_RATIO = Math.min(devicePixelRatio, isMobile?1.5:2);
+renderer.setPixelRatio(MAX_RATIO);
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.06;
@@ -1335,7 +1337,10 @@ const Labels = (() => {
 
 // ---------- 3D cities: detail satellite patches + OSM buildings, loaded on approach and released when the camera leaves ----------
 const CITY3D = [];                       // registry entries + runtime state
-const LOAD_DIST = 3.0, UNLOAD_DIST = 6.0, SHOW_DIST = 2.5;
+// Distances in scene units (≈ 68.9 km). A 25 m building is a pixel or two tall from SHOW_DIST (village houses from VIL_SHOW), so
+// beyond it the millions of building vertices are not drawn; cities are kept on the GPU only within UNLOAD_DIST and at most
+// CITY_CAP of them at once (the farthest goes first): with all of them loaded a close view held ~700 MB of textures.
+const LOAD_DIST = 1.6, UNLOAD_DIST = 2.4, SHOW_DIST = 0.7, VIL_SHOW = 0.4, CITY_CAP = isMobile ? 2 : 5;
 const sunLight = new THREE.DirectionalLight(0xfff6e8, 2.5);
 const rimLight = new THREE.DirectionalLight(0x88b4ff, 0.55);
 const hemiLight = new THREE.HemisphereLight(0xdce8ff, 0x6b6054, 1.15);
@@ -1512,7 +1517,7 @@ function updateCities(){
     if (c.state === 'loading') loading = true;
     if (isVillage(c)){
       const d = packDist(c);
-      if (c.state === 'ready'){ c.bldMesh.visible = bldOn && y < VIL_MAXY*1.2; if (y > VIL_MAXY*1.5 || d > vilR*1.7) unloadCity(c); else readyVil.push(c); }
+      if (c.state === 'ready'){ c.bldMesh.visible = bldOn && y < VIL_MAXY*1.2 && camera.position.distanceTo(c.centre) < VIL_SHOW; if (y > VIL_MAXY*1.5 || d > vilR*1.7) unloadCity(c); else readyVil.push(c); }
       if (d < bestD && y < VIL_MAXY && d < 0.2){ bestD = d; best = c; }
       continue;
     }
@@ -1522,7 +1527,16 @@ function updateCities(){
   }
   if (!loading){
     let pick = null;
-    for (const c of CITY3D) if (c.state === 'idle' && !isVillage(c) && camera.position.distanceTo(c.centre) < LOAD_DIST){ pick = c; break; }
+    // the nearest idle city within LOAD_DIST; if CITY_CAP cities are already loaded, the farthest one makes room for it
+    let pd = LOAD_DIST;
+    for (const c of CITY3D) if (c.state === 'idle' && !isVillage(c)){ const d = camera.position.distanceTo(c.centre); if (d < pd){ pd = d; pick = c; } }
+    if (pick){
+      const ready = CITY3D.filter(c => c.state === 'ready' && !isVillage(c));
+      if (ready.length >= CITY_CAP){
+        ready.sort((a, b) => camera.position.distanceTo(b.centre) - camera.position.distanceTo(a.centre));
+        if (camera.position.distanceTo(ready[0].centre) > pd) unloadCity(ready[0]); else pick = null;
+      }
+    }
     if (!pick && y < VIL_MAXY){
       let bd = vilR;
       for (const c of CITY3D) if (c.state === 'idle' && isVillage(c)){ const d = packDist(c); if (d < bd){ bd = d; pick = c; } }
@@ -1989,7 +2003,7 @@ const Perf = (() => {
     else { snap.verdict = 'Обмежує GPU: пікселі та вершини'; snap.state = 'warn'; }
     return snap;
   }
-  return {frame, read, ft, get index(){ return fi; }, N, snap};
+  return {frame, read, ft, get index(){ return fi; }, get filled(){ return filled; }, N, snap};
 })();
 let chunksDrawnLast = 0;
 const hud = $('hud'), btnProf = $('t-prof'), fmt = (v, d = 1) => v.toLocaleString('uk-UA', {minimumFractionDigits:d, maximumFractionDigits:d});
@@ -3114,7 +3128,14 @@ function tick(now){
   chunksDrawn = 0; renderer.render(scene, camera); chunksDrawnLast = chunksDrawn;
   Perf.frame(frameMs, t1 - t0, performance.now() - t1);
   if (typeof DimapLive !== 'undefined') DimapLive.place();
+  // adaptive resolution: a slow GPU draws fewer pixels (down to 1×), a fast one gets the device ratio back (map-perf-core.js)
+  if (now - ratioAt > 2000 && !document.hidden && !booting){
+    ratioAt = now;
+    const next = adaptPixelRatio(renderer.getPixelRatio(), recentMedian(Perf.ft, Perf.index, Perf.filled, 60), MAX_RATIO);
+    if (next !== renderer.getPixelRatio()){ renderer.setPixelRatio(next); renderer.setSize(innerWidth, innerHeight); dotsMat.uniforms.uDot.value = next*2.4; }   // «Точки» are sized in device pixels
+  }
 }
+let ratioAt = 0;
 requestAnimationFrame(tick);
 window.__ukr = {Trees, Clouds3D, WindFlow, Birds, Relief, REGIONS, CITY3D, camera, controls, renderer, scene, toWorld, chunks, Labels, Measure, HdTiles, seaMesh, layers:Layers, reloadLayer, perf:() => Perf.read(), geo:Geo};   // debug hook
 addEventListener('resize', () => { camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); Labels.material.uniforms.uView.value.set(innerWidth, innerHeight); });
