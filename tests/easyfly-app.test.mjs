@@ -18,28 +18,30 @@ import { createEmpty, validate } from '../src/workspace/easyfly/fly-store.js';
 const demo = () => createDemo();
 const byCallsign = (data, callsign) => data.persons.find(p => p.callsign === callsign);
 
-test('маршрути: розбір і побудова, невідоме — зведення', () => {
+test('маршрути: розбір і побудова, невідоме — дашборд', () => {
   assert.deepEqual(parseRoute('#/pilot/p01/admissions'), { name: 'pilot', params: { id: 'p01', tab: 'admissions' } });
   assert.deepEqual(parseRoute('#/pilot/p01'), { name: 'pilot', params: { id: 'p01', tab: 'checks' } });
   assert.deepEqual(parseRoute('#/pilot/p01/дивна'), { name: 'pilot', params: { id: 'p01', tab: 'checks' } });
   assert.deepEqual(parseRoute('#/pilot'), { name: 'pilots', params: {} });
   assert.deepEqual(parseRoute('#/navigator/p02'), { name: 'navigator', params: { pilot: 'p02' } });
   assert.deepEqual(parseRoute('#/sunmoon'), { name: 'sunmoon', params: {} });
-  assert.deepEqual(parseRoute(''), { name: 'summary', params: {} });
-  assert.deepEqual(parseRoute('#/щось'), { name: 'summary', params: {} });
+  assert.deepEqual(parseRoute(''), { name: 'dashboard', params: {} });
+  assert.deepEqual(parseRoute('#/щось'), { name: 'dashboard', params: {} });
   assert.deepEqual(parseRoute('#/pilot/%E0%A4%A/checks').name, 'pilot');
   for (const item of NAV_ITEMS) assert.equal(parseRoute(buildRoute(item.route)).name, item.route);
   assert.equal(buildRoute('pilot', { id: 'p 1', tab: 'logbook' }), '#/pilot/p%201/logbook');
   assert.deepEqual(parseRoute(buildRoute('pilot', { id: 'p 1', tab: 'logbook' })), { name: 'pilot', params: { id: 'p 1', tab: 'logbook' } });
   assert.equal(buildRoute('pilot', {}), '#/pilots');
-  assert.equal(buildRoute('невідомий'), '#/summary');
+  assert.equal(buildRoute('невідомий'), '#/dashboard');
   assert.equal(navFor({ name: 'pilot' }), 'pilots');
   assert.equal(navFor({ name: 'chrono' }), 'chrono');
 });
 
-test('навігація: вісім пунктів у порядку макетів, телефон — чотири', () => {
-  assert.deepEqual(NAV_ITEMS.map(i => i.label), ['Зведення', 'Мої пілоти', 'Хронометраж', 'Штурман', 'Сонце і Місяць', 'Імпорт з Excel', 'Нагадування', 'Налаштування']);
-  assert.deepEqual(PHONE_NAV, ['summary', 'pilots', 'navigator', 'sunmoon']);
+test('навігація: дев\'ять пунктів, телефон — чотири (ДАШБОРД · МІЙ · Польоти · Штурман)', () => {
+  assert.deepEqual(NAV_ITEMS.map(i => i.label), ['Дашборд', 'Зведення', 'Мої пілоти', 'Хронометраж', 'Штурман', 'Сонце і Місяць', 'Імпорт з Excel', 'Нагадування', 'Налаштування']);
+  assert.deepEqual(PHONE_NAV, ['dashboard', 'pilots', 'chrono', 'navigator']);
+  assert.deepEqual(PHONE_NAV.map(r => NAV_ITEMS.find(i => i.route === r).short), ['ДАШБОРД', 'МІЙ', 'Польоти', 'Штурман']);
+  assert.equal(navFor(undefined), 'dashboard');
 });
 
 test('todayIso бере локальну дату годинника', () => {

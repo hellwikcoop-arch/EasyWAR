@@ -23,18 +23,19 @@ import {
 
 /** Пункти бічної навігації в порядку з макетів. */
 export const NAV_ITEMS = Object.freeze([
+  { route: 'dashboard', label: 'Дашборд', short: 'ДАШБОРД', icon: 'zvedennia' },
   { route: 'summary', label: 'Зведення', icon: 'zvedennia' },
-  { route: 'pilots', label: 'Мої пілоти', icon: 'moi-piloty' },
-  { route: 'chrono', label: 'Хронометраж', icon: 'khronometrazh' },
-  { route: 'navigator', label: 'Штурман', icon: 'shturman' },
+  { route: 'pilots', label: 'Мої пілоти', short: 'МІЙ', icon: 'moi-piloty' },
+  { route: 'chrono', label: 'Хронометраж', short: 'Польоти', icon: 'khronometrazh' },
+  { route: 'navigator', label: 'Штурман', short: 'Штурман', icon: 'shturman' },
   { route: 'sunmoon', label: 'Сонце і Місяць', icon: 'sontse-misiats' },
   { route: 'import', label: 'Імпорт з Excel', icon: 'import-excel' },
   { route: 'reminders', label: 'Нагадування', icon: 'nahaduvannia' },
   { route: 'settings', label: 'Налаштування', icon: 'nalashtuvannia' },
 ]);
 
-/** Нижня навігація телефона (зауваження до екрана 17); решта — у меню «Ще». */
-export const PHONE_NAV = Object.freeze(['summary', 'pilots', 'navigator', 'sunmoon']);
+/** Нижня навігація телефона («тепле світіння»: ДАШБОРД · МІЙ · Польоти · Штурман); решта — у меню «Ще». */
+export const PHONE_NAV = Object.freeze(['dashboard', 'pilots', 'chrono', 'navigator']);
 
 /** Вкладки профілю пілота. */
 export const PILOT_TABS = Object.freeze([
@@ -49,7 +50,7 @@ const TAB_IDS = PILOT_TABS.map(tab => tab.id);
 
 /**
  * Розбирає hash усередині контейнера: `#/pilot/p01/admissions` → { name:'pilot', params:{ id, tab } }.
- * `#/navigator/p01` — штурман для пілота p01 (params.pilot). Невідоме — зведення.
+ * `#/navigator/p01` — штурман для пілота p01 (params.pilot). Невідоме — дашборд.
  */
 export function parseRoute(hash) {
   const text = String(hash ?? '').replace(/^#/, '');
@@ -63,7 +64,7 @@ export function parseRoute(hash) {
   }
   if (name === 'navigator') return { name, params: parts[1] ? { pilot: parts[1] } : {} };
   if (ROUTE_NAMES.includes(name)) return { name, params: {} };
-  return { name: 'summary', params: {} };
+  return { name: 'dashboard', params: {} };
 }
 
 /** Складає hash за назвою маршруту й параметрами (обернено до parseRoute). */
@@ -75,12 +76,12 @@ export function buildRoute(name, params = {}) {
     return `#/pilot/${enc(params.id)}/${tab}`;
   }
   if (name === 'navigator') return params.pilot ? `#/navigator/${enc(params.pilot)}` : '#/navigator';
-  return ROUTE_NAMES.includes(name) ? `#/${name}` : '#/summary';
+  return ROUTE_NAMES.includes(name) ? `#/${name}` : '#/dashboard';
 }
 
 /** Який пункт сайдбару підсвічувати для маршруту (профіль → «Мої пілоти»). */
 export function navFor(route) {
-  return route?.name === 'pilot' ? 'pilots' : (route?.name || 'summary');
+  return route?.name === 'pilot' ? 'pilots' : (route?.name || 'dashboard');
 }
 
 // ───────────────────────────── Дата, «незбережені зміни» ─────────────────────────────

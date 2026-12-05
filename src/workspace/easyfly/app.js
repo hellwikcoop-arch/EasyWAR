@@ -26,7 +26,7 @@ const SAVE_DELAY_MS = 400;
 /** Файли екранів: import.meta.glob, щоб Vite бачив їх у збірці; відсутній файл — заглушка. */
 const VIEW_MODULES = import.meta.glob('./views/*.js');
 const VIEW_FILES = {
-  summary: 'summary', pilots: 'pilots', pilot: 'pilot', chrono: 'chrono', navigator: 'navigator',
+  dashboard: 'dashboard', summary: 'summary', pilots: 'pilots', pilot: 'pilot', chrono: 'chrono', navigator: 'navigator',
   sunmoon: 'sunmoon', import: 'import', reminders: 'reminders', settings: 'settings',
 };
 
@@ -292,7 +292,7 @@ export async function mount(container, host) {
     const node = el('button', {
       type: 'button', class: compact ? 'ef-bnav-item' : 'ef-nav-item', dataset: { route: item.route },
       onClick: () => ctx.go(item.route),
-    }, icon(item.icon, compact ? 22 : 18), el('span', { text: item.label }));
+    }, ...(compact ? [el('span', { text: item.short || item.label })] : [icon(item.icon, 18), el('span', { text: item.label })]));
     return node;
   }
 
@@ -348,7 +348,7 @@ export async function mount(container, host) {
       event.stopPropagation();
       moreMenu.hidden = !moreMenu.hidden;
       moreButton.setAttribute('aria-expanded', String(!moreMenu.hidden));
-    } }, icon('more', 22), el('span', { text: 'Ще' }));
+    } }, el('span', { text: 'Ще' }));
     const bottom = el('nav', { class: 'ef-bottom-nav', 'aria-label': 'Розділи EasyFLY (телефон)' }, phoneItems.map(item => navButton(item, { compact: true })), moreButton, moreMenu);
 
     root.replaceChildren(nav, main, bottom);
