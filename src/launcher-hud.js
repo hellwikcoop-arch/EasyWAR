@@ -1,6 +1,7 @@
 // Радіально-орбітальний HUD стартового екрана. Картки, радар і панель захоплення
 // лише викликають уже наявні дії лаунчера: openBranch, прив’язку профілю, файл для телефона.
 import { clockText } from './start-tech-core.js';
+import { createRadarScope } from './launcher-radar.js';
 import {
   HUD_CARDS,
   azimuthDeg,
@@ -115,6 +116,7 @@ if (view) {
   mark.draggable = false;
   core.append(mark, el('b', '', 'easyWAR'), el('span', '', 'Обери свій рід військ'));
   radar.append(core);
+  const radarScope = createRadarScope(radar, radar.querySelector('.ring-sweep'));
   const readout = el('p', 'hud-readout', readoutText(null, 0));
   center.append(radar, readout);
   orbital.append(leftCol, center, rightCol);
@@ -434,6 +436,15 @@ if (view) {
     return { ctx, width, height };
   }
 
+  function radarTargets() {
+    const list = [];
+    for (const card of HUD_CARDS) {
+      const button = backs.get(card.id);
+      if (button) list.push({ button, accent: card.accent });
+    }
+    return list;
+  }
+
   function draw(time) {
     const { ctx, width, height } = resizeCanvas();
     if (!ctx) return;
@@ -519,11 +530,13 @@ if (view) {
       }
       scopeCtx.stroke();
     }
+    // Після читань геометрії вище: запис --ping і класів не змушує браузер перераховувати стилі посеред кадру.
+    radarScope.frame(time, moving, radarTargets());
   }
 
   function tick(time) {
     frame = 0;
-    if (document.hidden || document.body.dataset.activeBranch) return;
+    if (document.hidden || document.body.dataset.activeBranch) { radarScope.quiet(); return; }
     draw(time);
     schedule();
   }
