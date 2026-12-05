@@ -2677,17 +2677,20 @@ const DimapLive = (() => {
   document.body.appendChild(box);
   const tmp = new THREE.Vector3();
   let targets = [], halos = [], nodes = [];
-  function project(lon, lat){
+  // targets fly: the marker hangs at flight height (item.alt metres, default by kind) above the ground point, joined to it by a leader line
+  const ALT = {shahed:120, uav:120, drone:120, missile:150, cruise:150, ballistic:600, aircraft:1500};
+  const altOf = item => { const a = Number(item && item.alt); if (isFinite(a) && a >= 0) return a; const k = String(item && item.kind || '').toLowerCase(); for (const key in ALT) if (k.includes(key)) return ALT[key]; return 120; };
+  function project(lon, lat, alt = 0){
     const w = toWorld(lon, lat);
-    const y = sampleH(lon, lat) * SCALE * uniforms.uExag.value + 0.0004;
+    const y = (sampleH(lon, lat) * uniforms.uExag.value + alt) * SCALE + 0.0004;   // the ground is exaggerated with the relief, the flight height is real
     const v = tmp.set(w.x, y, w.z).project(camera);
     return { x: (v.x * 0.5 + 0.5) * innerWidth, y: (-v.y * 0.5 + 0.5) * innerHeight, behind: v.z < -1 || v.z > 1 };
   }
-  function aim(lon, lat, bearing){
+  function aim(lon, lat, bearing, alt = 0){
     const rad = (Number(bearing) || 0) * Math.PI / 180;
     const dLat = Math.cos(rad) * 0.08;
     const dLon = Math.sin(rad) * 0.08 / Math.max(0.2, Math.cos(lat * Math.PI / 180));
-    const a = project(lon, lat), b = project(lon + dLon, lat + dLat);
+    const a = project(lon, lat, alt), b = project(lon + dLon, lat + dLat, alt);
     a.rot = Math.atan2(b.x - a.x, -(b.y - a.y)) * 180 / Math.PI;
     return a;
   }
@@ -2709,18 +2712,25 @@ const DimapLive = (() => {
       nodes.push({ n, item, halo: true });
     });
     targets.forEach(item => {
+      // a target: disc in the type colour with the type glyph (it turns with the heading) and a label pill «КР-10» beside it
       const n = document.createElement('div');
       n.className = 'mk';
       if (item.title) n.title = item.title;
+      const disc = document.createElement('div');
+      disc.className = 'disc';
+      disc.style.background = item.fill || '#e5484d';
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       svg.setAttribute('viewBox', '-10 -10 20 20');
       const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
       path.setAttribute('d', item.d || 'M0,-8 L4.6,6.2 L0,3.1 L-4.6,6.2 Z');
-      path.setAttribute('fill', item.fill || '#5AA9FF');
+      path.setAttribute('fill', '#fff');
       svg.appendChild(path);
-      n.appendChild(svg);
+      disc.appendChild(svg);
+      n.appendChild(disc);
+      const text = String(item.name || item.typeLabel || '').trim();
+      if (text){ const lb = document.createElement('span'); lb.className = 'lbl'; lb.textContent = text.length > 24 ? text.slice(0, 23) + '…' : text; n.appendChild(lb); }
       box.appendChild(n);
-      nodes.push({ n, item, halo: false });
+      nodes.push({ n, item, halo: false, svg, alt: altOf(item) });
     });
     box.hidden = !halos.length && !targets.length;
     place();
@@ -2734,8 +2744,9 @@ const DimapLive = (() => {
           const pts = Array.isArray(item.traj) ? item.traj : [];
           if (pts.length < 2) return;
           let d = '';
+          const alt = altOf(item);
           pts.forEach(pt => {
-            const p = project(pt.lng, pt.lat);
+            const p = project(pt.lng, pt.lat, alt);
             if (!p || p.behind || !isFinite(p.x) || !isFinite(p.y)) return;
             d += (d ? 'L' : 'M') + p.x.toFixed(1) + ' ' + p.y.toFixed(1);
           });
@@ -2749,20 +2760,34 @@ const DimapLive = (() => {
           path.setAttribute('stroke-linejoin', 'round');
           entry.n.appendChild(path);
         });
+        // leader lines: from the point on the ground up to the flying marker, and a small ground dot
+        targets.forEach(item => {
+          const alt = altOf(item); if (alt <= 0) return;
+          const g = project(item.lng, item.lat), a = project(item.lng, item.lat, alt);
+          if (!g || !a || g.behind || a.behind || !isFinite(g.x + g.y + a.x + a.y)) return;
+          const ln = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+          ln.setAttribute('x1', g.x.toFixed(1)); ln.setAttribute('y1', g.y.toFixed(1)); ln.setAttribute('x2', a.x.toFixed(1)); ln.setAttribute('y2', a.y.toFixed(1));
+          ln.setAttribute('stroke', item.fill || '#e5484d'); ln.setAttribute('stroke-opacity', '0.7'); ln.setAttribute('stroke-width', '1.2'); ln.setAttribute('stroke-dasharray', '3 3');
+          entry.n.appendChild(ln);
+          const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+          dot.setAttribute('cx', g.x.toFixed(1)); dot.setAttribute('cy', g.y.toFixed(1)); dot.setAttribute('r', '2.5'); dot.setAttribute('fill', item.fill || '#e5484d'); dot.setAttribute('fill-opacity', '0.8');
+          entry.n.appendChild(dot);
+        });
         return;
       }
-      const p = entry.halo ? project(entry.item.lng, entry.item.lat) : aim(entry.item.lng, entry.item.lat, entry.item.bearing);
+      const p = entry.halo ? project(entry.item.lng, entry.item.lat) : aim(entry.item.lng, entry.item.lat, entry.item.bearing, entry.alt);
       const hide = !p || p.behind || !isFinite(p.x) || !isFinite(p.y);
       entry.n.hidden = hide;
       if (hide) return;
       entry.n.style.left = p.x.toFixed(1) + 'px';
       entry.n.style.top = p.y.toFixed(1) + 'px';
-      if (!entry.halo) entry.n.style.transform = 'translate(-50%, -50%) rotate(' + p.rot.toFixed(1) + 'deg)';
-      else entry.n.style.transform = 'translate(-50%, -50%)';
+      entry.n.style.transform = 'translate(-50%, -50%)';
+      if (!entry.halo) entry.svg.style.transform = 'rotate(' + p.rot.toFixed(1) + 'deg)';   // only the glyph turns with the heading; the label stays upright
     });
   }
   return { set, place };
 })();
+if (window.__ukr) window.__ukr.DimapLive = DimapLive;   // debug hook: DimapLive is declared after __ukr
 
 window.__ukr.Pts = Pts;
 init().catch(err => { lmsg.textContent = 'Помилка завантаження даних: ' + err.message; console.error(err); });
