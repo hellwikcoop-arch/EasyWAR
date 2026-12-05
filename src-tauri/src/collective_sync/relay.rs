@@ -5,10 +5,23 @@
 //! називає адресу, програма бере ключ вузла (`relay_probe`) і показує відбиток; засновник
 //! звіряє його з тим, що надрукував оператор, і лише тоді закріплює (`relay_connect`).
 //! Решта учасників отримує текст `EWRELAY1.` (адреса й ключ) і закріплює його без мережі
-//! (`relay_join`). Передачі даних тут немає — це Завдання 6.
+//! (`relay_join`).
+//!
+//! Обмін (`relay_sync`): журнал складу без імен учасників (рішення 3 від 05.12.2026: на вузлі
+//! лише шифротекст і мінімум службових полів), конверти локальної черги — до підписаної
+//! квитанції вузла (лише тоді конверт зникає з черги), потім вхідні конверти свого адресата
+//! й адресата «усі» з тією ж перевіркою, що й у пакета оновлення. Підтвердження (`ack`) —
+//! лише для свого адресата й лише для прийнятих або вже відомих конвертів.
 
+use super::share::{rules, Accepted};
 use super::*;
-use crate::pair_relay::RelayClient;
+use crate::collective::identity::DeviceIdentity;
+use crate::collective::relay::{MailboxError, RELAY_MAX_TTL_SECONDS};
+use crate::collective::relay_auth::{
+    AckRequest, FetchRequest, JournalRequest, PutRequest, RelayDenied,
+};
+use crate::collective::relay_node::NodeDenied;
+use crate::pair_relay::{PairClientError, RelayClient, RelayClientError};
 
 const RELAY_PREFIX: &str = "EWRELAY1.";
 /// Найдовша адреса вузла.
@@ -36,6 +49,148 @@ pub struct RelayStatus {
     pub last_code: Option<String>,
     /// Конверти в локальній черзі відправки цього колективу.
     pub outbox: usize,
+}
+
+/// Підсумок синхронізації через ретранслятор. `code`: `ok`, `not-configured`, `not-hosted`,
+/// `node-key-changed`, `stale-clock`, `unreachable`, `limit`, `relay-denied`.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelaySyncOutcome {
+    pub allowed: bool,
+    pub code: &'static str,
+    pub message: String,
+    /// Конверти, які вузол підтвердив квитанцією (і які зникли з черги).
+    pub sent: usize,
+    /// Нові конверти, записані в таблиці цього вузла.
+    pub received: usize,
+    /// Отримані конверти, що не пройшли перевірку (лишаються на вузлі до строку).
+    pub rejected: usize,
+    /// Конверти в локальній черзі після обміну.
+    pub outbox: usize,
+}
+
+const NOT_HOSTED: &str = "Командир ще не підключив колектив до ретранслятора";
+const NODE_KEY_CHANGED: &str = "Ключ ретранслятора змінився — звірте його з командиром";
+const STALE_CLOCK: &str = "Час на комп'ютері розходиться з ретранслятором — перевірте годинник";
+const UNREACHABLE: &str = "Ретранслятор недоступний — доповіді лишаються в черзі";
+const LIMIT: &str = "Ретранслятор тимчасово відмовляє (ліміт) — спробуйте пізніше";
+/// Сторінка вхідних конвертів (найбільша, яку приймає вузол).
+const FETCH_PAGE: u32 = 100;
+/// Запас строку на вузлі, щоб `put` не впирався в межу 7 діб через розбіжність годинників.
+const RELAY_EXPIRY_MARGIN_SECONDS: i64 = 60;
+
+/// Чому обмін зупинився: код і текст для людини.
+struct Stop {
+    code: &'static str,
+    message: String,
+}
+
+impl Stop {
+    fn new(code: &'static str, message: &str) -> Self {
+        Self {
+            code,
+            message: message.to_owned(),
+        }
+    }
+
+    /// Відмова мережі, платформи чи вузла → код для людини.
+    fn from_client(error: &RelayClientError) -> Self {
+        match error {
+            RelayClientError::Connection(PairClientError::Unreachable) => {
+                Self::new("unreachable", UNREACHABLE)
+            }
+            RelayClientError::Refused(_)
+            | RelayClientError::Denied(NodeDenied::Capacity)
+            | RelayClientError::Denied(NodeDenied::Relay(RelayDenied::Busy)) => {
+                Self::new("limit", LIMIT)
+            }
+            RelayClientError::Denied(NodeDenied::Relay(RelayDenied::Stale)) => {
+                Self::new("stale-clock", STALE_CLOCK)
+            }
+            RelayClientError::Denied(NodeDenied::NotHosted | NodeDenied::NotFounder) => {
+                Self::new("not-hosted", NOT_HOSTED)
+            }
+            other => Self {
+                code: "relay-denied",
+                message: format!("Ретранслятор відмовив: {}", other.message()),
+            },
+        }
+    }
+}
+
+fn mailbox_io(error: MailboxError) -> CollectiveStoreError {
+    CollectiveStoreError::Io(error.to_string())
+}
+
+fn join_error(error: tokio::task::JoinError) -> CollectiveStoreError {
+    CollectiveStoreError::Io(error.to_string())
+}
+
+/// Журнал для вузла: без записів імен (рішення 3). Фільтр детермінований, тож кожен учасник
+/// надсилає той самий префікс і вузол не бачить розбіжності.
+fn journal_for_relay(membership: &InMemoryMembership) -> Vec<Vec<u8>> {
+    membership
+        .records()
+        .iter()
+        .filter(|record| !matches!(record, MembershipRecord::SetName(_)))
+        .map(MembershipRecord::to_bytes)
+        .collect()
+}
+
+/// Конверти локальної черги для відомих адресатів: «усі» й кожен учасник журналу.
+fn outbox_envelopes(path: PathBuf, scopes: Vec<[u8; ID_LEN]>, now: i64) -> Result<Vec<Vec<u8>>> {
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let mailbox =
+        OfflineMailbox::open_unbounded(&path, OUTBOX_CAPACITY_BYTES).map_err(mailbox_io)?;
+    let mut out = Vec::new();
+    for scope in scopes {
+        let mut cursor = 0;
+        loop {
+            let page = mailbox.fetch(scope, cursor, 100, now).map_err(mailbox_io)?;
+            out.extend(page.envelopes);
+            if !page.has_more {
+                break;
+            }
+            cursor = page.next_cursor;
+        }
+    }
+    Ok(out)
+}
+
+/// Прибрати з черги конверт, на який вузол дав перевірену квитанцію.
+fn remove_from_outbox(path: PathBuf, envelope: Vec<u8>, now: i64) -> Result<()> {
+    let parsed = crate::collective::envelope::Envelope::from_bytes(&envelope)
+        .map_err(|_| CollectiveStoreError::Io("пошкоджений конверт у черзі".into()))?;
+    let mut mailbox =
+        OfflineMailbox::open_unbounded(&path, OUTBOX_CAPACITY_BYTES).map_err(mailbox_io)?;
+    mailbox
+        .remove(
+            parsed.header.recipient_scope,
+            parsed.header.envelope_id,
+            &crate::collective::sha256(&[&envelope]),
+            now,
+        )
+        .map_err(mailbox_io)?;
+    Ok(())
+}
+
+/// Що треба для підписаних запитів до вузла в межах одного обміну.
+struct Session {
+    client: RelayClient,
+    collective_id: CollectiveId,
+    member_id: MemberId,
+    device: DeviceIdentity,
+    node_key: [u8; KEY_LEN],
+    now: i64,
+}
+
+#[derive(Default)]
+struct Tally {
+    sent: usize,
+    received: usize,
+    rejected: usize,
 }
 
 fn io_error(error: crate::pair_relay::RelayClientError) -> CollectiveStoreError {
@@ -165,6 +320,317 @@ impl CollectiveStore {
             .ok_or(CollectiveStoreError::Rejected(RELAY_NOT_SET))
     }
 
+    /// Обмін через ретранслятор колективу (див. опис модуля). Мережеві відмови не є
+    /// помилкою: вони повертаються кодом, а черга лишається.
+    pub async fn relay_sync(
+        &self,
+        profile_id: &str,
+        password: Zeroizing<String>,
+        collective: &str,
+        now_unix: i64,
+    ) -> Result<RelaySyncOutcome> {
+        let (collective_id, _) = self.find_collective(profile_id, collective).await?;
+        let Some((url, node_key, cursors)) = self.relay_row(profile_id, &collective_id).await?
+        else {
+            return Ok(RelaySyncOutcome {
+                allowed: false,
+                code: "not-configured",
+                message: RELAY_NOT_SET.to_owned(),
+                sent: 0,
+                received: 0,
+                rejected: 0,
+                outbox: self
+                    .outbox_len(profile_id, &collective_id, now_unix)
+                    .await?,
+            });
+        };
+        let me = self.me(profile_id).await?;
+        let (membership, _) = self.load_journal(profile_id, &collective_id).await?;
+        if membership.bound_member(&me.member_id).is_none() {
+            return Err(CollectiveStoreError::NotAMember);
+        }
+        let epoch = membership.current_epoch();
+        let (device_secret, keys) = self
+            .with_secrets(profile_id, password, move |unlocked, _, device| {
+                Ok((
+                    device.secret(),
+                    epoch_keys(unlocked, &collective_id, epoch)?,
+                ))
+            })
+            .await?;
+        let session = Session {
+            client: RelayClient::new(&url, &GatePolicy::CURRENT, collective_id)
+                .map_err(io_error)?,
+            collective_id,
+            member_id: me.member_id,
+            device: DeviceIdentity::from_secret(&device_secret),
+            node_key,
+            now: now_unix,
+        };
+        let mut tally = Tally::default();
+        let mut cursors_after = cursors;
+        let stop = self
+            .relay_exchange(
+                profile_id,
+                &session,
+                &membership,
+                &keys,
+                &mut cursors_after,
+                &mut tally,
+            )
+            .await?;
+        let (code, message) = match &stop {
+            None => ("ok", "Обмін через ретранслятор завершено".to_owned()),
+            Some(stop) => (stop.code, stop.message.clone()),
+        };
+        let cursor = |value: u64| i64::try_from(value).unwrap_or(i64::MAX);
+        sqlx::query(
+            "UPDATE collective_relays SET cursor_member = ?, cursor_collective = ?,
+                 last_code = ?, last_sync_at = CASE WHEN ? THEN ? ELSE last_sync_at END
+             WHERE profile_id = ? AND collective_id = ?",
+        )
+        .bind(cursor(cursors_after.0))
+        .bind(cursor(cursors_after.1))
+        .bind(code)
+        .bind(stop.is_none())
+        .bind(unix_text(now_unix))
+        .bind(profile_id)
+        .bind(collective_id.as_slice())
+        .execute(&self.pool)
+        .await?;
+        Ok(RelaySyncOutcome {
+            allowed: stop.is_none(),
+            code,
+            message,
+            sent: tally.sent,
+            received: tally.received,
+            rejected: tally.rejected,
+            outbox: self
+                .outbox_len(profile_id, &collective_id, now_unix)
+                .await?,
+        })
+    }
+
+    /// Кроки обміну; `Some(stop)` — обмін зупинено з цим кодом (зроблене до того зберігається).
+    async fn relay_exchange(
+        &self,
+        profile_id: &str,
+        session: &Session,
+        membership: &InMemoryMembership,
+        keys: &[EpochKey],
+        cursors: &mut (u64, u64),
+        tally: &mut Tally,
+    ) -> Result<Option<Stop>> {
+        let Session {
+            client,
+            collective_id,
+            member_id,
+            device,
+            node_key,
+            now,
+        } = session;
+        // Вузол за тією самою адресою з іншим ключем — нічого не надсилати.
+        match client.node_key().await {
+            Ok(key) if key == *node_key => {}
+            Ok(_) => return Ok(Some(Stop::new("node-key-changed", NODE_KEY_CHANGED))),
+            Err(error) => return Ok(Some(Stop::from_client(&error))),
+        }
+        let journal = JournalRequest::sign(
+            collective_id,
+            *member_id,
+            device,
+            journal_for_relay(membership),
+            *now,
+        );
+        if let Err(error) = client.journal(&journal).await {
+            return Ok(Some(Stop::from_client(&error)));
+        }
+
+        // Вивантаження: конверт зникає з черги лише після перевіреної квитанції.
+        let outbox = self.outbox_path(profile_id, collective_id);
+        let mut scopes = vec![COLLECTIVE_SCOPE];
+        scopes.extend(membership.records().iter().filter_map(|record| {
+            match record {
+                MembershipRecord::Join(binding) => binding
+                    .verify(collective_id)
+                    .ok()
+                    .map(|bound| member_scope(collective_id, &bound.member_id())),
+                _ => None,
+            }
+        }));
+        let queued = {
+            let path = outbox.clone();
+            let now = *now;
+            tokio::task::spawn_blocking(move || outbox_envelopes(path, scopes, now))
+                .await
+                .map_err(join_error)??
+        };
+        let expires_at = now + RELAY_MAX_TTL_SECONDS - RELAY_EXPIRY_MARGIN_SECONDS;
+        for envelope in queued {
+            let request = PutRequest::sign(
+                collective_id,
+                *member_id,
+                device,
+                envelope.clone(),
+                expires_at,
+                *now,
+            );
+            let receipt = match client.put(&request).await {
+                Ok(receipt) => receipt,
+                Err(error) => return Ok(Some(Stop::from_client(&error))),
+            };
+            if receipt.verify(node_key, &envelope).is_err()
+                || receipt.collective_id != *collective_id
+            {
+                return Ok(Some(Stop::new("node-key-changed", NODE_KEY_CHANGED)));
+            }
+            let path = outbox.clone();
+            let now = *now;
+            tokio::task::spawn_blocking(move || remove_from_outbox(path, envelope, now))
+                .await
+                .map_err(join_error)??;
+            tally.sent += 1;
+        }
+
+        // Отримання: свій адресат (з підтвердженням) і «усі» (без підтвердження).
+        let mine = member_scope(collective_id, member_id);
+        for (scope, ack) in [(mine, true), (COLLECTIVE_SCOPE, false)] {
+            let cursor = if ack { &mut cursors.0 } else { &mut cursors.1 };
+            if let Some(stop) = self
+                .relay_pull(profile_id, session, keys, scope, ack, cursor, tally)
+                .await?
+            {
+                return Ok(Some(stop));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Сторінки одного адресата від `cursor`. Курсор просувається лише за сторінки без
+    /// відхилених конвертів: відхилений (наприклад, від учасника, якого журнал цього вузла ще не
+    /// знає) буде отримано знову після оновлення журналу.
+    #[allow(clippy::too_many_arguments)]
+    async fn relay_pull(
+        &self,
+        profile_id: &str,
+        session: &Session,
+        keys: &[EpochKey],
+        scope: [u8; ID_LEN],
+        ack: bool,
+        cursor: &mut u64,
+        tally: &mut Tally,
+    ) -> Result<Option<Stop>> {
+        let Session {
+            client,
+            collective_id,
+            member_id,
+            device,
+            now,
+            ..
+        } = session;
+        let mut next = *cursor;
+        let mut stuck = false;
+        loop {
+            let request = FetchRequest::sign(
+                collective_id,
+                *member_id,
+                device,
+                scope,
+                next,
+                FETCH_PAGE,
+                *now,
+            );
+            let page = match client.fetch(&request).await {
+                Ok(page) => page,
+                Err(error) => return Ok(Some(Stop::from_client(&error))),
+            };
+            if page.envelopes.is_empty() {
+                break;
+            }
+            let (membership, _) = self.load_journal(profile_id, collective_id).await?;
+            let tables = self.tables(profile_id, collective_id).await?;
+            let keys: Vec<EpochKey> = keys
+                .iter()
+                .map(|key| EpochKey::from_bytes(*key.as_bytes()))
+                .collect();
+            let mut tx = self.pool.begin().await?;
+            let Accepted {
+                fresh,
+                known,
+                rejected,
+            } = self
+                .accept_envelopes(
+                    &mut tx,
+                    profile_id,
+                    *collective_id,
+                    membership,
+                    rules(&tables),
+                    keys,
+                    page.envelopes.clone(),
+                    *now,
+                )
+                .await?;
+            tx.commit().await?;
+            tally.received += fresh.len();
+            tally.rejected += rejected;
+            if ack {
+                let accepted: std::collections::HashSet<[u8; ID_LEN]> =
+                    fresh.into_iter().chain(known).collect();
+                for envelope in &page.envelopes {
+                    let Ok(parsed) = crate::collective::envelope::Envelope::from_bytes(envelope)
+                    else {
+                        continue;
+                    };
+                    if !accepted.contains(&parsed.header.envelope_id) {
+                        continue;
+                    }
+                    let Ok(request) =
+                        AckRequest::sign(collective_id, *member_id, device, envelope, *now)
+                    else {
+                        continue;
+                    };
+                    if let Err(error) = client.ack(&request).await {
+                        return Ok(Some(Stop::from_client(&error)));
+                    }
+                }
+            }
+            stuck |= rejected > 0;
+            next = page.next_cursor;
+            if !stuck {
+                *cursor = next;
+            }
+            if !page.has_more {
+                break;
+            }
+        }
+        Ok(None)
+    }
+
+    /// Адреса, ключ вузла й курсори (свій адресат, «усі»).
+    async fn relay_row(
+        &self,
+        profile_id: &str,
+        collective_id: &CollectiveId,
+    ) -> Result<Option<(String, [u8; KEY_LEN], (u64, u64))>> {
+        let row = sqlx::query(
+            "SELECT url, node_key, cursor_member, cursor_collective FROM collective_relays
+             WHERE profile_id = ? AND collective_id = ?",
+        )
+        .bind(profile_id)
+        .bind(collective_id.as_slice())
+        .fetch_optional(&self.pool)
+        .await?;
+        row.map(|row| {
+            let cursor = |value: i64| u64::try_from(value).unwrap_or(0);
+            Ok((
+                row.get(0),
+                blob::<KEY_LEN>(row.get(1))?,
+                (cursor(row.get(2)), cursor(row.get(3))),
+            ))
+        })
+        .transpose()
+    }
+
     pub async fn relay_disable(&self, profile_id: &str, collective: &str) -> Result<()> {
         let (collective_id, _) = self.find_collective(profile_id, collective).await?;
         sqlx::query("DELETE FROM collective_relays WHERE profile_id = ? AND collective_id = ?")
@@ -237,7 +703,7 @@ impl CollectiveStore {
         Ok(())
     }
 
-    async fn load_relay(
+    pub(super) async fn load_relay(
         &self,
         profile_id: &str,
         collective_id: &CollectiveId,
@@ -258,6 +724,7 @@ impl CollectiveStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::collective::envelope::Envelope;
     use crate::collective::relay_node::{HostedCollective, RelayNode};
     use crate::database::{
         COLLECTIVES_SQL, COLLECTIVE_RELAY_SQL, COLLECTIVE_SYNC_SQL, COLLECTIVE_TABLE_DATA_SQL,
@@ -600,5 +1067,755 @@ mod tests {
         store.relay_disable(OWNER, &collective).await.unwrap();
         let other = encode_relay("https://relay.invalid/", &[8; 32]);
         store.relay_join(OWNER, &collective, &other).await.unwrap();
+    }
+
+    // ---- Синхронізація через ретранслятор (Завдання 6) ----
+
+    const NEWBIE: &str = "profile-cccccccccccccccccccccccc";
+    const COLUMNS: [&str; 2] = ["Підрозділ", "Стан"];
+
+    fn change(state: &str) -> String {
+        format!(
+            r#"{{"v":1,"rows":[{{"key":"r1","kind":"upsert","values":{{"Підрозділ":"1 рота","Стан":"{state}"}}}}]}}"#
+        )
+    }
+
+    /// Справжній час: вузол перевіряє свіжість запиту своїм годинником.
+    fn real_now() -> i64 {
+        chrono::Utc::now().timestamp()
+    }
+
+    /// Ще один профіль у колективі: запрошення від `inviter` (будь-який учасник).
+    async fn admit(
+        inviter: &CollectiveStore,
+        inviter_profile: &str,
+        collective: &str,
+        profile: &str,
+        name: &str,
+    ) -> (CollectiveStore, tempfile::TempDir) {
+        let (store, dir) = node(profile).await;
+        let invitation = inviter
+            .create_invitation(inviter_profile, password(), collective, 24, UNIX)
+            .await
+            .unwrap();
+        let request = store
+            .join_request(profile, password(), &invitation.text, name, UNIX + 1)
+            .await
+            .unwrap();
+        let admission = inviter
+            .admit(
+                inviter_profile,
+                password(),
+                collective,
+                &request.text,
+                T1,
+                UNIX + 2,
+            )
+            .await
+            .unwrap();
+        store
+            .join_accept(profile, password(), &admission.text, T1)
+            .await
+            .unwrap();
+        (store, dir)
+    }
+
+    /// Власник, учасник і таблиця власника, яку учасник отримав пакетом оновлення.
+    async fn owner_guest_table() -> (
+        CollectiveStore,
+        CollectiveStore,
+        Vec<tempfile::TempDir>,
+        String,
+        String,
+    ) {
+        let (owner, a, collective) = owner_with_collective().await;
+        let (guest, b) = admit(&owner, OWNER, &collective, GUEST, "Синтетик Гість").await;
+        let columns: Vec<String> = COLUMNS.iter().map(|c| (*c).to_owned()).collect();
+        let table = owner
+            .set_table(
+                OWNER,
+                &collective,
+                None,
+                "Облік",
+                "C",
+                "after-fact",
+                Some(&columns),
+                T1,
+            )
+            .await
+            .unwrap();
+        share_package(&owner, OWNER, &guest, GUEST, &collective).await;
+        (owner, guest, vec![a, b], collective, table.fingerprint)
+    }
+
+    async fn share_package(
+        from: &CollectiveStore,
+        from_profile: &str,
+        to: &CollectiveStore,
+        to_profile: &str,
+        collective: &str,
+    ) {
+        let package = from
+            .sync_export(from_profile, password(), collective, UNIX + 5)
+            .await
+            .unwrap();
+        to.sync_import(to_profile, password(), &package.text, UNIX + 6)
+            .await
+            .unwrap();
+    }
+
+    async fn report_via(
+        store: &CollectiveStore,
+        profile: &str,
+        collective: &str,
+        table: &str,
+        transport: &str,
+        operation: &str,
+        now: i64,
+    ) -> ReportOutcome {
+        let prepared = store
+            .report_prepare(profile, collective, table, transport, false, operation, now)
+            .await
+            .unwrap();
+        assert!(prepared.allowed, "{}", prepared.message);
+        let outcome = store
+            .report_confirm(
+                profile,
+                password(),
+                prepared.intent.as_deref().unwrap(),
+                now,
+            )
+            .await
+            .unwrap();
+        assert!(outcome.allowed, "{}", outcome.message);
+        outcome
+    }
+
+    async fn sync(store: &CollectiveStore, profile: &str, collective: &str) -> RelaySyncOutcome {
+        store
+            .relay_sync(profile, password(), collective, real_now())
+            .await
+            .unwrap()
+    }
+
+    async fn founder_fingerprint(store: &CollectiveStore, collective: &str) -> String {
+        store
+            .detail(OWNER, collective, UNIX)
+            .await
+            .unwrap()
+            .members
+            .into_iter()
+            .find(|member| member.founder)
+            .unwrap()
+            .fingerprint
+    }
+
+    /// Стан проксі перед вузлом: куди пересилати, скільки `put` пропустити і чи відповідати
+    /// відмовою платформи (як Cloudflare на ліміті).
+    struct ProxyState {
+        upstream: std::sync::Mutex<String>,
+        puts: std::sync::atomic::AtomicUsize,
+        put_limit: std::sync::atomic::AtomicUsize,
+        refuse: std::sync::Mutex<Option<u16>>,
+    }
+
+    /// Вузол Relay на loopback за проксі: адреса проксі незмінна, вузол можна замінити
+    /// (новий ключ), обірвати з'єднання після n-го `put` або відповісти 429.
+    struct TestRelay {
+        url: String,
+        key: [u8; KEY_LEN],
+        hosted: HostedCollective,
+        state: std::sync::Arc<ProxyState>,
+        dirs: Vec<tempfile::TempDir>,
+        stops: Vec<tokio::sync::oneshot::Sender<()>>,
+    }
+
+    async fn start_node(
+        hosted: &HostedCollective,
+    ) -> (
+        String,
+        [u8; KEY_LEN],
+        tokio::sync::oneshot::Sender<()>,
+        tempfile::TempDir,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let node = RelayNode::open(dir.path(), vec![hosted.clone()], 1 << 20).unwrap();
+        let key = node.node_public();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/", listener.local_addr().unwrap());
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        tokio::spawn(serve(listener, Some(node), async {
+            let _ = stopped.await;
+        }));
+        (base, key, stop, dir)
+    }
+
+    async fn proxy(
+        state: std::sync::Arc<ProxyState>,
+        request: hyper::Request<hyper::body::Incoming>,
+    ) -> std::result::Result<
+        hyper::Response<http_body_util::Full<hyper::body::Bytes>>,
+        std::io::Error,
+    > {
+        use http_body_util::BodyExt;
+        use std::sync::atomic::Ordering;
+        let path = request.uri().path().trim_start_matches('/').to_owned();
+        if let Some(status) = *state.refuse.lock().unwrap() {
+            return Ok(hyper::Response::builder()
+                .status(status)
+                .body(http_body_util::Full::new(hyper::body::Bytes::from_static(
+                    b"error code: 1027",
+                )))
+                .unwrap());
+        }
+        if path.ends_with("/put")
+            && state.puts.fetch_add(1, Ordering::SeqCst) >= state.put_limit.load(Ordering::SeqCst)
+        {
+            // Обрив з'єднання: клієнт бачить мережеву помилку.
+            return Err(std::io::Error::other("обрив"));
+        }
+        let body = request
+            .into_body()
+            .collect()
+            .await
+            .map_err(std::io::Error::other)?
+            .to_bytes();
+        let upstream = state.upstream.lock().unwrap().clone();
+        let response = reqwest::Client::new()
+            .post(format!("{upstream}{path}"))
+            .body(body.to_vec())
+            .send()
+            .await
+            .map_err(std::io::Error::other)?;
+        let status = response.status().as_u16();
+        let bytes = response.bytes().await.map_err(std::io::Error::other)?;
+        Ok(hyper::Response::builder()
+            .status(status)
+            .body(http_body_util::Full::new(bytes))
+            .unwrap())
+    }
+
+    impl TestRelay {
+        async fn start(owner: &CollectiveStore, collective: &str) -> Self {
+            let hosted = HostedCollective {
+                collective: collective.to_owned(),
+                founder: founder_fingerprint(owner, collective).await,
+            };
+            let (base, key, stop, dir) = start_node(&hosted).await;
+            let state = std::sync::Arc::new(ProxyState {
+                upstream: std::sync::Mutex::new(base),
+                puts: std::sync::atomic::AtomicUsize::new(0),
+                put_limit: std::sync::atomic::AtomicUsize::new(usize::MAX),
+                refuse: std::sync::Mutex::new(None),
+            });
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}/", listener.local_addr().unwrap());
+            let shared = state.clone();
+            tokio::spawn(async move {
+                loop {
+                    let Ok((stream, _)) = listener.accept().await else {
+                        return;
+                    };
+                    let state = shared.clone();
+                    tokio::spawn(async move {
+                        let service = hyper::service::service_fn(move |request| {
+                            proxy(state.clone(), request)
+                        });
+                        let _ = hyper::server::conn::http1::Builder::new()
+                            .serve_connection(hyper_util::rt::TokioIo::new(stream), service)
+                            .await;
+                    });
+                }
+            });
+            Self {
+                url,
+                key,
+                hosted,
+                state,
+                dirs: vec![dir],
+                stops: vec![stop],
+            }
+        }
+
+        /// Рядок `EWRELAY1.` з адресою проксі й ключем першого вузла.
+        fn share_text(&self) -> String {
+            encode_relay(&self.url, &self.key)
+        }
+
+        /// Пропустити лише `n` запитів `put`, далі обривати з'єднання.
+        fn allow_puts(&self, n: usize) {
+            use std::sync::atomic::Ordering;
+            self.state.puts.store(0, Ordering::SeqCst);
+            self.state.put_limit.store(n, Ordering::SeqCst);
+        }
+
+        fn refuse(&self, status: Option<u16>) {
+            *self.state.refuse.lock().unwrap() = status;
+        }
+
+        /// Той самий адрес, інший вузол (інший ключ).
+        async fn replace_node(&mut self) {
+            let (base, key, stop, dir) = start_node(&self.hosted).await;
+            assert_ne!(key, self.key);
+            *self.state.upstream.lock().unwrap() = base;
+            self.dirs.push(dir);
+            self.stops.push(stop);
+        }
+
+        /// Усі байти, які вузли зберегли на диску.
+        fn stored_bytes(&self) -> Vec<u8> {
+            let mut out = Vec::new();
+            for dir in &self.dirs {
+                for entry in std::fs::read_dir(dir.path()).unwrap() {
+                    let path = entry.unwrap().path();
+                    if path.is_file() {
+                        out.extend(std::fs::read(path).unwrap());
+                    }
+                }
+            }
+            out
+        }
+    }
+
+    async fn join_relay(
+        store: &CollectiveStore,
+        profile: &str,
+        collective: &str,
+        relay: &TestRelay,
+    ) {
+        store
+            .relay_join(profile, collective, &relay.share_text())
+            .await
+            .unwrap();
+    }
+
+    async fn outbox(store: &CollectiveStore, profile: &str, collective: &str) -> usize {
+        store
+            .relay_status(profile, collective)
+            .await
+            .unwrap()
+            .unwrap()
+            .outbox
+    }
+
+    #[tokio::test]
+    async fn guest_report_reaches_owner_through_relay() {
+        let (owner, guest, _dirs, collective, table) = owner_guest_table().await;
+        let relay = TestRelay::start(&owner, &collective).await;
+        join_relay(&owner, OWNER, &collective, &relay).await;
+        join_relay(&guest, GUEST, &collective, &relay).await;
+        let first = sync(&owner, OWNER, &collective).await;
+        assert_eq!(
+            (first.allowed, first.code),
+            (true, "ok"),
+            "{}",
+            first.message
+        );
+
+        report_via(
+            &guest,
+            GUEST,
+            &collective,
+            &table,
+            "relay",
+            &change("на марші"),
+            real_now(),
+        )
+        .await;
+        assert_eq!(outbox(&guest, GUEST, &collective).await, 1);
+        let sent = sync(&guest, GUEST, &collective).await;
+        assert_eq!(
+            (sent.code, sent.sent, sent.outbox),
+            ("ok", 1, 0),
+            "{}",
+            sent.message
+        );
+
+        let got = sync(&owner, OWNER, &collective).await;
+        assert_eq!((got.code, got.received, got.rejected), ("ok", 1, 0));
+        let data = owner
+            .read_table(OWNER, password(), &collective, &table)
+            .await
+            .unwrap();
+        assert_eq!(data.rejected, 0);
+        assert_eq!(data.changes.len(), 1);
+        assert!(!data.changes[0].mine);
+        assert_eq!(
+            data.changes[0].rows[0]
+                .values
+                .get("Стан")
+                .map(String::as_str),
+            Some("на марші")
+        );
+        // Адресат підтвердив — на вузлі пакета більше немає.
+        let again = sync(&owner, OWNER, &collective).await;
+        assert_eq!((again.code, again.received), ("ok", 0));
+        let status = owner
+            .relay_status(OWNER, &collective)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(status.last_code.as_deref(), Some("ok"));
+        assert!(status.last_sync_at.is_some());
+
+        // Рішення 3: імена учасників на вузол не потрапили.
+        let stored = relay.stored_bytes();
+        assert!(!stored.is_empty());
+        for name in ["Синтетик Гість", "Синтетик Власник"] {
+            assert!(
+                !stored.windows(name.len()).any(|w| w == name.as_bytes()),
+                "{name}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn report_scope_is_table_owner_and_owner_changes_go_to_everyone() {
+        let (owner, guest, _dirs, collective, table) = owner_guest_table().await;
+        let (collective_id, _) = owner.find_collective(OWNER, &collective).await.unwrap();
+        let owner_id = owner.me(OWNER).await.unwrap().member_id;
+        let last_scope = |store: &CollectiveStore, profile: &'static str| {
+            let pool = store.pool.clone();
+            async move {
+                let bytes: Vec<u8> = sqlx::query_scalar(
+                    "SELECT envelope FROM collective_table_ops WHERE profile_id = ?
+                     ORDER BY rowid DESC LIMIT 1",
+                )
+                .bind(profile)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+                Envelope::from_bytes(&bytes).unwrap().header.recipient_scope
+            }
+        };
+        let prepared = guest
+            .report_prepare(GUEST, &collective, &table, "lan", false, &change("a"), UNIX)
+            .await
+            .unwrap();
+        assert_eq!(prepared.recipients, "власник таблиці");
+        report_via(
+            &guest,
+            GUEST,
+            &collective,
+            &table,
+            "lan",
+            &change("a"),
+            UNIX,
+        )
+        .await;
+        assert_eq!(
+            last_scope(&guest, GUEST).await,
+            member_scope(&collective_id, &owner_id)
+        );
+        let prepared = owner
+            .report_prepare(OWNER, &collective, &table, "lan", false, &change("b"), UNIX)
+            .await
+            .unwrap();
+        assert_eq!(prepared.recipients, "усі учасники колективу");
+        report_via(
+            &owner,
+            OWNER,
+            &collective,
+            &table,
+            "lan",
+            &change("b"),
+            UNIX,
+        )
+        .await;
+        assert_eq!(last_scope(&owner, OWNER).await, COLLECTIVE_SCOPE);
+    }
+
+    #[tokio::test]
+    async fn outbox_entry_survives_more_than_a_day_offline() {
+        let (owner, _guest, _dirs, collective, table) = owner_guest_table().await;
+        owner
+            .relay_join(
+                OWNER,
+                &collective,
+                &encode_relay("https://relay.invalid/", &[7; 32]),
+            )
+            .await
+            .unwrap();
+        report_via(
+            &owner,
+            OWNER,
+            &collective,
+            &table,
+            "relay",
+            &change("a"),
+            UNIX,
+        )
+        .await;
+        let later = owner
+            .relay_status_at(OWNER, &collective, UNIX + 3 * 86_400)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(later.outbox, 1);
+        assert_eq!(
+            owner
+                .detail(OWNER, &collective, UNIX + 30 * 86_400)
+                .await
+                .unwrap()
+                .outbox,
+            1
+        );
+    }
+
+    /// Review Focus 1.
+    #[tokio::test]
+    async fn changed_node_key_stops_sync_and_keeps_queue() {
+        let (owner, guest, _dirs, collective, table) = owner_guest_table().await;
+        let mut relay = TestRelay::start(&owner, &collective).await;
+        join_relay(&owner, OWNER, &collective, &relay).await;
+        join_relay(&guest, GUEST, &collective, &relay).await;
+        assert_eq!(sync(&owner, OWNER, &collective).await.code, "ok");
+        report_via(
+            &guest,
+            GUEST,
+            &collective,
+            &table,
+            "relay",
+            &change("a"),
+            real_now(),
+        )
+        .await;
+
+        relay.replace_node().await;
+        let outcome = sync(&guest, GUEST, &collective).await;
+        assert_eq!(
+            (outcome.allowed, outcome.code, outcome.sent, outcome.outbox),
+            (false, "node-key-changed", 0, 1)
+        );
+        assert_eq!(
+            outcome.message,
+            "Ключ ретранслятора змінився — звірте його з командиром"
+        );
+        assert_eq!(outbox(&guest, GUEST, &collective).await, 1);
+        let status = guest
+            .relay_status(GUEST, &collective)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(status.last_code.as_deref(), Some("node-key-changed"));
+        assert_eq!(status.last_sync_at, None);
+    }
+
+    /// Review Focus 2.
+    #[tokio::test]
+    async fn partial_upload_removes_only_confirmed_envelopes() {
+        let (owner, guest, _dirs, collective, table) = owner_guest_table().await;
+        let relay = TestRelay::start(&owner, &collective).await;
+        join_relay(&owner, OWNER, &collective, &relay).await;
+        join_relay(&guest, GUEST, &collective, &relay).await;
+        assert_eq!(sync(&owner, OWNER, &collective).await.code, "ok");
+        let n = 3;
+        for i in 0..n {
+            report_via(
+                &guest,
+                GUEST,
+                &collective,
+                &table,
+                "relay",
+                &change(&format!("крок {i}")),
+                real_now(),
+            )
+            .await;
+        }
+        assert_eq!(outbox(&guest, GUEST, &collective).await, n);
+
+        relay.allow_puts(1);
+        let partial = sync(&guest, GUEST, &collective).await;
+        assert_eq!(
+            (partial.allowed, partial.code, partial.sent, partial.outbox),
+            (false, "unreachable", 1, n - 1)
+        );
+        assert_eq!(
+            partial.message,
+            "Ретранслятор недоступний — доповіді лишаються в черзі"
+        );
+
+        relay.allow_puts(usize::MAX);
+        let rest = sync(&guest, GUEST, &collective).await;
+        assert_eq!((rest.code, rest.sent, rest.outbox), ("ok", n - 1, 0));
+
+        // На вузлі кожен пакет один раз.
+        let got = sync(&owner, OWNER, &collective).await;
+        assert_eq!((got.code, got.received, got.rejected), ("ok", n, 0));
+        assert_eq!(sync(&owner, OWNER, &collective).await.received, 0);
+        let data = owner
+            .read_table(OWNER, password(), &collective, &table)
+            .await
+            .unwrap();
+        assert_eq!(data.changes.len(), n);
+    }
+
+    /// Review Focus 3.
+    #[tokio::test]
+    async fn envelope_from_unknown_member_is_not_acked() {
+        let (owner, guest, _dirs, collective, table) = owner_guest_table().await;
+        // Новачка впускає учасник: журнал власника про нього ще не знає.
+        let (newbie, _n) = admit(&guest, GUEST, &collective, NEWBIE, "Синтетик Новачок").await;
+        share_package(&guest, GUEST, &newbie, NEWBIE, &collective).await;
+
+        let relay = TestRelay::start(&owner, &collective).await;
+        for (store, profile) in [(&owner, OWNER), (&guest, GUEST), (&newbie, NEWBIE)] {
+            join_relay(store, profile, &collective, &relay).await;
+        }
+        assert_eq!(sync(&owner, OWNER, &collective).await.code, "ok");
+        // Учасник приносить вузлу журнал із новачком.
+        assert_eq!(sync(&guest, GUEST, &collective).await.code, "ok");
+        report_via(
+            &newbie,
+            NEWBIE,
+            &collective,
+            &table,
+            "relay",
+            &change("a"),
+            real_now(),
+        )
+        .await;
+        let sent = sync(&newbie, NEWBIE, &collective).await;
+        assert_eq!((sent.code, sent.sent), ("ok", 1), "{}", sent.message);
+
+        let unknown = sync(&owner, OWNER, &collective).await;
+        assert_eq!(
+            (unknown.code, unknown.received, unknown.rejected),
+            ("ok", 0, 1)
+        );
+        // Журнал із новачком — пакетом оновлення; пакет на вузлі лишився (не підтверджено).
+        share_package(&guest, GUEST, &owner, OWNER, &collective).await;
+        let known = sync(&owner, OWNER, &collective).await;
+        assert_eq!((known.code, known.received, known.rejected), ("ok", 1, 0));
+        assert_eq!(sync(&owner, OWNER, &collective).await.received, 0);
+    }
+
+    /// Review Focus 4.
+    #[tokio::test]
+    async fn member_before_founder_gets_not_hosted() {
+        let (owner, guest, _dirs, collective, table) = owner_guest_table().await;
+        let relay = TestRelay::start(&owner, &collective).await;
+        join_relay(&guest, GUEST, &collective, &relay).await;
+        report_via(
+            &guest,
+            GUEST,
+            &collective,
+            &table,
+            "relay",
+            &change("a"),
+            real_now(),
+        )
+        .await;
+        let outcome = sync(&guest, GUEST, &collective).await;
+        assert_eq!(
+            (outcome.allowed, outcome.code, outcome.sent, outcome.outbox),
+            (false, "not-hosted", 0, 1)
+        );
+        assert_eq!(
+            outcome.message,
+            "Командир ще не підключив колектив до ретранслятора"
+        );
+    }
+
+    /// Review Focus 5.
+    #[tokio::test]
+    async fn skewed_clock_gets_stale_clock_code() {
+        let (owner, _guest, _dirs, collective, _table) = owner_guest_table().await;
+        let relay = TestRelay::start(&owner, &collective).await;
+        join_relay(&owner, OWNER, &collective, &relay).await;
+        let outcome = owner
+            .relay_sync(OWNER, password(), &collective, real_now() + 600)
+            .await
+            .unwrap();
+        assert_eq!((outcome.allowed, outcome.code), (false, "stale-clock"));
+        assert_eq!(
+            outcome.message,
+            "Час на комп'ютері розходиться з ретранслятором — перевірте годинник"
+        );
+    }
+
+    #[tokio::test]
+    async fn platform_refusal_is_limit_and_dead_node_is_unreachable() {
+        let (owner, _guest, _dirs, collective, table) = owner_guest_table().await;
+        let mut relay = TestRelay::start(&owner, &collective).await;
+        join_relay(&owner, OWNER, &collective, &relay).await;
+        report_via(
+            &owner,
+            OWNER,
+            &collective,
+            &table,
+            "relay",
+            &change("a"),
+            real_now(),
+        )
+        .await;
+        for status in [429, 503] {
+            relay.refuse(Some(status));
+            let outcome = sync(&owner, OWNER, &collective).await;
+            assert_eq!(
+                (outcome.allowed, outcome.code, outcome.outbox),
+                (false, "limit", 1)
+            );
+            assert_eq!(
+                outcome.message,
+                "Ретранслятор тимчасово відмовляє (ліміт) — спробуйте пізніше"
+            );
+        }
+        relay.refuse(None);
+        assert_eq!(sync(&owner, OWNER, &collective).await.sent, 1);
+
+        // Вузла немає взагалі.
+        for stop in relay.stops.drain(..) {
+            let _ = stop.send(());
+        }
+        let dead = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        *relay.state.upstream.lock().unwrap() = format!("http://{}/", dead.local_addr().unwrap());
+        drop(dead);
+        let outcome = sync(&owner, OWNER, &collective).await;
+        assert_eq!((outcome.allowed, outcome.code), (false, "unreachable"));
+    }
+
+    /// Черга, записана до Завдання 6 (строк 24 год, відкриття з межею 7 діб), відкривається
+    /// й вивантажується так само.
+    #[tokio::test]
+    async fn outbox_written_with_day_expiry_still_opens_and_uploads() {
+        let (owner, _guest, _dirs, collective, table) = owner_guest_table().await;
+        let relay = TestRelay::start(&owner, &collective).await;
+        join_relay(&owner, OWNER, &collective, &relay).await;
+        let now = real_now();
+        report_via(
+            &owner,
+            OWNER,
+            &collective,
+            &table,
+            "relay",
+            &change("a"),
+            now,
+        )
+        .await;
+        let (collective_id, _) = owner.find_collective(OWNER, &collective).await.unwrap();
+        let path = owner.outbox_path(OWNER, &collective_id);
+        let envelope: Vec<u8> = sqlx::query_scalar("SELECT envelope FROM collective_table_ops")
+            .fetch_one(&owner.pool)
+            .await
+            .unwrap();
+        std::fs::remove_file(&path).unwrap();
+        OfflineMailbox::open(&path, OUTBOX_CAPACITY_BYTES)
+            .unwrap()
+            .put(&envelope, now + 24 * 60 * 60, now)
+            .unwrap();
+        assert_eq!(outbox(&owner, OWNER, &collective).await, 1);
+        let outcome = sync(&owner, OWNER, &collective).await;
+        assert_eq!((outcome.code, outcome.sent, outcome.outbox), ("ok", 1, 0));
+    }
+
+    #[tokio::test]
+    async fn sync_without_relay_is_not_configured() {
+        let (owner, _dir, collective) = owner_with_collective().await;
+        let outcome = owner
+            .relay_sync(OWNER, password(), &collective, UNIX)
+            .await
+            .unwrap();
+        assert_eq!((outcome.allowed, outcome.code), (false, "not-configured"));
     }
 }

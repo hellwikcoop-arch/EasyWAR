@@ -536,6 +536,9 @@ pub enum RelayClientError {
     Connection(PairClientError),
     /// Вузол відмовив.
     Denied(NodeDenied),
+    /// Платформа перед вузлом відмовила статусом 429 або 5xx без коду вузла (наприклад,
+    /// ліміт безкоштовного плану Cloudflare).
+    Refused(u16),
 }
 
 impl RelayClientError {
@@ -549,6 +552,7 @@ impl RelayClientError {
             }
             RelayClientError::Connection(error) => error.message(),
             RelayClientError::Denied(denied) => denied.message(),
+            RelayClientError::Refused(_) => "EasyWAR Relay тимчасово відмовляє",
         }
     }
 }
@@ -617,9 +621,15 @@ impl RelayClient {
             return Ok(bytes.to_vec());
         }
         let code = std::str::from_utf8(&bytes).unwrap_or_default();
-        Err(NodeDenied::from_code(code)
-            .map(RelayClientError::Denied)
-            .unwrap_or(BAD_RESPONSE))
+        Err(match NodeDenied::from_code(code) {
+            Some(denied) => RelayClientError::Denied(denied),
+            None if status == reqwest::StatusCode::TOO_MANY_REQUESTS
+                || status.is_server_error() =>
+            {
+                RelayClientError::Refused(status.as_u16())
+            }
+            None => BAD_RESPONSE,
+        })
     }
 
     /// Ключ, яким вузол підписує квитанції (звірити відбиток з оператором).

@@ -6,8 +6,10 @@
 //! - вступ за запрошенням без мережі: талон, відповідь і пакет ключів передаються як текст
 //!   (`EWINV1.` / `EWJOIN1.` / `EWKEYS1.`), який люди пересилають самі;
 //! - «Доповісти»: операція підписується пристроєм, проходить `authorize_send` з
-//!   `GatePolicy::CURRENT` і кладеться в **локальну** чергу відправки (`OfflineMailbox`).
-//!   Транспорту немає: черга нікуди не передається до окремого рішення власника.
+//!   `GatePolicy::CURRENT` і кладеться в **локальну** чергу відправки (`OfflineMailbox`, без
+//!   строку). Адресат — власник таблиці (`member_scope`), а зміни самого власника — усім
+//!   (`COLLECTIVE_SCOPE`). Черга передається лише через ретранслятор колективу (`relay_sync`,
+//!   рішення власника 05.12.2026), коли адресу й ключ вузла задав користувач.
 //!
 //! - дані таблиці (міграція 0023): власник задає стовпці, зміна рядків — операція
 //!   `{"v":1,"rows":[…]}`; запечатаний конверт кожної доповіді зберігається локально, а
@@ -30,7 +32,7 @@ use crate::collective::epoch::{CollectiveId, EpochKey, EpochWrap};
 use crate::collective::identity::{DeviceIdentity, MemberId, MemberIdentity};
 use crate::collective::invite::{self, Invitation, InvitationLedger, JoinRequest};
 use crate::collective::relay::OfflineMailbox;
-use crate::collective::relay_auth::COLLECTIVE_SCOPE;
+use crate::collective::relay_auth::{member_scope, COLLECTIVE_SCOPE};
 use crate::collective::replay::{
     self, Decision, InMemoryMembership, Journals, MembershipRecord, MembershipView, RevokedPolicy,
 };
@@ -54,8 +56,8 @@ const KEYS_PREFIX: &str = "EWKEYS1.";
 const MAX_TEXT_BYTES: usize = 256 * 1024;
 /// Найбільша операція «Доповісти».
 pub const MAX_OPERATION_BYTES: usize = 64 * 1024;
-/// Скільки зберігається конверт у локальній черзі відправки.
-pub const OUTBOX_TTL_SECONDS: i64 = 24 * 60 * 60;
+/// Строк конверта в локальній черзі відправки: без строку (лежить до квитанції вузла).
+const OUTBOX_EXPIRES_AT: i64 = i64::MAX;
 /// Квота локальної черги відправки одного колективу.
 const OUTBOX_CAPACITY_BYTES: usize = 16 * 1024 * 1024;
 const OUTBOX_FILE_LABEL: &[u8] = b"easywar/collective/v1/outbox-file";
@@ -77,7 +79,7 @@ type Result<T> = std::result::Result<T, CollectiveStoreError>;
 
 mod relay;
 mod share;
-pub use relay::{RelayProbe, RelayStatus};
+pub use relay::{RelayProbe, RelayStatus, RelaySyncOutcome};
 pub use share::{SyncOutcome, SyncText};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -470,9 +472,11 @@ impl CollectiveStore {
             if !path.exists() {
                 return Ok(0);
             }
-            let mailbox = OfflineMailbox::open(&path, OUTBOX_CAPACITY_BYTES)
+            let mailbox = OfflineMailbox::open_unbounded(&path, OUTBOX_CAPACITY_BYTES)
                 .map_err(|error| CollectiveStoreError::Io(error.to_string()))?;
-            count_scope(&mailbox, now)
+            mailbox
+                .len(now)
+                .map_err(|error| CollectiveStoreError::Io(error.to_string()))
         })
         .await
         .map_err(|error| CollectiveStoreError::Io(error.to_string()))?
@@ -942,10 +946,10 @@ impl CollectiveStore {
             return Err(CollectiveStoreError::OperationSize);
         }
         let transport = parse_transport(transport)?;
-        // Для Relay явний вибір не береться від JS: адреса й ключ вузла мають бути задані
-        // користувачем (Task 6: наявність запису ретранслятора колективу в БД).
-        let explicit_wan = explicit_wan && transport != Transport::Relay;
         let (collective_id, _) = self.find_collective(profile_id, collective_fp).await?;
+        let explicit_wan = self
+            .explicit_choice(profile_id, &collective_id, transport, explicit_wan)
+            .await?;
         let me = self.me(profile_id).await?;
         let (membership, _) = self.load_journal(profile_id, &collective_id).await?;
         let table = self
@@ -983,6 +987,12 @@ impl CollectiveStore {
         );
         let intent_id: [u8; INTENT_ID_LEN] = random_array();
         let bytes = operation.len();
+        let recipients = if report_scope(&collective_id, &me.member_id, &table) == COLLECTIVE_SCOPE
+        {
+            "усі учасники колективу"
+        } else {
+            "власник таблиці"
+        };
         let intent = ReportIntent {
             profile_id: profile_id.to_owned(),
             collective_id,
@@ -1017,7 +1027,7 @@ impl CollectiveStore {
             table: table.title,
             class: table.attestation.effective_class().code() as char,
             transport: transport_text(transport),
-            recipients: "усі учасники колективу",
+            recipients,
             bytes,
             expires_in: INTENT_TTL_SECONDS,
         })
@@ -1078,6 +1088,16 @@ impl CollectiveStore {
         else {
             return Ok(stale());
         };
+        // Для Relay явний вибір — запис ретранслятора в базі зараз, а не на кроці підготовки:
+        // вимкнений між кроками ретранслятор робить намір застарілим.
+        let explicit_wan = self
+            .explicit_choice(
+                profile_id,
+                &collective_id,
+                intent.transport,
+                intent.explicit_wan,
+            )
+            .await?;
         let binding = report_binding(
             profile_id,
             &collective_id,
@@ -1085,7 +1105,7 @@ impl CollectiveStore {
             &membership,
             &table,
             intent.transport,
-            intent.explicit_wan,
+            explicit_wan,
             &intent.operation,
         );
         if binding != intent.binding {
@@ -1098,11 +1118,26 @@ impl CollectiveStore {
             membership,
             table,
             intent.transport,
-            intent.explicit_wan,
+            explicit_wan,
             intent.operation,
             now_unix,
         )
         .await
+    }
+
+    /// Явний вибір маршруту. Для Relay — лише запис ретранслятора колективу в базі (адресу й
+    /// ключ вузла задав користувач); прапорець від JS для Relay не враховується.
+    async fn explicit_choice(
+        &self,
+        profile_id: &str,
+        collective_id: &CollectiveId,
+        transport: Transport,
+        from_js: bool,
+    ) -> Result<bool> {
+        if transport == Transport::Relay {
+            return Ok(self.load_relay(profile_id, collective_id).await?.is_some());
+        }
+        Ok(from_js)
     }
 
     /// Підпис, авторитетний допуск, локальна історія таблиці й черга відправки. Викликається
@@ -1125,6 +1160,7 @@ impl CollectiveStore {
         let me = self.me(profile_id).await?;
         let author = me.member_id;
         let table_id = table.attestation.table_id;
+        let recipient = report_scope(&collective_id, &author, &table);
         let sealed = self
             .with_secrets(profile_id, password, move |unlocked, _, device| {
                 if device.public().0 != me.device_pub {
@@ -1153,7 +1189,7 @@ impl CollectiveStore {
                     reviewed_by_human: true,
                     explicit_user_choice: explicit_wan,
                     signed: &signed,
-                    recipient_scope: COLLECTIVE_SCOPE,
+                    recipient_scope: recipient,
                     now: now_unix,
                 };
                 let mut permit = match authorize_send(
@@ -1201,16 +1237,23 @@ impl CollectiveStore {
                 std::fs::create_dir_all(dir)
                     .map_err(|error| CollectiveStoreError::Io(error.to_string()))?;
             }
-            let mut mailbox = OfflineMailbox::open(&outbox, OUTBOX_CAPACITY_BYTES)
-                .map_err(|error| CollectiveStoreError::Io(error.to_string()))?;
+            let io = |error: crate::collective::relay::MailboxError| {
+                CollectiveStoreError::Io(error.to_string())
+            };
+            let mut mailbox =
+                OfflineMailbox::open_unbounded(&outbox, OUTBOX_CAPACITY_BYTES).map_err(io)?;
             mailbox
-                .put(&bytes, now_unix + OUTBOX_TTL_SECONDS, now_unix)
-                .map_err(|error| CollectiveStoreError::Io(error.to_string()))?;
+                .put(&bytes, OUTBOX_EXPIRES_AT, now_unix)
+                .map_err(io)?;
             Ok(ReportOutcome {
                 allowed: true,
                 code: "queued",
-                message: "Зміни збережено в таблиці колективу й покладено в локальну чергу відправки; мережі немає, передача — після окремого рішення власника",
-                outbox: count_scope(&mailbox, now_unix)?,
+                message: if transport == Transport::Relay {
+                    "Зміни збережено в таблиці колективу й покладено в чергу; ретранслятор передасть їх під час синхронізації"
+                } else {
+                    "Зміни збережено в таблиці колективу й покладено в локальну чергу відправки"
+                },
+                outbox: mailbox.len(now_unix).map_err(io)?,
             })
         })
         .await
@@ -1401,6 +1444,7 @@ fn report_binding(
     operation: &[u8],
 ) -> [u8; KEY_LEN] {
     let latest = membership.latest_seq();
+    let recipient = report_scope(collective_id, &me.member_id, table);
     let a = &table.attestation;
     let confirmed = |who: &Option<MemberId>| -> Vec<u8> {
         match who {
@@ -1440,7 +1484,7 @@ fn report_binding(
         table.title.as_bytes(),
         columns_json(&table.columns).as_bytes(),
         transport_text(transport).as_bytes(),
-        &COLLECTIVE_SCOPE,
+        &recipient,
         &latest.to_be_bytes(),
         &membership.current_epoch().to_be_bytes(),
         &exchange,
@@ -1523,18 +1567,17 @@ fn summary(
     }
 }
 
-fn count_scope(mailbox: &OfflineMailbox, now: i64) -> Result<usize> {
-    let mut cursor = 0;
-    let mut total = 0;
-    loop {
-        let page = mailbox
-            .fetch(COLLECTIVE_SCOPE, cursor, 100, now)
-            .map_err(|error| CollectiveStoreError::Io(error.to_string()))?;
-        total += page.envelopes.len();
-        if !page.has_more {
-            return Ok(total);
-        }
-        cursor = page.next_cursor;
+/// Адресат доповіді: власник таблиці, якщо доповідає інший учасник; зміни самого власника —
+/// усім учасникам.
+fn report_scope(
+    collective_id: &CollectiveId,
+    author: &MemberId,
+    table: &StoredTable,
+) -> [u8; ID_LEN] {
+    if *author == table.attestation.owner {
+        COLLECTIVE_SCOPE
+    } else {
+        member_scope(collective_id, &table.attestation.owner)
     }
 }
 
@@ -1711,7 +1754,8 @@ fn parse_transport(text: &str) -> Result<Transport> {
 mod tests {
     use super::*;
     use crate::database::{
-        COLLECTIVES_SQL, COLLECTIVE_SYNC_SQL, COLLECTIVE_TABLE_DATA_SQL, LOCAL_PROFILES_SQL,
+        COLLECTIVES_SQL, COLLECTIVE_RELAY_SQL, COLLECTIVE_SYNC_SQL, COLLECTIVE_TABLE_DATA_SQL,
+        LOCAL_PROFILES_SQL,
     };
     use sqlx::sqlite::SqlitePoolOptions;
 
@@ -1739,6 +1783,7 @@ mod tests {
             COLLECTIVES_SQL,
             COLLECTIVE_SYNC_SQL,
             COLLECTIVE_TABLE_DATA_SQL,
+            COLLECTIVE_RELAY_SQL,
         ] {
             sqlx::raw_sql(sql).execute(&pool).await.unwrap();
         }
@@ -2091,6 +2136,80 @@ mod tests {
         assert_eq!(
             store.detail(OWNER, &collective, UNIX).await.unwrap().outbox,
             0
+        );
+    }
+
+    /// Явний вибір Relay — запис ретранслятора в базі (адресу й ключ задав користувач), а не
+    /// прапорець від JS; ретранслятор, вимкнений між кроками, робить намір застарілим.
+    #[tokio::test]
+    async fn relay_row_enables_relay_transport() {
+        let (store, _dir, collective) = owner_with_collective().await;
+        let table = store
+            .set_table(
+                OWNER,
+                &collective,
+                None,
+                "Облік",
+                "C",
+                "after-fact",
+                None,
+                T1,
+            )
+            .await
+            .unwrap();
+        let (collective_id, _) = store.find_collective(OWNER, &collective).await.unwrap();
+        sqlx::query(
+            "INSERT INTO collective_relays (profile_id, collective_id, url, node_key)
+             VALUES (?, ?, 'https://relay.invalid/', ?)",
+        )
+        .bind(OWNER)
+        .bind(collective_id.as_slice())
+        .bind([7u8; 32].as_slice())
+        .execute(&store.pool)
+        .await
+        .unwrap();
+        // JS каже «не явно» — для Relay це не має значення.
+        let outcome = report(
+            &store,
+            OWNER,
+            password(),
+            &collective,
+            &table.fingerprint,
+            "relay",
+            false,
+            OP,
+            UNIX,
+        )
+        .await
+        .unwrap();
+        assert_eq!((outcome.allowed, outcome.code), (true, "queued"));
+        assert_eq!(outcome.outbox, 1);
+
+        let prepared = store
+            .report_prepare(
+                OWNER,
+                &collective,
+                &table.fingerprint,
+                "relay",
+                true,
+                OP,
+                UNIX,
+            )
+            .await
+            .unwrap();
+        assert!(prepared.allowed);
+        sqlx::query("DELETE FROM collective_relays")
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        let stale = store
+            .report_confirm(OWNER, password(), prepared.intent.as_deref().unwrap(), UNIX)
+            .await
+            .unwrap();
+        assert_eq!((stale.allowed, stale.code), (false, "intent-stale"));
+        assert_eq!(
+            store.detail(OWNER, &collective, UNIX).await.unwrap().outbox,
+            1
         );
     }
 

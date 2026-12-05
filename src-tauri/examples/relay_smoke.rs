@@ -105,6 +105,7 @@ fn code(error: &RelayClientError) -> String {
     match error {
         RelayClientError::Denied(denied) => denied.code().to_owned(),
         RelayClientError::Connection(error) => format!("connection: {}", error.message()),
+        RelayClientError::Refused(status) => format!("refused: HTTP {status}"),
     }
 }
 
