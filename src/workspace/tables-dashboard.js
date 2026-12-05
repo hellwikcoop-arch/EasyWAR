@@ -205,7 +205,7 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, folderL
     return el('header', { class: 'ws-dash-hero has-art' },
       el('div', { class: 'ws-dash-hero-main' },
         emblem ? el('img', { class: 'ws-dash-emblem', src: emblem.src, alt: `Знак: ${emblem.label}` }) : null,
-        el('div', {}, el('h2', { text: 'Основні показники' }), el('p', { text: emblem ? `${emblem.label} · ${sub}` : sub }))),
+        el('div', {}, emblem ? el('span', { class: 'ws-dash-unit', text: emblem.label }) : null, el('h2', { text: 'Основні показники' }), el('p', { text: sub }))),
       el('div', { class: 'ws-dash-hero-side' },
         emblemPick,
         el('span', { class: 'ws-dash-motto', text: 'Дані — з ваших таблиць' }),
