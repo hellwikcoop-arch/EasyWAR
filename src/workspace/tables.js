@@ -11,7 +11,7 @@ import { findInvoke } from './workspace-host.js';
 import { loadDashboardBooks } from './tables-dashboard-core.js';
 import {
   buildChanges, buildWriteRequest, canOpen, errorText, fileChip, filterRecords, formFields, formatLabel,
-  draftKey, groupRecords, isDateText, newRecordDraft, sectionTemplates, isPermissionError, journalLine, previewLines, sortRepoFiles, tablesApi, todayText,
+  draftKey, groupRecords, isDateText, newRecordDraft, recordActions, sectionTemplates, isPermissionError, journalLine, previewLines, sortRepoFiles, tablesApi, todayText,
 } from './tables-core.js';
 
 const BUSY_TEXT = 'Зачекайте: попередня дія ще виконується.';
@@ -312,6 +312,17 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
             state.preview = await api.preview(state.folderId, state.file.name, buildWriteRequest(view, record, next));
           }), { class: 'ws-btn ws-primary' }))
       : el('p', { class: 'ws-lib-notice', text: view.readOnlyReason || 'Файл відкрито лише для перегляду.' });
+    const fuel = view.layout.kind === 'fuel';
+    const recordTools = recordActions(view, record);
+    const tools = recordTools.length
+      ? el('div', { class: 'ws-lib-actions ws-tables-record-tools' }, recordTools.map(action => button(
+          action === 'vacate' ? 'Звільнити посаду' : fuel ? 'Видалити рядок' : 'Видалити запис',
+          () => run(async () => {
+            const request = buildWriteRequest(view, record, [], action);
+            state.preview = Object.assign(await api.preview(state.folderId, state.file.name, request), { action });
+          }),
+          { class: action === 'delete' ? 'ws-btn ws-danger' : 'ws-btn' })))
+      : null;
     return el('div', { class: 'ws-tables-form' },
       el('h3', { class: 'ws-lib-title', text: record.isNew
         ? `${view.layout.kind === 'fuel' ? 'Новий рядок' : 'Нова особа'} · ${(record.section ?? []).join(' · ') || 'Без розділу'}`
@@ -321,13 +332,20 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
         : record.vacant && view.writable
           ? el('p', { class: 'ws-lib-notice', text: 'Щоб призначити нову особу, впишіть її ПІБ і решту граф, потім «Переглянути зміни» → «Записати у файл». Рядок посади у файлі лишається тим самим.' })
           : null,
-      inputs, actions, state.preview ? previewBlock(changes) : null);
+      inputs, actions, tools, state.preview ? previewBlock(changes) : null);
   }
 
   function previewBlock(changes) {
     const lines = previewLines(state.preview);
-    return el('div', { class: 'ws-tables-preview', role: 'region', 'aria-label': 'Було → стане' },
-      el('strong', { text: 'Було → стане' }),
+    const action = state.preview.action ?? null;
+    const title = action === 'delete' ? 'Видалення: було → стане' : action === 'vacate' ? 'Звільнення посади: було → стане' : 'Було → стане';
+    return el('div', { class: 'ws-tables-preview', role: 'region', 'aria-label': title },
+      el('strong', { text: title }),
+      action === 'delete'
+        ? el('p', { class: 'ws-lib-notice', text: 'Рядки запису буде видалено з файла, записи нижче піднімуться, «№ з/п» розділу зменшиться на 1. Повернути можна з копії в теці історії.' })
+        : action === 'vacate'
+          ? el('p', { class: 'ws-lib-notice', text: 'У графі ПІБ стане «вакант», особисті графи очистяться; посада й «№ з/п» лишаються.' })
+          : null,
       el('ul', { class: 'ws-lib-list' }, lines.map(line => el('li', {},
         el('span', { text: `${line.reference} · ${line.label}: ` }),
         el('span', { class: 'ws-tables-before', text: line.before }),
@@ -338,14 +356,18 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
       el('p', { class: 'ws-lib-meta', text: 'Перед записом EasyWAR збереже копію файла в теку історії поруч із ним. Якщо файл відкрито в Excel, запис не відбудеться.' }),
       el('div', { class: 'ws-lib-actions' },
         button('Записати у файл', () => run(async () => {
-          const outcome = await api.write(state.folderId, state.file.name, buildWriteRequest(state.view, state.record, changes));
+          const outcome = await api.write(state.folderId, state.file.name, action
+            ? buildWriteRequest(state.view, state.record, [], action)
+            : buildWriteRequest(state.view, state.record, changes));
           const { row } = state.record;
-          const key = state.record.isNew || state.record.vacant ? draftKey(state.view.layout, state.draft) || state.record.key : state.record.key;
+          const key = action ? null : state.record.isNew || state.record.vacant ? draftKey(state.view.layout, state.draft) || state.record.key : state.record.key;
           await openSheet(state.sheet);
           const records = state.view.layout.records;
-          const fresh = records.find(record => record.key === key) ?? records.find(record => record.row === row);
+          const fresh = action === 'delete' ? null : records.find(record => key && record.key === key) ?? records.find(record => record.row === row);
           if (fresh) pickRecord(fresh);
-          say(`Записано клітинок: ${outcome.cells.length}. Копія до запису: ${outcome.historyCopy}.`, 'ok');
+          say(action === 'delete'
+            ? `Запис видалено з файла. Копія до запису: ${outcome.historyCopy}.`
+            : `Записано клітинок: ${outcome.cells.length}. Копія до запису: ${outcome.historyCopy}.`, 'ok');
           dashboard?.view.then(view => view?.refresh());
         }), { class: 'ws-btn ws-primary' }),
         button('Скасувати', () => { state.preview = null; render(); })));
