@@ -75,7 +75,11 @@ test('хаб веде в ангар, а старі каталоги технік
 test('ворожа авіація: прапор РФ, контур своєї моделі й повний підпис класу на картці', async () => {
   const { readFile } = await import('node:fs/promises');
   const html = await readFile(new URL('../hangar/EasyWAR_hangar.html', import.meta.url), 'utf8');
-  assert.match(html, /const airFlag=k=>\{if\(typeof EN_AIR!=='undefined'&&EN_AIR\.includes\(k\)\)return 'RU';/);
+  assert.match(html, /const airFlag=k=>\{if\(\(typeof EN_AIR!=='undefined'&&EN_AIR\.includes\(k\)\)\|\|\(typeof EN_DR!=='undefined'&&EN_DR\.includes\(k\)\)\)return 'RU';/, 'авіація й БПЛА ворога — під прапором РФ');
+  // БПЛА ворога: підвкладка «БПЛА» в ангарі й чип «БПЛА → ангар» у гаражі на вкладці «Ворог».
+  assert.match(html, /id="eD">БПЛА</);
+  assert.match(html, /b\.className='g-air g-drn';b\.innerHTML='БПЛА<i>→ ангар<\/i>'/);
+  assert.match(html, /body:not\(\.enemy\) \.g-cats button\.g-drn\{display:none\}/);
   assert.match(html, /return o==='SU'\?'UA':o;/, 'радянські літаки ПС — під прапором України');
   // Гараж: прапор біля назви — того, хто воює; рядок походження лишає країну розробки.
   assert.match(html, /const gFlag=D=>D\.enemy\?'RU':\(D\.origin==='SU'\?'UA':D\.origin\);/);
@@ -89,4 +93,25 @@ test('ворожа авіація: прапор РФ, контур своєї м
   for (const k of en) assert.ok(existsSync(new URL(`../hangar/cards/a-${k}.webp`, import.meta.url)), `cards/a-${k}.webp`);
   assert.match(html, /\.ui2 \.ui-car \.chip svg\.oflag\{display:inline-block;width:16px;height:11px/);
   assert.match(html, /\.ui2 \.ui-car \.chip \.meta\{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2/);
+});
+
+test('гараж: нові машини мають файли моделей, а «Зузана» влазить у кадр', async () => {
+  const garage = await read('hangar/src/garage_data.js');
+  const ids = quoted(garage, 'let GV_ORDER');
+  for (const id of ['kraz255', 'kamaz4310', 'tatra815', 'manhx']) assert.ok(ids.includes(id), id);
+  assert.match(garage, /zuzana:\{fz:\.\d+/);
+  const html = await read('hangar/EasyWAR_hangar.html');
+  assert.doesNotMatch(html, /н\/д/);
+  assert.match(html, /onboarding-hangar\.js/);
+});
+
+test('розмірні лінії й виноски не лягають на техніку, на вкладках немає «білих квадратів»', async () => {
+  const co = await read('hangar/src/co.js');
+  const html = await read('hangar/EasyWAR_hangar.html');
+  assert.match(co, /function coMask\(/);
+  assert.match(co, /function coClear\(/);
+  assert.match(co, /function coDims\(g,pj,B,side,rear,lab,cx,cy,hc,mk\)/);
+  assert.match(html, /coClear\(items,hud\.mk,W\)/);
+  assert.match(html, /coClear\(items,gh\.mk,W\)/);
+  assert.doesNotMatch(html, /<kbd>`<\/kbd>/);
 });
