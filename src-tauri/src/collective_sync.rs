@@ -75,7 +75,9 @@ const MAX_CELL_CHARS: usize = 1000;
 
 type Result<T> = std::result::Result<T, CollectiveStoreError>;
 
+mod relay;
 mod share;
+pub use relay::{RelayProbe, RelayStatus};
 pub use share::{SyncOutcome, SyncText};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]

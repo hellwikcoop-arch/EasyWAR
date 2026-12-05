@@ -187,6 +187,13 @@ Rust rebuilds the table by opening and re-verifying the envelopes. It also adds
 `collective_tables.record`, the owner-signed table record that other members
 receive in the `EWSYNC1.` update package.
 
+`0024_collective_relay.sql` (owner decision 2026-12-05, Cloudflare relay for collectives) adds
+`collective_relays`: one row per profile and collective (cascading with `collectives`) with the
+relay `url`, the pinned 32-byte `node_key`, the fetch cursors `cursor_member` and
+`cursor_collective`, and the last exchange (`last_sync_at`, `last_code`). The key is pinned only
+after a fingerprint check or from the founder's `EWRELAY1.` text; the table holds no secrets or
+plaintext data.
+
 The `dashboard_data_<id>` tables of user-created dashboard modules are not
 migration objects: Rust creates them at runtime from a validated catalog
 template and adds columns that later appear in a template with `ALTER TABLE`,

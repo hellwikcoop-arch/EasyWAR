@@ -112,6 +112,14 @@ empty means every member, owner decision 2026-10-30). The owner's node signs it 
 оновлення»; received tables keep the owner's bytes so any member can relay them. The
 `EWSYNC1.` update package (journal, table records, envelopes, encrypted with the epoch key)
 is never stored; only what passes verification on import is written.
+Migration `0024_collective_relay.sql` (owner decision 2026-12-05, Cloudflare relay for collectives)
+adds `collective_relays`: at most one row per `(profile_id, collective_id)` (cascades with the
+collective) with the relay `url`, the pinned `node_key` (32 bytes; the key that signs receipts —
+pinned only after the founder compared its fingerprint with the operator's, or taken from the
+founder's `EWRELAY1.` text), the fetch cursors `cursor_member` / `cursor_collective` (default 0),
+and the last exchange `last_sync_at` / `last_code`. No secrets and no plaintext data are stored;
+the relay holds ciphertext only. The code that fills the cursors and the last exchange is the
+sync task; this migration and `collective_sync::relay` only keep the settings.
 Migration
 `0012_dashboard_module_style.sql` adds `dashboard_modules.style` — the look chosen
 when the module was created: `standard` (default for existing modules), `branch`

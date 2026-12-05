@@ -114,6 +114,8 @@ pub(crate) const CUSTOM_MODULE_SQL: &str = include_str!("../migrations/0021_cust
 pub(crate) const ARMY_AVIATION_SQL: &str = include_str!("../migrations/0022_army_aviation.sql");
 pub(crate) const COLLECTIVE_TABLE_DATA_SQL: &str =
     include_str!("../migrations/0023_collective_table_data.sql");
+pub(crate) const COLLECTIVE_RELAY_SQL: &str =
+    include_str!("../migrations/0024_collective_relay.sql");
 
 pub fn migrations() -> Vec<Migration> {
     vec![
@@ -255,6 +257,12 @@ pub fn migrations() -> Vec<Migration> {
             sql: COLLECTIVE_TABLE_DATA_SQL,
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 24,
+            description: "add_collective_relay",
+            sql: COLLECTIVE_RELAY_SQL,
+            kind: MigrationKind::Up,
+        },
     ]
 }
 
@@ -339,7 +347,7 @@ mod tests {
         assert_eq!(DATABASE_URL, "sqlite:easywar.db");
         assert!(include_str!("../tauri.conf.json").contains(DATABASE_URL));
         let registered = migrations();
-        assert_eq!(registered.len(), 23);
+        assert_eq!(registered.len(), 24);
         assert_eq!(registered[0].version, 1);
         assert_eq!(registered[0].description, "create_provenance_schema");
         assert_eq!(registered[1].version, 2);
@@ -388,6 +396,8 @@ mod tests {
         assert_eq!(registered[19].description, "add_collective_sync");
         assert_eq!(registered[22].version, 23);
         assert_eq!(registered[22].description, "add_collective_table_data");
+        assert_eq!(registered[23].version, 24);
+        assert_eq!(registered[23].description, "add_collective_relay");
         assert_eq!(
             EMBEDDED_MIGRATOR
                 .iter()
@@ -408,7 +418,7 @@ mod tests {
                 .map(|migration| migration.sql)
                 .collect::<Vec<_>>()
         );
-        assert_eq!(super::latest_schema_version(), Some(23));
+        assert_eq!(super::latest_schema_version(), Some(24));
     }
 
     #[tokio::test]
@@ -420,9 +430,9 @@ mod tests {
             DatabaseStatusStore::new(pool.clone()).load().await.unwrap(),
             super::DatabaseStatus {
                 app_version: env!("CARGO_PKG_VERSION").to_owned(),
-                schema_version: 23,
-                supported_schema_version: 23,
-                migration_count: 23,
+                schema_version: 24,
+                supported_schema_version: 24,
+                migration_count: 24,
                 migration_state: DatabaseMigrationState::Current,
             }
         );
