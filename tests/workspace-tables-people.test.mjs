@@ -138,7 +138,7 @@ test('підпис підрозділу над ім\'ям — ескадриль
   assert.equal(personSubunit({ sections: ['Вертолітна ескадрилья · Льотчики-штурмани', 'Без розділу'] }), 'Вертолітна ескадрилья');
   assert.equal(personSubunit({ sections: ['Без розділу'] }), '');
   const view = readFileSync(new URL('../src/workspace/tables-people.js', import.meta.url), 'utf8');
-  assert.ok(view.includes("'aria-label': 'Підрозділ'") && !view.includes("'Розділ'"));
+  assert.ok(view.includes("'aria-label': 'Штат'") && !view.includes("'Розділ'"));
   assert.ok(view.includes('ws-person-rank'), 'звання дрібніше, ПІБ в одному рядку');
 });
 
@@ -216,4 +216,37 @@ test('льотний склад: групи за підрозділом і ль�
   assert.equal(ageText('06.12.2005', new Date(2026, 11, 5)), '20 років');
   assert.equal(ageText('01.01.2005', new Date(2026, 11, 5)), '21 рік');
   assert.equal(ageText('—'), '');
+});
+
+test('staffTree: ескадрильї → командування, загони й ланки за порядком рядків', async () => {
+  const { staffTree, staffGroups, squadronOf, UNASSIGNED } = await import('../src/workspace/tables-people-core.js');
+  let n = 0;
+  const p = (position, section, formId, row, unit = '456-brtra') => ({
+    id: `p${++n}`, position, unit, sections: [section], entries: [{ formId, section, row }],
+  });
+  const ve = 'Вертолітна ескадрилья';
+  const ae = 'Авіаційна ескадрилья';
+  const people = [
+    p('Ком. ве', ve, 'F|БР', 1), p('ЗК ве', ve, 'F|БР', 2),
+    p('Ком. ланки', ve, 'F|БР', 3), p('Ком. верт.', ve, 'F|БР', 4),
+    p('Ком. ланки', ve, 'F|БР', 5), p('Ком. верт.', ve, 'F|БР', 6),
+    // АЕ записана за посадами: командири загонів підряд, потім командири кораблів.
+    p('Ком.АЕ', ae, 'F|БР', 10), p('Ком. ав. загону', ae, 'F|БР', 11), p('Ком. ав. загону', ae, 'F|БР', 12), p('Ком. корабля', ae, 'F|БР', 13),
+    p('Штурман ав. загону', `${ae} · Штурмани`, 'G|БР', 1), p('Штурман ав. загону', `${ae} · Штурмани`, 'G|БР', 2),
+    p('Ком. змае', 'Управління 35 змае', 'F|35', 1, '35-zmae'), p('Ком. ав. загону', 'Авіаційний загін', 'F|35', 3, '35-zmae'),
+    p('Штурман загону', 'Змішана авіаційна ескадрилья · Штурмани', 'G|35', 1, '35-zmae'),
+  ];
+  assert.equal(squadronOf(people[0]), ve);
+  assert.equal(squadronOf(people[12]), '35 ЗМАЕ');
+  const groups = staffGroups(people);
+  assert.equal(groups.get('p4'), 'Ланка 1');
+  assert.equal(groups.get('p6'), 'Ланка 2');
+  assert.equal(groups.get('p9'), 'Загін 2');
+  assert.equal(groups.get('p10'), undefined, 'загін командира корабля зі списку за посадами невідомий');
+  assert.equal(groups.get('p12'), 'Загін 2', 'другий штурман загону — у другий загін');
+  const tree = staffTree(people);
+  assert.deepEqual(tree.map(item => item.title), [ae, ve, '35 ЗМАЕ']);
+  assert.deepEqual(tree[0].groups.map(group => [group.title, group.people.length]), [['Командування', 1], ['Загін 1', 2], ['Загін 2', 2], [UNASSIGNED, 1]]);
+  assert.deepEqual(tree[1].groups.map(group => group.title), ['Командування', 'Ланка 1', 'Ланка 2']);
+  assert.deepEqual(tree[2].groups.map(group => [group.title, group.people.length]), [['Командування', 1], ['Авіаційний загін', 2]], '«Загін 1» злився з названим «Авіаційний загін»');
 });

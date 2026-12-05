@@ -283,8 +283,8 @@ pub(crate) async fn doc_table_read(
 }
 
 /// Новий .docx на дату з правками клітинок; шаблон не змінюється.
-#[tauri::command]
 #[allow(clippy::too_many_arguments)]
+#[tauri::command]
 pub(crate) async fn doc_table_snapshot(
     window: tauri::WebviewWindow,
     store: tauri::State<'_, TableRepositoryStore>,
