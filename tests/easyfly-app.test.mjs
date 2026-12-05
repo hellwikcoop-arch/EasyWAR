@@ -39,7 +39,7 @@ test('маршрути: розбір і побудова, невідоме — �
 });
 
 test('навігація: десять пунктів, телефон — чотири (ДАШБОРД · Календар · Польоти · Штурман)', () => {
-  assert.deepEqual(NAV_ITEMS.map(i => i.label), ['Дашборд', 'Календар', 'Зведення', 'Мої пілоти', 'Хронометраж', 'Штурман', 'Сонце і Місяць', 'Імпорт з Excel', 'Нагадування', 'Налаштування']);
+  assert.deepEqual(NAV_ITEMS.map(i => i.label), ['Дашборд', 'Календар', 'Зведення', 'Колектив', 'Хронометраж', 'Штурман', 'Сонце і Місяць', 'Імпорт з Excel', 'Нагадування', 'Налаштування']);
   assert.deepEqual(PHONE_NAV, ['dashboard', 'calendar', 'chrono', 'navigator']);
   assert.deepEqual(PHONE_NAV.map(r => NAV_ITEMS.find(i => i.route === r).short), ['ДАШБОРД', 'Календар', 'Польоти', 'Штурман']);
   assert.equal(NAV_ITEMS.find(i => i.route === 'pilots').short, undefined);

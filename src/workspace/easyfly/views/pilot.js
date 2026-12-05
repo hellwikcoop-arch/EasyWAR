@@ -204,7 +204,7 @@ export function render(ctx) {
   }
   const tab = params.tab || 'checks';
   root.append(pageHeader({
-    crumbs: [{ label: 'EasyFLY' }, { label: 'Мої пілоти', onClick: () => ctx.go('pilots') }, { label: person.callsign }],
+    crumbs: [{ label: 'EasyFLY' }, { label: 'Колектив', onClick: () => ctx.go('pilots') }, { label: person.callsign }],
     title: 'Профіль пілота',
     subtitle: TAB_SUBTITLES[tab],
     actions: [

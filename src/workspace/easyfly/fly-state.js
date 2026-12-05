@@ -26,7 +26,7 @@ export const NAV_ITEMS = Object.freeze([
   { route: 'dashboard', label: 'Дашборд', short: 'ДАШБОРД', icon: 'zvedennia' },
   { route: 'calendar', label: 'Календар', short: 'Календар', icon: 'kalendar' },
   { route: 'summary', label: 'Зведення', icon: 'zvedennia' },
-  { route: 'pilots', label: 'Мої пілоти', icon: 'moi-piloty' },
+  { route: 'pilots', label: 'Колектив', icon: 'moi-piloty' },
   { route: 'chrono', label: 'Хронометраж', short: 'Польоти', icon: 'khronometrazh' },
   { route: 'navigator', label: 'Штурман', short: 'Штурман', icon: 'shturman' },
   { route: 'sunmoon', label: 'Сонце і Місяць', icon: 'sontse-misiats' },
@@ -82,7 +82,7 @@ export function buildRoute(name, params = {}) {
   return ROUTE_NAMES.includes(name) ? `#/${name}` : '#/dashboard';
 }
 
-/** Який пункт сайдбару підсвічувати для маршруту (профіль → «Мої пілоти»). */
+/** Який пункт сайдбару підсвічувати для маршруту (профіль → «Колектив»). */
 export function navFor(route) {
   return route?.name === 'pilot' ? 'pilots' : (route?.name || 'dashboard');
 }
@@ -628,7 +628,7 @@ function groupState(person, data, today, group) {
   return { states, status: worstStatus(states.map(s => s.status)) };
 }
 
-/** Рядок таблиці «Мої пілоти»: клітинки-статуси за колонками макета й нальоти. */
+/** Рядок таблиці «Колектив»: клітинки-статуси за колонками макета й нальоти. */
 export function pilotOverview(person, data, today) {
   const settings = effectiveSettings(data);
   const med = medicalState(person, today, settings.soonDays);
