@@ -1754,8 +1754,8 @@ fn parse_transport(text: &str) -> Result<Transport> {
 mod tests {
     use super::*;
     use crate::database::{
-        COLLECTIVES_SQL, COLLECTIVE_RELAY_SQL, COLLECTIVE_SYNC_SQL, COLLECTIVE_TABLE_DATA_SQL,
-        LOCAL_PROFILES_SQL,
+        COLLECTIVES_SQL, COLLECTIVE_RELAY_RETRIES_SQL, COLLECTIVE_RELAY_SQL, COLLECTIVE_SYNC_SQL,
+        COLLECTIVE_TABLE_DATA_SQL, LOCAL_PROFILES_SQL,
     };
     use sqlx::sqlite::SqlitePoolOptions;
 
@@ -1784,6 +1784,7 @@ mod tests {
             COLLECTIVE_SYNC_SQL,
             COLLECTIVE_TABLE_DATA_SQL,
             COLLECTIVE_RELAY_SQL,
+            COLLECTIVE_RELAY_RETRIES_SQL,
         ] {
             sqlx::raw_sql(sql).execute(&pool).await.unwrap();
         }

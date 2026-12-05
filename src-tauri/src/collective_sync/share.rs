@@ -55,12 +55,32 @@ pub struct SyncOutcome {
     pub rejected: usize,
 }
 
-/// Підсумок приймання конвертів: нові (записані) і вже відомі номери, решта — відхилені.
+/// Підсумок приймання конвертів: нові (записані) і вже відомі номери, відкладені (ще не можна
+/// перевірити: журнал складу, таблиця або ключ епохи ще не дійшли) і відхилені назавжди.
 #[derive(Debug, Default)]
 pub(super) struct Accepted {
     pub fresh: Vec<[u8; ID_LEN]>,
     pub known: Vec<[u8; ID_LEN]>,
+    pub pending: Vec<[u8; ID_LEN]>,
     pub rejected: usize,
+}
+
+/// Розбір порції конвертів без бази.
+#[derive(Default)]
+struct Verified {
+    fresh: Vec<([u8; ID_LEN], [u8; ID_LEN], Vec<u8>)>,
+    seen: Vec<[u8; ID_LEN]>,
+    pending: Vec<[u8; ID_LEN]>,
+    rejected: usize,
+}
+
+/// Чи може відмова стати прийняттям пізніше: ключ епохи ще не дійшов або журнал складу
+/// відстає більше, ніж на `DEFER_HORIZON`. Конверт автора чи таблиці з журналу, що ще не
+/// дійшов, `replay` і так відкладає (`Deferred`): запис таблиці приходить пакетом разом із
+/// журналом, де її `GrantTable`.
+fn retry_later(reason: &crate::collective::Reason) -> bool {
+    use crate::collective::Reason;
+    matches!(reason, Reason::UnknownEpoch | Reason::DeferLimit)
 }
 
 /// Права запису (таблиця, власник, хто пише) і стовпці таблиць, за якими перевіряються конверти.
@@ -80,8 +100,7 @@ pub(super) fn rules(tables: &[StoredTable]) -> (Rights, Columns) {
 
 /// Перевірити конверти (без бази): колектив, `replay::receive` (підпис пристрою, право запису
 /// на `membership_seq`, епоха, повтори) і формат зміни за стовпцями таблиці. Повертає нові
-/// `(номер, таблиця, байти)`, уже відомі номери й кількість відхилених.
-#[allow(clippy::type_complexity)]
+/// `(номер, таблиця, байти)`, уже відомі й відкладені номери та кількість відхилених.
 fn verify_envelopes(
     collective_id: &CollectiveId,
     membership: &InMemoryMembership,
@@ -90,31 +109,25 @@ fn verify_envelopes(
     keys: &[EpochKey],
     known: &HashSet<Vec<u8>>,
     envelopes: &[Vec<u8>],
-) -> (
-    Vec<([u8; ID_LEN], [u8; ID_LEN], Vec<u8>)>,
-    Vec<[u8; ID_LEN]>,
-    usize,
-) {
+) -> Verified {
     let view = TableRights {
         membership,
         tables: rights,
     };
     let mut journals = Journals::new();
-    let mut fresh: Vec<([u8; ID_LEN], [u8; ID_LEN], Vec<u8>)> = Vec::new();
-    let mut seen: Vec<[u8; ID_LEN]> = Vec::new();
-    let mut rejected = 0usize;
+    let mut out = Verified::default();
     for bytes in envelopes {
         let Ok(envelope) = Envelope::from_bytes(bytes) else {
-            rejected += 1;
+            out.rejected += 1;
             continue;
         };
         if &envelope.header.collective_id != collective_id {
-            rejected += 1;
+            out.rejected += 1;
             continue;
         }
         let id = envelope.header.envelope_id;
         if known.contains(id.as_slice()) {
-            seen.push(id);
+            out.seen.push(id);
             continue;
         }
         let decision = replay::receive(
@@ -127,16 +140,24 @@ fn verify_envelopes(
             },
             bytes,
         );
-        let Decision::Apply(signed) = decision else {
-            if matches!(
-                decision,
-                Decision::SkipDuplicateEnvelope | Decision::Idempotent
-            ) {
-                seen.push(id);
-            } else {
-                rejected += 1;
+        let signed = match decision {
+            Decision::Apply(signed) => signed,
+            Decision::SkipDuplicateEnvelope | Decision::Idempotent => {
+                out.seen.push(id);
+                continue;
             }
-            continue;
+            Decision::Deferred(_) => {
+                out.pending.push(id);
+                continue;
+            }
+            Decision::Rejected(reason) if retry_later(&reason) => {
+                out.pending.push(id);
+                continue;
+            }
+            Decision::Quarantine(_) | Decision::Rejected(_) => {
+                out.rejected += 1;
+                continue;
+            }
         };
         let table_id = signed.payload.table_id;
         let valid = columns
@@ -144,12 +165,12 @@ fn verify_envelopes(
             .find(|(id, _)| id == &table_id)
             .is_some_and(|(_, cols)| parse_change(&signed.payload.op, cols).is_ok());
         if !valid {
-            rejected += 1;
+            out.rejected += 1;
             continue;
         }
-        fresh.push((id, table_id, bytes.clone()));
+        out.fresh.push((id, table_id, bytes.clone()));
     }
-    (fresh, seen, rejected)
+    out
 }
 
 struct TableUpsert {
@@ -518,7 +539,8 @@ impl CollectiveStore {
             tables: upserts.len(),
             new_changes: accepted.fresh.len(),
             known_changes: accepted.known.len(),
-            rejected: rejected_parts + accepted.rejected,
+            // У пакеті відкладених не буває корисно розрізняти: що не прийнято — відхилено.
+            rejected: rejected_parts + accepted.rejected + accepted.pending.len(),
         })
     }
 
@@ -546,7 +568,12 @@ impl CollectiveStore {
         .await?
         .into_iter()
         .collect();
-        let (fresh, known, rejected) = tokio::task::spawn_blocking(move || {
+        let Verified {
+            fresh,
+            seen: known,
+            pending,
+            rejected,
+        } = tokio::task::spawn_blocking(move || {
             verify_envelopes(
                 &collective_id,
                 &membership,
@@ -578,6 +605,7 @@ impl CollectiveStore {
         Ok(Accepted {
             fresh: fresh.into_iter().map(|(id, _, _)| id).collect(),
             known,
+            pending,
             rejected,
         })
     }

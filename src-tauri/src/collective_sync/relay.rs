@@ -65,6 +65,12 @@ pub struct RelaySyncOutcome {
     pub received: usize,
     /// Отримані конверти, що не пройшли перевірку (лишаються на вузлі до строку).
     pub rejected: usize,
+    /// Конверти, які ще не можна перевірити (журнал або таблиця ще не дійшли): курсор стоїть,
+    /// наступний обмін забере їх знову (не довше `RELAY_RETRY_LIMIT` обмінів).
+    pub pending: usize,
+    /// Відкладені конверти, яких більше не чекаємо (межа спроб): курсор пройшов далі, а
+    /// історію таблиці принесе пакет оновлення. Не помилка.
+    pub skipped: usize,
     /// Конверти в локальній черзі після обміну.
     pub outbox: usize,
 }
@@ -74,6 +80,9 @@ const NODE_KEY_CHANGED: &str = "Ключ ретранслятора змінив
 const STALE_CLOCK: &str = "Час на комп'ютері розходиться з ретранслятором — перевірте годинник";
 const UNREACHABLE: &str = "Ретранслятор недоступний — доповіді лишаються в черзі";
 const LIMIT: &str = "Ретранслятор тимчасово відмовляє (ліміт) — спробуйте пізніше";
+/// Скільки обмінів поспіль відкладений конверт тримає курсор, перш ніж його пропустити.
+/// Крім того, вузол зберігає конверт не довше 7 діб.
+pub(super) const RELAY_RETRY_LIMIT: u32 = 5;
 /// Сторінка вхідних конвертів (найбільша, яку приймає вузол).
 const FETCH_PAGE: u32 = 100;
 /// Запас строку на вузлі, щоб `put` не впирався в межу 7 діб через розбіжність годинників.
@@ -191,6 +200,8 @@ struct Tally {
     sent: usize,
     received: usize,
     rejected: usize,
+    pending: usize,
+    skipped: usize,
 }
 
 fn io_error(error: crate::pair_relay::RelayClientError) -> CollectiveStoreError {
@@ -339,6 +350,8 @@ impl CollectiveStore {
                 sent: 0,
                 received: 0,
                 rejected: 0,
+                pending: 0,
+                skipped: 0,
                 outbox: self
                     .outbox_len(profile_id, &collective_id, now_unix)
                     .await?,
@@ -367,6 +380,16 @@ impl CollectiveStore {
             node_key,
             now: now_unix,
         };
+        // Облік спроб старший за строк конверта на вузлі (і добу запасу) уже не потрібен.
+        sqlx::query(
+            "DELETE FROM collective_relay_retries
+             WHERE profile_id = ? AND collective_id = ? AND first_seen_at < ?",
+        )
+        .bind(profile_id)
+        .bind(collective_id.as_slice())
+        .bind(now_unix.saturating_sub(RELAY_MAX_TTL_SECONDS + 86_400))
+        .execute(&self.pool)
+        .await?;
         let mut tally = Tally::default();
         let mut cursors_after = cursors;
         let stop = self
@@ -405,6 +428,8 @@ impl CollectiveStore {
             sent: tally.sent,
             received: tally.received,
             rejected: tally.rejected,
+            pending: tally.pending,
+            skipped: tally.skipped,
             outbox: self
                 .outbox_len(profile_id, &collective_id, now_unix)
                 .await?,
@@ -557,6 +582,7 @@ impl CollectiveStore {
             let Accepted {
                 fresh,
                 known,
+                pending,
                 rejected,
             } = self
                 .accept_envelopes(
@@ -570,9 +596,14 @@ impl CollectiveStore {
                     *now,
                 )
                 .await?;
+            let (held, given_up) = self
+                .count_retries(&mut tx, profile_id, collective_id, &pending, &fresh, *now)
+                .await?;
             tx.commit().await?;
             tally.received += fresh.len();
             tally.rejected += rejected;
+            tally.pending += held;
+            tally.skipped += given_up;
             if ack {
                 let accepted: std::collections::HashSet<[u8; ID_LEN]> =
                     fresh.into_iter().chain(known).collect();
@@ -594,7 +625,9 @@ impl CollectiveStore {
                     }
                 }
             }
-            stuck |= rejected > 0;
+            // Курсор тримають лише відкладені конверти (і не довше `RELAY_RETRY_LIMIT`
+            // обмінів); відхилені назавжди й пропущені не забираються вдруге.
+            stuck |= held > 0;
             next = page.next_cursor;
             if !stuck {
                 *cursor = next;
@@ -604,6 +637,54 @@ impl CollectiveStore {
             }
         }
         Ok(None)
+    }
+
+    /// Облік відкладених конвертів: ще одна спроба кожному; повертає, скільки з них ще
+    /// тримають курсор і скільки досягли межі `RELAY_RETRY_LIMIT` (пропускаються). Прийняті
+    /// конверти з обліку прибираються.
+    async fn count_retries(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        profile_id: &str,
+        collective_id: &CollectiveId,
+        pending: &[[u8; ID_LEN]],
+        fresh: &[[u8; ID_LEN]],
+        now: i64,
+    ) -> Result<(usize, usize)> {
+        let (mut held, mut given_up) = (0usize, 0usize);
+        for envelope_id in pending {
+            let attempts: i64 = sqlx::query_scalar(
+                "INSERT INTO collective_relay_retries
+                     (profile_id, collective_id, envelope_id, attempts, first_seen_at)
+                 VALUES (?, ?, ?, 1, ?)
+                 ON CONFLICT (profile_id, collective_id, envelope_id)
+                 DO UPDATE SET attempts = attempts + 1
+                 RETURNING attempts",
+            )
+            .bind(profile_id)
+            .bind(collective_id.as_slice())
+            .bind(envelope_id.as_slice())
+            .bind(now)
+            .fetch_one(&mut **tx)
+            .await?;
+            if attempts >= i64::from(RELAY_RETRY_LIMIT) {
+                given_up += 1;
+            } else {
+                held += 1;
+            }
+        }
+        for envelope_id in fresh {
+            sqlx::query(
+                "DELETE FROM collective_relay_retries
+                 WHERE profile_id = ? AND collective_id = ? AND envelope_id = ?",
+            )
+            .bind(profile_id)
+            .bind(collective_id.as_slice())
+            .bind(envelope_id.as_slice())
+            .execute(&mut **tx)
+            .await?;
+        }
+        Ok((held, given_up))
     }
 
     /// Адреса, ключ вузла й курсори (свій адресат, «усі»).
@@ -727,8 +808,8 @@ mod tests {
     use crate::collective::envelope::Envelope;
     use crate::collective::relay_node::{HostedCollective, RelayNode};
     use crate::database::{
-        COLLECTIVES_SQL, COLLECTIVE_RELAY_SQL, COLLECTIVE_SYNC_SQL, COLLECTIVE_TABLE_DATA_SQL,
-        LOCAL_PROFILES_SQL,
+        COLLECTIVES_SQL, COLLECTIVE_RELAY_RETRIES_SQL, COLLECTIVE_RELAY_SQL, COLLECTIVE_SYNC_SQL,
+        COLLECTIVE_TABLE_DATA_SQL, LOCAL_PROFILES_SQL,
     };
     use crate::pair_relay::serve;
     use sqlx::sqlite::SqlitePoolOptions;
@@ -756,6 +837,7 @@ mod tests {
             COLLECTIVE_SYNC_SQL,
             COLLECTIVE_TABLE_DATA_SQL,
             COLLECTIVE_RELAY_SQL,
+            COLLECTIVE_RELAY_RETRIES_SQL,
         ] {
             sqlx::raw_sql(sql).execute(&pool).await.unwrap();
         }
@@ -815,6 +897,57 @@ mod tests {
             let _ = stopped.await;
         }));
         (base, key, stop, dir)
+    }
+
+    #[tokio::test]
+    async fn migration_0025_creates_retry_table_cascading_with_relay() {
+        let (store, _dir, collective) = owner_with_collective().await;
+        let columns: Vec<String> =
+            sqlx::query_scalar("SELECT name FROM pragma_table_info('collective_relay_retries')")
+                .fetch_all(&store.pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            columns,
+            [
+                "profile_id",
+                "collective_id",
+                "envelope_id",
+                "attempts",
+                "first_seen_at"
+            ]
+        );
+        let (collective_id, _) = store.find_collective(OWNER, &collective).await.unwrap();
+        let retry = |envelope: Vec<u8>| {
+            sqlx::query(
+                "INSERT INTO collective_relay_retries
+                     (profile_id, collective_id, envelope_id, attempts, first_seen_at)
+                 VALUES (?, ?, ?, 1, 0)",
+            )
+            .bind(OWNER)
+            .bind(collective_id.as_slice().to_vec())
+            .bind(envelope)
+        };
+        // Без ретранслятора обліку спроб немає.
+        assert!(retry(vec![1; 16]).execute(&store.pool).await.is_err());
+        sqlx::query(
+            "INSERT INTO collective_relays (profile_id, collective_id, url, node_key)
+             VALUES (?, ?, 'https://relay.invalid/', ?)",
+        )
+        .bind(OWNER)
+        .bind(collective_id.as_slice())
+        .bind([1u8; 32].as_slice())
+        .execute(&store.pool)
+        .await
+        .unwrap();
+        assert!(retry(vec![1; 15]).execute(&store.pool).await.is_err());
+        retry(vec![1; 16]).execute(&store.pool).await.unwrap();
+        store.relay_disable(OWNER, &collective).await.unwrap();
+        let left: i64 = sqlx::query_scalar("SELECT count(*) FROM collective_relay_retries")
+            .fetch_one(&store.pool)
+            .await
+            .unwrap();
+        assert_eq!(left, 0);
     }
 
     #[tokio::test]
@@ -1680,14 +1813,115 @@ mod tests {
 
         let unknown = sync(&owner, OWNER, &collective).await;
         assert_eq!(
-            (unknown.code, unknown.received, unknown.rejected),
-            ("ok", 0, 1)
+            (
+                unknown.code,
+                unknown.received,
+                unknown.pending,
+                unknown.rejected
+            ),
+            ("ok", 0, 1, 0)
         );
         // Журнал із новачком — пакетом оновлення; пакет на вузлі лишився (не підтверджено).
         share_package(&guest, GUEST, &owner, OWNER, &collective).await;
         let known = sync(&owner, OWNER, &collective).await;
-        assert_eq!((known.code, known.received, known.rejected), ("ok", 1, 0));
+        assert_eq!(
+            (known.code, known.received, known.pending, known.rejected),
+            ("ok", 1, 0, 0)
+        );
         assert_eq!(sync(&owner, OWNER, &collective).await.received, 0);
+    }
+
+    async fn cursor_collective(store: &CollectiveStore, profile: &str) -> i64 {
+        sqlx::query_scalar("SELECT cursor_collective FROM collective_relays WHERE profile_id = ?")
+            .bind(profile)
+            .fetch_one(&store.pool)
+            .await
+            .unwrap()
+    }
+
+    /// Виправлення 1: конверт таблиці, якої учасник не має й не отримає ретранслятором (пакета
+    /// з нею не було), тримає курсор «усіх» лише `RELAY_RETRY_LIMIT` обмінів, не рахується
+    /// відхиленим, а історію таблиці потім приносить пакет оновлення.
+    #[tokio::test]
+    async fn envelope_for_table_not_held_does_not_pin_the_collective_cursor() {
+        let (owner, guest, _dirs, collective, _table) = owner_guest_table().await;
+        let columns: Vec<String> = COLUMNS.iter().map(|c| (*c).to_owned()).collect();
+        // Друга таблиця власника — після пакета учасникові: її в учасника немає.
+        let hidden = owner
+            .set_table(
+                OWNER,
+                &collective,
+                None,
+                "Склад",
+                "C",
+                "after-fact",
+                Some(&columns),
+                T1,
+            )
+            .await
+            .unwrap()
+            .fingerprint;
+        let relay = TestRelay::start(&owner, &collective).await;
+        for (store, profile) in [(&owner, OWNER), (&guest, GUEST)] {
+            join_relay(store, profile, &collective, &relay).await;
+        }
+        for state in ["a", "b"] {
+            report_via(
+                &owner,
+                OWNER,
+                &collective,
+                &hidden,
+                "relay",
+                &change(state),
+                real_now(),
+            )
+            .await;
+        }
+        assert_eq!(sync(&owner, OWNER, &collective).await.sent, 2);
+
+        for attempt in 1..RELAY_RETRY_LIMIT {
+            let got = sync(&guest, GUEST, &collective).await;
+            assert_eq!(
+                (
+                    got.code,
+                    got.received,
+                    got.rejected,
+                    got.pending,
+                    got.skipped
+                ),
+                ("ok", 0, 0, 2, 0),
+                "обмін {attempt}"
+            );
+            assert_eq!(cursor_collective(&guest, GUEST).await, 0, "обмін {attempt}");
+        }
+        let last = sync(&guest, GUEST, &collective).await;
+        assert_eq!(
+            (
+                last.code,
+                last.received,
+                last.rejected,
+                last.pending,
+                last.skipped
+            ),
+            ("ok", 0, 0, 0, 2)
+        );
+        assert!(cursor_collective(&guest, GUEST).await > 0);
+        // Курсор пройшов: ті самі конверти більше не забираються.
+        let after = sync(&guest, GUEST, &collective).await;
+        assert_eq!(
+            (after.received, after.rejected, after.pending, after.skipped),
+            (0, 0, 0, 0)
+        );
+        // Нічого не втрачено: пакет оновлення приносить таблицю разом з її змінами.
+        let package = owner
+            .sync_export(OWNER, password(), &collective, UNIX + 5)
+            .await
+            .unwrap();
+        let imported = guest
+            .sync_import(GUEST, password(), &package.text, UNIX + 6)
+            .await
+            .unwrap();
+        assert_eq!((imported.new_changes, imported.rejected), (2, 0));
     }
 
     /// Review Focus 4.

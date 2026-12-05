@@ -120,6 +120,13 @@ founder's `EWRELAY1.` text), the fetch cursors `cursor_member` / `cursor_collect
 and the last exchange `last_sync_at` / `last_code`. No secrets and no plaintext data are stored;
 the relay holds ciphertext only. The code that fills the cursors and the last exchange is the
 sync task; this migration and `collective_sync::relay` only keep the settings.
+Migration `0025_collective_relay_retries.sql` adds `collective_relay_retries`
+(`profile_id`, `collective_id`, `envelope_id` of 16 bytes, `attempts` ≥ 1, `first_seen_at` Unix
+time; cascades with `collective_relays`): relay envelopes that cannot be verified yet (author or
+table from a membership journal that has not arrived, missing epoch key) hold the fetch cursor for
+at most `RELAY_RETRY_LIMIT` = 5 exchanges, then are skipped (`skipped` in the exchange result,
+not an error); the update package brings the table's history. Rows older than the relay's 7-day
+envelope lifetime plus a day are pruned at each exchange. No envelope content is stored.
 Migration
 `0012_dashboard_module_style.sql` adds `dashboard_modules.style` — the look chosen
 when the module was created: `standard` (default for existing modules), `branch`

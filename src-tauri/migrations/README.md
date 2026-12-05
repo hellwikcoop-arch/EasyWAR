@@ -194,6 +194,14 @@ relay `url`, the pinned 32-byte `node_key`, the fetch cursors `cursor_member` an
 after a fingerprint check or from the founder's `EWRELAY1.` text; the table holds no secrets or
 plaintext data.
 
+`0025_collective_relay_retries.sql` (same decision) adds `collective_relay_retries`: one row per
+relay envelope that could not be verified yet (its author or table is in a membership journal
+that has not arrived, or its epoch key is missing), with `attempts` (exchanges it has held the
+fetch cursor) and `first_seen_at` (Unix time). After `RELAY_RETRY_LIMIT` (5) exchanges the cursor
+moves on and the envelope is skipped; the table's history arrives with the update package. Rows
+cascade with `collective_relays`, are pruned after the relay's 7-day envelope lifetime plus a
+day, and hold no envelope content.
+
 The `dashboard_data_<id>` tables of user-created dashboard modules are not
 migration objects: Rust creates them at runtime from a validated catalog
 template and adds columns that later appear in a template with `ALTER TABLE`,
