@@ -34,13 +34,13 @@ test('splitName виправляє ВЕЛИКЕ прізвище й дає ін�
 
 test('medicalExam: ЛЛК 12 міс., «амбул.» — ПМО 6 міс.; medicalState', () => {
   const llk = medicalExam('18.12.2025');
-  assert.equal(llk.kind, 'ЛЛК');
+  assert.equal(llk.kind, 'ВЛК');
   assert.equal(medicalState(llk, now).due, '18.12.2026');
   assert.equal(medicalState(llk, now).tone, 'warn');
   const pmo = medicalExam('амбул.\n06.10.26');
   assert.equal(pmo.kind, 'ПМО');
   assert.equal(medicalState(pmo, now).due, '06.04.2027');
-  assert.equal(medicalState(pmo, now).status, 'ПМО чинна');
+  assert.equal(medicalState(pmo, now).status, 'ПМО');
   assert.equal(medicalState(medicalExam('амбул 12.03.26'), now).status, 'ПМО прострочено');
   assert.equal(medicalExam('немає'), null);
   assert.equal(medicalState(null), null);
@@ -56,7 +56,8 @@ test('peopleModel: одна картка на людину з усіх форм'
   assert.equal(person.birth, '02.02.1990');
   assert.equal(person.hours, 150);
   assert.equal(person.forms, 2);
-  assert.equal(person.medical.status, 'ЛЛК чинна');
+  assert.equal(person.medical.status, 'ВЛК');
+  assert.equal(person.medical.tone, 'good');
   assert.equal(people[0].medical.kind, 'ПМО');
   assert.deepEqual(person.sections, ['1 ланка', 'ТрАЕ']);
   assert.equal(person.entries.length, 2);

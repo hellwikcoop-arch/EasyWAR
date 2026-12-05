@@ -56,7 +56,7 @@ export function peopleView({ people = [], links = null, view, emblem = null, rer
         }, el('option', { value: '', text: `Усі розділи — ${people.length}` }),
         sections.map(item => el('option', { value: item.value, text: `${item.value} — ${item.count}`, selected: item.value === view.section })))
         : null,
-      toggle('attention', 'ЛЛК / ПМО потребує уваги'),
+      toggle('attention', 'ВЛК / ПМО потребує уваги'),
       toggle('linked', 'У кількох таблицях')),
     letters.length > 1
       ? el('nav', { class: 'ws-people-letters', 'aria-label': 'Перша літера прізвища' },
