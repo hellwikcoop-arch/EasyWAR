@@ -352,7 +352,11 @@ body.enemy .ui2 .ui-car .chip.on svg path,body.enemyA .ui2 .ui-car .chip.on svg 
 .ui2 .ui-car .chip img.cimg{display:block;width:100%;height:50px;object-fit:contain;object-position:center;filter:invert(1) brightness(.95) drop-shadow(0 1px 1px rgba(0,0,0,.7));opacity:.92}
 .ui2 .ui-car .chip.on img.cimg{filter:invert(1) sepia(1) saturate(4) hue-rotate(5deg) brightness(1.05) drop-shadow(0 1px 1px rgba(0,0,0,.7));opacity:1}
 body.enemy .ui2 .ui-car .chip.on img.cimg,body.enemyA .ui2 .ui-car .chip.on img.cimg{filter:invert(1) sepia(1) saturate(6) hue-rotate(-40deg) brightness(.95) drop-shadow(0 1px 1px rgba(0,0,0,.7))}
-.ui2 .ui-car .chip:has(img.cimg) svg{display:none}
+.ui2 .ui-car .chip:has(img.cimg) svg:not(.oflag){display:none}
+.ui-car .chip svg.oflag,.ui2 .ui-car .chip svg.oflag{display:inline-block;width:16px;height:11px;margin:0 5px 0 0;vertical-align:-1px;flex:none}
+.ui2 .ui-car .chip{grid-template-rows:38px auto auto;align-content:start}
+.ui2 .ui-car .chip svg:not(.oflag),.ui2 .ui-car .chip img.cimg{height:38px}
+.ui2 .ui-car .chip .meta{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;line-height:1.15;margin-top:3px}
 .ui-hov .cols{display:flex;gap:22px;align-items:flex-start}
 .ui-hov .kc{flex:0 0 300px}
 .ui-hov .cc{flex:1 1 auto;min-width:0}
@@ -6488,15 +6492,17 @@ const holo=$('#holo'),svgNS='http://www.w3.org/2000/svg',hsvg=holo.querySelector
 ['dim','mach','spd','eng','arm','ceil'].forEach(k=>{const d=document.createElement('div');d.className='hc hc-'+(k==='arm'?'eng hc-arm':k);holo.append(d);
   const pl=document.createElementNS(svgNS,'polyline');const c=document.createElementNS(svgNS,'circle');c.setAttribute('r','3');hsvg.append(pl,c);hud.el[k]={d,pl,c,x:null,y:null};});hud.dimG=coDimG(hsvg);window.__HUD.h=hud;
 function stars(v){let h='';for(let i=1;i<=5;i++)h+=`<i class="${v>=i?'f':v>=i-.5?'h':''}">★</i>`;return h;}
+// Ворожа авіація показується під прапором РФ (хто нею воює), а не СРСР (де її спроєктовано).
+const airFlag=k=>(typeof EN_AIR!=='undefined'&&EN_AIR.includes(k))?'RU':(SPEC[k]||{}).origin;
 function hudSet(a){const P=SPEC[a];if(!P)return;hud.cur=a;
   $('#hxName').firstChild.textContent=P.n.toUpperCase()+' ';
-  {const nm=$('#hxName');let f=$('#hxFlag');if(!f){f=document.createElement('span');f.id='hxFlag';f.className='nflag';nm.parentNode.insertBefore(f,nm);}f.innerHTML=flagSVG(P.origin);}
-  if(!hud.flg&&typeof chipsA!=='undefined'){hud.flg=1;for(const k in chipsA){const sp=chipsA[k].querySelector('span')||chipsA[k];if(SPEC[k]&&!sp.querySelector('.oflag'))sp.insertAdjacentHTML('afterbegin',flagSVG(SPEC[k].origin));}}
+  {const nm=$('#hxName');let f=$('#hxFlag');if(!f){f=document.createElement('span');f.id='hxFlag';f.className='nflag';nm.parentNode.insertBefore(f,nm);}f.innerHTML=flagSVG(airFlag(a));}
+  if(!hud.flg&&typeof chipsA!=='undefined'){hud.flg=1;for(const k in chipsA){const sp=chipsA[k].querySelector('span')||chipsA[k];if(SPEC[k]&&!sp.querySelector('.oflag'))sp.insertAdjacentHTML('afterbegin',flagSVG(airFlag(k)));}}
   $('#hxA2A').innerHTML=stars(P.r[0]);$('#hxA2G').innerHTML=stars(P.r[1]);
   ['#hxSpd','#hxArm','#hxHnd'].forEach((s,i)=>$(s).style.width=Math.round(P.r[2+i]*100)+'%');
   $('#hxIcon').innerHTML=`<path d="${ICON[P.ic]}" fill="#7dff8a" fill-opacity=".85" stroke="#d9ffe0" stroke-width="1"/>`;
   const i=ORDER.indexOf(a),pv=ORDER[(i+ORDER.length-1)%ORDER.length],nx=ORDER[(i+1)%ORDER.length];
-  $('#hxPrev').innerHTML=flagSVG(SPEC[pv].origin)+SPEC[pv].n;$('#hxNext').innerHTML=flagSVG(SPEC[nx].origin)+SPEC[nx].n;
+  $('#hxPrev').innerHTML=flagSVG(airFlag(pv))+SPEC[pv].n;$('#hxNext').innerHTML=flagSVG(airFlag(nx))+SPEC[nx].n;
   $('#hxNew').classList.toggle('off',P.tag!=='n');$('#hxRec').classList.toggle('off',P.tag!=='r');
   const E=hud.el,row=(k,v,u)=>v?`<span class="k">${k}</span><b>${v}</b><i>${u}</i>`:'';
   E.dim.d.innerHTML=row('Довжина',P.L,'м')+row(P.R?'Діаметр гвинта':'',P.R,'м')+row('Розмах',P.S,'м')+row('Висота',P.H,'м');
@@ -6608,7 +6614,9 @@ const AIR_ENEMY={};EN_AIR.forEach(k=>AIR_ENEMY[k]={enemy:1});
 window.__AIRSIDE='ua';
 (function enChips(){const row=$('#rowA');if(!row)return;
   EN_AIR.forEach(k=>{const P=SPEC[k];const b=document.createElement('button');b.type='button';b.className='chip';b.dataset.side='en';b.dataset.card=1;
-    b.innerHTML=`<svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet"><path d="${ICON[P.ic]}" fill="#9fb4ba" fill-opacity=".85" stroke="#dfe9ec" stroke-width=".8" fill-rule="evenodd"/></svg><span>${P.n}</span><small></small><div class="meta">${P.cls}</div>`;
+    // контур саме цієї моделі (cards/a-<id>.webp, знятий із 3D-моделі); без файлу лишається схема за класом
+    b.title=P.n+' · '+P.cls;
+    b.innerHTML=`<img class="cimg" src="cards/a-${k}.webp" alt="" draggable="false" onerror="this.remove()"><svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet"><path d="${ICON[P.ic]}" fill="#9fb4ba" fill-opacity=".85" stroke="#dfe9ec" stroke-width=".8" fill-rule="evenodd"/></svg><span>${P.n}</span><small></small><div class="meta">${P.cls}</div>`;
     b.onclick=()=>setAircraft(k);row.append(b);chipsA[k]=b;});})();
 window.HSIDE=function(sd){window.__AIRSIDE=sd;const en=sd==='en';ORDER.length=0;ORDER.push(...(en?EN_AIR:UA_AORDER));document.body.classList.toggle('enemyA',en);
   const t=$('#rowA').closest('.row').querySelector('.ttl');if(t)t.textContent=en?'Авіація ворога · ПКС РФ':'Літальні апарати ПС ЗСУ';
