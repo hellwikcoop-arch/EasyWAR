@@ -160,6 +160,7 @@ const WRITTEN_AS = new Map([
   ['text', 'текст'],
   ['empty', 'порожньо'],
   ['row', 'рядки файла'],
+  ['restore', 'як у копії'],
 ]);
 
 /** Рядки «було → стане» для підтвердження. */
@@ -207,6 +208,27 @@ export function journalLine(entry) {
   const when = String(entry.writtenAt ?? '').replace('T', ' ').slice(0, 16);
   const where = cells.length ? `клітинки ${cells.join(', ')}` : 'без змін клітинок';
   return `${when} · ${entry.recordKey} · ${where}`;
+}
+
+/** Підпис копії з теки історії: «2026-12-05_143012.xlsx» → «05.12.2026 14:30:12». */
+export function copyLabel(name) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})_(\d{2})(\d{2})(\d{2})(-\d+)?\./.exec(String(name ?? ''));
+  if (!match) return String(name ?? '');
+  const [, y, m, d, hh, mm, ss, n] = match;
+  return `${d}.${m}.${y} ${hh}:${mm}:${ss}${n ? ` (${n.slice(1)})` : ''}`;
+}
+
+/** Запит «Повернути з історії»: файл стане таким, як копія; поточний стан ляже в історію. */
+export function buildRestoreRequest(view, copyName) {
+  return {
+    sheet: view.layout.sheet,
+    row: 0,
+    recordKey: '',
+    expectedDigest: view.digest,
+    expectedFingerprint: view.layout.fingerprint,
+    changes: [],
+    restore: String(copyName ?? ''),
+  };
 }
 
 /** Графи для масового внесення: редаговані, не ключові. */
