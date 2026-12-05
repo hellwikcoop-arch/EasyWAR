@@ -32,6 +32,7 @@ import {
   titleParts,
 } from './workspace-core.js';
 import { findInvoke, findPendingFile } from './workspace-host.js';
+import { tablesDeepLink } from './tables-mine-core.js';
 import { appIcon, arrowIcon, element as make } from './workspace-dom.js';
 import { isConnected } from './workspace-registry.js';
 
@@ -189,13 +190,16 @@ function openTables() {
     if (!tablesPanel.childElementCount) tablesPanel.append(element('p', 'ws-lib-note', 'Репозиторій таблиць доступний лише в застосунку EasyWAR.'));
     return;
   }
-  if (!tables) tables = import('./tables.js').then(module => module.mountTables(tablesPanel, { invoke }));
+  if (!tables) tables = import('./tables.js').then(module => module.mountTables(tablesPanel, { invoke, initial: tablesLink }));
   tables.then(mounted => mounted.activate()).catch(error => {
     console.error(error);
     tables = null;
     tablesPanel.replaceChildren(element('p', 'ws-lib-note', 'Не вдалося відкрити репозиторій таблиць. Закрийте «Робоче середовище» й відкрийте його знову.'));
   });
 }
+
+// Адреса з плитки «Мого дашборда» (?tab=tables&mode=dash&folder=…): одразу вкладка «Таблиці».
+const tablesLink = tablesDeepLink(location.search);
 
 tabs.addEventListener('click', event => {
   const tab = event.target.closest('[role="tab"]');
@@ -351,4 +355,5 @@ if (shell.mode === 'editor') {
     // Закриття «Робочого середовища» в головному вікні блокує бібліотеку: ключі в Rust знищуються.
     window.addEventListener('pagehide', () => { invoke('library_lock').catch(() => {}); });
   }
+  if (tablesLink) selectTab('tables');
 }
