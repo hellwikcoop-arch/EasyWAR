@@ -3485,10 +3485,11 @@ const DimapLive = (() => {
     if (k >= 1){ e.from = null; return to; }
     return blendPose(e.from, to, k);
   }
+  const fidOf = new WeakMap();   // target item → fleet id (items without an id get 't' + index)
   function syncFleet(list){
     const now = Date.now(), seen = new Set();
     list.forEach((item, i) => {
-      const id = String(item.id || 't' + i); seen.add(id);
+      const id = String(item.id || 't' + i); seen.add(id); fidOf.set(item, id);
       let e = fleet.get(id), kind = modelKind(item.kind);
       let bearing = Number(item.bearing) || 0;
       if (item.hasBearing === false){
@@ -3511,9 +3512,10 @@ const DimapLive = (() => {
     for (const [id, e] of fleet) if (!seen.has(id)){ dropModel(e); fleet.delete(id); }
   }
   // per frame: pose, height, heading, bank and a little wobble for every model; trails are rebuilt as camera-facing ribbons
+  const MODEL_NEAR = 15/KM_PER_UNIT, MODEL_FAR = 20/KM_PER_UNIT;   // a 3D model appears closer than ~15 km and goes back to an icon past ~20 km
   function fly(){
     const t = performance.now(), dt = Math.min(0.1, (t - lastT)/1000); lastT = t;
-    const now = Date.now(), sec = t/1000;
+    const now = Date.now(), sec = t/1000, flat = controls.maxPolarAngle < 0.01;
     poses.clear();
     let tv = 0, tp = 0;
     for (const e of fleet.values()){
@@ -3535,6 +3537,10 @@ const DimapLive = (() => {
       g.rotation.z = (bankDeg(e.turn, e.kind) + (e.kind === 'shahed' || e.kind === 'uav' ? Math.sin(sec*1.7 + e.wob)*3 : 0))*Math.PI/180;
       // real sizes are a few metres: from tens of kilometres away a model is drawn at least ~3 % of the camera distance
       const dist = camera.position.distanceTo(_w), frac = e.kind === 'plane' ? 0.05 : e.kind === 'fpv' ? 0.02 : 0.032;
+      // the model only when the camera is close and tilted; from afar and in the top-down 2D view the target is a flat icon (disc with the glyph)
+      e.near = !flat && dist < (e.near ? MODEL_FAR : MODEL_NEAR);
+      g.visible = e.near;
+      if (!e.near){ e.hist.length = 0; continue; }
       const k = Math.max(1, frac*dist/(Math.max(m.span, m.length)*SCALE)); g.scale.setScalar(SCALE*k);
       if (m.spin) m.spin.rotation.z += dt*(reduced ? 6 : 70);
       if (m.flame && !reduced){ const f = 0.85 + 0.3*Math.abs(Math.sin(sec*31 + e.wob*7)); m.flame.scale.set(1, 1, f); }
@@ -3599,7 +3605,7 @@ const DimapLive = (() => {
     targets.forEach(item => {
       // a target: disc in the type colour with the type glyph (it turns with the heading) and a label pill «КР-10» beside it
       const n = document.createElement('div');
-      n.className = 'mk m3d';   // the 3D model flies here; the disc stays hidden and only the label is shown
+      n.className = 'mk';   // an icon; place() adds .m3d while the 3D model is shown (camera close), then the disc hides and only the label stays
       if (item.title) n.title = item.title;
       const disc = document.createElement('div');
       disc.className = 'disc';
@@ -3620,7 +3626,7 @@ const DimapLive = (() => {
     box.hidden = !halos.length && !targets.length;
     place();
   }
-  const poseFor = item => poses.get(String(item.id)) || {lon:item.lng, lat:item.lat, bearing:item.bearing};
+  const poseFor = item => poses.get(fidOf.get(item) || String(item.id)) || {lon:item.lng, lat:item.lat, bearing:item.bearing};
   function place(){
     if (fleet.size || trailGeo.drawRange.count) fly();
     if (!nodes.length) return;
@@ -3670,6 +3676,7 @@ const DimapLive = (() => {
       entry.n.style.left = p.x.toFixed(1) + 'px';
       entry.n.style.top = p.y.toFixed(1) + 'px';
       entry.n.style.transform = 'translate(-50%, -50%)';
+      if (!entry.halo){ const f = fleet.get(fidOf.get(entry.item)); entry.n.classList.toggle('m3d', !!(f && f.near)); }
       if (!entry.halo) entry.svg.style.transform = 'rotate(' + p.rot.toFixed(1) + 'deg)';   // only the glyph turns with the heading; the label stays upright
     });
   }

@@ -206,7 +206,9 @@
   висота польоту не множиться на `uExag`), пунктир до точки на землі й траєкторія на тій самій висоті у SVG `.tracks`.
   Поверх мітки летить процедурна 3D-модель (`src/map-flight-models.js`: `shahed`, `jetshahed`, `cruise`,
   `ballistic`, `kab`, `plane`, `uav`, `fpv`; розміри в метрах, ніс у +Z), диск мітки прихований (`.mk.m3d`), лишається
-  підпис. Для `shahed`, `jetshahed` і `uav` корпус заступає справжня модель (`FLIGHT_GLB`: `src/public/map-assets/flight/`
+  підпис. Модель видно лише в 3D і ближче `MODEL_NEAR` (15 км; гістерезис до `MODEL_FAR`, 20 км): здалеку й у 2D
+  (`controls.maxPolarAngle < 0.01`) `e.near = false`, група прихована, слід не будується, а `place()` знімає `.m3d` —
+  видно диск-значок. Значок шукає модель через `fidOf` (той самий id, що в `syncFleet`, з запасним `'t' + індекс`). Для `shahed`, `jetshahed` і `uav` корпус заступає справжня модель (`FLIGHT_GLB`: `src/public/map-assets/flight/`
   `geran-2.glb`, `geran-3.glb`, `orlan-10.glb` — копії моделей ангара `hangar/models/g_a_dger2/dger3/dorl.js`, CC BY 4.0,
   автори в `src/models/CREDITS.md` і `#credits` карти); вона вантажиться ліниво один раз, копії ділять геометрію
   (`userData.shared`, `dropModel` її не звільняє), факел, слід і диск гвинта лишаються процедурними. Політ — `src/map-flight-core.js` (тест `tests/map-flight-core.test.mjs`): `coast` веде ціль курсом зі

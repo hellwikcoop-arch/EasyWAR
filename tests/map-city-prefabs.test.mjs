@@ -141,7 +141,7 @@ test('3D-карта: мітки цілей DIMAP — кругла мітка з 
   assert.match(app, /item\.name \|\| item\.typeLabel/);
   assert.match(css, /#dimap-live \.mk \.disc\s*\{/);
   assert.match(css, /#dimap-live \.mk \.lbl\s*\{/);
-  // підпис 3D-цілі прихований і з'являється при наведенні або фокусі
-  assert.match(css, /#dimap-live \.mk\.m3d \.lbl\{opacity:0;visibility:hidden/);
-  assert.match(css, /#dimap-live \.mk\.m3d:hover \.lbl,#dimap-live \.mk\.m3d:focus-within \.lbl\{opacity:1;visibility:visible/);
+  // підпис цілі (значка й моделі) прихований і з'являється при наведенні або фокусі
+  assert.match(css, /#dimap-live \.mk \.lbl\{opacity:0;visibility:hidden/);
+  assert.match(css, /#dimap-live \.mk:hover \.lbl,#dimap-live \.mk:focus-within \.lbl\{opacity:1;visibility:visible/);
 });
