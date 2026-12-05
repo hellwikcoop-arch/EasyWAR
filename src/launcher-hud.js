@@ -597,7 +597,24 @@ if (view) {
   setInterval(tickClock, 1000);
 
   window.addEventListener('ew-profiles-changed', () => { refresh(); void loadCustom(); });
-  window.addEventListener('resize', aim);
+  function placeChecklist() {
+    const gap = 12;
+    const dockTop = dock.getBoundingClientRect().top;
+    const bottom = Math.round(window.innerHeight - dockTop + gap);
+    const help = document.querySelector('.ew-onb-help');
+    if (help) help.style.bottom = `${bottom}px`;
+    const check = document.getElementById('ew-checklist');
+    if (!check) return;
+    check.style.bottom = `${bottom}px`;
+    const last = leftCol.querySelector('.orb-card:last-child');
+    const limitTop = last ? last.getBoundingClientRect().bottom + gap : gap;
+    const available = Math.floor(dockTop - gap - limitTop);
+    const max = Math.max(72, available);
+    check.style.maxHeight = `${max}px`;
+    check.style.setProperty('--hud-check-max', `${max}px`);
+  }
+
+  window.addEventListener('resize', () => { aim(); placeChecklist(); });
   document.addEventListener('visibilitychange', schedule);
   reducedQuery?.addEventListener?.('change', () => {
     if (!motionBtn.dataset.user) document.documentElement.dataset.motion = reducedQuery.matches ? 'off' : 'full';
@@ -630,5 +647,7 @@ if (view) {
   schedule();
   void loadCustom();
   view.classList.add('hud-ready');
+  placeChecklist();
+  requestAnimationFrame(placeChecklist);
   window.dispatchEvent(new Event('resize'));
 }
