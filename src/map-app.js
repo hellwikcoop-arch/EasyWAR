@@ -500,7 +500,7 @@ const frag = /* glsl */`
   uniform sampler2D uData; uniform sampler2D uSat; uniform float uExag;
   uniform vec3 uSun; uniform int uMode; uniform vec3 uBg; uniform vec3 uGrid; uniform vec3 uRamp[7];
   uniform vec3 uInk; uniform vec3 uPaper; uniform vec2 uGridDiv;   // режими-креслення: туш, папір і крок сітки каркаса (клітинок на всю плиту)
-  uniform vec4 uHoles[48]; uniform int uHoleN; uniform int uCityN; uniform int uFineN; uniform int uHoleMode; uniform sampler2D uBorders; uniform float uBorderOn; uniform float uFrontOn;
+  uniform vec4 uHoles[96]; uniform int uHoleN; uniform int uHdInN; uniform int uHdN; uniform int uCityN; uniform int uFineN; uniform int uHoleMode; uniform sampler2D uBorders; uniform float uBorderOn; uniform float uFrontOn;
   uniform sampler2D uMask; uniform vec2 uMaskTexel;   // precise national outline (OSM), 4096 px
   uniform float uTime; uniform float uAtmo; uniform float uNight;
   varying vec2 vUvImg; varying vec2 vUvD; varying float vH; varying vec3 vWorldPos;
@@ -524,8 +524,9 @@ const frag = /* glsl */`
   void main(){
     #include <logdepthbuf_fragment>
     if (texture2D(uMask, vUvD).r < 0.5) discard;   // clip the surface to the precise outline
-    // holes ordered city, fine(z12), coarse(z11): [0,uCityN) [uCityN,uFineN) [uFineN,uHoleN). mode 0 = base (all), 1 = coarse patch (city+fine), 2 = fine patch (city), 3 = city patch (none)
-    if (uHoleMode < 3){ int lim = uHoleMode == 0 ? uHoleN : uHoleMode == 1 ? uFineN : uCityN; for (int i = 0; i < 48; i++){ if (i >= lim) break; vec4 hh = uHoles[i]; if (vUvD.x > hh.x && vUvD.x < hh.z && vUvD.y > hh.y && vUvD.y < hh.w) discard; } }
+    // holes ordered HD inner ring (online, current zoom), HD outer ring (two zooms coarser), city, fine(z12), coarse(z11): [0,uHdInN) [uHdInN,uHdN) [uHdN,uCityN) [uCityN,uFineN) [uFineN,uHoleN).
+    // mode 0 = base (all), 1 = coarse patch (HD+city+fine), 2 = fine patch (HD+city), 3 = city patch (HD), 5 = HD outer tile (HD inner), 4 = HD inner tile (none): every coarser surface is cut out under a finer one, so relief never pokes through
+    if (uHoleMode != 4){ int lim = uHoleMode == 0 ? uHoleN : uHoleMode == 1 ? uFineN : uHoleMode == 2 ? uCityN : uHoleMode == 3 ? uHdN : uHdInN; for (int i = 0; i < 96; i++){ if (i >= lim) break; vec4 hh = uHoles[i]; if (vUvD.x > hh.x && vUvD.x < hh.z && vUvD.y > hh.y && vUvD.y < hh.w) discard; } }
     vec3 L = normalize(uSun);
     vec3 V = normalize(cameraPosition - vWorldPos);
     float camDist = length(cameraPosition - vWorldPos);
@@ -631,7 +632,7 @@ const uniforms = {
   uMode:{value:0}, uWall:{value:cssColor('--wall')}, uBg:{value:cssColor('--bg')}, uGrid:{value:cssColor('--grid')},
   uInk:{value:new THREE.Color('#2b2b2b')}, uPaper:{value:new THREE.Color('#f3efe4')}, uGridDiv:{value:new THREE.Vector2((META.lon1-META.lon0)/0.25, (META.lat1-META.lat0)/0.25)},   // сітка каркаса: клітинка 0,25°
   uRamp:{value:rampHex.map(h=>new THREE.Color(h))},
-  uHoles:{value:Array.from({length:48}, () => new THREE.Vector4(0,0,0,0))}, uHoleN:{value:0}, uCityN:{value:0}, uFineN:{value:0}, uHoleMode:{value:0}, uLift:{value:0}, uBExag:{value:1},   // real-world scale: no vertical exaggeration for terrain or buildings
+  uHoles:{value:Array.from({length:96}, () => new THREE.Vector4(0,0,0,0))}, uHoleN:{value:0}, uHdInN:{value:0}, uHdN:{value:0}, uCityN:{value:0}, uFineN:{value:0}, uHoleMode:{value:0}, uLift:{value:0}, uBExag:{value:1},   // real-world scale: no vertical exaggeration for terrain or buildings
   uBorders:{value:blackTex}, uBorderOn:{value:0}, uFrontOn:{value:1}, uMask:{value:null}, uMaskTexel:{value:new THREE.Vector2(1/4096, 1/2796)},
   uTime:{value:0}, uAtmo:{value:1}, uNight:{value:1}
 };
@@ -1148,12 +1149,14 @@ async function loadFacades(){
 }
 const bldOpts = () => { const fac = {}; for (const k in FACADES) fac[k] = [FACADES[k].tileW, FACADES[k].tileH]; return {skipCat:isMobile ? 4 : -1, fac, colors:BLD_COLORS.map(c => [c.r, c.g, c.b])}; };
 let bldOn = true, totalBld = 0;
-const cityHoles = [], fineHoles = [], coarseHoles = [];
+const cityHoles = [], fineHoles = [], coarseHoles = [], hdHoles = [];   // hdHoles: online HD tiles (finest) cut every offline surface beneath them; the first hdInnerN are the current zoom's ring
+let hdInnerN = 0;
 const rectUv = (c, inset) => [(c.tl.x+inset+MAPW/2)/MAPW, (c.tl.z+inset+MAPH/2)/MAPH, (c.br.x-inset+MAPW/2)/MAPW, (c.br.z-inset+MAPH/2)/MAPH];
 function syncHoles(){
-  const all = cityHoles.concat(fineHoles, coarseHoles).slice(0, 48);
+  const all = hdHoles.concat(cityHoles, fineHoles, coarseHoles).slice(0, 96);
   all.forEach((h, i) => uniforms.uHoles.value[i].set(h[0], h[1], h[2], h[3]));
-  uniforms.uHoleN.value = all.length; uniforms.uCityN.value = Math.min(cityHoles.length, 48); uniforms.uFineN.value = Math.min(cityHoles.length + fineHoles.length, 48);
+  uniforms.uHoleN.value = all.length; uniforms.uHdInN.value = Math.min(hdInnerN, hdHoles.length, 96); uniforms.uHdN.value = Math.min(hdHoles.length, 96);
+  uniforms.uCityN.value = Math.min(hdHoles.length + cityHoles.length, 96); uniforms.uFineN.value = Math.min(hdHoles.length + cityHoles.length + fineHoles.length, 96);
 }
 function dropHole(list, h){ const i = list.indexOf(h); if (i >= 0) list.splice(i, 1); syncHoles(); }
 async function registerCities(){
@@ -1720,6 +1723,7 @@ const Measure = (() => {
   const elElev = $('ms-elev'), profWrap = $('ms-prof-wrap'), profMeta = $('ms-prof-meta'), profCanvas = $('meas-profile');
 
   let active = false, mode = 'dist';   // 'dist' | 'area'
+  let done = false;                    // the measurement is closed: the cursor no longer drags a preview segment and the next click starts a new one
   const pts = [];                      // [{lon, lat, h}]
   let preview = null, lastExag = -1;
 
@@ -1744,7 +1748,7 @@ const Measure = (() => {
   const polyObj = new THREE.Mesh(polyGeo, polyMat); polyObj.renderOrder = 44; polyObj.frustumCulled = false;
 
   const pinGeo = new THREE.BufferGeometry();
-  const pinMat = new THREE.PointsMaterial({color:0xffd500, size:11, sizeAttenuation:false, depthTest:false, transparent:true, opacity:1});
+  const pinMat = new THREE.PointsMaterial({color:0xffd500, size:8, sizeAttenuation:false, depthTest:false, transparent:true, opacity:1});
   const pinObj = new THREE.Points(pinGeo, pinMat); pinObj.renderOrder = 50; pinObj.frustumCulled = false;
 
   group.add(polyObj, haloObj, lineObj, prevObj, pinObj);
@@ -1772,18 +1776,18 @@ const Measure = (() => {
       );
     }
   }
-  function ribbonWidth(){ return Math.max(0.003, Math.min(0.048, camera.position.distanceTo(controls.target) * 0.0022)); }
+  function ribbonWidth(){ return Math.max(0.0012, Math.min(0.02, camera.position.distanceTo(controls.target) * 0.0009)); }   // a thin draped line (≈ 2.5 px at any distance), not a road
   function rebuild3d(){
     lastExag = uniforms.uExag.value;
     const verts = [], hVerts = [], w = ribbonWidth();
     const list = pts;
     for (let i = 0; i < list.length - 1; i++){
       pushRibbon(verts, list[i], list[i + 1], w, 0.0045);
-      pushRibbon(hVerts, list[i], list[i + 1], w * 1.9, 0.0035);
+      pushRibbon(hVerts, list[i], list[i + 1], w * 1.6, 0.0035);
     }
     if (mode === 'area' && list.length >= 3){
       pushRibbon(verts, list[list.length - 1], list[0], w, 0.0045);
-      pushRibbon(hVerts, list[list.length - 1], list[0], w * 1.9, 0.0035);
+      pushRibbon(hVerts, list[list.length - 1], list[0], w * 1.6, 0.0035);
     }
     lineGeo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
     lineGeo.computeBoundingSphere();
@@ -1815,7 +1819,7 @@ const Measure = (() => {
     rebuildPreview();
   }
   function rebuildPreview(){
-    if (!active || !preview || !pts.length || haversineKm(pts[pts.length - 1].lon, pts[pts.length - 1].lat, preview.lon, preview.lat) < 0.05){ prevObj.visible = false; return; }
+    if (!active || done || !preview || !pts.length || haversineKm(pts[pts.length - 1].lon, pts[pts.length - 1].lat, preview.lon, preview.lat) < 0.05){ prevObj.visible = false; return; }
     const pv = [], w = ribbonWidth() * 0.78;
     pushRibbon(pv, pts[pts.length - 1], preview, w, 0.0042);
     if (mode === 'area' && pts.length >= 2) pushRibbon(pv, preview, pts[0], w, 0.0042);
@@ -1872,7 +1876,7 @@ const Measure = (() => {
   }
   function updateUI(){
     if (!panel) return;
-    const usePrev = !!(preview && active && pts.length && haversineKm(pts[pts.length - 1].lon, pts[pts.length - 1].lat, preview.lon, preview.lat) >= 0.05);
+    const usePrev = !!(preview && active && !done && pts.length && haversineKm(pts[pts.length - 1].lon, pts[pts.length - 1].lat, preview.lon, preview.lat) >= 0.05);
     const list = usePrev ? pts.concat([preview]) : pts;
     elPts.textContent = String(pts.length);
     if (btnUndo) btnUndo.disabled = pts.length === 0;
@@ -1885,8 +1889,9 @@ const Measure = (() => {
     if (elAreaVal) elAreaVal.hidden = !isArea;
     if (elHint){
       if (!pts.length) elHint.textContent = isArea ? 'Поставте щонайменше 3 точки для розрахунку площі' : 'Клікайте по карті, щоб виміряти відстань і профіль';
+      else if (done) elHint.textContent = 'Вимір завершено · Клік — новий вимір · Назад — продовжити · Esc — вихід';
       else if (isArea && pts.length < 3) elHint.textContent = 'Додайте ще ' + (3 - pts.length) + ' т. для замикання контуру';
-      else elHint.textContent = 'Клік — нова точка · Backspace — назад · Esc — вихід';
+      else elHint.textContent = 'Клік — нова точка · Подвійний клік, Enter або клік по останній точці — завершити · Backspace — назад · Esc — вихід';
     }
     if (list.length < 2){
       elLen.textContent = '—'; elAz.textContent = '—'; elAreaVal.textContent = '—';
@@ -1932,11 +1937,23 @@ const Measure = (() => {
   }
   function addPoint(g){
     if (!g) return;
+    if (done){ pts.length = 0; done = false; }   // a closed measurement is replaced by a new one
     pts.push({lon:g.lon, lat:g.lat, h:g.h});
     rebuild3d(); updateUI();
   }
-  function undo(){ if (!pts.length) return; pts.pop(); rebuild3d(); updateUI(); }
-  function clear(){ pts.length = 0; preview = null; rebuild3d(); updateUI(); }
+  function finish(){
+    if (done || !pts.length) return;
+    done = true; rebuild3d(); updateUI();
+  }
+  function undo(){ if (!pts.length) return; if (done) done = false; else pts.pop(); rebuild3d(); updateUI(); }   // after a finish the first «Назад» reopens the line, the next ones remove points
+  function clear(){ pts.length = 0; preview = null; done = false; rebuild3d(); updateUI(); }
+  // a click within a few pixels of the last pin closes the measurement instead of adding a duplicate point
+  function hitsLastPin(e){
+    if (!pts.length) return false;
+    const p = pts[pts.length - 1], v = toDrapeVec(p.lon, p.lat, 0.006), s = new THREE.Vector3(v[0], v[1], v[2]).project(camera);
+    if (s.z > 1) return false;
+    return Math.hypot((s.x + 1)/2*innerWidth - e.clientX, (1 - s.y)/2*innerHeight - e.clientY) <= 9;
+  }
   function setPreview(g){
     preview = g;
     if (active && pts.length){ rebuildPreview(); updateUI(); }
@@ -1958,6 +1975,8 @@ const Measure = (() => {
     const moved = Math.hypot(e.clientX - pDown.x, e.clientY - pDown.y);
     pDown = null;
     if (moved > 5) return;
+    if (e.detail >= 2){ if (!done) finish(); return; }   // the second click of a double-click: close the line instead of adding a point
+    if (!done && pts.length >= 2 && hitsLastPin(e)){ finish(); return; }
     const pt = new THREE.Vector2(e.clientX/innerWidth*2 - 1, -(e.clientY/innerHeight)*2 + 1);
     const g = pickGeo(pt);
     if (g) addPoint(g);
@@ -1976,15 +1995,15 @@ const Measure = (() => {
     if (controls.autoRotate){ controls.autoRotate = false; setPressed(btnRot, false); }
   });
   document.addEventListener('keydown', e => {
-    if (EMBED) return;
     const tag = document.activeElement && document.activeElement.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-    if (e.key === 'm' || e.key === 'M' || e.key === 'ь' || e.key === 'Ь'){ toggle(); }
+    if (!EMBED && (e.key === 'm' || e.key === 'M' || e.key === 'ь' || e.key === 'Ь')){ toggle(); }
     else if (active && (e.key === 'Backspace' || (e.key === 'z' && (e.metaKey || e.ctrlKey)))){ e.preventDefault(); undo(); }
-    else if (active && e.key === 'Escape'){ toggle(false); }
+    else if (active && e.key === 'Enter'){ e.preventDefault(); finish(); }
+    else if (active && e.key === 'Escape'){ e.preventDefault(); toggle(false); }   // Esc leaves the mode (the embedded map too); the points stay for the next time
   });
 
-  return {get active(){ return active; }, toggle, addPoint, undo, clear, setMode, setPreview, syncExag, get points(){ return pts; }};
+  return {get active(){ return active; }, get done(){ return done; }, toggle, addPoint, finish, undo, clear, setMode, setPreview, syncExag, get points(){ return pts; }};
 })();
 
 // ---------- optional online HD satellite tile streaming (OFF by default — explicit user opt-in) ----------
@@ -1998,10 +2017,10 @@ const HdTiles = (() => {
   let enabled = false;
   let sourceId = 'esri';
   let lastErr = '';
-  const tiles = new Map();       // key -> {key, z, mesh, state, lastUsed, ac}
+  const tiles = new Map();       // key -> {key, z, mesh, state, lastUsed, ac, hole}
   let inflight = 0, curZ = 0, frameTick = 0;
-  const MAX_TILES = isMobile ? 16 : 36;
-  const MAX_INFLIGHT = 6;
+  const MAX_TILES = isMobile ? 24 : 72;   // ring (2r+1)² of the current zoom plus the previous zoom's tiles kept as a fallback while the new ring loads
+  const MAX_INFLIGHT = 8;
 
   try {
     const savedSrc = localStorage.getItem('ukr3d.hdSrc');
@@ -2041,6 +2060,7 @@ const HdTiles = (() => {
       t.mesh = null;
     }
     tiles.delete(t.key);
+    syncHdHoles();
   }
   function clearTiles(){
     for (const t of Array.from(tiles.values())) dropTile(t);
@@ -2062,13 +2082,18 @@ const HdTiles = (() => {
       const img = await blobImage(blob);
       if (tiles.get(spec.key) !== entry || !enabled) return;
       const tex = imageTexture(img, 'HD z' + spec.z);
-      const g = core.buildGrid(spec.bbox, 12, 12, true);
+      const g = core.buildGrid(spec.bbox, 16, 16, true);
       const lift = 0.72 + (spec.z - 10) * 0.04;
-      const mesh = new THREE.Mesh(gridGeometry(g), patchMaterial(tex, 3, lift, spec.bbox));
+      const mesh = new THREE.Mesh(gridGeometry(g), patchMaterial(tex, spec.z === curZ ? 4 : 5, lift, spec.bbox));   // mode 4: the inner ring is cut by nothing; 5: the outer ring is cut under the inner one
       mesh.position.set(g.origin[0], 0, g.origin[1]);
       mesh.renderOrder = spec.z - 10;
+      // the tile cuts the offline surfaces (base, regional and city patches) exactly under itself: without the hole the coarser base relief
+      // rises through the tile wherever its linear interpolation runs above the finer grid, leaving blurred islands inside sharp imagery
+      const [lon0, lon1, lat0, lat1] = spec.bbox;
+      entry.hole = rectUv({tl:toPlate(lon0, lat1), br:toPlate(lon1, lat0)}, 0);
       entry.mesh = mesh; entry.state = 'ready'; entry.ac = null;
       hdGroup.add(mesh);
+      syncHdHoles();
       lastErr = '';
     } catch (err) {
       if (entry.ac && entry.ac.signal && entry.ac.signal.aborted){ tiles.delete(spec.key); return; }
@@ -2080,17 +2105,29 @@ const HdTiles = (() => {
       refreshStatus();
     }
   }
+  // Rebuilds the shared hole list from the loaded tiles: the current zoom's tiles first (they also cut the outer ring), then the rest.
+  function syncHdHoles(){
+    hdHoles.length = 0; let inner = 0;
+    for (const t of tiles.values()) if (t.hole && t.z === curZ){ hdHoles.push(t.hole); inner++; }
+    for (const t of tiles.values()) if (t.hole && t.z !== curZ) hdHoles.push(t.hole);
+    hdInnerN = inner;
+    for (const t of tiles.values()) if (t.mesh) t.mesh.material.uniforms.uHoleMode.value = t.z === curZ ? 4 : 5;
+    syncHoles();
+  }
   function update(){
     hdGroup.visible = enabled && uniforms.uMode.value === MODE.sat;
     if (!hdGroup.visible || !ready || EMBED) return;
     frameTick++;
     const src = source();
     const z = pickHdZoom(camera.position.y, src.maxZoom, src.minZoom);
-    if (z !== curZ){ curZ = z; refreshStatus(); }
+    if (z !== curZ){ curZ = z; refreshStatus(); syncHdHoles(); }
     if (!z) return;
     core.inv(controls.target.x, controls.target.z, _q);
-    const radius = z >= 15 ? 2 : 1;
-    const want = visibleTileSpecs(_q[0], _q[1], z, radius, META);
+    // Two rings around the look-at point: the current zoom close by and a ring two zooms coarser around it (each of its tiles spans 4 × 4 of
+    // the inner ones), so the sharp area reaches the horizon of an oblique view instead of ending in one blurred square.
+    const rIn = isMobile ? 1 : 2, rOut = isMobile ? 1 : 2, zOut = Math.max(src.minZoom, z - 2);
+    const want = visibleTileSpecs(_q[0], _q[1], z, rIn, META);
+    if (zOut < z) want.push(...visibleTileSpecs(_q[0], _q[1], zOut, rOut, META));
     const keepKeys = new Set();
     for (const s of want){
       keepKeys.add(s.key);
@@ -2105,20 +2142,25 @@ const HdTiles = (() => {
       while (tiles.size > MAX_TILES && victims.length) dropTile(victims.shift());
     }
     for (const t of Array.from(tiles.values())){
-      if (Math.abs(t.z - z) > 2 && t.state !== 'loading') dropTile(t);
+      if (Math.abs(t.z - z) > 3 && t.state !== 'loading') dropTile(t);
     }
+    // the previous zoom's tiles stay as a fallback only until the current rings are complete; afterwards they are released so the hole list stays short
+    let pending = 0;
+    for (const s of want) if (!tiles.has(s.key) || tiles.get(s.key).state !== 'ready') pending++;
+    if (!pending) for (const t of Array.from(tiles.values())) if (!keepKeys.has(t.key) && t.state !== 'loading') dropTile(t);
     for (const s of want){
       if (inflight >= MAX_INFLIGHT) break;
       if (tiles.has(s.key)) continue;
       loadTile(s);
     }
   }
-  function setEnabled(on){
+  function setEnabled(on, remember = true){
     enabled = !!on;
     if (hdOnEl) hdOnEl.checked = enabled;
     lastErr = '';
     if (!enabled) clearTiles();
     hdGroup.visible = enabled && uniforms.uMode.value === MODE.sat;
+    if (remember) try { enabled ? localStorage.setItem('ukr3d.hdOn', '1') : localStorage.removeItem('ukr3d.hdOn'); } catch (e) {}   // the user's explicit choice is kept on this device
     updateAttr(); refreshStatus();
   }
   function setSource(id){
@@ -2137,6 +2179,7 @@ const HdTiles = (() => {
   if (hdOnEl) hdOnEl.addEventListener('change', () => setEnabled(hdOnEl.checked));
   if (hdSrcEl){ hdSrcEl.value = sourceId; hdSrcEl.addEventListener('change', () => setSource(hdSrcEl.value)); }
   updateAttr(); refreshStatus();
+  try { if (!EMBED && localStorage.getItem('ukr3d.hdOn') === '1') setEnabled(true, false); } catch (e) {}   // restore the choice the user made earlier on this device
   return {update, setEnabled, setSource, clear:clearTiles, get active(){ return enabled; }, get count(){ return tiles.size; }};
 })();
 

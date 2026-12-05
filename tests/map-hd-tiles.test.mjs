@@ -71,3 +71,19 @@ test('local-first: онлайн HD-знімки вимкнені за замов
   assert.doesNotMatch(html, /<input id="hd-on"[^>]*checked/);
   assert.match(js, /const HdTiles = \(\(\) => \{[\s\S]*?let enabled = false;/);
 });
+
+test('HD-тайли вирізають базову поверхню під собою і вантажаться двома кільцями', () => {
+  const js = readFileSync(new URL('../src/map-app.js', import.meta.url), 'utf8');
+  // кожна грубіша поверхня відсікається під тоншою: база — всі дірки, внутрішнє кільце HD — жодної
+  assert.match(js, /uniform vec4 uHoles\[96\]; uniform int uHoleN; uniform int uHdInN; uniform int uHdN;/);
+  assert.match(js, /if \(uHoleMode != 4\)\{ int lim = uHoleMode == 0 \? uHoleN : uHoleMode == 1 \? uFineN : uHoleMode == 2 \? uCityN : uHoleMode == 3 \? uHdN : uHdInN;/);
+  assert.match(js, /const all = hdHoles\.concat\(cityHoles, fineHoles, coarseHoles\)\.slice\(0, 96\);/);
+  assert.match(js, /patchMaterial\(tex, spec\.z === curZ \? 4 : 5, lift, spec\.bbox\)/);
+  assert.match(js, /entry\.hole = rectUv\(\{tl:toPlate\(lon0, lat1\), br:toPlate\(lon1, lat0\)\}, 0\);/);
+  // внутрішнє кільце поточного зуму і зовнішнє на два рівні грубіше
+  assert.match(js, /const rIn = isMobile \? 1 : 2, rOut = isMobile \? 1 : 2, zOut = Math\.max\(src\.minZoom, z - 2\);/);
+  assert.match(js, /if \(zOut < z\) want\.push\(\.\.\.visibleTileSpecs\(_q\[0\], _q\[1\], zOut, rOut, META\)\);/);
+  // вибір користувача запам'ятовується лише на цьому пристрої й лише після явного ввімкнення
+  assert.match(js, /localStorage\.setItem\('ukr3d\.hdOn', '1'\)/);
+  assert.match(js, /localStorage\.getItem\('ukr3d\.hdOn'\) === '1'\) setEnabled\(true, false\)/);
+});

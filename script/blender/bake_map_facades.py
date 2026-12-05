@@ -1,0 +1,475 @@
+"""Запікає текстури фасадів 3D-карти (src/public/map-assets/fac_*.jpg) у Blender.
+
+Для кожної з п'яти категорій забудови (facades.json: 0 — приватні будинки, 1 — багатоповерхівки,
+2 — промислові й комерційні, 3 — громадські, 4 — гаражі й сараї) скрипт моделює один плитковий фрагмент
+фасаду в натуральну величину (tileW × tileH метрів): стіну з нішами вікон, рамами, підвіконнями,
+лоджіями, цоколем і карнизом, освітлює сонцем і рендерить його ортографічною камерою в Cycles.
+Знімок кадровано точно по плитці, тому текстура повторюється без швів; низ знімка — рівень землі,
+як того очікує `map-app.js` (uv v = висота / tileH).
+
+Запуск без інтерфейсу (з кореня репозиторію):
+    blender -b -P script/blender/bake_map_facades.py -- [--out src/public/map-assets] [--cat 0,1] [--size 512]
+
+У відкритому Blender (MCP або текстовий редактор): exec(open(path).read()); run(out_dir, cats=[0])
+
+Ліцензія результату: CC0-1.0 (власна генерація проєкту). Розміри плиток не змінюються —
+facades.json лишається як є.
+"""
+import bmesh
+import bpy
+import json
+import math
+import os
+import sys
+from mathutils import Vector
+
+TILES = {
+    0: ("fac_house.jpg", 6.0, 3.2),
+    1: ("fac_panel.jpg", 15.63, 14.0),
+    2: ("fac_ind.jpg", 8.0, 4.0),
+    3: ("fac_pub.jpg", 6.0, 3.6),
+    4: ("fac_shed.jpg", 4.0, 3.0),
+}
+
+
+# ---------- сцена ----------
+def reset_scene():
+    bpy.ops.wm.read_homefile(use_empty=True)
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    scene.cycles.samples = 64
+    scene.cycles.use_denoising = True
+    try:
+        scene.cycles.device = "GPU"
+    except TypeError:
+        pass
+    scene.view_settings.view_transform = "Standard"
+    scene.view_settings.look = "None"
+    scene.render.film_transparent = False
+    world = bpy.data.worlds.new("sky")
+    world.use_nodes = True
+    bg = next(n for n in world.node_tree.nodes if n.type == "BACKGROUND")
+    bg.inputs[0].default_value = (0.82, 0.80, 0.78, 1.0)
+    bg.inputs[1].default_value = 0.25
+    scene.world = world
+    return scene
+
+
+def new_object(name, bm, mat=None):
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    ob = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(ob)
+    if mat is not None:
+        me.materials.append(mat)
+    return ob
+
+
+def cube_into(bm, x0, x1, y0, y1, z0, z1):
+    """Додає у bmesh паралелепіпед з нормалями назовні. y: 0 — площина фасаду, +y — углиб."""
+    r = bmesh.ops.create_cube(bm, size=1.0)
+    verts = r["verts"]
+    for v in verts:
+        v.co.x = x0 + (v.co.x + 0.5) * (x1 - x0)
+        v.co.y = y0 + (v.co.y + 0.5) * (y1 - y0)
+        v.co.z = z0 + (v.co.z + 0.5) * (z1 - z0)
+    return verts
+
+
+def box(name, x0, x1, y0, y1, z0, z1, mat):
+    bm = bmesh.new()
+    cube_into(bm, x0, x1, y0, y1, z0, z1)
+    return new_object(name, bm, mat)
+
+
+def quad(name, x0, x1, z0, z1, y, mat):
+    """Вертикальна площина у площині y, нормаль у бік камери (-y)."""
+    bm = bmesh.new()
+    vs = [bm.verts.new(p) for p in ((x0, y, z0), (x0, y, z1), (x1, y, z1), (x1, y, z0))]
+    bm.faces.new(vs)
+    return new_object(name, bm, mat)
+
+
+def cut(wall, cutters, name):
+    """Віднімає від стіни об'єднаний різак (ніші вікон, шви панелей)."""
+    bm = bmesh.new()
+    for c in cutters:
+        cube_into(bm, *c)
+    cutter = new_object(name, bm)
+    cutter.hide_render = True
+    cutter.hide_viewport = True
+    mod = wall.modifiers.new("cut", "BOOLEAN")
+    mod.operation = "DIFFERENCE"
+    mod.object = cutter
+    solvers = [i.identifier for i in mod.bl_rna.properties["solver"].enum_items]
+    mod.solver = "EXACT" if "EXACT" in solvers else solvers[0]
+    return cutter
+
+
+# ---------- матеріали ----------
+def principled(name, color, rough=0.8, metallic=0.0, spec=0.3):
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    bsdf.inputs["Base Color"].default_value = (*color, 1.0)
+    bsdf.inputs["Roughness"].default_value = rough
+    bsdf.inputs["Metallic"].default_value = metallic
+    if "Specular IOR Level" in bsdf.inputs:
+        bsdf.inputs["Specular IOR Level"].default_value = spec
+    return mat, nt, bsdf
+
+
+def mat_plaster(name, color, grain=90.0, strength=0.12, rough=0.85):
+    """Штукатурка/бетон: дрібний шум у колір і рельєф."""
+    mat, nt, bsdf = principled(name, color, rough)
+    coord = nt.nodes.new("ShaderNodeTexCoord")
+    noise = nt.nodes.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = grain
+    noise.inputs["Detail"].default_value = 6.0
+    noise.inputs["Roughness"].default_value = 0.7
+    nt.links.new(coord.outputs["Object"], noise.inputs["Vector"])
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].position = 0.35
+    ramp.color_ramp.elements[0].color = (*[c * 0.86 for c in color], 1.0)
+    ramp.color_ramp.elements[1].position = 0.7
+    ramp.color_ramp.elements[1].color = (*[min(1.0, c * 1.06) for c in color], 1.0)
+    nt.links.new(noise.outputs["Fac"], ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
+    bump = nt.nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = strength
+    bump.inputs["Distance"].default_value = 0.02
+    nt.links.new(noise.outputs["Fac"], bump.inputs["Height"])
+    nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    return mat
+
+
+def mat_brick(name, color1, color2, mortar, scale=1.0, width=0.25, height=0.065):
+    mat, nt, bsdf = principled(name, color1, 0.9)
+    coord = nt.nodes.new("ShaderNodeTexCoord")
+    mapping = nt.nodes.new("ShaderNodeMapping")
+    mapping.inputs["Scale"].default_value = (1.0, 1.0, 1.0)
+    nt.links.new(coord.outputs["Object"], mapping.inputs["Vector"])
+    # цегла кладеться у площині xz: обертаємо координати так, щоб z став другою віссю текстури
+    mapping.inputs["Rotation"].default_value = (math.radians(90), 0.0, 0.0)
+    brick = nt.nodes.new("ShaderNodeTexBrick")
+    brick.inputs["Scale"].default_value = scale
+    brick.inputs["Mortar Size"].default_value = 0.012
+    brick.inputs["Mortar Smooth"].default_value = 0.4
+    brick.inputs["Bias"].default_value = 0.0
+    brick.inputs["Brick Width"].default_value = width
+    brick.inputs["Row Height"].default_value = height
+    brick.inputs["Color1"].default_value = (*color1, 1.0)
+    brick.inputs["Color2"].default_value = (*color2, 1.0)
+    brick.inputs["Mortar"].default_value = (*mortar, 1.0)
+    nt.links.new(mapping.outputs["Vector"], brick.inputs["Vector"])
+    nt.links.new(brick.outputs["Color"], bsdf.inputs["Base Color"])
+    bump = nt.nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.35
+    bump.inputs["Distance"].default_value = 0.02
+    nt.links.new(brick.outputs["Fac"], bump.inputs["Height"])
+    nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    return mat
+
+
+def mat_corrugated(name, color, pitch=0.11, strength=0.5, rough=0.55):
+    """Профнастил: хвиля по z (вертикальні гофри) через bump."""
+    mat, nt, bsdf = principled(name, color, rough, metallic=0.15, spec=0.5)
+    coord = nt.nodes.new("ShaderNodeTexCoord")
+    wave = nt.nodes.new("ShaderNodeTexWave")
+    wave.wave_type = "BANDS"
+    wave.bands_direction = "X"
+    wave.wave_profile = "SIN"
+    wave.inputs["Scale"].default_value = 1.0 / pitch
+    wave.inputs["Distortion"].default_value = 0.0
+    nt.links.new(coord.outputs["Object"], wave.inputs["Vector"])
+    bump = nt.nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = strength
+    bump.inputs["Distance"].default_value = 0.03
+    nt.links.new(wave.outputs["Fac"], bump.inputs["Height"])
+    nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    return mat
+
+
+def mat_glass(name, tint=(0.10, 0.14, 0.19)):
+    mat, nt, bsdf = principled(name, tint, 0.06, metallic=0.55, spec=0.9)
+    return mat
+
+
+def mat_flat(name, color, rough=0.6, metallic=0.0):
+    return principled(name, color, rough, metallic)[0]
+
+
+# ---------- спільні елементи ----------
+class Facade:
+    def __init__(self, cat, W, H):
+        self.cat, self.W, self.H = cat, W, H
+        self.cutters = []   # ніші вікон і лоджій
+        self.grooves = []   # горизонтальні шви панелей і русти: окремий різак, бо вони перетинають ніші, а один різак із самоперетинами ламає boolean
+        self.vgrooves = []  # вертикальні шви: ще один різак, бо перетинають горизонтальні
+        self.n = 0
+
+    def nm(self, s):
+        self.n += 1
+        return "%s_%02d" % (s, self.n)
+
+    def window(self, x0, x1, z0, z1, depth=0.18, mats=None, mullions=1, transoms=1, sill=True, lit=False):
+        """Ніша вікна у стіні: різак, скло в глибині, рама з імпостами, підвіконня."""
+        glass, frame, sillm = mats["glass"], mats["frame"], mats["sill"]
+        self.cutters.append((x0, x1, -0.05, depth, z0, z1))
+        quad(self.nm("glass"), x0 + 0.02, x1 - 0.02, z0 + 0.02, z1 - 0.02, depth - 0.005, glass)
+        f = 0.07
+        fy0, fy1 = depth - 0.09, depth - 0.01
+        box(self.nm("fr"), x0 + f, x1 - f, fy0, fy1, z0, z0 + f, frame)
+        box(self.nm("fr"), x0 + f, x1 - f, fy0, fy1, z1 - f, z1, frame)
+        box(self.nm("fr"), x0, x0 + f, fy0, fy1, z0, z1, frame)
+        box(self.nm("fr"), x1 - f, x1, fy0, fy1, z0, z1, frame)
+        m = 0.05
+        for i in range(1, mullions + 1):
+            x = x0 + (x1 - x0) * i / (mullions + 1)
+            box(self.nm("mul"), x - m / 2, x + m / 2, fy0 + 0.02, fy1, z0, z1, frame)
+        for i in range(1, transoms + 1):
+            z = z0 + (z1 - z0) * (1 - 0.42 * i / transoms) if transoms == 1 else z0 + (z1 - z0) * i / (transoms + 1)
+            box(self.nm("tr"), x0 + f, x1 - f, fy0 + 0.025, fy1 - 0.005, z - m / 2, z + m / 2, frame)
+        if sill:
+            box(self.nm("sill"), x0 - 0.06, x1 + 0.06, -0.07, depth * 0.6, z0 - 0.05, z0, sillm)
+
+    def finish(self, wall):
+        if self.cutters:
+            cut(wall, self.cutters, self.nm("cutter"))
+        if self.grooves:
+            cut(wall, self.grooves, self.nm("grooves"))
+        if self.vgrooves:
+            cut(wall, self.vgrooves, self.nm("vgrooves"))
+
+
+def build_house(W, H):
+    """0: приватний будинок — тепла штукатурка, цоколь, два вікна з віконницями-рамами, карниз."""
+    f = Facade(0, W, H)
+    mats = {
+        "glass": mat_glass("glass"),
+        "frame": mat_flat("frame", (0.93, 0.92, 0.88), 0.5),
+        "sill": mat_flat("sill", (0.62, 0.60, 0.56), 0.6),
+    }
+    wall = box("wall", 0, W, 0, 0.5, 0, H, mat_plaster("stucco", (0.84, 0.74, 0.56), grain=70, strength=0.16))
+    box("plinth", -0.01, W + 0.01, -0.04, 0.5, 0, 0.55, mat_plaster("plinth", (0.36, 0.31, 0.27), grain=160, strength=0.3, rough=0.95))
+    box("eave", -0.01, W + 0.01, -0.12, 0.5, H - 0.22, H, mat_flat("eave", (0.40, 0.33, 0.27), 0.7))
+    box("eave_shadow", -0.01, W + 0.01, -0.06, 0.5, H - 0.30, H - 0.22, mat_flat("eave2", (0.52, 0.45, 0.38), 0.7))
+    for cx in (W * 0.29, W * 0.71):
+        f.window(cx - 0.65, cx + 0.65, 1.05, 2.55, depth=0.26, mats=mats, mullions=1, transoms=1)
+    f.finish(wall)
+
+
+def build_panel(W, H):
+    """1: панельна багатоповерхівка — 5 поверхів по 2,8 м, 4 прольоти, лоджії, шви панелей."""
+    f = Facade(1, W, H)
+    mats = {
+        "glass": mat_glass("glass", (0.09, 0.13, 0.18)),
+        "frame": mat_flat("frame", (0.92, 0.92, 0.90), 0.5),
+        "sill": mat_flat("sill", (0.60, 0.60, 0.58), 0.6),
+    }
+    concrete = mat_plaster("concrete", (0.78, 0.76, 0.70), grain=120, strength=0.1, rough=0.9)
+    wall = box("wall", 0, W, 0, 0.6, 0, H, concrete)
+    floors = 5
+    fh = H / floors
+    bays = 4
+    bw = W / bays
+    # шви між панелями: горизонтальні на кожному перекритті, вертикальні між прольотами
+    for i in range(floors + 1):
+        z = min(H - 0.02, max(0.02, i * fh))
+        f.grooves.append((-0.1, W + 0.1, -0.05, 0.035, z - 0.02, z + 0.02))
+    for j in range(bays + 1):
+        x = min(W - 0.02, max(0.02, j * bw))
+        f.vgrooves.append((x - 0.02, x + 0.02, -0.05, 0.035, -0.1, H + 0.1))
+    railing = mat_flat("railing", (0.70, 0.67, 0.60), 0.8)
+    for i in range(floors):
+        z0 = i * fh
+        for j in range(bays):
+            x0 = j * bw
+            cx = x0 + bw / 2
+            if j == 2:
+                # лоджія: глибока ніша, парапет спереду, у глибині вікно і двері
+                d = 1.25
+                f.cutters.append((x0 + 0.35, x0 + bw - 0.35, -0.05, d, z0 + 0.12, z0 + fh - 0.32))
+                quad(f.nm("back"), x0 + 0.35, x0 + bw - 0.35, z0 + 0.12, z0 + fh - 0.32, d - 0.001, concrete)
+                box(f.nm("parapet"), x0 + 0.35, x0 + bw - 0.35, 0.0, 0.14, z0 + 0.12, z0 + 1.15, railing)
+                box(f.nm("parapet_cap"), x0 + 0.33, x0 + bw - 0.33, -0.02, 0.16, z0 + 1.15, z0 + 1.2, mats["sill"])
+                # вікно та балконні двері в задній стіні лоджії
+                gy = d - 0.12
+                quad(f.nm("lw"), cx - 1.25, cx - 0.15, z0 + 1.0, z0 + 2.35, gy, mats["glass"])
+                quad(f.nm("ld"), cx + 0.05, cx + 0.85, z0 + 0.25, z0 + 2.35, gy, mats["glass"])
+                for (a, b, c, e) in ((cx - 1.25, cx - 0.15, z0 + 1.0, z0 + 2.35), (cx + 0.05, cx + 0.85, z0 + 0.25, z0 + 2.35)):
+                    box(f.nm("lf"), a, b, gy - 0.06, gy - 0.005, c, c + 0.07, mats["frame"])
+                    box(f.nm("lf"), a, b, gy - 0.06, gy - 0.005, e - 0.07, e, mats["frame"])
+                    box(f.nm("lf"), a, a + 0.07, gy - 0.06, gy - 0.005, c, e, mats["frame"])
+                    box(f.nm("lf"), b - 0.07, b, gy - 0.06, gy - 0.005, c, e, mats["frame"])
+            else:
+                w = 1.5 if j != 1 else 1.95
+                f.window(cx - w / 2, cx + w / 2, z0 + 0.95, z0 + 2.4, depth=0.22, mats=mats, mullions=1 if j != 1 else 2, transoms=1)
+    box("base", -0.01, W + 0.01, -0.03, 0.6, 0, 0.45, mat_plaster("base", (0.50, 0.48, 0.45), grain=140, strength=0.25, rough=0.95))
+    f.finish(wall)
+
+
+def build_industrial(W, H):
+    """2: промисловий/комерційний корпус — сендвіч-панелі, стрічкове вікно, темна основа."""
+    f = Facade(2, W, H)
+    mats = {
+        "glass": mat_glass("glass", (0.12, 0.16, 0.19)),
+        "frame": mat_flat("frame", (0.30, 0.32, 0.34), 0.5, metallic=0.3),
+        "sill": mat_flat("sill", (0.45, 0.47, 0.49), 0.5, metallic=0.2),
+    }
+    wall = box("wall", 0, W, 0, 0.4, 0, H, mat_corrugated("panel", (0.86, 0.87, 0.88), pitch=0.16, strength=1.2, rough=0.45))
+    # горизонтальні стики сендвіч-панелей кожен метр
+    for i in range(1, int(H)):
+        f.grooves.append((-0.1, W + 0.1, -0.05, 0.03, i * 1.0 - 0.015, i * 1.0 + 0.015))
+    # стрічкове вікно у верхній третині з імпостами через метр
+    z0, z1 = H * 0.58, H * 0.86
+    f.cutters.append((0.3, W - 0.3, -0.05, 0.16, z0, z1))
+    quad(f.nm("glass"), 0.3, W - 0.3, z0, z1, 0.155, mats["glass"])
+    for k in range(1, int((W - 0.6) / 1.0) + 1):
+        x = 0.3 + k * 1.0
+        if x >= W - 0.35:
+            break
+        box(f.nm("mul"), x - 0.03, x + 0.03, 0.06, 0.15, z0 + 0.06, z1 - 0.06, mats["frame"])
+    box(f.nm("fr"), 0.3, 0.36, 0.06, 0.15, z0 + 0.06, z1 - 0.06, mats["frame"])
+    box(f.nm("fr"), W - 0.36, W - 0.3, 0.06, 0.15, z0 + 0.06, z1 - 0.06, mats["frame"])
+    box(f.nm("fr"), 0.3, W - 0.3, 0.06, 0.15, z0, z0 + 0.06, mats["frame"])
+    box(f.nm("fr"), 0.3, W - 0.3, 0.06, 0.15, z1 - 0.06, z1, mats["frame"])
+    box(f.nm("sill"), 0.26, W - 0.26, -0.05, 0.12, z0 - 0.05, z0, mats["sill"])
+    box("base", -0.01, W + 0.01, -0.03, 0.4, 0, 0.7, mat_plaster("base", (0.30, 0.31, 0.33), grain=140, strength=0.2, rough=0.9))
+    box("cap", -0.01, W + 0.01, -0.06, 0.4, H - 0.12, H, mat_flat("cap", (0.40, 0.42, 0.45), 0.5, metallic=0.3))
+    f.finish(wall)
+
+
+def build_public(W, H):
+    """3: громадська будівля — світлий камінь, пілястри, великі вікна з фрамугами, карниз."""
+    f = Facade(3, W, H)
+    mats = {
+        "glass": mat_glass("glass", (0.10, 0.14, 0.17)),
+        "frame": mat_flat("frame", (0.42, 0.36, 0.30), 0.5),
+        "sill": mat_flat("sill", (0.66, 0.63, 0.58), 0.6),
+    }
+    stone = mat_plaster("stone", (0.86, 0.80, 0.68), grain=40, strength=0.08, rough=0.8)
+    wall = box("wall", 0, W, 0, 0.5, 0, H, stone)
+    # русти: горизонтальні шви кожні 0,6 м
+    for i in range(1, int(H / 0.6) + 1):
+        f.grooves.append((-0.1, W + 0.1, -0.05, 0.02, i * 0.6 - 0.012, i * 0.6 + 0.012))
+    pil = mat_plaster("pilaster", (0.80, 0.74, 0.63), grain=40, strength=0.08, rough=0.8)
+    box("pil_l", 0, 0.42, -0.12, 0.5, 0, H - 0.3, pil)
+    box("pil_r", W - 0.42, W, -0.12, 0.5, 0, H - 0.3, pil)
+    box("cornice", -0.01, W + 0.01, -0.2, 0.5, H - 0.3, H - 0.12, mat_flat("cornice", (0.74, 0.71, 0.65), 0.7))
+    box("cornice2", -0.01, W + 0.01, -0.08, 0.5, H - 0.12, H, mat_flat("cornice2", (0.80, 0.77, 0.70), 0.7))
+    box("base", -0.01, W + 0.01, -0.05, 0.5, 0, 0.42, mat_plaster("base", (0.55, 0.52, 0.48), grain=90, strength=0.2, rough=0.9))
+    for cx in (W * 0.3, W * 0.7):
+        f.window(cx - 0.95, cx + 0.95, 0.95, H - 0.55, depth=0.24, mats=mats, mullions=2, transoms=1)
+    f.finish(wall)
+
+
+def build_shed(W, H):
+    """4: гараж/сарай — блочна кладка, ребристі ворота, маленьке вікно, бетонний пояс."""
+    f = Facade(4, W, H)
+    mats = {
+        "glass": mat_glass("glass", (0.12, 0.14, 0.15)),
+        "frame": mat_flat("frame", (0.55, 0.52, 0.48), 0.7),
+        "sill": mat_flat("sill", (0.58, 0.56, 0.52), 0.7),
+    }
+    wall = box("wall", 0, W, 0, 0.4, 0, H, mat_brick("blocks", (0.70, 0.66, 0.60), (0.64, 0.60, 0.55), (0.52, 0.50, 0.47), scale=1.0, width=0.39, height=0.19))
+    box("band", -0.01, W + 0.01, -0.03, 0.4, H - 0.25, H, mat_plaster("band", (0.62, 0.61, 0.58), grain=120, strength=0.15, rough=0.9))
+    # ворота: ніша з ребристим металом
+    gx0, gx1, gz1 = 0.5, 3.0, 2.25
+    f.cutters.append((gx0, gx1, -0.05, 0.14, -0.1, gz1))
+    gate = mat_corrugated("gate", (0.47, 0.50, 0.50), pitch=0.18, strength=0.6, rough=0.5)
+    box(f.nm("gate"), gx0 + 0.02, gx1 - 0.02, 0.09, 0.14, -0.1, gz1 - 0.02, gate)
+    box(f.nm("gate_fr"), gx0, gx1, 0.02, 0.09, gz1 - 0.08, gz1, mats["frame"])
+    box(f.nm("gate_fr"), gx0, gx0 + 0.07, 0.02, 0.09, -0.1, gz1, mats["frame"])
+    box(f.nm("gate_fr"), gx1 - 0.07, gx1, 0.02, 0.09, -0.1, gz1, mats["frame"])
+    f.window(3.3, 3.8, 1.5, 2.1, depth=0.14, mats=mats, mullions=0, transoms=0)
+    f.finish(wall)
+
+
+BUILDERS = {0: build_house, 1: build_panel, 2: build_industrial, 3: build_public, 4: build_shed}
+
+
+def light_and_camera(W, H):
+    scene = bpy.context.scene
+    sun = bpy.data.lights.new("sun", "SUN")
+    sun.energy = 2.4
+    sun.angle = math.radians(3.0)
+    sun.color = (1.0, 0.96, 0.9)
+    sob = bpy.data.objects.new("sun", sun)
+    scene.collection.objects.link(sob)
+    # світло спереду-зверху-зліва: вісь -Z сонця дивиться вглиб фасаду (+y) і вниз
+    sob.rotation_euler = (math.radians(38), 0.0, math.radians(-35))
+    fill = bpy.data.lights.new("fill", "AREA")
+    fill.energy = 70.0
+    fill.size = 12.0
+    fill.color = (1.0, 0.97, 0.92)
+    fob = bpy.data.objects.new("fill", fill)
+    scene.collection.objects.link(fob)
+    fob.location = (W / 2, -9.0, H * 0.7)
+    fob.rotation_euler = (math.radians(90), 0.0, 0.0)
+    # «небо» над кадром, щоб скло відбивало світлу смугу
+    sky = box("skycard", -W * 2, W * 3, -12.0, -11.5, H + 2.0, H + 30.0, mat_flat("skym", (0.75, 0.83, 0.95), 1.0))
+    em = sky.data.materials[0].node_tree
+    bsdf = next(n for n in em.nodes if n.type == "BSDF_PRINCIPLED")
+    bsdf.inputs["Emission Color"].default_value = (0.75, 0.83, 0.95, 1.0)
+    bsdf.inputs["Emission Strength"].default_value = 1.5
+    sky.visible_camera = False
+    sky.visible_shadow = False   # картка неба лише відбивається у склі, тіні на фасад не кидає
+    cam = bpy.data.cameras.new("cam")
+    cam.type = "ORTHO"
+    cam.ortho_scale = W
+    cam.clip_start = 1.0
+    cam.clip_end = 100.0
+    cob = bpy.data.objects.new("cam", cam)
+    scene.collection.objects.link(cob)
+    cob.location = (W / 2, -30.0, H / 2)
+    cob.rotation_euler = (math.radians(90), 0.0, 0.0)
+    scene.camera = cob
+
+
+def render_tile(cat, out_dir, size=512, supersample=2):
+    file, W, H = TILES[cat]
+    scene = reset_scene()
+    BUILDERS[cat](W, H)
+    light_and_camera(W, H)
+    rw = size * supersample
+    rh = int(round(rw * H / W))
+    scene.render.resolution_x, scene.render.resolution_y = rw, rh
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = "PNG"
+    tmp = os.path.join(bpy.app.tempdir or "/tmp", "fac_%d.png" % cat)
+    scene.render.filepath = tmp
+    bpy.ops.render.render(write_still=True)
+    img = bpy.data.images.load(tmp)
+    img.scale(size, int(round(size * H / W)))
+    scene.render.image_settings.file_format = "JPEG"
+    scene.render.image_settings.quality = 90
+    out = os.path.join(out_dir, file)
+    img.save_render(out)
+    return out
+
+
+def run(out_dir, cats=None, size=512):
+    cats = list(TILES) if cats is None else cats
+    return [render_tile(c, out_dir, size) for c in cats]
+
+
+if __name__ == "__main__" and bpy.app.background:
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+    out = os.path.join(root, "src", "public", "map-assets")
+    cats, size = None, 512
+    i = 0
+    while i < len(argv):
+        if argv[i] == "--out":
+            out = argv[i + 1]; i += 2
+        elif argv[i] == "--cat":
+            cats = [int(c) for c in argv[i + 1].split(",")]; i += 2
+        elif argv[i] == "--size":
+            size = int(argv[i + 1]); i += 2
+        else:
+            i += 1
+    for p in run(out, cats, size):
+        print("written", p)
