@@ -295,7 +295,22 @@ pub struct WriteRequest {
     /// Дія над записом: звичайна правка, «Звільнити посаду» чи «Видалити запис».
     #[serde(default)]
     pub action: RecordAction,
+    /// Масове внесення: ті самі перевірки для кожного запису, один запис у файл і одна
+    /// копія в історії. Коли не порожній, `row`/`recordKey`/`changes` ігноруються.
+    #[serde(default)]
+    pub batch: Vec<BatchItem>,
 }
+
+#[derive(Clone, Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchItem {
+    pub row: u32,
+    pub record_key: String,
+    pub changes: Vec<FieldChange>,
+}
+
+/// Найбільше записів в одному масовому внесенні.
+pub const BATCH_LIMIT: usize = 200;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -349,6 +364,9 @@ fn prepare(path: &Path, request: &WriteRequest) -> Result<Prepared, ExcelFormErr
     }
     if request.new_record {
         return prepare_new_record(bytes, format, request, &layout);
+    }
+    if !request.batch.is_empty() {
+        return prepare_batch(bytes, request, layout, &grid);
     }
     match request.action {
         RecordAction::Edit => {}
@@ -522,6 +540,65 @@ fn prepare_new_record(
         edits: more_edits,
         layout: new_layout,
         new_record: true,
+    })
+}
+
+/// Масове внесення: кожен запис плануюється звичайним `plan_changes`, правки — разом.
+fn prepare_batch(
+    bytes: Vec<u8>,
+    request: &WriteRequest,
+    layout: FormLayout,
+    grid: &workbook::SheetGrid,
+) -> Result<Prepared, ExcelFormError> {
+    if request.batch.len() > BATCH_LIMIT {
+        return Err(ExcelFormError::InvalidValue(format!(
+            "за раз — не більше {BATCH_LIMIT} записів"
+        )));
+    }
+    if request.new_record || request.action != RecordAction::Edit {
+        return Err(ExcelFormError::InvalidValue(
+            "масово можна лише вносити значення".to_owned(),
+        ));
+    }
+    let raw = xlsx_patch::sheet_raw_cells(&bytes, &request.sheet)?;
+    let mut planned = Vec::new();
+    let mut edits: Vec<xlsx_patch::CellEdit> = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for item in &request.batch {
+        let (item_planned, item_edits) = plan::plan_changes(
+            &layout,
+            grid,
+            &raw,
+            item.row,
+            &item.record_key,
+            &item.changes,
+        )?;
+        for edit in &item_edits {
+            if !seen.insert((edit.row, edit.col)) {
+                return Err(ExcelFormError::InvalidValue(format!(
+                    "клітинка {} у пакеті двічі",
+                    xlsx_patch::cell_reference(edit.row, edit.col)
+                )));
+            }
+        }
+        let name = item
+            .record_key
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        planned.extend(item_planned.into_iter().map(|mut cell| {
+            cell.label = format!("{name} · {}", cell.label);
+            cell
+        }));
+        edits.extend(item_edits);
+    }
+    Ok(Prepared {
+        base: bytes.clone(),
+        bytes,
+        planned,
+        edits,
+        layout,
+        new_record: false,
     })
 }
 
@@ -927,6 +1004,7 @@ mod tests {
                 .collect(),
             new_record: false,
             action: RecordAction::Edit,
+            batch: vec![],
         }
     }
 
@@ -1079,6 +1157,77 @@ mod tests {
     }
 
     #[test]
+    fn batch_writes_one_field_for_several_people_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("БР.xlsx");
+        fs::write(&path, synthetic::roster_workbook()).unwrap();
+        let view = read_form(&path, "БР").unwrap();
+        let people: Vec<_> = view
+            .layout
+            .records
+            .iter()
+            .filter(|record| !record.vacant)
+            .cloned()
+            .collect();
+        assert!(people.len() >= 2);
+        let mut bulk = request(&view.layout, &view.digest, 0, "", &[]);
+        bulk.batch = people
+            .iter()
+            .enumerate()
+            .map(|(index, record)| BatchItem {
+                row: record.row,
+                record_key: record.key.clone(),
+                changes: vec![FieldChange {
+                    field_id: "G".into(),
+                    value: format!("{}", 50 + index),
+                }],
+            })
+            .collect();
+        let preview = preview_write(&path, &bulk).unwrap();
+        assert_eq!(preview.cells.len(), people.len());
+        assert!(preview.cells[0].label.ends_with("· Наліт за 2026"));
+        let outcome = write_form(&path, &bulk).unwrap();
+        assert_eq!(outcome.cells.len(), people.len());
+        let after = read_form(&path, "БР").unwrap();
+        for (index, record) in people.iter().enumerate() {
+            let fresh = after
+                .layout
+                .records
+                .iter()
+                .find(|found| found.row == record.row)
+                .unwrap();
+            assert_eq!(fresh.values["G"], format!("{}", 50 + index));
+        }
+        assert_eq!(files::list_history(&path).unwrap().len(), 1);
+        // Один застарілий ключ — нічого не записується.
+        let fresh = read_form(&path, "БР").unwrap();
+        let mut stale = request(&fresh.layout, &fresh.digest, 0, "", &[]);
+        stale.batch = vec![
+            BatchItem {
+                row: people[0].row,
+                record_key: people[0].key.clone(),
+                changes: vec![FieldChange {
+                    field_id: "G".into(),
+                    value: "1".into(),
+                }],
+            },
+            BatchItem {
+                row: people[1].row,
+                record_key: "Інша Особа".into(),
+                changes: vec![FieldChange {
+                    field_id: "G".into(),
+                    value: "1".into(),
+                }],
+            },
+        ];
+        assert!(matches!(
+            write_form(&path, &stale),
+            Err(ExcelFormError::RecordMoved { .. })
+        ));
+        assert_eq!(files::sha256_hex(&fs::read(&path).unwrap()), fresh.digest);
+    }
+
+    #[test]
     fn end_to_end_write_with_history_and_guards() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("БР помічників.xlsx");
@@ -1216,6 +1365,7 @@ mod tests {
             changes: vec![],
             new_record: false,
             action: RecordAction::Edit,
+            batch: vec![],
         };
         assert!(matches!(
             write_form(&xls, &request),

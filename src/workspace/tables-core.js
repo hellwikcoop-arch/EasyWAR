@@ -208,3 +208,40 @@ export function journalLine(entry) {
   const where = cells.length ? `клітинки ${cells.join(', ')}` : 'без змін клітинок';
   return `${when} · ${entry.recordKey} · ${where}`;
 }
+
+/** Графи для масового внесення: редаговані, не ключові. */
+export function bulkFields(layout) {
+  return (layout?.fields ?? []).filter(field => field.editable && !field.key);
+}
+
+/**
+ * Рядки масового внесення: записи з особою (без вакантних), у яких є ця графа, за розділом
+ * (`section` — назва розділу або '' для всіх). → [{ record, section, current }].
+ */
+export function bulkRows(layout, fieldId, section = '') {
+  const field = (layout?.fields ?? []).find(item => item.id === fieldId);
+  return groupRecords(layout)
+    .filter(group => !section || group.title === section)
+    .flatMap(group => group.records
+      .filter(record => !record.vacant && (!field || field.rowOffset < record.rows))
+      .map(record => ({ record, section: group.title, current: normalize(record.values?.[fieldId]) })));
+}
+
+/**
+ * Запит масового внесення в одну графу: `entries` — [{ record, value }]; порожнє значення
+ * й незмінене значення пропускаються (очистити графу можна лише у формі запису).
+ */
+export function buildBatchRequest(view, fieldId, entries) {
+  const batch = (entries ?? [])
+    .filter(entry => normalize(entry.value) && normalize(entry.value) !== normalize(entry.record.values?.[fieldId]))
+    .map(entry => ({ row: entry.record.row, recordKey: entry.record.key, changes: [{ fieldId, value: normalize(entry.value) }] }));
+  return {
+    sheet: view.layout.sheet,
+    row: 0,
+    recordKey: '',
+    expectedDigest: view.digest,
+    expectedFingerprint: view.layout.fingerprint,
+    changes: [],
+    batch,
+  };
+}

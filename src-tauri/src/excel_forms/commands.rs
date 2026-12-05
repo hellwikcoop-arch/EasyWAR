@@ -192,7 +192,11 @@ pub(crate) async fn excel_form_write(
     main_window(&window)?;
     let (profile_id, path) = file_in_folder(&store, &session, &folder_id, &file_name).await?;
     let sheet = request.sheet.clone();
-    let record_key = request.record_key.clone();
+    let record_key = if request.batch.is_empty() {
+        request.record_key.clone()
+    } else {
+        format!("Масове внесення: записів {}", request.batch.len())
+    };
     let outcome = blocking(move || write_form(&path, &request)).await?;
     let cells: Vec<String> = outcome
         .cells
