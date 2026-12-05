@@ -91,6 +91,8 @@ vanilla JS (`src/workspace/collectives/`), node --test.
   ручне підключення його знімають.
 - `RelayStatus` отримує `builtin: bool` (адреса = вбудована) і `origin`.
 - Tauri: `collective_relay_enable_builtin`, `collective_relay_auto_check`; `host.collectives.*`.
+  *(Примітка після виконання: команду `collective_relay_auto_check` прибрано — автоперевірку виконує
+  Rust на шляхах дій учасника, JS її не викликає.)*
 - Автоперевірка викликається з Rust-шляхів дій учасника: після успішного вступу за `EWKEYS1` і в
   командах «Оновити таблицю»/`sync_import`-потоці, які вже мають пароль (обери точку з найменшою
   зміною; JS лише показує результат).
