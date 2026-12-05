@@ -94,7 +94,7 @@
     marks.forEach(function (m) {
       if (!core.insideMap(m.x, m.y, box)) return;
       var picked = state.pick === m.id;
-      var item = svgEl('g', { class: 'dimap-target' + (picked ? ' is-picked' : ''), transform: 'translate(' + m.x.toFixed(1) + ' ' + m.y.toFixed(1) + ') rotate(' + m.rot.toFixed(1) + ') scale(' + (picked ? 1.9 : 1.45) + ')', tabindex: '0', role: 'button' });
+      var item = svgEl('g', { class: 'dimap-target' + (picked ? ' is-picked' : ''), transform: 'translate(' + m.x.toFixed(1) + ' ' + m.y.toFixed(1) + ') rotate(' + m.rot.toFixed(1) + ') scale(' + (picked ? 1.75 : 1.3) + ')', tabindex: '0', role: 'button' });
       // світла обводка під темною: значок читається і на супутнику, і на темній підкладці
       item.appendChild(svgEl('path', { d: m.d, fill: 'none', stroke: 'rgba(255,255,255,.9)', 'stroke-width': '2.6', 'stroke-linejoin': 'round' }));
       item.appendChild(svgEl('path', { d: m.d, fill: m.fill, stroke: 'rgba(0,0,0,.8)', 'stroke-width': '0.9', 'stroke-linejoin': 'round' }));
@@ -130,7 +130,7 @@
     api.legend.textContent = '';
     legend.forEach(function (item) {
       var li = el('li', { title: item.count + ' на карті' });
-      var ic = svgEl('svg', { viewBox: '-10 -10 20 20', width: '14', height: '14', 'aria-hidden': 'true' });
+      var ic = svgEl('svg', { viewBox: '-12 -12 24 24', width: '20', height: '20', 'aria-hidden': 'true' });
       ic.appendChild(svgEl('path', { d: item.d, fill: item.fill, stroke: 'rgba(0,0,0,.8)', 'stroke-width': '1' }));
       li.appendChild(ic);
       li.appendChild(el('span', { class: 'rg', text: item.label + (item.count > 1 ? ' · ' + item.count : '') }));

@@ -21,23 +21,35 @@
   var TRAJ_TAIL = 8;
   var TYPE_STYLE = {
     fpv: { fill: '#3DDC97', glyph: 'fpv' },
-    shahed: { fill: '#FF5A5A', glyph: 'delta' },
-    reactive_shahed: { fill: '#FF8A3D', glyph: 'double' },
+    shahed: { fill: '#FF5A5A', glyph: 'shahed' },
+    reactive_shahed: { fill: '#FF8A3D', glyph: 'jetshahed' },
     avia: { fill: '#7AD7FF', glyph: 'plane' },
     kab: { fill: '#C792EA', glyph: 'kab' },
-    missile: { fill: '#C792EA', glyph: 'dart' },
-    cruise_missile: { fill: '#9B7BFF', glyph: 'dart' },
-    uav: { fill: '#5AA9FF', glyph: 'arrow' },
-    drone: { fill: '#5AA9FF', glyph: 'arrow' }
+    missile: { fill: '#F06CC0', glyph: 'missile' },
+    cruise_missile: { fill: '#9B7BFF', glyph: 'cruise' },
+    uav: { fill: '#5AA9FF', glyph: 'uav' },
+    drone: { fill: '#5AA9FF', glyph: 'uav' }
   };
+  /* Силуети цілей, вигляд згори, ніс угору (0,-y): маркер повертається за курсом. */
   var GLYPH = {
-    arrow: 'M0,-8 L4.6,6.2 L0,3.1 L-4.6,6.2 Z',
-    delta: 'M0,-9 L7.2,7 L-7.2,7 Z',
-    double: 'M0,-9 L6.2,-0.4 L0,-2.4 L-6.2,-0.4 Z M0,0.6 L5.2,8 L0,5.2 L-5.2,8 Z',
-    dart: 'M0,-10 L2.3,6.4 L0,4.2 L-2.3,6.4 Z',
-    plane: 'M0,-9 L7,2 L2.2,2 L1.1,7 L-1.1,7 L-2.2,2 L-7,2 Z',
-    kab: 'M0,-9 L4.2,0 L0,8 L-4.2,0 Z',
-    fpv: 'M0,-8 L5.2,1.4 L0,-1.2 L-5.2,1.4 Z M-1.6,3.2 H1.6 V7.4 H-1.6 Z'
+    /* розвідувальний БпЛА: довге пряме крило, хвостове оперення */
+    uav: 'M0,-9 L1.3,-6 L1.3,-2.2 L9.5,-1.2 L9.5,0.8 L1.3,1.4 L1,6 L3.8,7.4 L3.8,8.8 L-3.8,8.8 L-3.8,7.4 L-1,6 L-1.3,1.4 L-9.5,0.8 L-9.5,-1.2 L-1.3,-2.2 L-1.3,-6 Z',
+    /* Шахед: трикутне крило з кілями на кінцях, гвинт позаду */
+    shahed: 'M0,-10 L1.5,-4 L8.6,6 L8.6,8.2 L1.7,6.6 L1.2,8 L3,9 L3,10 L-3,10 L-3,9 L-1.2,8 L-1.7,6.6 L-8.6,8.2 L-8.6,6 L-1.5,-4 Z',
+    /* реактивний Шахед: вужче стрілоподібне крило і факел двигуна */
+    jetshahed: 'M0,-11 L1.5,-5 L7.4,4 L7.4,6.2 L2,5 L1.6,6.6 L-1.6,6.6 L-2,5 L-7.4,6.2 L-7.4,4 L-1.5,-5 Z M-1.5,7.6 L1.5,7.6 L0,11.5 Z',
+    /* балістична ракета: корпус з оживалом і чотирма стабілізаторами */
+    missile: 'M0,-11 L1.6,-7 L1.6,4 L4.6,8.6 L1.6,7.6 L1.6,9.2 L-1.6,9.2 L-1.6,7.6 L-4.6,8.6 L-1.6,4 L-1.6,-7 Z',
+    /* крилата ракета: корпус, пряме крило посередині, хвіст */
+    cruise: 'M0,-11 L1.3,-8 L1.3,-1.6 L8,0.4 L8,2.2 L1.3,1.6 L1.3,6 L3.6,8 L3.6,9.4 L-3.6,9.4 L-3.6,8 L-1.3,6 L-1.3,1.6 L-8,2.2 L-8,0.4 L-1.3,-1.6 L-1.3,-8 Z',
+    /* літак: фюзеляж, стрілоподібне крило, стабілізатор */
+    plane: 'M0,-11 L1.5,-6 L1.9,-1 L8.8,4.6 L8.8,6.2 L2,4.6 L1.6,7 L4.6,9 L4.6,10.2 L-4.6,10.2 L-4.6,9 L-1.6,7 L-2,4.6 L-8.8,6.2 L-8.8,4.6 L-1.9,-1 L-1.5,-6 Z',
+    /* КАБ: коротка бомба з розкладним крилом */
+    kab: 'M0,-8.5 L2.2,-5.5 L2.2,-1.4 L7,-0.6 L7,1.2 L2.2,1.2 L2.2,4.6 L4.2,7.8 L-4.2,7.8 L-2.2,4.6 L-2.2,1.2 L-7,1.2 L-7,-0.6 L-2.2,-1.4 L-2.2,-5.5 Z',
+    /* FPV: квадрокоптер — рама хрестом, чотири гвинти, ніс */
+    fpv: 'M-6,-5 L-5,-6 L6,5 L5,6 Z M5,-6 L6,-5 L-5,6 L-6,5 Z M0,-5 L2,-1.6 L2,2 L-2,2 L-2,-1.6 Z'
+      + ' M-8.3,-5.5 a2.8,2.8 0 1,0 5.6,0 a2.8,2.8 0 1,0 -5.6,0 Z M2.7,-5.5 a2.8,2.8 0 1,0 5.6,0 a2.8,2.8 0 1,0 -5.6,0 Z'
+      + ' M-8.3,5.5 a2.8,2.8 0 1,0 5.6,0 a2.8,2.8 0 1,0 -5.6,0 Z M2.7,5.5 a2.8,2.8 0 1,0 5.6,0 a2.8,2.8 0 1,0 -5.6,0 Z'
   };
   var ALERT_FILL = {
     red: 'rgba(240,64,64,.40)',
@@ -48,9 +60,9 @@
   };
   var ALERT_RANK = { red: 0, orange: 1, yellow: 2, purple: 3, green: 4 };
   var TYPE_LABEL = {
-    fpv: 'FPV', shahed: 'Шахед', reactive_shahed: 'реактивний Шахед',
+    fpv: 'FPV', shahed: 'Шахед', reactive_shahed: 'Реактивний Шахед',
     avia: 'Авіація', kab: 'КАБ',
-    missile: 'ракета', cruise_missile: 'крилата ракета', uav: 'БпЛА', drone: 'БпЛА'
+    missile: 'Ракета', cruise_missile: 'Крилата ракета', uav: 'БпЛА', drone: 'БпЛА'
   };
   var LOCAL_KIND = { district: 1, community: 1, city: 1 };
   var EMPTY = 'Немає даних DIMAP';
@@ -103,7 +115,7 @@
   }
 
   function styleFor(kind) {
-    return TYPE_STYLE[kind] || { fill: '#5AA9FF', glyph: 'arrow' };
+    return TYPE_STYLE[kind] || { fill: '#5AA9FF', glyph: 'uav' };
   }
 
   function alertFill(color) {

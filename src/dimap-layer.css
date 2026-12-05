@@ -18,7 +18,7 @@
 .dimap-hud .lg { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 2px 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line, rgba(255,255,255,.16)); }
 .dimap-hud .lg li { align-items: center; }
 /* У .mapwrap усі svg розтягнуті на всю ширину (сама карта); значки легенди лишаються 14px. */
-.mapwrap .dimap-hud svg { flex: none; width: 14px !important; height: 14px !important; aspect-ratio: auto !important; cursor: default; }
+.mapwrap .dimap-hud svg { flex: none; width: 20px !important; height: 20px !important; aspect-ratio: auto !important; cursor: default; }
 .dimap-hud li { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
 .dimap-hud i { width: 8px; height: 8px; border-radius: 2px; flex: none; display: block; position: relative; top: 1px; }
 .dimap-hud .rg { min-width: 0; font-weight: 500; overflow-wrap: anywhere; }

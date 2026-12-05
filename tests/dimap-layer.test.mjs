@@ -12,7 +12,7 @@ const fixture = JSON.parse(await read('../tests/fixtures/dimap-polling.json'));
 test('розбір фікстури: п’ять типів, шахед окремо від реактивного, бита точка відкинута', () => {
   const view = core.present(fixture);
   assert.equal(view.targets.length, 5);
-  assert.equal(JSON.stringify(view.targets.map(item => item.glyph)), JSON.stringify(['delta', 'fpv', 'double', 'plane', 'kab']));
+  assert.equal(JSON.stringify(view.targets.map(item => item.glyph)), JSON.stringify(['shahed', 'fpv', 'jetshahed', 'plane', 'kab']));
   assert.notEqual(view.targets[0].d, view.targets[2].d);
   assert.equal(view.targets[0].traj.length, 4);
   assert.equal(view.targets[4].traj.length, 3);
