@@ -1620,7 +1620,7 @@ body.lay-sizing, body.lay-sizing * { -webkit-user-select: none !important; user-
     <button type="button" class="tab" role="tab" id="tab-dash" aria-controls="view-dash" aria-selected="true">Дашборд</button>
     <button type="button" class="tab" role="tab" id="tab-base" aria-controls="view-base" aria-selected="false" tabindex="-1">База даних</button>
     <button type="button" class="tab" role="tab" id="tab-entry" aria-controls="view-entry" aria-selected="false" tabindex="-1">Внесення доповідей</button>
-    <button type="button" class="tab" role="tab" id="tab-ref" aria-controls="view-ref" aria-selected="false" tabindex="-1">Довідник</button>
+    <button type="button" class="tab" role="tab" id="tab-ref" aria-haspopup="dialog" aria-selected="false" tabindex="-1" title="easyWIKI: ангар, гараж, ворог, БпАК, бригади">easyWIKI</button>
   </nav>
   <div class="appbar-right">
     <span id="fileChip"></span>
@@ -5976,7 +5976,14 @@ function refOpen() {
   REF.pending = '';
 }
 const VORDER = ['dash', 'base', 'entry', 'ref'];
+/* Вкладка easyWIKI замість «Довідника» (власник, 2026-12-05): відкриває хаб easyWIKI в накладці лаунчера, вигляд не перемикається. */
+function wikiOpen() {
+  let guides = null;
+  try { guides = window.parent && window.parent !== window ? window.parent.EW_GUIDES : null; } catch (e) { guides = null; }
+  if (guides && guides.open) guides.open(); else window.location.assign('guides/index.html');
+}
 function showView(v) {
+  if (v === 'ref') { wikiOpen(); return; }
   if (!VORDER.includes(v)) v = 'dash';
   const prev = VORDER.find(k => !$('#view-' + k).hidden);
   for (const k of VORDER) { $('#view-' + k).hidden = k !== v; const t = $('#tab-' + k); t.setAttribute('aria-selected', String(k === v)); t.tabIndex = k === v ? 0 : -1; }
@@ -6177,7 +6184,7 @@ function init() {
   });
   setTheme(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
   const refHash = /^#ref(?:\/([\w-]+))?$/.exec(location.hash); if (refHash) REF.pending = refHash[1] || '';
-  showView(refHash ? 'ref' : ['#entry', '#base'].includes(location.hash) ? location.hash.slice(1) : 'dash');
+  showView(['#entry', '#base'].includes(location.hash) ? location.hash.slice(1) : 'dash');
   let rt = 0; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { motionLayout(); if (AV.S.wb && AV.S.wb.kind !== 'pvk' && !$('#view-dash').hidden && sizeMap()) { fitMap(); drawMap(); } }, 120); });
   const ts = store('aviahub.tiles'); if (ts && TSRC[ts]) { T.on = true; T.src = ts; }
   { const ab = document.querySelector('.appbar'), setAb = () => document.documentElement.style.setProperty('--ab', Math.ceil(ab.getBoundingClientRect().height) + 'px'); setAb(); if (window.ResizeObserver) new ResizeObserver(setAb).observe(ab); else window.addEventListener('resize', setAb); }

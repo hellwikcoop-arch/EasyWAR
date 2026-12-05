@@ -250,8 +250,12 @@ test('aircraft camera distance grows when the stage gets narrower', () => {
   assert.ok(aircraftDistance(fp, 1.5, 26, 2) > 0);
 });
 
-test('the Довідник tab is wired into the module', () => {
-  assert.match(html, /id="tab-ref"[^>]*>Довідник<\/button>/);
+test('the easyWIKI tab replaces Довідник: it opens the hub overlay and never switches the view', () => {
+  assert.match(html, /id="tab-ref"[^>]*>easyWIKI<\/button>/);
+  assert.doesNotMatch(html, /id="tab-ref"[^>]*>Довідник</);
+  assert.match(html, /function wikiOpen\(\) \{[\s\S]{0,260}EW_GUIDES[\s\S]{0,120}guides\/index\.html/);
+  assert.match(html, /function showView\(v\) \{\n  if \(v === 'ref'\) \{ wikiOpen\(\); return; \}/);
+  assert.doesNotMatch(html, /refHash \? 'ref'/);
   assert.match(html, /<main id="view-ref"[^>]*hidden><\/main>/);
   assert.match(html, /const VORDER = \['dash', 'base', 'entry', 'ref'\];/);
   assert.match(html, /<script type="module" src="\.\/ref-wiki\.js"><\/script>/);
@@ -418,7 +422,9 @@ test('support vehicles live in their own group with generated models and no air-
 // Довідник у модулі РВ: та сама вікі, але лише наземні засоби й ракети, без підсумку по таблиці вильотів ПС.
 test('the РВ module has its own reference tab limited to ground systems and rockets', async () => {
   const rocket = await readFile(new URL('../src/rocket.html', import.meta.url), 'utf8');
-  assert.match(rocket, /id="tab-ref"[^>]*>Довідник<\/button>/);
+  assert.match(rocket, /id="tab-ref"[^>]*>easyWIKI<\/button>/);
+  assert.match(rocket, /if \(v === 'ref' && !document\.documentElement\.dataset\.command\) \{ wikiOpen\(\); return; \}/);
+  assert.doesNotMatch(rocket, /m \? 'ref' : 'dash'/);
   assert.match(rocket, /<main id="view-ref"[^>]*hidden><\/main>/);
   assert.match(rocket, /<link rel="stylesheet" href="\.\/ref-wiki\.css">/);
   assert.match(rocket, /<script type="module" src="\.\/ref-wiki\.js"><\/script>/);
