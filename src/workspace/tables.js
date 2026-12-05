@@ -8,6 +8,7 @@
 // чанк) читає ті самі форми тими самими командами й відкриває запис у формі цієї вкладки.
 // Усі виклики Tauri — через tablesApi (tables-core.js). DOM лише через createElement і textContent.
 import { findInvoke } from './workspace-host.js';
+import { createProfileStore } from './profile-store.js';
 import { loadDashboardBooks } from './tables-dashboard-core.js';
 import {
   buildChanges, buildWriteRequest, canOpen, errorText, fileChip, filterRecords, formFields, formatLabel,
@@ -35,6 +36,7 @@ const button = (text, onclick, extra = {}) => el('button', { type: 'button', cla
 /** Монтує вкладку в `root`. → { activate() } — перечитати теки, коли вкладку відкрито. */
 export function mountTables(root, { invoke = findInvoke(window), initial = null } = {}) {
   const api = tablesApi(invoke);
+  const profile = createProfileStore({ invoke });
   const state = {
     folders: [],
     folderId: '',
@@ -161,7 +163,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
         folderId,
         view: import('./tables-dashboard.js').then(module => {
           const view = module.mountTablesDashboard(dashHost, {
-            folderKey: folderId,
+            emblem: emblemStore(profile, folderId),
             folderLabel: folder.label,
             focus: pendingFocus,
             load: async () => loadDashboardBooks(api, folderId, sortRepoFiles(await api.scan(folderId))),
@@ -609,5 +611,22 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
   render();
   return {
     activate: () => run(loadFolders),
+  };
+}
+
+// Знак підрозділу в шапці дашборда: { [id теки]: id знака } у даних профілю (`tables.emblems`).
+const EMBLEMS_KEY = 'tables.emblems';
+function emblemStore(profile, folderId) {
+  if (!profile.available) return null;
+  const readAll = async () => {
+    try { return JSON.parse((await profile.read(EMBLEMS_KEY))?.value || '{}') || {}; } catch { return {}; }
+  };
+  return {
+    load: async () => (await readAll())[folderId] || '',
+    save: async id => {
+      const all = await readAll();
+      if (id) all[folderId] = id; else delete all[folderId];
+      await profile.write(EMBLEMS_KEY, JSON.stringify(all));
+    },
   };
 }
