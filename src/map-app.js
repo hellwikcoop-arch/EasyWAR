@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { haversineKm, bearingDeg, compassDirUk, polygonAreaKm2, buildElevationProfile, searchPlaces } from './map-measure-core.js';
 import { HD_SOURCES, pickHdZoom, visibleTileSpecs } from './map-hd-tiles-core.js';
+import { solarPosition, lightElevation, sunLabel } from './map-sun-core.js';
 import { WEATHER_REFRESH_MINUTES, CLOUD_CELL_KM, weatherGridPoints, weatherField, sampleWeather, fallbackWeather, cellDegrees, cloudCells, cloudPuffs, rainStreaks, cloudSourceText, windText, windFlowSpeed } from './map-weather-core.js';
 // Армійська авіація відкриває карту з ?module=army: тло, панелі й сітка в її зеленому кольорі (map.css).
 if (new URLSearchParams(location.search).get('module') === 'army') document.documentElement.dataset.module = 'army';
@@ -926,14 +927,14 @@ function updateChunks(){
 // ---------- procedural atmospheric sky dome ----------
 const skyMat = new THREE.ShaderMaterial({
   uniforms:{
-    uBg:uniforms.uBg, uSun:uniforms.uSun, uNight:uniforms.uNight, uTime:uniforms.uTime,
+    uBg:uniforms.uBg, uSun:uniforms.uSun, uNight:uniforms.uNight, uTime:uniforms.uTime, uSunVis:{value:1},
     uSkyMix:{value:1}, uClouds:{value:1},   // uSkyMix: 1 — gradient sky (photo views and «Мапа»), 0 — flat page background; uClouds: cumulus layer on/off
     uHorizon:{value:new THREE.Color('#162442')}, uZenith:{value:new THREE.Color('#070b16')}
   },
   side:THREE.BackSide, depthWrite:false, depthTest:false,
   vertexShader:`varying vec3 vDir; void main(){ vDir = normalize(position); vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; }`,
   fragmentShader:`precision highp float;
-    uniform vec3 uBg; uniform vec3 uSun; uniform float uNight; uniform float uTime; uniform float uSkyMix; uniform float uClouds; uniform vec3 uHorizon; uniform vec3 uZenith;
+    uniform vec3 uBg; uniform vec3 uSun; uniform float uNight; uniform float uTime; uniform float uSunVis; uniform float uSkyMix; uniform float uClouds; uniform vec3 uHorizon; uniform vec3 uZenith;
     varying vec3 vDir;
     float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0 - 2.0*f);
@@ -947,6 +948,9 @@ const skyMat = new THREE.ShaderMaterial({
       float sunAmt = max(dot(d, normalize(uSun)), 0.0);
       vec3 sunGlow = mix(vec3(1.0, 0.88, 0.68), vec3(0.32, 0.56, 0.96), uNight);
       sky += sunGlow * (pow(sunAmt, 14.0)*0.16 + pow(sunAmt, 96.0)*0.22) * uSkyMix;
+      // the sun itself: a bright disc with a tight corona, only by day and while it is above the horizon
+      float disc = smoothstep(0.99955, 0.99972, sunAmt), corona = pow(sunAmt, 700.0);
+      sky += vec3(1.0, 0.95, 0.82) * (disc*3.0 + corona*0.7) * uSunVis * (1.0 - uNight) * smoothstep(-0.02, 0.02, d.y);
       // Fair-weather cumulus: fbm on a flat cloud deck seen from below (direction projected onto a plane), drifting slowly with the wind.
       // Puffs are bright on top and sun side, grey-blue underneath, thin out toward the horizon and fade at night.
       if (uClouds > 0.5 && d.y > -0.02){
@@ -1810,12 +1814,39 @@ if (!EMBED) {
   try { const sv = localStorage.getItem('ukr3d.exag'); if (sv !== null && isFinite(+sv)) targetExag = Math.max(1, Math.min(10, +sv)); } catch(e){}
   if (exagEl){ exagEl.addEventListener('input', () => setExag(exagEl.value)); setExag(targetExag); }
 }
-function setSun(){ const az = +$('sun').value; $('sun-v').textContent = az+'°'; const a = THREE.MathUtils.degToRad(az), el = THREE.MathUtils.degToRad(36);
-  uniforms.uSun.value.set(Math.sin(a)*Math.cos(el), Math.sin(el), Math.cos(a)*Math.cos(el));
+// Сонце: вручну повзунком (азимут у системі сцени, висота 36°) або «Зараз» — справжнє положення за годинником
+// комп'ютера в центрі огляду (map-sun-core.js), оновлюється раз на 20 с. Вночі рельєф світить низьке сонце (≥ 6°),
+// а диск на небі ховається.
+function applySun(x, z, elDeg, visible){
+  const el = THREE.MathUtils.degToRad(elDeg), h = Math.hypot(x, z) || 1;
+  uniforms.uSun.value.set(x/h*Math.cos(el), Math.sin(el), z/h*Math.cos(el));
+  skyMat.uniforms.uSunVis.value = visible ? 1 : 0;
   sunLight.position.copy(uniforms.uSun.value).multiplyScalar(50);
   rimLight.position.set(-uniforms.uSun.value.x*40, 22, -uniforms.uSun.value.z*40);
-  const home = shadowPlane.userData.home; shadowPlane.position.set(home.x - Math.sin(a)*0.45, home.y, home.z - Math.cos(a)*0.45); }
-$('sun').addEventListener('input', setSun); setSun();
+  const home = shadowPlane.userData.home; shadowPlane.position.set(home.x - x/h*0.45, home.y, home.z - z/h*0.45);
+}
+function setSun(){ const az = +$('sun').value; $('sun-v').textContent = az+'°'; const a = THREE.MathUtils.degToRad(az); applySun(Math.sin(a), Math.cos(a), 36, true); }
+const btnSunNow = $('sun-now'), _sq = [0, 0];
+let sunNow = true, sunAt = -Infinity; try { sunNow = localStorage.getItem('ukr3d.sunNow') !== '0'; } catch (e) {}
+function sunFromClock(){
+  sunAt = performance.now();
+  core.inv(controls.target.x, controls.target.z, _sq); const lon = _sq[0], lat = _sq[1];
+  const pos = solarPosition(new Date(), lat, lon), A = THREE.MathUtils.degToRad(pos.azimuth);
+  const o = toWorld(lon, lat), e = toWorld(lon + 0.01, lat).sub(o).setY(0).normalize(), n = toWorld(lon, lat + 0.01).sub(o).setY(0).normalize();
+  const x = n.x*Math.cos(A) + e.x*Math.sin(A), z = n.z*Math.cos(A) + e.z*Math.sin(A);
+  applySun(x, z, lightElevation(pos.elevation), pos.elevation > -0.8);
+  $('sun').value = String(Math.round((THREE.MathUtils.radToDeg(Math.atan2(x, z)) + 360) % 360));
+  $('sun-v').textContent = sunLabel(pos);
+  $('sun').title = `Сонце зараз: азимут ${Math.round(pos.azimuth)}° від півночі, ${pos.elevation > -0.8 ? Math.round(pos.elevation) + '° над обрієм' : 'за обрієм'}`;
+}
+function setSunNow(on){
+  sunNow = on; if (btnSunNow) setPressed(btnSunNow, on);
+  try { localStorage.setItem('ukr3d.sunNow', on ? '1' : '0'); } catch (e) {}
+  if (on) sunFromClock(); else { $('sun').title = ''; setSun(); }
+}
+$('sun').addEventListener('input', () => { if (sunNow) setSunNow(false); else setSun(); });
+if (btnSunNow) btnSunNow.addEventListener('click', () => setSunNow(!sunNow));
+setSunNow(sunNow);
 $('t-bld').addEventListener('click', e => { bldOn = !bldOn; setPressed(e.currentTarget, bldOn); });
 const pop2 = $('pop2'), btnC3d = $('t-c3d');
 const pop3 = $('pop3'), btnViews = $('t-views');
@@ -2903,6 +2934,7 @@ function tick(now){
   Trees.update();
   Clouds3D.update(dt);
   WindFlow.update(dt);
+  if (sunNow && now - sunAt > 20000) sunFromClock();
   Measure.syncExag();
   Labels.update(dt, camera.position.distanceTo(controls.target), uniforms.uExag.value, labelsOn && ready, bordersOn);
   if ((frame++ & 1) === 0) pick();
