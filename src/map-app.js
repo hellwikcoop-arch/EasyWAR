@@ -379,7 +379,7 @@ function geoCore(){
           pos[vi*3] = sx; pos[vi*3 + 1] = 0; pos[vi*3 + 2] = sz; grd[vi] = g; uv[vi*2] = al[i]/tile; uv[vi*2 + 1] = side;
           r2 = Math.max(r2, sx*sx + sz*sz);
         }
-        if (i > 0){ const a = v - 2; idx[k++] = a; idx[k++] = a + 1; idx[k++] = a + 2; idx[k++] = a + 1; idx[k++] = a + 3; idx[k++] = a + 2; }
+        if (i > 0){ const a = v - 2; idx[k++] = a; idx[k++] = a + 2; idx[k++] = a + 1; idx[k++] = a + 1; idx[k++] = a + 2; idx[k++] = a + 3; }   // counter-clockwise seen from above: the ribbon faces the sky and is not back-face culled
         v += 2;
       }
     }
@@ -706,13 +706,54 @@ const frag = /* glsl */`
     } else if (uMode == 6) {
       // Точки: поверхня майже чорна й лише затуляє дальні точки; самі точки малює dotsMat
       col = uBg * 0.6 + uInk * 0.025*diff;
+    } else if (uMode == 8) {
+      // Мапа: палітра мапи OSM (беж суші, світло-зелені луки й парки, темно-зелений ліс, світла рілля, синя вода), але в об'ємі:
+      // повне сонячне світло й тіні схилів, а зблизька — фактури крон, дерну, борозен і брижі води. Маски покриву з OSM; без них (телефон) зелень вгадується за знімком
+      vec3 base = texture2D(uSat, vUvImg).rgb;
+      vec2 cv = uCoverOn > 0.5 ? texture2D(uCoverTex, vUvImg).rg : vec2(0.0);
+      float fieldM = uFieldOn > 0.5 ? smoothstep(0.3, 0.5, texture2D(uFieldTex, vUvImg).r) : 0.0;
+      float green = smoothstep(-0.02, 0.05, base.g - max(base.r, base.b)*0.97) * (1.0 - smoothstep(0.42, 0.62, dot(base, vec3(0.3333))));
+      vec3 land = vec3(0.74, 0.68, 0.56);
+      vec3 c = land;
+      c = mix(c, vec3(0.50, 0.66, 0.34), green * (1.0 - fieldM) * 0.85);            // луки, парки, газони
+      c = mix(c, vec3(0.80, 0.75, 0.58), fieldM * 0.7);                              // рілля
+      c = mix(c, vec3(0.24, 0.42, 0.18), smoothstep(0.25, 0.75, cv.g) * uForestVis);  // ліс
+      if (uCoverOn < 0.5) c = mix(c, vec3(0.32, 0.50, 0.25), smoothstep(0.02, 0.1, base.g - base.r) * smoothstep(0.3, 0.18, dot(base, vec3(0.3333))) * 0.8);
+      float forestM = smoothstep(0.25, 0.75, cv.g) * uForestVis, waterM = smoothstep(0.3, 0.6, cv.r) * uWaterVis;
+      vec2 wm8 = vWorldPos.xz;
+      float near8 = 1.0 - smoothstep(0.3, 2.2, camDist);
+      // фактури: ті самі плитки, що в «Супутнику», але як рельєф (середнє 1), а не як колір
+      float wN = 1.0 - smoothstep(0.008, 0.035, camDist), wF = smoothstep(0.07, 0.28, camDist);
+      float crowns = texture2D(uForestTex, wm8*861.25).g * wN + texture2D(uForestTex, wm8*215.3 + vec2(0.37, 0.11)).g * (1.0 - wN - wF) + texture2D(uForestTex, wm8*53.8 + vec2(0.71, 0.53)).g * wF;
+      float turf = texture2D(uGrassTex, wm8*5741.7*(camDist < 0.03 ? 1.0 : camDist < 0.25 ? 0.125 : 0.0156)).r;
+      c *= mix(1.0, mix(1.0, 0.55 + crowns*2.2, uForestTexOn), forestM * near8);
+      c *= mix(1.0, mix(1.0, turf*1.3, uGrassTexOn), green * (1.0 - fieldM) * (1.0 - forestM) * near8 * 0.8);
+      if (uFieldOn*uRowTexOn > 0.5 && fieldM > 0.01){
+        ivec2 ts = textureSize(uFieldTex, 0);
+        float code = texelFetch(uFieldTex, clamp(ivec2(vUvImg*vec2(ts)), ivec2(0), ts - 1), 0).r;
+        float ang = max(code*255.0 - 128.0, 0.0) / 127.0 * 3.14159265;
+        vec2 m = vec2(vWorldPos.x, -vWorldPos.z) * 68900.0;
+        vec2 ruv = vec2(dot(m, vec2(cos(ang), sin(ang))), dot(m, vec2(-sin(ang), cos(ang)))) / 36.0;
+        c *= mix(1.0, texture2D(uRowTex, ruv).r * 1.33, fieldM * (1.0 - smoothstep(0.025, 0.11, camDist)) * 0.8);
+      }
+      vec3 lit8 = 0.30*hemi*skyTint + 0.72*diff*sunTint + 0.06*backDiff*skyTint;
+      col = c * lit8 * (1.0 - 0.3*slope);
+      if (waterM > 0.01){
+        float w1 = sin(vWorldPos.x*52.0 + vWorldPos.z*18.0 + uTime*1.5)*cos(vWorldPos.z*48.0 - uTime*1.2);
+        float w2 = sin(vWorldPos.x*110.0 - vWorldPos.z*76.0 - uTime*2.1)*0.5;
+        vec3 wn = normalize(vec3((w1 + w2)*0.026, 1.0, (w2 - w1)*0.024));
+        float spec = pow(max(dot(wn, normalize(L + V)), 0.0), 64.0);
+        float fres = pow(1.0 - max(dot(wn, V), 0.0), 3.0);
+        vec3 wc = mix(vec3(0.20, 0.42, 0.60) * (0.8 + 0.2*hemi), vec3(0.50, 0.68, 0.86), fres*0.25) + sunTint*spec*0.6;
+        col = mix(col, wc, waterM);
+      }
     } else {
       // Неон: термоградієнт за висотою з підсвіченими горизонталями
       float minor = contour(vH, 100.0), major = contour(vH, 500.0);
       col = neon(vH) * (0.32 + 0.80*diff) * (1.0 - 0.25*slope);
       col += vec3(0.55, 0.95, 1.0) * (minor*0.22 + major*0.5);
     }
-    if (uMode != 0 && uMode != 5 && uMode != 6 && uCoverOn*uForestVis > 0.5){
+    if (uMode != 0 && uMode != 5 && uMode != 6 && uMode != 8 && uCoverOn*uForestVis > 0.5){
       // ліс у кресленнях: зелена заливка як на топографічній карті (світлі режими — множенням, темні — додаванням), зі штрихом крон зблизька
       float fm = smoothstep(0.25, 0.75, texture2D(uCoverTex, vUvImg).g);
       float crown = mix(1.0, 0.70 + 1.5*texture2D(uForestTex, vWorldPos.xz * 215.3).g, uForestTexOn * (1.0 - smoothstep(0.5, 2.2, camDist)));
@@ -720,7 +761,7 @@ const frag = /* glsl */`
       if (darkSheet) col += vec3(0.02, 0.11, 0.045) * fm * crown;
       else col *= mix(vec3(1.0), (uMode == 3 ? vec3(0.86, 0.95, 0.83) : vec3(0.70, 0.90, 0.66)) * crown, fm);
     }
-    if (uMode != 0 && uCoverOn*uWaterVis > 0.5){
+    if (uMode != 0 && uMode != 8 && uCoverOn*uWaterVis > 0.5){
       // креслення й рельєф: річки й озера заливкою з маски, тон за режимом (рельєф — синій, папір — блідо-блакитний, каркас/неон — ціан)
       float wm = smoothstep(0.3, 0.7, texture2D(uCoverTex, vUvImg).r);
       vec3 wInk = uMode == 1 ? mix(vec3(0.14, 0.40, 0.70), vec3(0.08, 0.24, 0.46), uNight) : (uMode == 4 || uMode == 6 || uMode == 7) ? vec3(0.12, 0.72, 0.92) : mix(uPaper, vec3(0.42, 0.60, 0.80), 0.62);
@@ -1293,7 +1334,8 @@ const roadAsphalt = patchRoad(new THREE.MeshLambertMaterial({color:'#ffffff', fl
 const roadMono = patchRoad(new THREE.MeshLambertMaterial({color:'#767470', flatShading:true})), roadShade = patchRoad(new THREE.MeshLambertMaterial({color:'#6f6f6f', flatShading:true}));
 const roadWire = patchRoad(new THREE.MeshBasicMaterial({color:'#9fc4ff', wireframe:true, transparent:true, opacity:0.35, depthWrite:false}));
 const roadNeon = patchRoad(new THREE.MeshBasicMaterial({color:'#ff9ad6', wireframe:true, transparent:true, opacity:0.4, depthWrite:false}));
-const roadMatFor = m => m === 3 || m === 2 ? roadMono : m === 5 ? roadShade : m === 4 || m === 6 ? roadWire : m === 7 ? roadNeon : roadAsphalt;
+const roadMap = patchRoad(new THREE.MeshLambertMaterial({color:'#8c8a85', flatShading:true}));   // «Мапа»: сірі дороги, як на мапі OSM
+const roadMatFor = m => m === 3 || m === 2 ? roadMono : m === 5 ? roadShade : m === 4 || m === 6 ? roadWire : m === 7 ? roadNeon : m === 8 ? roadMap : roadAsphalt;
 async function loadRoadTexture(){
   try { const tex = imageTexture(await loadImage('road_asphalt.jpg'), 'асфальт'); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; dropTex(roadAsphalt.map); roadAsphalt.map = tex; roadAsphalt.needsUpdate = true; }
   catch (e) { console.warn('road_asphalt.jpg', e); }
@@ -1663,7 +1705,7 @@ async function init(){
 // 4 каркас (світла сітка на чорному), 5 відмивка (сіра тінь рельєфу), 6 точки (хмара точок), 7 неон (термоградієнт).
 // Перші два беруть кольори з теми сторінки; решта мають власні папір, туш, тло й стіну плінта, однакові в обох темах там,
 // де сам вигляд це диктує (чорне тло каркаса), і підлаштовані під тему там, де ні (сіре тло макета).
-const MODE = {sat:0, hyp:1, con:2, model:3, wire:4, shade:5, dots:6, neon:7};
+const MODE = {sat:0, hyp:1, con:2, model:3, wire:4, shade:5, dots:6, neon:7, map:8};
 const SCENE_STYLES = {
   [MODE.con]:  {light:{bg:'#e9e4d7', paper:'#f4f0e5', ink:'#2b2b2b', wall:'#cfc8b8', fg:'#1a1a1a', muted:'#5a5a5a'}, dark:{bg:'#0b0e15', paper:'#141926', ink:'#c9d2e3', wall:'#1b2130', fg:'#e8edf6', muted:'#8e9ab0'}},
   [MODE.model]:{light:{bg:'#d8dce2', paper:'#f3f3f1', ink:'#7f838a', wall:'#e2e2e0', fg:'#1a1f2b', muted:'#4f5663'}, dark:{bg:'#171b24', paper:'#eeeeec', ink:'#7f838a', wall:'#d6d6d3', fg:'#e8edf6', muted:'#9aa3b5'}},
@@ -1671,6 +1713,7 @@ const SCENE_STYLES = {
   [MODE.shade]:{light:{bg:'#cdd0d5', paper:'#d9d9d9', ink:'#3a3a3a', wall:'#9c9c9c', fg:'#1a1a1a', muted:'#555555'}, dark:{bg:'#14161a', paper:'#d2d2d2', ink:'#3a3a3a', wall:'#8c8c8c', fg:'#e8e8e8', muted:'#9a9a9a'}},
   [MODE.dots]: {light:{bg:'#03050a', paper:'#0b0e14', ink:'#ffffff', wall:'#070a10', fg:'#eef3ff', muted:'#9fb0c4'}, dark:null},
   [MODE.neon]: {light:{bg:'#05070d', paper:'#0b0e14', ink:'#8df3ff', wall:'#0a1020', fg:'#eef3ff', muted:'#9fb0c4'}, dark:null},
+  [MODE.map]:  {light:{bg:'#a7c4dc', paper:'#d6cfbf', ink:'#6c675d', wall:'#b9ad95', fg:'#1a1f2b', muted:'#4f5663'}, dark:{bg:'#121a26', paper:'#d6cfbf', ink:'#6c675d', wall:'#9a8f7a', fg:'#e8edf6', muted:'#9aa3b5'}},
 };
 function sceneStyle(m = uniforms.uMode.value){
   const dark = document.documentElement.dataset.theme !== 'light';
@@ -1688,7 +1731,7 @@ function applyTheme(){
   uniforms.uAtmo.value = photo ? 1 : 0;
   skyMat.uniforms.uHorizon.value.set(dark ? (army ? '#142616' : '#142342') : '#c8daee');
   skyMat.uniforms.uZenith.value.set(dark ? (army ? '#070f08' : '#060a14') : '#e9f0f8');
-  seaMesh.visible = waterOn && (photo || uniforms.uMode.value === MODE.neon || uniforms.uMode.value === MODE.con);
+  seaMesh.visible = waterOn && (photo || uniforms.uMode.value === MODE.neon || uniforms.uMode.value === MODE.con || uniforms.uMode.value === MODE.map);
   renderer.toneMappingExposure = photo ? (dark ? 1.06 : 1.04) : 1.0;
   renderer.setClearColor(uniforms.uBg.value, 1); shadowMat.color = new THREE.Color(css('--shadow').replace(/rgba\(([^,]+,[^,]+,[^,]+),[^)]*\)/, 'rgb($1)')); shadowMat.opacity = parseFloat(css('--shadow').split(',')[3]) || 0.5;
   shadowPlane.visible = !(s && parseInt(s.bg.slice(1, 3), 16) < 0x10);   // на чорному тлі тінь невидима — не малюємо
@@ -1700,13 +1743,16 @@ new MutationObserver(applyTheme).observe(document.documentElement, {attributes:t
 
 // ---------- UI ----------
 const setPressed = (b, v) => b.setAttribute('aria-pressed', String(v));
-const modeBtns = {[MODE.sat]:$('m-sat'), [MODE.hyp]:$('m-hyp'), [MODE.shade]:$('m-shade'), [MODE.con]:$('m-con'), [MODE.model]:$('m-model'), [MODE.wire]:$('m-wire'), [MODE.dots]:$('m-dots'), [MODE.neon]:$('m-neon')};
+const modeBtns = {[MODE.sat]:$('m-sat'), [MODE.hyp]:$('m-hyp'), [MODE.shade]:$('m-shade'), [MODE.con]:$('m-con'), [MODE.model]:$('m-model'), [MODE.wire]:$('m-wire'), [MODE.dots]:$('m-dots'), [MODE.neon]:$('m-neon'), [MODE.map]:$('m-map')};
 function setMode(m){
   if (!(m in modeBtns)) m = MODE.sat;
   uniforms.uMode.value = m; for (const k in modeBtns) setPressed(modeBtns[k], +k === m);
   const legend = $('legend'); legend.style.display = m === MODE.hyp || m === MODE.neon ? 'flex' : 'none'; legend.classList.toggle('neon', m === MODE.neon);
   dotsOn = m === MODE.dots; syncOverlays();
   const set = bldSetFor(m), rm = roadMatFor(m); for (const c of CITY3D){ if (c.bldMesh) c.bldMesh.material = set; if (c.roadMesh) c.roadMesh.material = rm; }
+  // «Мапа»: фасади тонуються в беж, дахи — у сіро-коричневий, як на мапі OSM; в інших виглядах кольори фасадів і дахів з facades.json
+  wallMats.forEach(w => m === MODE.map ? w.color.setRGB(1.32, 1.18, 0.96) : w.color.set('#ffffff'));   // >1: the facade texture and lighting darken it back to a light beige
+  roofMats.forEach((r, k) => r.color.set(m === MODE.map ? '#b3a393' : (FACADES[k] && FACADES[k].roof) || ROOF_COLORS[k]));
   applyTheme();
   try{localStorage.setItem('ukr3d.mode', m)}catch(e){}
 }
