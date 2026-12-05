@@ -71,7 +71,7 @@
     var box = core.viewSize(svg.getAttribute('viewBox'), svg.clientWidth, svg.clientHeight);
     /* Області з тривогою — червоним контуром за межами з map-borders.js; поки меж немає, лишається пляма в центрі. */
     var zoned = 0;
-    if (root.EWBorders && root.EWBorders.ready()) zoned = root.EWBorders.paintZones(svg, project, view.zones, 'dimap-layer dimap-zones');
+    if (root.EWBorders && root.EWBorders.ready()) zoned = root.EWBorders.paintZones(svg, project, view.zones, 'dimap-layer dimap-zones', { redraw: function () { if (state.api && state.api.redraw) state.api.redraw(); } });
     var halos = core.layoutHalos((view.halos || []).filter(function (h) { return !(zoned && root.EWBorders.has(h.region)); }), project);
     var tracks = core.layoutTracks(view.targets, project);
     var marks = core.layoutMarkers(view.targets, project);
@@ -126,9 +126,9 @@
     var groups = core.alertGroups(view.alerts);
     var legend = core.legendFor(view.targets);
     var nAlerts = view.alerts.length, nTargets = view.targets.length;
-    api.head.textContent = 'DIMAP · ' + (nTargets ? nTargets + ' ' + plural(nTargets, 'ціль', 'цілі', 'цілей') : 'цілей немає') + ' · ' + (nAlerts ? nAlerts + ' ' + plural(nAlerts, 'тривога', 'тривоги', 'тривог') : 'тривог немає');
+    api.head.textContent = 'МУЛЯЖ-ПЛАНШЕТ · ' + (nTargets ? nTargets + ' ' + plural(nTargets, 'ціль', 'цілі', 'цілей') : 'цілей немає') + ' · ' + (nAlerts ? nAlerts + ' ' + plural(nAlerts, 'тривога', 'тривоги', 'тривог') : 'тривог немає');
     api.toggle.setAttribute('aria-expanded', String(state.open));
-    api.toggle.title = state.open ? 'Згорнути список DIMAP' : 'Розгорнути список DIMAP';
+    api.toggle.title = state.open ? 'Згорнути список МУЛЯЖ-ПЛАНШЕТ' : 'Розгорнути список МУЛЯЖ-ПЛАНШЕТ';
     api.body.hidden = !state.open;
     api.legend.textContent = '';
     legend.forEach(function (item) {
@@ -229,7 +229,7 @@
       if (next && !state.fixture) schedule(0);
     }).catch(function (err) {
       if (state.api && state.api.box) state.api.box.checked = state.enabled;
-      showNote(core.noticeFor(err) || 'Не вдалося зберегти дозвіл шару DIMAP.');
+      showNote(core.noticeFor(err) || 'Не вдалося зберегти дозвіл шару МУЛЯЖ-ПЛАНШЕТ.');
     });
   }
 
@@ -255,10 +255,10 @@
   function mount(api) {
     if (!api || !api.wrap || api.wrap.dataset.dimapMounted) return;
     api.wrap.dataset.dimapMounted = '1';
-    var box = el('input', { type: 'checkbox', 'aria-label': 'Шар DIMAP' });
-    var sw = el('label', { class: 'dimap-sw', title: 'Показувати цілі й тривоги DIMAP на карті. Застосунок запитує публічну службу і не надсилає записи таблиці. Служба бачить IP-адресу пристрою.' });
+    var box = el('input', { type: 'checkbox', 'aria-label': 'Шар МУЛЯЖ-ПЛАНШЕТ' });
+    var sw = el('label', { class: 'dimap-sw', title: 'Показувати цілі й тривоги МУЛЯЖ-ПЛАНШЕТ на карті. Застосунок запитує публічну службу і не надсилає записи таблиці. Служба бачить IP-адресу пристрою.' });
     sw.appendChild(box);
-    sw.appendChild(document.createTextNode('Шар DIMAP'));
+    sw.appendChild(document.createTextNode('Шар МУЛЯЖ-ПЛАНШЕТ'));
     var note = el('span', { class: 'dimap-note', hidden: '' });
     if (api.head) {
       api.head.insertBefore(sw, api.head.firstChild);
@@ -271,8 +271,8 @@
     toggle.appendChild(head);
     toggle.appendChild(el('span', { class: 'hd-c', 'aria-hidden': 'true' }));
     var body = el('div', { class: 'bd' });
-    var legend = el('ul', { class: 'lg', 'aria-label': 'Умовні позначення DIMAP' });
-    var list = el('ul', { class: 'al', 'aria-label': 'Тривоги DIMAP' });
+    var legend = el('ul', { class: 'lg', 'aria-label': 'Умовні позначення МУЛЯЖ-ПЛАНШЕТ' });
+    var list = el('ul', { class: 'al', 'aria-label': 'Тривоги МУЛЯЖ-ПЛАНШЕТ' });
     var detail = el('p', { class: 'st dt', hidden: '' });
     var status = el('p', { class: 'st' });
     var when = el('p', { class: 'st' });

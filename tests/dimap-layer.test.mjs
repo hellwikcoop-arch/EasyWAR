@@ -23,7 +23,7 @@ test('розбір фікстури: п’ять типів, шахед окре
   assert.match(titles[0], /13:58/);
   assert.match(titles[2], /Герань-4/);
   assert.equal(view.statusText, '');
-  assert.equal(view.attribution, 'Дані: DIMAP (неофіційно)');
+  assert.equal(view.attribution, 'Дані: МУЛЯЖ-ПЛАНШЕТ (неофіційно)');
   assert.doesNotMatch(JSON.stringify(view), /н\/д/);
 });
 
@@ -45,9 +45,9 @@ test('область має центр, район громада і місто 
   assert.equal(trimmed.alerts.length, 0);
 });
 
-test('порожній знімок каже «Немає даних DIMAP» і не підставляє н/д', () => {
+test('порожній знімок каже «Немає даних МУЛЯЖ-ПЛАНШЕТ» і не підставляє н/д', () => {
   const view = core.present({});
-  assert.equal(view.statusText, 'Немає даних DIMAP');
+  assert.equal(view.statusText, 'Немає даних МУЛЯЖ-ПЛАНШЕТ');
   assert.equal(view.updatedLabel, '');
   assert.equal(view.targets.length, 0);
   const kyiv = core.formatKyiv(Date.parse('2026-11-21T12:00:00Z'));
@@ -93,8 +93,8 @@ test('широка карта не відкидає ціль правіше ст
   const fallback = core.viewSize('', 0, 0);
   assert.equal(fallback.w, 900);
   assert.equal(fallback.h, 470);
-  assert.equal(core.noticeFor('профіль не відкрито'), 'Відкрийте профіль, щоб увімкнути шар DIMAP.');
-  assert.equal(core.noticeFor('мережеві виклики дозволені лише головному вікну'), 'Шар DIMAP запитує службу лише з вікна дашборда.');
+  assert.equal(core.noticeFor('профіль не відкрито'), 'Відкрийте профіль, щоб увімкнути шар МУЛЯЖ-ПЛАНШЕТ.');
+  assert.equal(core.noticeFor('мережеві виклики дозволені лише головному вікну'), 'Шар МУЛЯЖ-ПЛАНШЕТ запитує службу лише з вікна дашборда.');
 });
 
 test('обидві карти дашборда підключають шар і не відкривають сайт окремим вікном', async () => {
@@ -138,7 +138,7 @@ test('легенда маркерів бере лише наявні типи, �
   assert.equal(core.layoutMarkers(view.targets, (lng, lat) => ({ x: lng, y: lat }))[0].typeLabel, 'Шахед');
 });
 
-test('області з тривогою: обласна тривога дає суцільний контур, районна — пунктир своєї області', () => {
+test('області з тривогою: обласна тривога дає суцільний контур, районна несе назву району', () => {
   const view = core.present({ type: 'polling_update', data: { alerts: { alerts: [
     { id: 'a1', region: 'Харківська область', kind: 'oblast', color: 'red' },
     { id: 'a2', region: 'Сумська область', district: 'Тестовий район', kind: 'district', color: 'red' },
@@ -146,6 +146,8 @@ test('області з тривогою: обласна тривога дає �
     { id: 'a4', region: 'м. Київ', kind: 'city', color: 'red' },
     { id: 'a5', region: 'Невідома земля', kind: 'oblast', color: 'red' },
   ] } } });
-  const zones = Object.fromEntries(view.zones.map(z => [z.name, z.level]));
-  assert.deepEqual({ ...zones }, { 'Харківська': 'oblast', 'Сумська': 'local', 'м. Київ': 'local' });
+  const zones = view.zones.map(z => [z.name, z.level, z.place || ''].join('/'));
+  assert.deepEqual([...zones], ['Харківська/oblast/', 'Сумська/local/Тестовий район', 'Харківська/local/Інший район', 'м. Київ/local/м. Київ']);
+  const bare = core.present({ type: 'polling_update', data: { alerts: { alerts: [{ id: 'b1', region: 'Бахмутський район', kind: 'district', color: 'red' }] } } });
+  assert.deepEqual({ ...bare.zones[0] }, { name: '', level: 'local', place: 'Бахмутський район' });
 });

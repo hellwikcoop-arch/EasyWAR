@@ -40,6 +40,20 @@ test('матриця «градуси → пікселі» відповідає 
   assert.equal(B._matrix(null), null);
 });
 
+test('райони: 139 одиниць з областю, пошук за назвою з «район» і перевіркою області', async () => {
+  const raions = JSON.parse(await read('public/map-assets/raion-borders.json'));
+  assert.equal(raions.raions.length, 139);
+  const oblasts = new Set(data.oblasts.map(item => item.name));
+  for (const item of raions.raions) { assert.ok(oblasts.has(item.oblast), item.oblast); assert.ok(item.rings.length && item.rings[0].length >= 8, item.name); }
+  assert.match(raions.source, /COD-AB/);
+  assert.equal(B._findRaion('Бахмутський район', 'Донецька область'), null, 'до завантаження районів немає');
+  B._setRaions(raions);
+  assert.equal(B._findRaion('Бахмутський район', 'Донецька область').name, 'Бахмутський');
+  assert.equal(B._findRaion('Бахмутський р-н', '').oblast, 'Донецька');
+  assert.equal(B._findRaion('Бахмутський район', 'Сумська область'), null);
+  assert.equal(B._findRaion('Тестова громада', ''), null);
+});
+
 test('обидві сторінки підключають шар меж до карти, а DIMAP бере з нього контури тривог', async () => {
   for (const page of ['air.html', 'rocket.html']) {
     const html = await read(page);

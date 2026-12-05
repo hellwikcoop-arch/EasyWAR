@@ -65,8 +65,8 @@
     missile: 'Ракета', cruise_missile: 'Крилата ракета', uav: 'БпЛА', drone: 'БпЛА'
   };
   var LOCAL_KIND = { district: 1, community: 1, city: 1 };
-  var EMPTY = 'Немає даних DIMAP';
-  var ATTR = 'Дані: DIMAP (неофіційно)';
+  var EMPTY = 'Немає даних МУЛЯЖ-ПЛАНШЕТ';
+  var ATTR = 'Дані: МУЛЯЖ-ПЛАНШЕТ (неофіційно)';
 
   function backoffMs(failures) {
     var n = failures >>> 0;
@@ -260,9 +260,11 @@
       var placeName = cleanText(alert.city || alert.district || region, 80) || region;
       var id = cleanText(alert.id, 64) || ('a' + a);
       var zoneName = zoneRegion(region);
-      if (zoneName) {
-        var level = LOCAL_KIND[kindAlert] ? 'local' : 'oblast';
-        if (!zoneAt[zoneName] || level === 'oblast') zoneAt[zoneName] = { name: zoneName, level: level };
+      var local = !!LOCAL_KIND[kindAlert];
+      /* Районна тривога без назви області теж іде в контури: район шукається за назвою місця. */
+      if (zoneName || local) {
+        var zoneKey = local ? zoneName + '|' + normRegion(placeName) : zoneName;
+        if (!zoneAt[zoneKey]) zoneAt[zoneKey] = local ? { name: zoneName, level: 'local', place: placeName } : { name: zoneName, level: 'oblast' };
       }
       alerts.push({ id: id, region: region, color: color, fill: alertFill(color), kind: kindAlert, place: placeName, typeName: typeName, label: typeName ? placeName + ' · ' + typeName : placeName });
       if (LOCAL_KIND[kindAlert]) continue;
@@ -384,10 +386,10 @@
   function noticeFor(err) {
     var text = String(err && (err.message || err) || '').replace(/\s+/g, ' ').trim();
     if (!text) return '';
-    if (/профіль не відкрито|заблоковано/i.test(text)) return 'Відкрийте профіль, щоб увімкнути шар DIMAP.';
-    if (/інтеграцію вимкнено/.test(text)) return 'Дозвіл шару DIMAP ще не збережено в профілі.';
-    if (/головному вікну/.test(text)) return 'Шар DIMAP запитує службу лише з вікна дашборда.';
-    if (text.length > 140) return 'Не вдалося отримати дані DIMAP.';
+    if (/профіль не відкрито|заблоковано/i.test(text)) return 'Відкрийте профіль, щоб увімкнути шар МУЛЯЖ-ПЛАНШЕТ.';
+    if (/інтеграцію вимкнено/.test(text)) return 'Дозвіл шару МУЛЯЖ-ПЛАНШЕТ ще не збережено в профілі.';
+    if (/головному вікну/.test(text)) return 'Шар МУЛЯЖ-ПЛАНШЕТ запитує службу лише з вікна дашборда.';
+    if (text.length > 140) return 'Не вдалося отримати дані МУЛЯЖ-ПЛАНШЕТ.';
     return text;
   }
 

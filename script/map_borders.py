@@ -7,6 +7,9 @@
 Кільця спрощено алгоритмом Дугласа–Пекера з допуском 0,006° і округлено до 0,001°.
 Назви областей беруться з oblasts.json: найближчий центр до центроїда полігона.
 Запуск: python3 script/map_borders.py <шлях до geojson> (із кореня репозиторію).
+
+Межі районів (raion-borders.json): python3 script/map_borders.py --raions <шлях до ukr_admin2.geojson>;
+джерело — OCHA COD-AB Ukraine (ДНВП «Картографія», CC BY-IGO), https://data.humdata.org/dataset/cod-ab-ukr.
 """
 import json
 import math
@@ -100,7 +103,34 @@ def outer_runs(points, others, eps=SHARED):
     return out
 
 
+RAIONS = ASSETS / "raion-borders.json"
+RAION_OBLAST = {"Автономна Республіка Крим": "АР Крим", "Київ": "м. Київ", "Севастополь": "м. Севастополь"}
+
+
+def raions(path):
+    """Межі районів (2020 року, 139 одиниць разом із Києвом і Севастополем) з файла ukr_admin2.geojson набору OCHA COD-AB."""
+    source = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+    out = []
+    for feature in source["features"]:
+        props, geom = feature["properties"], feature["geometry"]
+        polys = geom["coordinates"] if geom["type"] == "MultiPolygon" else [geom["coordinates"]]
+        polys = sorted(polys, key=lambda poly: -len(poly[0]))
+        rings = [r for r in (ring(poly[0]) for poly in polys if poly is polys[0] or len(poly[0]) > 400) if r]
+        oblast = props["adm1_name1"]
+        out.append({"name": props["adm2_name1"], "oblast": RAION_OBLAST.get(oblast, oblast), "rings": rings})
+    assert len(out) == 139 and all(item["rings"] for item in out), len(out)
+    data = {
+        "source": "OCHA COD-AB Ukraine (ДНВП «Картографія»), CC BY-IGO, https://data.humdata.org/dataset/cod-ab-ukr",
+        "raions": out,
+    }
+    RAIONS.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+    print(RAIONS.name, RAIONS.stat().st_size, "байт,", sum(len(r) // 2 for o in out for r in o["rings"]), "точок")
+
+
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--raions":
+        raions(sys.argv[2])
+        return
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     source = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
