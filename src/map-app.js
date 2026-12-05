@@ -530,9 +530,23 @@ controls.autoRotate = !skipIntro; controls.autoRotateSpeed = 0.45;
 controls.addEventListener('start', () => {
   if (controls.autoRotate) { controls.autoRotate = false; setPressed(btnRot, false); }
   if (flyTo) flyTo = null;
+  homeIdle = false;
 });
 
 const HOME = {pos:new THREE.Vector3(-3.5, 13.5, 17.5), target:new THREE.Vector3(0, 0, 0.6)};
+// the whole of Ukraine with Crimea must fit any window: a tall or narrow frame (the map behind a dashboard's panels)
+// moves the home camera back along the same line until the UA bbox fits, a wide one keeps the reference distance
+const HOME_DIR = HOME.pos.clone().sub(HOME.target);
+let homeIdle = true;   // the camera still shows the home view (nobody dragged or zoomed it) → a resize re-fits it
+function fitHome(){
+  const cam = camera.clone(), pts = [];
+  for (const lon of [21.9, 31.15, 40.4]) for (const lat of [44.1, 48.3, 52.5]) { core.fwd(lon, lat, _q); pts.push(new THREE.Vector3(_q[0], 0, _q[1])); }
+  const fits = k => { cam.position.copy(HOME.target).addScaledVector(HOME_DIR, k); cam.lookAt(HOME.target); cam.updateMatrixWorld(); return pts.every(p => { const v = p.clone().project(cam); return Math.abs(v.x) <= 0.96 && Math.abs(v.y) <= 0.96 && v.z < 1; }); };
+  let k = 1;
+  if (!fits(1)){ let lo = 1, hi = 4; while (hi - lo > 0.01){ const m = (lo + hi)/2; if (fits(m)) hi = m; else lo = m; } k = hi; }
+  HOME.pos.copy(HOME.target).addScaledVector(HOME_DIR, k);
+}
+fitHome();
 camera.position.copy(skipIntro ? HOME.pos : new THREE.Vector3(-2, 36, 44));
 controls.target.copy(HOME.target);
 
@@ -2028,7 +2042,7 @@ const btnRot = $('t-rot');
 btnRot.addEventListener('click', () => { controls.autoRotate = !controls.autoRotate; setPressed(btnRot, controls.autoRotate); });
 setPressed(btnRot, controls.autoRotate);
 let flyTo = null;
-$('t-reset').addEventListener('click', () => { flyTo = {from:camera.position.clone(), to:HOME.pos.clone(), tFrom:controls.target.clone(), tTo:HOME.target.clone(), t0:performance.now()}; });
+$('t-reset').addEventListener('click', () => { homeIdle = true; flyTo = {from:camera.position.clone(), to:HOME.pos.clone(), tFrom:controls.target.clone(), tTo:HOME.target.clone(), t0:performance.now()}; });
 try { const m = localStorage.getItem('ukr3d.mode'); if (m !== null) setMode(+m); } catch(e){}
 
 // ---------- profiler: frame time, CPU split, draw calls, triangles, texture and geometry memory, and what limits the frame ----------
@@ -3335,7 +3349,7 @@ function tick(now){
 let ratioAt = 0;
 requestAnimationFrame(tick);
 window.__ukr = {Trees, Clouds3D, WindFlow, Birds, Relief, REGIONS, CITY3D, camera, controls, renderer, scene, toWorld, chunks, Labels, Measure, HdTiles, DemOnline, seaMesh, layers:Layers, reloadLayer, perf:() => Perf.read(), geo:Geo};   // debug hook
-addEventListener('resize', () => { camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); Labels.material.uniforms.uView.value.set(innerWidth, innerHeight); });
+addEventListener('resize', () => { camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); fitHome(); if (homeIdle && !flyTo && SimpleUI.state().view !== '2d') camera.position.copy(HOME.pos); renderer.setSize(innerWidth, innerHeight); Labels.material.uniforms.uView.value.set(innerWidth, innerHeight); });
 
 // ---------- вбудований режим: точки DPI з вікна модуля (ПС / РВ) ----------
 // Модуль надсилає список точок; тут вони малюються одним instanced-викликом як маркери постійного екранного розміру
@@ -3409,7 +3423,7 @@ const Pts = (() => {
   }
   function view(focusId){
     // без вибраної точки базовий ракурс — уся Україна (HOME), а не рамка навколо точок таблиці
-    if (focusId == null){ flyTo = {from:camera.position.clone(), to:HOME.pos.clone(), tFrom:controls.target.clone(), tTo:HOME.target.clone(), t0:performance.now()}; return; }
+    if (focusId == null){ homeIdle = true; flyTo = {from:camera.position.clone(), to:HOME.pos.clone(), tFrom:controls.target.clone(), tTo:HOME.target.clone(), t0:performance.now()}; return; }
     if (!items.length) return;
     let list = items;
     if (focusId != null){ const f = items.find(i => i.id === focusId); if (f) list = [f]; }

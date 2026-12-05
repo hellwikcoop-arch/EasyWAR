@@ -75,7 +75,7 @@
   };
   var LOCAL_KIND = { district: 1, community: 1, city: 1 };
   var EMPTY = 'Немає даних МУЛЯЖ-ПЛАНШЕТ';
-  var ATTR = 'Дані: МУЛЯЖ-ПЛАНШЕТ (неофіційно)';
+  var ATTR = '';   // власник 2026-12-05: без підпису джерела під картою (він сам вирішить, де це написати)
 
   function backoffMs(failures) {
     var n = failures >>> 0;
