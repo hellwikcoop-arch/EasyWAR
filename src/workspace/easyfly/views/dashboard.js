@@ -1,7 +1,8 @@
 // «ДАШБОРД» — мій день за артбордом Glow-Today («тепле світіння»): чип «позивний · дата», льотна
-// зміна, дуга до найближчого строку, мої відпустки, шість капсул «Чергових перевірок», наліт.
+// зміна, дуга до найближчого строку, мої відпустки (позначки Календаря), шість капсул «Чергових перевірок», наліт.
 // Дані — dashboardView (dashboard-core.js); тут лише розмітка. Текст користувача — тільки textContent.
 import { dashboardView } from '../dashboard-core.js';
+import { formatDate, pluralDays } from '../fly-core.js';
 import { icon } from '../icons.js';
 import { button, el } from '../ui.js';
 
@@ -81,12 +82,21 @@ function checksCard(ctx, view) {
       stat(view.stats.lastFlight, 'останній політ', () => ctx.go('pilot', { id: view.me.id, tab: 'logbook' }))));
 }
 
-function leavesCard() {
-  return el('section', { class: 'ef-dash-card', 'aria-labelledby': 'ef-dash-leaves' },
-    el('div', { class: 'ef-dash-card-head' },
-      el('span', { class: 'ef-dash-card-icon', 'aria-hidden': 'true' }, icon('kalendar', 14)),
-      el('h2', { id: 'ef-dash-leaves', class: 'ef-dash-card-title', text: 'Мої відпустки' })),
-    el('p', { class: 'ef-dash-empty', text: 'Відпусток ще немає. Облік відпусток з\'явиться в наступній версії.' }));
+const shortDate = iso => formatDate(iso).slice(0, 5);
+
+function leavesCard(ctx, leaves) {
+  const head = el('div', { class: 'ef-dash-card-head' },
+    el('span', { class: 'ef-dash-card-icon', 'aria-hidden': 'true' }, icon('kalendar', 14)),
+    el('h2', { id: 'ef-dash-leaves', class: 'ef-dash-card-title', text: 'Мої відпустки' }));
+  const body = leaves.length
+    ? el('ul', { class: 'ef-cal-items' }, leaves.map(l => el('li', {},
+      el('button', { type: 'button', class: 'ef-cal-item', onClick: () => ctx.go('calendar', { date: l.from }) },
+        el('span', { class: 'ef-cal-swatch ef-cal-mark-vacation', 'aria-hidden': 'true' }),
+        el('span', { class: 'ef-cal-item-label', text: `${shortDate(l.from)} — ${shortDate(l.to)} · ${l.days} ${pluralDays(l.days)}` })))))
+    : el('div', {},
+      el('p', { class: 'ef-dash-empty', text: 'Відпусток не заплановано.' }),
+      button('Відкрити календар', { onClick: () => ctx.go('calendar') }));
+  return el('section', { class: 'ef-dash-card', 'aria-labelledby': 'ef-dash-leaves' }, head, body);
 }
 
 export function render(ctx) {
@@ -113,7 +123,7 @@ export function render(ctx) {
         view.shift.sub ? el('span', { class: 'ef-dash-shift-sub', text: view.shift.sub }) : null),
       el('span', { class: 'ef-dash-shift-chevron', 'aria-hidden': 'true' }, icon('chevron', 16))),
     arcBlock(view.arc),
-    leavesCard(),
+    leavesCard(ctx, view.leaves),
     checksCard(ctx, view));
   return root;
 }

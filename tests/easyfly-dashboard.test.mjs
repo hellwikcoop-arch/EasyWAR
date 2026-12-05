@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DASH_CAPSULES, dashboardView, mePerson } from '../src/workspace/easyfly/dashboard-core.js';
 import { addDays, personItems } from '../src/workspace/easyfly/fly-core.js';
-import { addPerson, coreCtx, deletePerson, logbookView } from '../src/workspace/easyfly/fly-state.js';
+import { addMark, addPerson, coreCtx, deletePerson, logbookView } from '../src/workspace/easyfly/fly-state.js';
 import { createDemo, DEMO_TODAY } from '../src/workspace/easyfly/fly-demo.js';
 import { createEmpty } from '../src/workspace/easyfly/fly-store.js';
 
@@ -135,4 +135,13 @@ test('рецензія: відмінювання днів у підписі ду
   assert.equal(over(3), 'дні прострочено');
   assert.equal(over(1), 'день прострочено');
   assert.equal(over(10), 'днів прострочено');
+});
+
+test('відпустки на дашборді — з позначок «я»', () => {
+  const data = demoMe();
+  data.marks = [];
+  const withLeave = addMark(data, { kind: 'vacation', from: '2026-11-02', to: '2026-11-15' }).data;
+  assert.deepEqual(dashboardView(withLeave, DEMO_TODAY).leaves.map(l => [l.from, l.to, l.days]), [['2026-11-02', '2026-11-15', 14]]);
+  assert.deepEqual(dashboardView(data, DEMO_TODAY).leaves, []);
+  assert.equal(dashboardView(createEmpty(), DEMO_TODAY).leaves, null);
 });
