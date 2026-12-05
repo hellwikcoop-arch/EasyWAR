@@ -304,3 +304,10 @@ html[data-theme=light] .ewmq-rows.warn{color:#7a4a00}html[data-theme=light] .ewm
 .ewmw-placed{color:var(--muted,#9fb0c4);font-size:11px}
 html[data-theme=light] .ewmw-cal-cell.is-today{color:#fff}
 @media(max-width:640px){.ewmw-tile.is-wide{grid-column:span 1}.ewmc-host-actions{justify-content:flex-start}}
+/* Живий фон «Мого дашборда» (dashboard-gradient-bg.js). Напівпрозорий поверх темної панелі, щоб текст лишався читабельним; у світлій темі вимкнений. */
+.ewmc-host.has-bg{position:relative;isolation:isolate}
+.ewmc-bg{position:absolute;inset:0;z-index:-1;display:block;width:100%;height:100%;border-radius:inherit;opacity:.5;pointer-events:none}
+.ewmc-host.has-bg .ewmc-sub{color:color-mix(in srgb,var(--ink,#eef6ff) 78%,var(--muted,#9fb0c4))}
+.ewmc-host.has-bg .ewmc-empty{background:color-mix(in srgb,var(--surface-2,#142238) 88%,transparent);color:color-mix(in srgb,var(--ink,#eef6ff) 70%,var(--muted,#9fb0c4))}
+html[data-theme=light] .ewmc-bg{display:none}
+@media print{.ewmc-bg{display:none}}

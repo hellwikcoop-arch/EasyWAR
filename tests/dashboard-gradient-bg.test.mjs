@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import {
+  GRADIENT_FRAGMENT_SHADER,
+  PLASMA_BACKGROUND,
+  advanceGradientTime,
+  gradientColors,
+  gradientFallback,
+  gradientUniforms,
+  hexToRgb,
+} from '../src/dashboard-gradient-bg-core.js';
+
+const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+
+test('кольори фону перетворюються на шість трійок для шейдера', () => {
+  assert.deepEqual(hexToRgb('#ff0080'), [1, 0, 128 / 255]);
+  assert.deepEqual(hexToRgb('червоний'), [0, 0, 0]);
+  const colors = gradientColors(PLASMA_BACKGROUND);
+  assert.equal(colors.length, 18);
+  assert.deepEqual(colors.slice(0, 3), hexToRgb('#2f0e16'));
+  assert.deepEqual(colors.slice(15), hexToRgb(PLASMA_BACKGROUND.cols.at(-1)));
+  assert.deepEqual(gradientColors({ cols: [] }), Array(18).fill(0));
+});
+
+test('кожен uniform шейдера, крім покадрових і кольорів, має значення з налаштувань', () => {
+  const declared = [...GRADIENT_FRAGMENT_SHADER.matchAll(/\bu_[a-z]+\b/gu)].map(match => match[0]);
+  const expected = new Set(declared);
+  for (const perFrame of ['u_res', 'u_time', 'u_c']) expected.delete(perFrame);
+  const set = gradientUniforms(PLASMA_BACKGROUND);
+  assert.deepEqual([...new Set(set.map(item => item[0]))].sort(), [...expected].sort());
+  const value = name => set.find(item => item[0] === name).slice(2);
+  assert.deepEqual(value('u_style'), [6]);
+  assert.deepEqual(value('u_n'), [4]);
+  assert.deepEqual(value('u_flow'), [1, -0.6]);
+  assert.deepEqual(value('u_mmode'), [0], 'фон не стежить за вказівником');
+  assert.ok(Math.abs(value('u_angle')[0] - 29 * Math.PI / 180) < 1e-12);
+});
+
+test('час фону росте зі швидкістю з налаштувань і не стрибає після паузи', () => {
+  assert.ok(Math.abs(advanceGradientTime(PLASMA_BACKGROUND, 1, 20) - (1 + 0.02 * 0.622)) < 1e-12);
+  assert.ok(Math.abs(advanceGradientTime(PLASMA_BACKGROUND, 1, 60_000) - (1 + 0.05 * 0.622)) < 1e-12);
+  assert.equal(advanceGradientTime(PLASMA_BACKGROUND, 1, -5), 1);
+  const looped = { ...PLASMA_BACKGROUND, loop: 2 };
+  assert.ok(Math.abs(advanceGradientTime(looped, 1.99, 40) - 0.03) < 1e-9);
+});
+
+test('запасний фон — нерухомий градієнт із тих самих кольорів', () => {
+  assert.equal(gradientFallback(PLASMA_BACKGROUND), 'linear-gradient(120deg,#2f0e16,#d0254d,#000000,#000000)');
+});
+
+test('фон не звертається до мережі чи сховища і поважає налаштування руху', () => {
+  const core = read('src/dashboard-gradient-bg-core.js');
+  const view = read('src/dashboard-gradient-bg.js');
+  for (const source of [core, view]) {
+    assert.doesNotMatch(source, /\bfetch\(|XMLHttpRequest|WebSocket|localStorage|sessionStorage|indexedDB|https?:\/\//u);
+  }
+  assert.match(view, /prefers-reduced-motion: reduce/u);
+  assert.match(view, /document\.hidden/u);
+  assert.match(view, /IntersectionObserver/u);
+  assert.match(view, /aria-hidden/u);
+});
+
+test('полотно фону повертається в панель після кожного перемальовування і не заважає тексту', () => {
+  const catalog = read('src/dashboard-module-catalog.js');
+  assert.match(catalog, /const background = createGradientBackground\(\);/u);
+  assert.match(catalog, /host\.replaceChildren\([\s\S]+?\);\n\s+host\.prepend\(background\.canvas\);/u);
+  const css = read('src/dashboard-module-catalog.css');
+  assert.match(css, /\.ewmc-bg\{[^}]*z-index:-1[^}]*pointer-events:none/u);
+  assert.match(css, /html\[data-theme=light\] \.ewmc-bg\{display:none\}/u);
+});

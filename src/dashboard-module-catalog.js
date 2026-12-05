@@ -1,3 +1,4 @@
+import { createGradientBackground } from './dashboard-gradient-bg.js';
 import {
   BRANCH_LABELS,
   MAX_CREW,
@@ -160,6 +161,9 @@ function initialize() {
   toolbar.prepend(openButton);
 
   const host = el('section', { class: 'ewmc-host', 'aria-labelledby': 'ewmc-host-title' });
+  // Живий фон (src/dashboard-gradient-bg.js): полотно одне, перемальовування лише повертає його першим у панель.
+  const background = createGradientBackground();
+  host.classList.add('has-bg');
   // Смуга «Таблиці Excel» (src/workspace/tables-mine.js): плитки з форм тек репозиторію таблиць. Окремий чанк,
   // вузол один на весь час роботи: перемальовування «Мого дашборда» лише переставляє його, файли не читаються знову.
   const tablesNode = el('section', { class: 'ewmc-tables', 'aria-label': 'Таблиці Excel', hidden: true });
@@ -547,6 +551,7 @@ function initialize() {
         el('div', { class: 'ewmc-host-actions' }, signedIn ? widgetsButton() : null,
           el('button', { type: 'button', class: 'btn primary ewmc-add', text: '+ Додати модуль', onclick: openButton.click.bind(openButton) }))),
     );
+    host.prepend(background.canvas);
     if (!state.profileMissing) host.append(tablesStrip());
     const widgets = widgetBoard.render(signedIn ? state.layout : null);
     if (widgets) host.append(widgets);

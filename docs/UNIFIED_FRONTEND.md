@@ -746,6 +746,8 @@ keyColumns, correctedCells })` дає додані, змінені, зниклі
 
 Віджети «Мого дашборда»: `src/dashboard-widgets-core.js` (каталог `WIDGETS`, `addWidget`, `widgetCards`, логіка годинника, календаря, таймера й плеєра) і `src/dashboard-widgets.js` (дошка `createWidgetBoard`, екран каталогу `widgetCatalogPanel`). У розкладці це картки з `sourceId: 'widget'` і `definitionId: 'widget:<вид>'`; `orderedCards` їх пропускає, дошка малюється над картками модулів і без жодного модуля. Плитки живуть між перемальовуваннями `renderHost`, тому плеєр і таймер не обриваються. Без мережі, без нових команд Tauri й міграцій.
 
+Живий фон «Мого дашборда»: `src/dashboard-gradient-bg-core.js` (конфіг `PLASMA_BACKGROUND` з експорту Gradient Studio, шейдери без змін, uniform-и, статичний CSS-запас) і `src/dashboard-gradient-bg.js` (`createGradientBackground` → один `<canvas class="ewmc-bg">` на WebGL, 30 кадрів/с, лише коли видно й вкладка активна; `prefers-reduced-motion` — один нерухомий кадр). `renderHost` у `dashboard-module-catalog.js` після кожного перемальовування ставить той самий canvas першим дитиною `.ewmc-host`; у світлій темі й друку він прихований CSS. Без мережі й сховища.
+
 Розмір і порядок карток (E4): `module-instance-core.js` — `SIZE_CHOICES`, `orderedIds`, `moveInstance(layout, id, targetId)`,
 `resizeInstance(layout, id, width)`; `dashboard-layout-view-core.js` — `sizeChoices(width)`, `orderedCards` повертає й
 `at` (розміщення). `instanceBar` має список розміру, кнопки `move-earlier`/`move-later` і ручку `drag-card`;
