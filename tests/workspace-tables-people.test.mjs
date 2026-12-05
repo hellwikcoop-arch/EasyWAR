@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { filterPeople, letterOf, medicalState, peopleModel, peopleSections, roleColumns, splitName } from '../src/workspace/tables-people-core.js';
+import { medicalExam } from '../src/workspace/tables-dashboard-core.js';
+import { filterPeople, letterOf, medicalState, personTitle, rankFull, peopleModel, peopleSections, roleColumns, splitName } from '../src/workspace/tables-people-core.js';
 
 const forms = [
   { id: 'a.xlsx|БР', label: 'a.xlsx · БР', columns: [
@@ -31,10 +32,17 @@ test('splitName виправляє ВЕЛИКЕ прізвище й дає ін�
   assert.equal(splitName('').surname, '—');
 });
 
-test('medicalState: прострочено, скоро, чинна', () => {
-  assert.equal(medicalState(new Date(Date.UTC(2025, 10, 1, 12)), now).tone, 'bad');
-  assert.equal(medicalState(new Date(Date.UTC(2025, 11, 20, 12)), now).tone, 'warn');
-  assert.equal(medicalState(new Date(Date.UTC(2026, 2, 1, 12)), now).tone, 'good');
+test('medicalExam: ЛЛК 12 міс., «амбул.» — ПМО 6 міс.; medicalState', () => {
+  const llk = medicalExam('18.12.2025');
+  assert.equal(llk.kind, 'ВЛК');
+  assert.equal(medicalState(llk, now).due, '18.12.2026');
+  assert.equal(medicalState(llk, now).tone, 'warn');
+  const pmo = medicalExam('амбул.\n06.10.26');
+  assert.equal(pmo.kind, 'ПМО');
+  assert.equal(medicalState(pmo, now).due, '06.04.2027');
+  assert.equal(medicalState(pmo, now).status, 'ПМО');
+  assert.equal(medicalState(medicalExam('амбул 12.03.26'), now).status, 'ПМО прострочено');
+  assert.equal(medicalExam('немає'), null);
   assert.equal(medicalState(null), null);
 });
 
@@ -48,7 +56,9 @@ test('peopleModel: одна картка на людину з усіх форм'
   assert.equal(person.birth, '02.02.1990');
   assert.equal(person.hours, 150);
   assert.equal(person.forms, 2);
-  assert.equal(person.medical.status, 'ЛЛК чинна');
+  assert.equal(person.medical.status, 'ВЛК');
+  assert.equal(person.medical.tone, 'good');
+  assert.equal(people[0].medical.kind, 'ПМО');
   assert.deepEqual(person.sections, ['1 ланка', 'ТрАЕ']);
   assert.equal(person.entries.length, 2);
   assert.equal(person.entries[1].writable, false);
@@ -71,7 +81,7 @@ test('вигляд «Особи»: DOM без innerHTML і сховищ, пер�
   const view = readFileSync(new URL('../src/workspace/tables-people.js', import.meta.url), 'utf8');
   for (const bad of ['innerHTML', 'localStorage', 'sessionStorage', 'fetch(']) assert.ok(!view.includes(bad), bad);
   const tab = readFileSync(new URL('../src/workspace/tables.js', import.meta.url), 'utf8');
-  assert.ok(tab.includes("option('people', 'Особи')"));
+  assert.ok(tab.includes("option('people', 'Льотний склад')"));
   const dash = readFileSync(new URL('../src/workspace/tables-dashboard.js', import.meta.url), 'utf8');
   assert.ok(dash.includes('return { refresh, setView }'));
 });
@@ -83,4 +93,13 @@ test('ініціали з крапками не змінюються, «Без �
     rec({ key: 'Тест А.Б.', person: 'тест а б', formId: 'b.xls|Рівень', fileName: 'b.xls', sheet: 'Рівень', row: 4, section: 'ВЕ', values: {} }),
   ], forms, { now });
   assert.deepEqual(people[0].sections, ['ВЕ']);
+});
+
+test('звання повністю й шапка відкритої картки', () => {
+  assert.equal(rankFull('к-н'), 'капітан');
+  assert.equal(rankFull('п/п-к'), 'підполковник');
+  assert.equal(rankFull('ст.л-т'), 'старший лейтенант');
+  assert.equal(rankFull('генерал'), 'генерал');
+  const [, person] = peopleModel(records, forms, { now });
+  assert.equal(personTitle(person), 'майор Тестенко Петро Іванович');
 });

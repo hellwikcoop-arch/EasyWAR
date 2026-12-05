@@ -31,3 +31,14 @@ test('карта: адаптивна роздільність, далекі бу
   assert.match(app, /if \(ready\.length >= CITY_CAP\)/);
   assert.match(app, /distanceTo\(c\.centre\) < VIL_SHOW/);
 });
+
+test('якість: тіні будинків за сонцем зблизька, серпанок повітря, анізотропія 16×', () => {
+  const app = readFileSync(new URL('../src/map-app.js', import.meta.url), 'utf8');
+  assert.match(app, /const bldShadowMat = new THREE\.MeshBasicMaterial\(/);
+  assert.match(app, /vec2 off = -sd\.xz \/ max\(sd\.y, 0\.16\) \* hy;/);
+  assert.match(app, /m\.userData\.shadow = sh;/);
+  assert.match(app, /bldShadowsOn = !!visible && !isMobile;/);
+  assert.match(app, /const SHADOW_DIST = 0\.25;/);
+  assert.match(app, /haze = max\(haze, \(1\.0 - exp\(-camDist \/ 1\.45\)\)/);
+  assert.match(app, /const ANISO = Math\.min\(isMobile \? 8 : 16,/);
+});

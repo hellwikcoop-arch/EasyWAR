@@ -1,9 +1,9 @@
-// Картки осіб (вкладка «Таблиці» → «Особи»): одна картка на людину з усіх форм теки, без дублів
+// Картки осіб (вкладка «Таблиці» → «Льотний склад»): одна картка на людину з усіх форм теки, без дублів
 // (прізвище + ініціали, як personKey дашборда). Натиск на картку показує всі її записи в таблицях,
 // і з них можна відкрити потрібний. Чиста логіка без DOM: вхід — `records` і `forms` моделі
 // dashboardModel (tables-dashboard-core.js). Нічого не записує. Перевірка —
 // tests/workspace-tables-people.test.mjs (лише синтетичні дані).
-import { parseDay, parseQuantity } from './tables-dashboard-core.js';
+import { medicalExam, parseQuantity } from './tables-dashboard-core.js';
 
 const collator = new Intl.Collator('uk', { sensitivity: 'base', numeric: true });
 const lower = text => String(text ?? '').replace(/\s+/g, ' ').trim().toLocaleLowerCase('uk');
@@ -14,7 +14,6 @@ const dayText = date => `${String(date.getUTCDate()).padStart(2, '0')}.${String(
 
 /** Скільки граф запису показувати в картці людини (решта — у формі). */
 export const PERSON_FACT_LIMIT = 8;
-const MEDICAL_MONTHS = 12;
 const SOON_DAYS = 30;
 
 const ROLE = [
@@ -52,19 +51,15 @@ export function splitName(text) {
   return { surname, rest, initials };
 }
 
-function addMonths(date, months) {
-  const next = new Date(date.getTime());
-  next.setUTCMonth(next.getUTCMonth() + months);
-  return next;
-}
-
-/** Стан ЛЛК за останньою датою: { text, due, status, tone }. Без дати → null. */
-export function medicalState(date, now = new Date()) {
-  if (!date) return null;
-  const due = addMonths(date, MEDICAL_MONTHS);
-  const days = Math.floor((due.getTime() - now.getTime()) / 86400000);
-  const status = days < 0 ? 'ЛЛК прострочено' : days <= SOON_DAYS ? 'ЛЛК скоро' : 'ЛЛК чинна';
-  return { text: dayText(date), due: dayText(due), days, status, tone: days < 0 ? 'bad' : days <= SOON_DAYS ? 'warn' : 'good' };
+/**
+ * Стан медогляду за medicalExam (ВЛК — 12 міс., ПМО «амбул.» — 6 міс.); чинний огляд — просто «ВЛК» / «ПМО» зеленим:
+ * { kind, text, due, days, status, tone }. Без огляду → null.
+ */
+export function medicalState(exam, now = new Date()) {
+  if (!exam) return null;
+  const days = Math.floor((exam.due.getTime() - now.getTime()) / 86400000);
+  const status = days < 0 ? `${exam.kind} прострочено` : days <= SOON_DAYS ? `${exam.kind} скоро` : exam.kind;
+  return { kind: exam.kind, text: dayText(exam.date), due: dayText(exam.due), days, status, tone: days < 0 ? 'bad' : days <= SOON_DAYS ? 'warn' : 'good' };
 }
 
 /**
@@ -87,7 +82,7 @@ export function peopleModel(records = [], forms = [], { now = new Date() } = {})
     const value = id => (id ? cellText(record.values?.[id]) : '');
     let person = people.get(record.person);
     if (!person) {
-      person = { id: record.person, name: '', rank: '', klass: '', position: '', sections: [], birth: '', hours: null, medicalDate: null, aircraft: new Set(), marks: new Set(), entries: [] };
+      person = { id: record.person, name: '', rank: '', klass: '', position: '', sections: [], birth: '', hours: null, medicalExam: null, aircraft: new Set(), marks: new Set(), entries: [] };
       people.set(record.person, person);
     }
     if (String(record.key).length > person.name.length) person.name = String(record.key);
@@ -98,9 +93,8 @@ export function peopleModel(records = [], forms = [], { now = new Date() } = {})
     if (record.section && !person.sections.includes(record.section)) person.sections.push(record.section);
     const hours = parseQuantity(value(role.total));
     if (hours != null && (person.hours == null || hours > person.hours)) person.hours = hours;
-    // «амбул. 06.10.25» — дата всередині тексту графи.
-    const medical = parseDay(value(role.medical).match(/\d{1,2}\.\d{1,2}\.\d{2,4}/)?.[0]);
-    if (medical && (!person.medicalDate || medical > person.medicalDate)) person.medicalDate = medical;
+    const exam = medicalExam(value(role.medical));
+    if (exam && (!person.medicalExam || exam.due > person.medicalExam.due)) person.medicalExam = exam;
     for (const id of record.aircraft ?? []) person.aircraft.add(id);
     for (const mark of record.marks ?? []) person.marks.add(mark);
     const facts = [];
@@ -116,14 +110,14 @@ export function peopleModel(records = [], forms = [], { now = new Date() } = {})
     });
   }
   return [...people.values()].map(person => {
-    const { medicalDate, aircraft, marks, ...rest } = person;
+    const { medicalExam: exam, aircraft, marks, ...rest } = person;
     const name = splitName(person.name);
     const named = rest.sections.filter(section => section !== NO_SECTION);
     return {
       ...rest,
       ...name,
       sections: named.length ? named : rest.sections,
-      medical: medicalState(medicalDate, now),
+      medical: medicalState(exam, now),
       aircraft: [...aircraft],
       marks: [...marks],
       forms: new Set(person.entries.map(entry => entry.formId)).size,
@@ -151,6 +145,26 @@ export function filterPeople(people = [], { query = '', section = '', attention 
     if (!needle) return true;
     return lower([person.name, person.rank, person.position, person.klass, ...person.sections].join(' ')).includes(needle);
   });
+}
+
+const RANKS = [
+  [/^мл\.?\s*с-т$/, 'молодший сержант'], [/^ст\.?\s*с-т$/, 'старший сержант'], [/^гол\.?\s*с-т$/, 'головний сержант'],
+  [/^ш-с-т$|^шт\.?\s*с-т$/, 'штаб-сержант'], [/^м-с-т$|^майст\.?\s*с-т$/, 'майстер-сержант'], [/^с-т$/, 'сержант'],
+  [/^ст-на$/, 'старшина'], [/^пр-к$/, 'прапорщик'], [/^ст\.?\s*пр-к$/, 'старший прапорщик'],
+  [/^мл\.?\s*л-т$/, 'молодший лейтенант'], [/^ст\.?\s*л-т$/, 'старший лейтенант'], [/^л-т$/, 'лейтенант'],
+  [/^к-н$|^кап\.?$/, 'капітан'], [/^м-р$/, 'майор'], [/^п\/п-к$|^підп-к$/, 'підполковник'], [/^п-к$|^полк\.?$/, 'полковник'],
+];
+
+/** Звання повністю: «к-н» → «капітан», «п/п-к» → «підполковник»; невідоме — як у таблиці. */
+export function rankFull(text) {
+  const raw = String(text ?? '').trim();
+  const key = raw.toLocaleLowerCase('uk').replace(/\s+/g, ' ');
+  return RANKS.find(([pattern]) => pattern.test(key))?.[1] ?? raw;
+}
+
+/** Звання, прізвище, ім'я та по батькові для шапки відкритої картки. */
+export function personTitle(person) {
+  return [rankFull(person.rank), person.surname, person.rest].filter(Boolean).join(' ');
 }
 
 /** Буква для алфавітного покажчика: перша літера прізвища. */

@@ -193,7 +193,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
       type: 'button', class: state.mode === mode ? 'ws-btn ws-primary' : 'ws-btn', text, 'aria-pressed': String(state.mode === mode),
       onclick: () => { state.mode = mode; render(); },
     });
-    return el('div', { class: 'ws-tables-mode', role: 'group', 'aria-label': 'Вигляд теки' }, option('files', 'Файли'), option('dash', 'Дашборд'), option('people', 'Особи'));
+    return el('div', { class: 'ws-tables-mode', role: 'group', 'aria-label': 'Вигляд теки' }, option('files', 'Файли'), option('dash', 'Дашборд'), option('people', 'Льотний склад'));
   }
 
   function pickRecord(record) {

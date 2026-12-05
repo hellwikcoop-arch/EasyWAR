@@ -85,6 +85,21 @@ const RANK = /звання/;
 const CLASS = /^клас$|класність$/;
 const MEDICAL = /ллк|влк/;
 const MEDICAL_MONTHS = 12;
+const PMO_MONTHS = 6;
+
+/**
+ * Медичний огляд з графи «ЛЛК»: «18.12.2025» — ЛЛК (ВЛК), чинна 12 місяців; «амбул. 06.10.26» —
+ * амбулаторний поглиблений медичний огляд (ПМО), чинний 6 місяців (правило власника). Дата може
+ * стояти всередині тексту. Повертає { date, kind: 'ВЛК'|'ПМО', months, due } або null.
+ */
+export function medicalExam(text) {
+  const raw = String(text ?? '');
+  const date = parseDay(raw.match(/\d{1,2}\.\d{1,2}\.\d{2,4}/)?.[0]);
+  if (!date) return null;
+  const pmo = /амбул|пмо/i.test(raw);
+  const months = pmo ? PMO_MONTHS : MEDICAL_MONTHS;
+  return { date, kind: pmo ? 'ПМО' : 'ВЛК', months, due: addMonths(date, months) };
+}
 const SOON_DAYS = 30;
 
 /**
@@ -263,8 +278,8 @@ export function dashboardModel(books = [], { now = new Date() } = {}) {
         if (!person.rank && rankField) person.rank = cellText(record.values?.[rankField.id]).replace(/\s+/g, '');
         if (!person.klass && classField) person.klass = classLabel(cellText(record.values?.[classField.id]));
         for (const field of medicalFields) {
-          const date = parseDay(record.values?.[field.id]);
-          if (date && (!person.medical || date > person.medical.date)) person.medical = { date, ...where };
+          const exam = medicalExam(record.values?.[field.id]);
+          if (exam && (!person.medical || exam.due > person.medical.due)) person.medical = { ...exam, ...where };
         }
       }
       for (const field of markFields) {
@@ -310,13 +325,13 @@ export function dashboardModel(books = [], { now = new Date() } = {}) {
     if (person.klass) add(classCount, person.klass);
     if (person.medical) {
       medicalChecked += 1;
-      const due = addMonths(person.medical.date, MEDICAL_MONTHS);
+      const due = person.medical.due;
       const days = Math.floor((due.getTime() - now.getTime()) / 86400000);
       if (days < 0 || days <= SOON_DAYS) {
         if (days < 0) medicalExpired += 1;
         else medicalSoon += 1;
         attention.push({
-          key: person.key, what: 'ЛЛК', date: dayText(person.medical.date), due: dayText(due), days,
+          key: person.key, what: person.medical.kind, date: dayText(person.medical.date), due: dayText(due), days,
           status: days < 0 ? 'Прострочено' : 'Скоро', tone: days < 0 ? 'bad' : 'warn',
           fileName: person.medical.fileName, sheet: person.medical.sheet, row: person.medical.row,
           writable: person.medical.writable, formId: person.medical.formId,
@@ -341,7 +356,7 @@ export function dashboardModel(books = [], { now = new Date() } = {}) {
       alert: failed > 0,
     },
     {
-      id: 'records', label: persons.size ? 'Особи' : 'Записи', sub: persons.size ? 'Без дублів між формами' : 'Рядки форм', icon: 'people', tone: 'blue',
+      id: 'records', label: persons.size ? 'Льотний склад' : 'Записи', sub: persons.size ? 'Без дублів між формами' : 'Рядки форм', icon: 'people', tone: 'blue',
       value: String(persons.size || people),
       note: persons.size
         ? `Записів про осіб: ${personRecords}${multiForm ? ` · у кількох формах: ${multiForm}` : ''} · розділів: ${sections}`
@@ -373,7 +388,7 @@ export function dashboardModel(books = [], { now = new Date() } = {}) {
 
   if (medicalChecked) {
     kpis.push({
-      id: 'medical', label: 'ЛЛК', sub: `Понад ${MEDICAL_MONTHS} міс. від дати в графі`, icon: 'medical',
+      id: 'medical', label: 'ЛЛК', sub: `ВЛК — ${MEDICAL_MONTHS} міс., ПМО — ${PMO_MONTHS} міс.`, icon: 'medical',
       tone: medicalExpired ? 'red' : medicalSoon ? 'amber' : 'green',
       value: String(medicalExpired), note: `Спливає за ${SOON_DAYS} днів: ${medicalSoon} · осіб з датою: ${medicalChecked}`,
       alert: medicalExpired > 0,

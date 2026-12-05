@@ -496,7 +496,7 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.06;
 stage.appendChild(renderer.domElement);
-const ANISO = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+const ANISO = Math.min(isMobile ? 8 : 16, renderer.capabilities.getMaxAnisotropy());   // oblique views keep fields and roads sharp toward the horizon
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(38, innerWidth/innerHeight, 0.0005, 400);
@@ -703,6 +703,8 @@ const frag = /* glsl */`
       // subtle atmospheric aerial perspective when viewing at low angles / long distances
       float viewGrazing = 1.0 - clamp(V.y, 0.0, 1.0);
       float haze = clamp((camDist - 4.0) / 34.0, 0.0, 1.0) * viewGrazing * uAtmo * 0.28;
+      // near aerial perspective: from a low camera, ground tens of kilometres away fades into bluish air (≈ 1 − e^(−d / 100 km))
+      haze = max(haze, (1.0 - exp(-camDist / 1.45)) * viewGrazing * viewGrazing * uAtmo * 0.34);
       vec3 hazeCol = mix(uBg, skyTint * 0.85, 0.35);
       col = mix(col, hazeCol, haze);
     } else if (uMode == 1) {
@@ -1371,6 +1373,19 @@ const ROOF_TEX = ['roof_tiles.jpg', 'roof_flat.jpg', 'roof_metal.jpg', 'roof_fla
 const roofMats = ROOF_COLORS.map(h => patchBld(new THREE.MeshLambertMaterial({color:h, vertexColors:true, flatShading:true}), false, true));   // roof colour per category modulated by per-building/apex shading and the roof covering texture
 const wallMats = BLD_COLORS.map((_, idx) => patchBld(new THREE.MeshLambertMaterial({vertexColors:true, flatShading:true}), idx === 1 || idx === 3));
 const bldMats = [...roofMats, ...wallMats];
+// Building shadows: the same building geometry drawn a second time, flattened onto its ground level along the sun
+// direction (offset = −sun.xz / sun.y × height), as a translucent dark layer. All of a building's shadow lies in one plane,
+// so with depth writing and a strict «less» test a pixel covered by several walls is darkened only once
+const bldShadowMat = new THREE.MeshBasicMaterial({color:0x0a0d14, transparent:true, opacity:0.6, depthWrite:true, depthFunc:THREE.LessDepth,
+  polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-4});
+bldShadowMat.onBeforeCompile = sh => {
+  sh.uniforms.uExag = uniforms.uExag; sh.uniforms.uBExag = uniforms.uBExag; sh.uniforms.uScale = uniforms.uScale; sh.uniforms.uSun = uniforms.uSun;
+  sh.vertexShader = sh.vertexShader
+    .replace('#include <common>', '#include <common>\nattribute float aGround; uniform float uExag; uniform float uBExag; uniform float uScale; uniform vec3 uSun;')
+    .replace('#include <begin_vertex>', 'vec3 sd = normalize(uSun); float hy = position.y*uBExag*uScale;\nvec2 off = -sd.xz / max(sd.y, 0.16) * hy;   // a low sun casts long shadows, capped at ~6 heights\nvec3 transformed = vec3(position.x + off.x, (aGround + 1.6)*uExag*uScale, position.z + off.y);');
+};
+const SHADOW_DIST = 0.25;   // ≈ 17 km from the camera to a village pack (a city pack: + 0.15 for its size); farther away the shadows are under a pixel
+let bldShadowsOn = !isMobile;   // off when the real sun is under the horizon; phones skip the second pass of building geometry
 // Режими-креслення малюють забудову без фасадів: білий макет, сіра відмивка, світлий каркас або неоновий каркас
 const monoMats = (color, wire = false) => Array.from({length:10}, () => patchBld(wire
   ? new THREE.MeshBasicMaterial({color, wireframe:true, transparent:true, opacity:0.45, depthWrite:false})
@@ -1469,7 +1484,9 @@ function cityMesh(r){
   geo.setAttribute('position', new THREE.BufferAttribute(r.pos, 3)); geo.setAttribute('aGround', new THREE.BufferAttribute(r.grd, 1));
   geo.setAttribute('uv', new THREE.BufferAttribute(r.uv, 2)); geo.setAttribute('color', new THREE.BufferAttribute(r.col, 3, true)); geo.setIndex(new THREE.BufferAttribute(r.idx, 1));
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), r.radius + 0.05);
-  const m = new THREE.Mesh(geo, bldSetFor(uniforms.uMode.value)); m.position.set(r.origin[0], 0, r.origin[1]); m.visible = false; return m;   // vertices are relative to the pack centre
+  const m = new THREE.Mesh(geo, bldSetFor(uniforms.uMode.value)); m.position.set(r.origin[0], 0, r.origin[1]); m.visible = false;   // vertices are relative to the pack centre
+  const sh = new THREE.Mesh(geo, bldShadowMat); sh.renderOrder = 1; sh.visible = false; sh.frustumCulled = true; m.add(sh); m.userData.shadow = sh;
+  return m;
 }
 async function loadCity(c){
   c.state = 'loading';
@@ -1509,6 +1526,7 @@ function unloadCity(c){
   c.state = 'idle';
 }
 let nearestCity = null;
+const shadowMode = () => { const m = uniforms.uMode.value; return m === 0 || m === 3 || m === 5 || m === 8; };   // lit modes: satellite, model, hillshade, map
 const VIL_MAXY = 0.6, VIL_CAP = isMobile ? 2 : 6;
 function updateCities(){
   let best = null, bestD = Infinity, loading = false;
@@ -1517,13 +1535,13 @@ function updateCities(){
     if (c.state === 'loading') loading = true;
     if (isVillage(c)){
       const d = packDist(c);
-      if (c.state === 'ready'){ c.bldMesh.visible = bldOn && y < VIL_MAXY*1.2 && camera.position.distanceTo(c.centre) < VIL_SHOW; if (y > VIL_MAXY*1.5 || d > vilR*1.7) unloadCity(c); else readyVil.push(c); }
+      if (c.state === 'ready'){ c.bldMesh.visible = bldOn && y < VIL_MAXY*1.2 && camera.position.distanceTo(c.centre) < VIL_SHOW; c.bldMesh.userData.shadow.visible = bldShadowsOn && shadowMode() && camera.position.distanceTo(c.centre) < SHADOW_DIST; if (y > VIL_MAXY*1.5 || d > vilR*1.7) unloadCity(c); else readyVil.push(c); }
       if (d < bestD && y < VIL_MAXY && d < 0.2){ bestD = d; best = c; }
       continue;
     }
     const d = camera.position.distanceTo(c.centre);
     if (d < bestD){ bestD = d; best = c; }
-    if (c.state === 'ready'){ c.bldMesh.visible = bldOn && d < SHOW_DIST; if (c.roadMesh) c.roadMesh.visible = c.bldMesh.visible; if (c.pathMesh) c.pathMesh.visible = c.bldMesh.visible; if (d > UNLOAD_DIST) unloadCity(c); }
+    if (c.state === 'ready'){ c.bldMesh.visible = bldOn && d < SHOW_DIST; c.bldMesh.userData.shadow.visible = bldShadowsOn && shadowMode() && d < SHADOW_DIST + 0.15; if (c.roadMesh) c.roadMesh.visible = c.bldMesh.visible; if (c.pathMesh) c.pathMesh.visible = c.bldMesh.visible; if (d > UNLOAD_DIST) unloadCity(c); }
   }
   if (!loading){
     let pick = null;
@@ -1863,6 +1881,7 @@ function applySun(x, z, elDeg, visible){
   const el = THREE.MathUtils.degToRad(elDeg), h = Math.hypot(x, z) || 1;
   uniforms.uSun.value.set(x/h*Math.cos(el), Math.sin(el), z/h*Math.cos(el));
   skyMat.uniforms.uSunVis.value = visible ? 1 : 0;
+  bldShadowsOn = !!visible && !isMobile;
   sunLight.position.copy(uniforms.uSun.value).multiplyScalar(50);
   rimLight.position.set(-uniforms.uSun.value.x*40, 22, -uniforms.uSun.value.z*40);
   const home = shadowPlane.userData.home; shadowPlane.position.set(home.x - x/h*0.45, home.y, home.z - z/h*0.45);
