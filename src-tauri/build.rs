@@ -77,6 +77,8 @@ const COMMANDS: &[&str] = &[
     "collective_relay_disable",
     "collective_relay_status",
     "collective_relay_sync",
+    "collective_relay_enable_builtin",
+    "collective_relay_auto_check",
     "clear_profile_database",
     "read_profile_database",
     "write_profile_database",

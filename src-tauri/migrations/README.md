@@ -204,6 +204,13 @@ day, and hold no envelope content. Importing an update package that adds journal
 tables resets both relay cursors to 0 and deletes the collective's rows (skipped envelopes still
 on the relay are fetched again).
 
+`0026_collective_relay_origin.sql` (owner decision 2026-12-05, EasyWAR server built into the app)
+adds `collective_relays.origin` (`user`, default for existing rows, or `founder` when the
+automatic check during a member's action found the collective on the built-in server) and
+`collective_relay_optout` (one row per profile and collective, cascading with `collectives`):
+the user switched the relay off, so the automatic check does not re-enable it until the user
+enables it again.
+
 The `dashboard_data_<id>` tables of user-created dashboard modules are not
 migration objects: Rust creates them at runtime from a validated catalog
 template and adds columns that later appear in a template with `ALTER TABLE`,

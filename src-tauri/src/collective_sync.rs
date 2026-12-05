@@ -79,7 +79,10 @@ type Result<T> = std::result::Result<T, CollectiveStoreError>;
 
 mod relay;
 mod share;
-pub use relay::{RelayProbe, RelayStatus, RelaySyncOutcome};
+pub use relay::{
+    RelayAutoOutcome, RelayProbe, RelayStatus, RelaySyncOutcome, BUILTIN_RELAY_FINGERPRINT,
+    BUILTIN_RELAY_URL,
+};
 pub use share::{SyncOutcome, SyncText};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -1754,8 +1757,8 @@ fn parse_transport(text: &str) -> Result<Transport> {
 mod tests {
     use super::*;
     use crate::database::{
-        COLLECTIVES_SQL, COLLECTIVE_RELAY_RETRIES_SQL, COLLECTIVE_RELAY_SQL, COLLECTIVE_SYNC_SQL,
-        COLLECTIVE_TABLE_DATA_SQL, LOCAL_PROFILES_SQL,
+        COLLECTIVES_SQL, COLLECTIVE_RELAY_ORIGIN_SQL, COLLECTIVE_RELAY_RETRIES_SQL,
+        COLLECTIVE_RELAY_SQL, COLLECTIVE_SYNC_SQL, COLLECTIVE_TABLE_DATA_SQL, LOCAL_PROFILES_SQL,
     };
     use sqlx::sqlite::SqlitePoolOptions;
 
@@ -1785,6 +1788,7 @@ mod tests {
             COLLECTIVE_TABLE_DATA_SQL,
             COLLECTIVE_RELAY_SQL,
             COLLECTIVE_RELAY_RETRIES_SQL,
+            COLLECTIVE_RELAY_ORIGIN_SQL,
         ] {
             sqlx::raw_sql(sql).execute(&pool).await.unwrap();
         }

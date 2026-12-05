@@ -262,6 +262,15 @@ export function createHost({
       relaySync: (password, collective) => invoke('collective_relay_sync', {
         password: String(password ?? ''), collective: String(collective ?? ''),
       }),
+      // Вбудований сервер EasyWAR: адресу й відбиток вузла задає лише Rust, JS їх не передає.
+      // Перемикач засновника — `relayEnableBuiltin`; автоперевірка під час дії учасника
+      // (`relayAutoCheck`) повертає `{ state: 'skipped' | 'not-hosted' | 'enabled', outcome? }`.
+      relayEnableBuiltin: (password, collective) => invoke('collective_relay_enable_builtin', {
+        password: String(password ?? ''), collective: String(collective ?? ''),
+      }),
+      relayAutoCheck: (password, collective) => invoke('collective_relay_auto_check', {
+        password: String(password ?? ''), collective: String(collective ?? ''),
+      }),
     })
     : null;
 

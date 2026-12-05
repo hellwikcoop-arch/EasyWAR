@@ -2057,6 +2057,9 @@ async fn collective_table_read(
     office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     let password = collective_password(&profiles, &profile_id, password).await?;
+    // «Оновити таблицю» — дія учасника: спершу автоперевірка вбудованого сервера, щоб нові
+    // конверти вже були в таблиці.
+    collective_relay_auto(&collectives, &profile_id, &collective, &password).await;
     collectives
         .read_table(&profile_id, password, &collective, &table)
         .await
@@ -2151,10 +2154,18 @@ async fn collective_join_accept(
     office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     let password = collective_password(&profiles, &profile_id, password).await?;
-    collectives
-        .join_accept(&profile_id, password, &keys, &library_now())
+    let joined = collectives
+        .join_accept(&profile_id, password.clone(), &keys, &library_now())
         .await
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    collective_relay_auto(
+        &collectives,
+        &profile_id,
+        &joined.collective.fingerprint,
+        &password,
+    )
+    .await;
+    Ok(joined)
 }
 
 /// «Підготувати» (SEC-003): Rust перевіряє маршрут і права й тримає намір у себе; JS
@@ -2241,10 +2252,12 @@ async fn collective_sync_import(
     office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     let password = collective_password(&profiles, &profile_id, password).await?;
-    collectives
-        .sync_import(&profile_id, password, &text, Utc::now().timestamp())
+    let outcome = collectives
+        .sync_import(&profile_id, password.clone(), &text, Utc::now().timestamp())
         .await
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    collective_relay_auto(&collectives, &profile_id, &outcome.collective, &password).await;
+    Ok(outcome)
 }
 
 // --- Колективи: ретранслятор (Cloudflare, E2E-шифрування; рішення власника 05.12.2026) ---
@@ -2347,6 +2360,66 @@ async fn collective_relay_status(
     let profile_id = active_profile_id(&session)?;
     collectives
         .relay_status(&profile_id, &collective)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Автоперевірка вбудованого сервера EasyWAR під час дії учасника (вступ, пакет оновлення,
+/// «Оновити таблицю»): якщо засновник уже ввімкнув сервер, ретранслятор вмикається з поміткою
+/// «увімкнено засновником». Будь-яка помилка автоперевірки не є помилкою дії: результат JS
+/// бачить у стані ретранслятора (`collective_relay_status`).
+async fn collective_relay_auto(
+    collectives: &CollectiveStore,
+    profile_id: &str,
+    collective: &str,
+    password: &zeroize::Zeroizing<String>,
+) {
+    let _ = collectives
+        .relay_auto_check(
+            profile_id,
+            collective,
+            password.clone(),
+            Utc::now().timestamp(),
+        )
+        .await;
+}
+
+/// Перемикач «Обмін через сервер EasyWAR» (засновник): адреса й відбиток вбудованого вузла —
+/// константи Rust, JS їх не передає. Інший ключ вузла — помилка, нічого не зберігається.
+#[tauri::command]
+async fn collective_relay_enable_builtin(
+    webview: tauri::Webview,
+    profiles: tauri::State<'_, LocalProfileStore>,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    password: String,
+    collective: String,
+) -> Result<collective_sync::RelaySyncOutcome, String> {
+    office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
+    let profile_id = active_profile_id(&session)?;
+    let password = collective_password(&profiles, &profile_id, password).await?;
+    collectives
+        .relay_enable_builtin(&profile_id, &collective, password, Utc::now().timestamp())
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Автоперевірка вбудованого сервера на вимогу дії учасника: `skipped`, `not-hosted` або
+/// `enabled` з підсумком першого обміну. Мережеві відмови — `skipped`, не помилка.
+#[tauri::command]
+async fn collective_relay_auto_check(
+    webview: tauri::Webview,
+    profiles: tauri::State<'_, LocalProfileStore>,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    password: String,
+    collective: String,
+) -> Result<collective_sync::RelayAutoOutcome, String> {
+    office_files::ensure_editor_window(webview.label()).map_err(|error| error.to_string())?;
+    let profile_id = active_profile_id(&session)?;
+    let password = collective_password(&profiles, &profile_id, password).await?;
+    collectives
+        .relay_auto_check(&profile_id, &collective, password, Utc::now().timestamp())
         .await
         .map_err(|error| error.to_string())
 }
@@ -5231,6 +5304,8 @@ pub fn run() {
             collective_relay_disable,
             collective_relay_status,
             collective_relay_sync,
+            collective_relay_enable_builtin,
+            collective_relay_auto_check,
             clear_profile_database,
             read_profile_database,
             write_profile_database,

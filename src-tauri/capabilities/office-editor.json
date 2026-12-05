@@ -32,6 +32,8 @@
     "allow-collective-relay-disable",
     "allow-collective-relay-status",
     "allow-collective-relay-sync",
+    "allow-collective-relay-enable-builtin",
+    "allow-collective-relay-auto-check",
     "allow-profile-data-get",
     "allow-profile-data-set",
     "allow-profile-data-remove",

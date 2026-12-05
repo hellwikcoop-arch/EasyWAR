@@ -129,6 +129,14 @@ not an error); the update package brings the table's history. Rows older than th
 envelope lifetime plus a day are pruned at each exchange. No envelope content is stored. When an
 update package adds journal records or tables, both relay cursors return to 0 and the
 collective's rows are deleted, so skipped envelopes still on the relay are fetched again.
+Migration `0026_collective_relay_origin.sql` (owner decision 2026-12-05, EasyWAR server built
+into the app) adds `collective_relays.origin` (`user` by default — the user enabled the relay
+with the founder's switch, their own address or an `EWRELAY1.` text; `founder` — the automatic
+check during a member's action found the collective on the built-in server, because the founder
+enabled it) and `collective_relay_optout` (`profile_id`, `collective_id`, `at` Unix time;
+cascades with `collectives`): the user switched the relay off themselves, so the automatic check
+never re-enables it; enabling it by the user again deletes the row. The built-in address and node
+key fingerprint are Rust constants (`collective_sync::relay`), not stored.
 Migration
 `0012_dashboard_module_style.sql` adds `dashboard_modules.style` — the look chosen
 when the module was created: `standard` (default for existing modules), `branch`

@@ -27,6 +27,16 @@ const RELAY_PREFIX: &str = "EWRELAY1.";
 /// Найдовша адреса вузла.
 const MAX_RELAY_URL_BYTES: usize = 512;
 
+/// Вбудований сервер EasyWAR (рішення власника 05.12.2026): адреса й відбиток ключа вузла
+/// задані лише тут; JS не може підставити іншу адресу для вбудованого шляху.
+pub const BUILTIN_RELAY_URL: &str = "https://easywar-relay.easywar.workers.dev";
+pub const BUILTIN_RELAY_FINGERPRINT: &str = "SUVUQT5A62";
+const BUILTIN_KEY_MISMATCH: &str = "Сервер EasyWAR відповів іншим ключем — обмін не ввімкнено";
+/// Хто ввімкнув ретранслятор (міграція 0026): сам користувач чи автоперевірка, бо колектив
+/// уже на вбудованому сервері (його ввімкнув засновник).
+const ORIGIN_USER: &str = "user";
+const ORIGIN_FOUNDER: &str = "founder";
+
 const RELAY_NOT_SET: &str = "ретранслятор колективу не налаштовано";
 const RELAY_FINGERPRINT_MISMATCH: &str = "відбиток ретранслятора не збігається";
 
@@ -49,6 +59,22 @@ pub struct RelayStatus {
     pub last_code: Option<String>,
     /// Конверти в локальній черзі відправки цього колективу.
     pub outbox: usize,
+    /// Адреса — вбудований сервер EasyWAR.
+    pub builtin: bool,
+    /// `user` — увімкнув сам користувач; `founder` — автоперевірка (колектив увімкнув засновник).
+    pub origin: String,
+}
+
+/// Підсумок автоперевірки вбудованого сервера під час дії учасника. `Skipped` — нічого не
+/// перевірялося або мережа/вузол не відповіли як слід (дію це не зупиняє); `NotHosted` —
+/// засновник ще не ввімкнув сервер, нічого не змінено; `Enabled` — ретранслятор увімкнено з
+/// поміткою «увімкнено засновником» і виконано першу синхронізацію.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(tag = "state", content = "outcome", rename_all = "kebab-case")]
+pub enum RelayAutoOutcome {
+    Skipped,
+    NotHosted,
+    Enabled(RelaySyncOutcome),
 }
 
 /// Підсумок синхронізації через ретранслятор. `code`: `ok`, `not-configured`, `not-hosted`,
@@ -290,7 +316,7 @@ impl CollectiveStore {
         if fingerprint(&key) != normalize_fingerprint(node_fingerprint) {
             return Err(CollectiveStoreError::Rejected(RELAY_FINGERPRINT_MISMATCH));
         }
-        self.store_relay(profile_id, &collective_id, url, &key)
+        self.store_relay(profile_id, &collective_id, url, &key, ORIGIN_USER)
             .await?;
         self.relay_status_at(profile_id, collective, now_unix())
             .await?
@@ -324,13 +350,164 @@ impl CollectiveStore {
                 ))
             }
             None => {
-                self.store_relay(profile_id, &collective_id, &url, &key)
+                self.store_relay(profile_id, &collective_id, &url, &key, ORIGIN_USER)
                     .await?
             }
         }
         self.relay_status_at(profile_id, collective, now_unix())
             .await?
             .ok_or(CollectiveStoreError::Rejected(RELAY_NOT_SET))
+    }
+
+    /// Перемикач «Обмін через сервер EasyWAR»: звірити ключ вбудованого вузла з константою,
+    /// закріпити його (origin `user`) і виконати першу синхронізацію (журнал засновника
+    /// реєструє колектив на вузлі).
+    pub async fn relay_enable_builtin(
+        &self,
+        profile_id: &str,
+        collective: &str,
+        password: Zeroizing<String>,
+        now_unix: i64,
+    ) -> Result<RelaySyncOutcome> {
+        self.relay_enable_at(
+            profile_id,
+            collective,
+            password,
+            BUILTIN_RELAY_URL,
+            BUILTIN_RELAY_FINGERPRINT,
+            now_unix,
+        )
+        .await
+    }
+
+    /// [`Self::relay_enable_builtin`] з іншою адресою вузла — лише для перевірок.
+    pub(super) async fn relay_enable_at(
+        &self,
+        profile_id: &str,
+        collective: &str,
+        password: Zeroizing<String>,
+        url: &str,
+        expected_fingerprint: &str,
+        now_unix: i64,
+    ) -> Result<RelaySyncOutcome> {
+        match self
+            .relay_connect(profile_id, collective, url, expected_fingerprint)
+            .await
+        {
+            Err(CollectiveStoreError::Rejected(RELAY_FINGERPRINT_MISMATCH)) => {
+                return Err(CollectiveStoreError::Rejected(BUILTIN_KEY_MISMATCH))
+            }
+            other => other?,
+        };
+        self.relay_sync(profile_id, password, collective, now_unix)
+            .await
+    }
+
+    /// Автоперевірка під час дії учасника (вступ, «Оновити таблицю», пакет оновлення): якщо
+    /// ретранслятора для колективу немає й учасник не вимикав його сам, спитати вбудований
+    /// вузол підписаним `fetch` (журнал не надсилається, тож перевірка не реєструє колектив).
+    /// Вузол знає колектив → рядок з origin `founder` і перша синхронізація; `not-hosted` →
+    /// нічого. Мережа, чужий ключ вузла чи інша відмова → `Skipped`, не помилка дії.
+    pub async fn relay_auto_check(
+        &self,
+        profile_id: &str,
+        collective: &str,
+        password: Zeroizing<String>,
+        now_unix: i64,
+    ) -> Result<RelayAutoOutcome> {
+        self.relay_auto_check_at(
+            profile_id,
+            collective,
+            password,
+            BUILTIN_RELAY_URL,
+            BUILTIN_RELAY_FINGERPRINT,
+            now_unix,
+        )
+        .await
+    }
+
+    /// [`Self::relay_auto_check`] з іншою адресою вузла — лише для перевірок.
+    pub(super) async fn relay_auto_check_at(
+        &self,
+        profile_id: &str,
+        collective: &str,
+        password: Zeroizing<String>,
+        url: &str,
+        expected_fingerprint: &str,
+        now_unix: i64,
+    ) -> Result<RelayAutoOutcome> {
+        let (collective_id, _) = self.find_collective(profile_id, collective).await?;
+        if !self.relay_auto_allowed(profile_id, &collective_id).await? {
+            return Ok(RelayAutoOutcome::Skipped);
+        }
+        let me = self.me(profile_id).await?;
+        let (membership, _) = self.load_journal(profile_id, &collective_id).await?;
+        if membership.bound_member(&me.member_id).is_none() {
+            return Ok(RelayAutoOutcome::Skipped);
+        }
+        let device_secret = self
+            .with_secrets(profile_id, password.clone(), |_, _, device| {
+                Ok(device.secret())
+            })
+            .await?;
+        let Ok(client) = RelayClient::new(url, &GatePolicy::CURRENT, collective_id) else {
+            return Ok(RelayAutoOutcome::Skipped);
+        };
+        let Ok(key) = client.node_key().await else {
+            return Ok(RelayAutoOutcome::Skipped);
+        };
+        // Інший ключ за вбудованою адресою (підміна адреси чи DNS) — нічого не надсилати.
+        if fingerprint(&key) != normalize_fingerprint(expected_fingerprint) {
+            return Ok(RelayAutoOutcome::Skipped);
+        }
+        let request = FetchRequest::sign(
+            &collective_id,
+            me.member_id,
+            &DeviceIdentity::from_secret(&device_secret),
+            member_scope(&collective_id, &me.member_id),
+            0,
+            1,
+            now_unix,
+        );
+        match client.fetch(&request).await {
+            // Колектив на вузлі є; `DeviceNotValid` — учасника ще немає в журналі вузла (його
+            // донесе обмін іншого учасника), але колектив засновник уже ввімкнув.
+            Ok(_)
+            | Err(RelayClientError::Denied(NodeDenied::Relay(RelayDenied::DeviceNotValid))) => {}
+            Err(RelayClientError::Denied(NodeDenied::NotHosted)) => {
+                return Ok(RelayAutoOutcome::NotHosted)
+            }
+            Err(_) => return Ok(RelayAutoOutcome::Skipped),
+        }
+        // Поки йшов запит, користувач міг увімкнути чи вимкнути сам — його вибір головний.
+        if !self.relay_auto_allowed(profile_id, &collective_id).await? {
+            return Ok(RelayAutoOutcome::Skipped);
+        }
+        self.store_relay(profile_id, &collective_id, url, &key, ORIGIN_FOUNDER)
+            .await?;
+        let outcome = self
+            .relay_sync(profile_id, password, collective, now_unix)
+            .await?;
+        Ok(RelayAutoOutcome::Enabled(outcome))
+    }
+
+    /// Автоперевірка доречна: рядка ретранслятора немає й користувач не вимикав його сам.
+    async fn relay_auto_allowed(
+        &self,
+        profile_id: &str,
+        collective_id: &CollectiveId,
+    ) -> Result<bool> {
+        let blocked: i64 = sqlx::query_scalar(
+            "SELECT (SELECT count(*) FROM collective_relays
+                     WHERE profile_id = ?1 AND collective_id = ?2)
+                  + (SELECT count(*) FROM collective_relay_optout
+                     WHERE profile_id = ?1 AND collective_id = ?2)",
+        )
+        .bind(profile_id)
+        .bind(collective_id.as_slice())
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(blocked == 0)
     }
 
     /// Обмін через ретранслятор колективу (див. опис модуля). Мережеві відмови не є
@@ -743,13 +920,26 @@ impl CollectiveStore {
         .transpose()
     }
 
+    /// Вимкнути ретранслятор і запам'ятати це (sticky): автоперевірка його більше не вмикає,
+    /// доки користувач не ввімкне обмін сам.
     pub async fn relay_disable(&self, profile_id: &str, collective: &str) -> Result<()> {
         let (collective_id, _) = self.find_collective(profile_id, collective).await?;
+        let mut tx = self.pool.begin().await?;
         sqlx::query("DELETE FROM collective_relays WHERE profile_id = ? AND collective_id = ?")
             .bind(profile_id)
             .bind(collective_id.as_slice())
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await?;
+        sqlx::query(
+            "INSERT INTO collective_relay_optout (profile_id, collective_id, at) VALUES (?, ?, ?)
+             ON CONFLICT (profile_id, collective_id) DO UPDATE SET at = excluded.at",
+        )
+        .bind(profile_id)
+        .bind(collective_id.as_slice())
+        .bind(now_unix())
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
         Ok(())
     }
 
@@ -770,7 +960,7 @@ impl CollectiveStore {
     ) -> Result<Option<RelayStatus>> {
         let (collective_id, _) = self.find_collective(profile_id, collective).await?;
         let row = sqlx::query(
-            "SELECT url, node_key, last_sync_at, last_code FROM collective_relays
+            "SELECT url, node_key, last_sync_at, last_code, origin FROM collective_relays
              WHERE profile_id = ? AND collective_id = ?",
         )
         .bind(profile_id)
@@ -781,8 +971,11 @@ impl CollectiveStore {
             return Ok(None);
         };
         let key = blob::<KEY_LEN>(row.get(1))?;
+        let url: String = row.get(0);
         Ok(Some(RelayStatus {
-            url: row.get(0),
+            builtin: url == BUILTIN_RELAY_URL,
+            origin: row.get(4),
+            url,
             node_fingerprint: fingerprint(&key),
             last_sync_at: row.get(2),
             last_code: row.get(3),
@@ -791,18 +984,21 @@ impl CollectiveStore {
     }
 
     /// Зберегти або замінити налаштування; новий вузол — нові курсори й порожній журнал обміну.
+    /// Увімкнення самим користувачем (`origin` = `user`) знімає його попереднє вимкнення.
     async fn store_relay(
         &self,
         profile_id: &str,
         collective_id: &CollectiveId,
         url: &str,
         key: &[u8; KEY_LEN],
+        origin: &str,
     ) -> Result<()> {
+        let mut tx = self.pool.begin().await?;
         sqlx::query(
-            "INSERT INTO collective_relays (profile_id, collective_id, url, node_key)
-             VALUES (?, ?, ?, ?)
+            "INSERT INTO collective_relays (profile_id, collective_id, url, node_key, origin)
+             VALUES (?, ?, ?, ?, ?)
              ON CONFLICT (profile_id, collective_id) DO UPDATE SET
-                 url = excluded.url, node_key = excluded.node_key,
+                 url = excluded.url, node_key = excluded.node_key, origin = excluded.origin,
                  cursor_member = 0, cursor_collective = 0,
                  last_sync_at = NULL, last_code = NULL",
         )
@@ -810,8 +1006,19 @@ impl CollectiveStore {
         .bind(collective_id.as_slice())
         .bind(url)
         .bind(key.as_slice())
-        .execute(&self.pool)
+        .bind(origin)
+        .execute(&mut *tx)
         .await?;
+        if origin == ORIGIN_USER {
+            sqlx::query(
+                "DELETE FROM collective_relay_optout WHERE profile_id = ? AND collective_id = ?",
+            )
+            .bind(profile_id)
+            .bind(collective_id.as_slice())
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
         Ok(())
     }
 
@@ -839,8 +1046,8 @@ mod tests {
     use crate::collective::envelope::Envelope;
     use crate::collective::relay_node::{HostedCollective, RelayNode};
     use crate::database::{
-        COLLECTIVES_SQL, COLLECTIVE_RELAY_RETRIES_SQL, COLLECTIVE_RELAY_SQL, COLLECTIVE_SYNC_SQL,
-        COLLECTIVE_TABLE_DATA_SQL, LOCAL_PROFILES_SQL,
+        COLLECTIVES_SQL, COLLECTIVE_RELAY_ORIGIN_SQL, COLLECTIVE_RELAY_RETRIES_SQL,
+        COLLECTIVE_RELAY_SQL, COLLECTIVE_SYNC_SQL, COLLECTIVE_TABLE_DATA_SQL, LOCAL_PROFILES_SQL,
     };
     use crate::pair_relay::serve;
     use sqlx::sqlite::SqlitePoolOptions;
@@ -869,6 +1076,7 @@ mod tests {
             COLLECTIVE_TABLE_DATA_SQL,
             COLLECTIVE_RELAY_SQL,
             COLLECTIVE_RELAY_RETRIES_SQL,
+            COLLECTIVE_RELAY_ORIGIN_SQL,
         ] {
             sqlx::raw_sql(sql).execute(&pool).await.unwrap();
         }
@@ -999,7 +1207,9 @@ mod tests {
                 "cursor_member",
                 "cursor_collective",
                 "last_sync_at",
-                "last_code"
+                "last_code",
+                // Міграція 0026.
+                "origin"
             ]
         );
         // Каскад із колективом: без колективу налаштування не існує.
@@ -2178,5 +2388,363 @@ mod tests {
             .await
             .unwrap();
         assert_eq!((outcome.allowed, outcome.code), (false, "not-configured"));
+    }
+
+    // ---- Вбудований сервер EasyWAR (доповнення 05.12.2026) ----
+
+    /// Вузол у відкритому режимі (`RELAY_COLLECTIVES = "*"`), як вбудований сервер EasyWAR.
+    async fn open_node() -> (
+        String,
+        [u8; KEY_LEN],
+        tokio::sync::oneshot::Sender<()>,
+        tempfile::TempDir,
+    ) {
+        use crate::collective::relay_node::HostedPolicy;
+        let dir = tempfile::tempdir().unwrap();
+        let node = RelayNode::open(dir.path(), HostedPolicy::Any, 1 << 20).unwrap();
+        let key = node.node_public();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/", listener.local_addr().unwrap());
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        tokio::spawn(serve(listener, Some(node), async {
+            let _ = stopped.await;
+        }));
+        (base, key, stop, dir)
+    }
+
+    async fn enable_at(
+        store: &CollectiveStore,
+        profile: &str,
+        collective: &str,
+        url: &str,
+        expected: &str,
+    ) -> Result<RelaySyncOutcome> {
+        store
+            .relay_enable_at(profile, collective, password(), url, expected, real_now())
+            .await
+    }
+
+    async fn auto_at(
+        store: &CollectiveStore,
+        profile: &str,
+        collective: &str,
+        url: &str,
+        expected: &str,
+    ) -> RelayAutoOutcome {
+        store
+            .relay_auto_check_at(profile, collective, password(), url, expected, real_now())
+            .await
+            .unwrap()
+    }
+
+    async fn opted_out(store: &CollectiveStore, profile: &str) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM collective_relay_optout WHERE profile_id = ?")
+            .bind(profile)
+            .fetch_one(&store.pool)
+            .await
+            .unwrap()
+    }
+
+    #[test]
+    fn builtin_relay_constants_are_fixed() {
+        assert_eq!(
+            BUILTIN_RELAY_URL,
+            "https://easywar-relay.easywar.workers.dev"
+        );
+        assert_eq!(BUILTIN_RELAY_FINGERPRINT, "SUVUQT5A62");
+        // Вбудована адреса проходить ті самі правила, що й введена вручну.
+        check_url(BUILTIN_RELAY_URL).unwrap();
+    }
+
+    #[tokio::test]
+    async fn migration_0026_adds_origin_and_optout() {
+        let (store, _dir, collective) = owner_with_collective().await;
+        let columns: Vec<String> =
+            sqlx::query_scalar("SELECT name FROM pragma_table_info('collective_relays')")
+                .fetch_all(&store.pool)
+                .await
+                .unwrap();
+        assert_eq!(columns.last().map(String::as_str), Some("origin"));
+        let (collective_id, _) = store.find_collective(OWNER, &collective).await.unwrap();
+        let insert = |origin: Option<&'static str>| {
+            let sql = match origin {
+                Some(_) => {
+                    "INSERT INTO collective_relays (profile_id, collective_id, url, node_key, origin)
+                     VALUES (?, ?, 'https://relay.invalid/', ?, ?)"
+                }
+                None => {
+                    "INSERT INTO collective_relays (profile_id, collective_id, url, node_key)
+                     VALUES (?, ?, 'https://relay.invalid/', ?)"
+                }
+            };
+            let query = sqlx::query(sql)
+                .bind(OWNER)
+                .bind(collective_id.as_slice().to_vec())
+                .bind([1u8; 32].as_slice().to_vec());
+            match origin {
+                Some(origin) => query.bind(origin),
+                None => query,
+            }
+        };
+        assert!(insert(Some("somebody")).execute(&store.pool).await.is_err());
+        insert(None).execute(&store.pool).await.unwrap();
+        let origin: String = sqlx::query_scalar("SELECT origin FROM collective_relays")
+            .fetch_one(&store.pool)
+            .await
+            .unwrap();
+        assert_eq!(origin, "user");
+        // Opt-out каскадно зникає разом із колективом.
+        sqlx::query(
+            "INSERT INTO collective_relay_optout (profile_id, collective_id, at) VALUES (?, ?, 1)",
+        )
+        .bind(OWNER)
+        .bind(collective_id.as_slice())
+        .execute(&store.pool)
+        .await
+        .unwrap();
+        assert!(sqlx::query(
+            "INSERT INTO collective_relay_optout (profile_id, collective_id, at) VALUES (?, ?, 1)",
+        )
+        .bind(OWNER)
+        .bind([9u8; 16].as_slice())
+        .execute(&store.pool)
+        .await
+        .is_err());
+        sqlx::query("DELETE FROM collectives WHERE profile_id = ?")
+            .bind(OWNER)
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        assert_eq!(opted_out(&store, OWNER).await, 0);
+    }
+
+    /// Review Focus 3.
+    #[tokio::test]
+    async fn enable_builtin_refuses_other_node_key_and_stores_nothing() {
+        let (owner, _dir, collective) = owner_with_collective().await;
+        let (base, _key, stop, _node_dir) = open_node().await;
+        let refused = enable_at(&owner, OWNER, &collective, &base, "AAAAAAAAAA").await;
+        assert!(matches!(
+            refused,
+            Err(CollectiveStoreError::Rejected(
+                "Сервер EasyWAR відповів іншим ключем — обмін не ввімкнено"
+            ))
+        ));
+        assert_eq!(owner.relay_status(OWNER, &collective).await.unwrap(), None);
+        let _ = stop.send(());
+    }
+
+    #[tokio::test]
+    async fn enable_builtin_connects_syncs_and_clears_optout() {
+        let (owner, _dir, collective) = owner_with_collective().await;
+        let (base, key, stop, _node_dir) = open_node().await;
+        owner.relay_disable(OWNER, &collective).await.unwrap();
+        assert_eq!(opted_out(&owner, OWNER).await, 1);
+
+        let outcome = enable_at(&owner, OWNER, &collective, &base, &fingerprint(&key))
+            .await
+            .unwrap();
+        assert_eq!(
+            (outcome.allowed, outcome.code),
+            (true, "ok"),
+            "{}",
+            outcome.message
+        );
+        let status = owner
+            .relay_status(OWNER, &collective)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (status.url.as_str(), status.origin.as_str(), status.builtin),
+            (base.as_str(), "user", false)
+        );
+        assert_eq!(status.last_code.as_deref(), Some("ok"));
+        assert_eq!(opted_out(&owner, OWNER).await, 0);
+        let _ = stop.send(());
+    }
+
+    #[tokio::test]
+    async fn status_marks_builtin_address() {
+        let (owner, _dir, collective) = owner_with_collective().await;
+        let (collective_id, _) = owner.find_collective(OWNER, &collective).await.unwrap();
+        owner
+            .store_relay(
+                OWNER,
+                &collective_id,
+                BUILTIN_RELAY_URL,
+                &[7; KEY_LEN],
+                "founder",
+            )
+            .await
+            .unwrap();
+        let status = owner
+            .relay_status(OWNER, &collective)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(status.builtin);
+        assert_eq!(status.origin, "founder");
+    }
+
+    /// Review Focus 1: учасник раньше засновника — нічого; після засновника — увімкнено.
+    #[tokio::test]
+    async fn auto_check_waits_for_founder_then_enables_with_founder_origin() {
+        let (owner, guest, _dirs, collective, table) = owner_guest_table().await;
+        let (base, key, stop, _node_dir) = open_node().await;
+        let expected = fingerprint(&key);
+
+        // Засновник ще не вмикав: перевірка учасника нічого не зберігає і не реєструє колектив.
+        assert_eq!(
+            auto_at(&guest, GUEST, &collective, &base, &expected).await,
+            RelayAutoOutcome::NotHosted
+        );
+        assert_eq!(guest.relay_status(GUEST, &collective).await.unwrap(), None);
+        // Автоперевірка самого засновника теж не реєструє колектив без перемикача.
+        assert_eq!(
+            auto_at(&owner, OWNER, &collective, &base, &expected).await,
+            RelayAutoOutcome::NotHosted
+        );
+        assert_eq!(owner.relay_status(OWNER, &collective).await.unwrap(), None);
+        assert_eq!(
+            auto_at(&guest, GUEST, &collective, &base, &expected).await,
+            RelayAutoOutcome::NotHosted
+        );
+
+        enable_at(&owner, OWNER, &collective, &base, &expected)
+            .await
+            .unwrap();
+        let RelayAutoOutcome::Enabled(outcome) =
+            auto_at(&guest, GUEST, &collective, &base, &expected).await
+        else {
+            panic!("ретранслятор мав увімкнутися");
+        };
+        assert_eq!(outcome.code, "ok", "{}", outcome.message);
+        let status = guest
+            .relay_status(GUEST, &collective)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (status.origin.as_str(), status.url.as_str()),
+            ("founder", base.as_str())
+        );
+
+        // Рядок з origin `founder` — явний вибір для допуску Relay (вибір засновника).
+        report_via(
+            &guest,
+            GUEST,
+            &collective,
+            &table,
+            "relay",
+            &change("на марші"),
+            real_now(),
+        )
+        .await;
+        let sent = sync(&guest, GUEST, &collective).await;
+        assert_eq!((sent.code, sent.sent), ("ok", 1), "{}", sent.message);
+        let got = sync(&owner, OWNER, &collective).await;
+        assert_eq!((got.code, got.received), ("ok", 1), "{}", got.message);
+
+        // Рядок уже є — повторна перевірка нічого не робить.
+        assert_eq!(
+            auto_at(&guest, GUEST, &collective, &base, &expected).await,
+            RelayAutoOutcome::Skipped
+        );
+        let _ = stop.send(());
+    }
+
+    /// Review Focus 2: вимкнення учасником запам'ятовується.
+    #[tokio::test]
+    async fn auto_check_respects_sticky_optout() {
+        let (owner, guest, _dirs, collective, _table) = owner_guest_table().await;
+        let (base, key, stop, _node_dir) = open_node().await;
+        let expected = fingerprint(&key);
+        enable_at(&owner, OWNER, &collective, &base, &expected)
+            .await
+            .unwrap();
+        assert!(matches!(
+            auto_at(&guest, GUEST, &collective, &base, &expected).await,
+            RelayAutoOutcome::Enabled(_)
+        ));
+        guest.relay_disable(GUEST, &collective).await.unwrap();
+        assert_eq!(opted_out(&guest, GUEST).await, 1);
+        // Вузол живий і знає колектив, але перевірка не йде в мережу й не вмикає.
+        for _ in 0..2 {
+            assert_eq!(
+                auto_at(&guest, GUEST, &collective, &base, &expected).await,
+                RelayAutoOutcome::Skipped
+            );
+        }
+        assert_eq!(guest.relay_status(GUEST, &collective).await.unwrap(), None);
+        // Ручне ввімкнення знімає вимкнення.
+        guest
+            .relay_connect(GUEST, &collective, &base, &expected)
+            .await
+            .unwrap();
+        assert_eq!(opted_out(&guest, GUEST).await, 0);
+        let _ = stop.send(());
+    }
+
+    /// Review Focus 4 і 3 для автоперевірки: мережа й чужий ключ — `Skipped`, без помилки.
+    #[tokio::test]
+    async fn auto_check_network_failure_or_other_key_is_skipped() {
+        let (owner, guest, _dirs, collective, _table) = owner_guest_table().await;
+        let (base, key, stop, _node_dir) = open_node().await;
+        let expected = fingerprint(&key);
+        enable_at(&owner, OWNER, &collective, &base, &expected)
+            .await
+            .unwrap();
+        // Інший відбиток (підміна адреси/DNS): нічого не зберігається.
+        assert_eq!(
+            auto_at(&guest, GUEST, &collective, &base, "AAAAAAAAAA").await,
+            RelayAutoOutcome::Skipped
+        );
+        assert_eq!(guest.relay_status(GUEST, &collective).await.unwrap(), None);
+        // Вузол недоступний.
+        let _ = stop.send(());
+        let dead = {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            format!("http://{}/", listener.local_addr().unwrap())
+        };
+        assert_eq!(
+            auto_at(&guest, GUEST, &collective, &dead, &expected).await,
+            RelayAutoOutcome::Skipped
+        );
+        assert_eq!(guest.relay_status(GUEST, &collective).await.unwrap(), None);
+        assert_eq!(opted_out(&guest, GUEST).await, 0);
+    }
+
+    /// Учасник вступив після ввімкнення засновником: журнал вузла його ще не знає, але
+    /// колектив на вузлі є — ретранслятор вмикається, а обмін запрацює, щойно засновник
+    /// донесе новий журнал.
+    #[tokio::test]
+    async fn auto_check_enables_member_unknown_to_node_journal() {
+        let (owner, _a, collective) = owner_with_collective().await;
+        let (base, key, stop, _node_dir) = open_node().await;
+        let expected = fingerprint(&key);
+        enable_at(&owner, OWNER, &collective, &base, &expected)
+            .await
+            .unwrap();
+        let (guest, _b) = admit(&owner, OWNER, &collective, GUEST, "Синтетик Гість").await;
+        let RelayAutoOutcome::Enabled(first) =
+            auto_at(&guest, GUEST, &collective, &base, &expected).await
+        else {
+            panic!("ретранслятор мав увімкнутися");
+        };
+        assert!(!first.allowed);
+        assert_eq!(
+            guest
+                .relay_status(GUEST, &collective)
+                .await
+                .unwrap()
+                .unwrap()
+                .origin,
+            "founder"
+        );
+        assert_eq!(sync(&owner, OWNER, &collective).await.code, "ok");
+        let again = sync(&guest, GUEST, &collective).await;
+        assert_eq!(again.code, "ok", "{}", again.message);
+        let _ = stop.send(());
     }
 }
