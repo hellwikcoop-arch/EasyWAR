@@ -809,6 +809,22 @@ function initializeLocalProfiles() {
       }
       return loadProfileDatabase(profile, branch, true);
     },
+    tableState(branch) {
+      const profile = activeProfile();
+      const profileOpen = Boolean(profile) && !isProfileLocked(profile, sessionProfileId);
+      const path = profileOpen ? profileTablePath(profile, branch) : null;
+      return { profileOpen, fileName: path ? databaseFileName(path) : '' };
+    },
+    bind(branch) {
+      const profile = activeProfile();
+      if (!profile || isProfileLocked(profile, sessionProfileId)) {
+        openButton.click();
+        status.textContent = 'Створіть або оберіть профіль, щоб прив’язати до нього таблицю.';
+        return Promise.resolve(false);
+      }
+      if (!branchInfo(branch)) return Promise.resolve(false);
+      return bindDatabase(profile, branch);
+    },
   };
 
   // «Наші втрати» читаються лише для перегляду: байти йдуть на вкладку дашборда командування,

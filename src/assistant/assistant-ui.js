@@ -527,7 +527,8 @@ export function createAssistantUI({ getSession, getApplicationState, readContext
       if (session.state().profileId !== profileId || !session.state().enabled) return;
       const ok = await allowed(session.token());
       if (!ok) return;
-      target.click();
+      const launch = document.querySelector(`[data-hud-launch="${moduleId}"]`);
+      (launch || target).click();
       if (!entry) return;
       // Вкладка «Внесення доповідей»: лише перемикання вкладки, без змін у полях і таблиці.
       const dashboard = await whenModuleDashboard(entry);
