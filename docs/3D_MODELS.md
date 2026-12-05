@@ -115,7 +115,7 @@
 - Дороги міст 3D: `src/public/map-assets/<slug>_roads.png` — пакет DNR1 (`'DNR1'`, u32 кількість, для
   кожної дороги u8 клас, u16 n, n × (u16 x, u16 y) у метрах від північно-західного кута bbox) у PNG-контейнері,
   як і забудова; поле `roads` у `cities3d.json`. Генерує `python3 script/map_roads.py [slug …]` з Overpass API
-  (© OpenStreetMap contributors, ODbL; класи motorway…residential, Дуглас–Пекер 1,5 м). У воркері `buildRoads`
+  (© OpenStreetMap contributors, ODbL; класи 0–4 motorway…residential, 5 service, 6 track, 7 footway/path/pedestrian/cycleway/steps; Дуглас–Пекер 1,5 м, для 5–7 — 2 м). У воркері `buildRoads`
   (`geoCore`) будує з ламаних стрічки на рельєфі: ширина за класом (`ROAD_WIDTHS`), u уздовж дороги у плитках
   `ROAD_TILE` (12 м), v упоперек 0..1; матеріал `roadAsphalt` з текстурою `road_asphalt.jpg` (та сама
   команда Blender, функція `render_road`: темний асфальт 8 × 12 м із крайовими лініями й осьовими штрихами 3 м
@@ -123,6 +123,9 @@
   у «Мапі» — `roadMap` з тією самою текстурою, піднятою `emissive` до сірого; у режимах
   «Макет»/«Креслення»/«Відмивка» — однотонні, у «Каркас»/«Точки»/«Неон» — каркасні. Стрічки лежать на 1,3 м
   над ґрунтом, тобто вище міської ділянки (0,6 м) і HD-тайлів (≤ 1,04 м) за будь-якого перебільшення рельєфу.
+  Класи від `PATH_CLS` (5) будуються окремою сіткою `c.pathMesh` (`minCls`/`maxCls` у `buildRoads`, ширини 4/3/2 м) з
+  однотонними матеріалами `pathMatFor` (світлий гравій у «Супутнику», майже білий у «Мапі») на висоті `PATH_LIFT`
+  1,15 м — трохи нижче вулиць, щоб перехрестя не мерехтіли.
   Тест — `tests/map-city-roads.test.mjs`.
 - Вода й ліси: `src/public/map-assets/cover.png` (уся країна, сітка `sat.jpg`) і `<slug>_cover.png` для кожної
   регіональної (`regions.json`, `regions12_east.json`) та міської (`cities3d.json`) плитки, поле `cover`. Це маска

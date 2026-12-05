@@ -342,16 +342,18 @@ function geoCore(){
     const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
     if (String.fromCharCode(u8[0], u8[1], u8[2], u8[3]) !== 'DNR1') throw new Error('формат доріг');
     const count = dv.getUint32(4, true), widths = o.widths, tile = o.tile || 12, maxSeg = o.maxSeg || 80, skipCls = o.skipCls == null ? -1 : o.skipCls;
+    const minCls = o.minCls || 0, maxCls = o.maxCls == null ? 255 : o.maxCls, skip = cls => cls === skipCls || cls < minCls || cls > maxCls;   // streets and paths are built as separate meshes
     const sc = P.s, org = fwd((c.b[0] + c.b[1])/2, (c.b[2] + c.b[3])/2, [0, 0]), q = [0, 0], lon0 = c.b[0], lat1 = c.b[3], lonM = c.lonM;
-    let p = 8, np = 0;   // first pass: number of chain points after subdivision
+    let p = 8, np = 0, kept = 0;   // first pass: number of chain points after subdivision and of ways kept
     for (let w = 0; w < count; w++){
       const cls = u8[p], n = dv.getUint16(p + 1, true); p += 3;
       let px = 0, py = 0;
       for (let i = 0; i < n; i++){ const x = dv.getUint16(p, true), y = dv.getUint16(p + 2, true); p += 4;
-        if (cls !== skipCls){ np += i === 0 ? 1 : Math.max(1, Math.ceil(Math.hypot(x - px, y - py) / maxSeg)); }
+        if (!skip(cls)){ np += i === 0 ? 1 : Math.max(1, Math.ceil(Math.hypot(x - px, y - py) / maxSeg)); }
         px = x; py = y; }
+      if (!skip(cls) && n > 0) kept++;
     }
-    const pos = new Float32Array(np*6), grd = new Float32Array(np*2), uv = new Float32Array(np*4), idx = new Uint32Array(Math.max(0, (np - count)*6));
+    const pos = new Float32Array(np*6), grd = new Float32Array(np*2), uv = new Float32Array(np*4), idx = new Uint32Array(Math.max(0, (np - kept)*6));
     const ax = new Float64Array(2048), ay = new Float64Array(2048), al = new Float64Array(2048);   // chain of one way, metres
     let v = 0, k = 0, r2 = 0; p = 8;
     for (let w = 0; w < count; w++){
@@ -359,7 +361,7 @@ function geoCore(){
       const halfW = (widths[cls] || 5) / 2;
       let m = 0, px = 0, py = 0, run = 0;
       for (let i = 0; i < n; i++){ const x = dv.getUint16(p, true), y = dv.getUint16(p + 2, true); p += 4;
-        if (cls === skipCls) continue;
+        if (skip(cls)) continue;
         if (i === 0){ ax[0] = x; ay[0] = y; al[0] = 0; m = 1; }
         else { const d = Math.hypot(x - px, y - py), steps = Math.max(1, Math.ceil(d / maxSeg));
           for (let s = 1; s <= steps && m < 2048; s++){ const t = s/steps; ax[m] = px + (x - px)*t; ay[m] = py + (y - py)*t; run += d/steps; al[m] = run; m++; } }
@@ -1320,13 +1322,14 @@ const monoMats = (color, wire = false) => Array.from({length:10}, () => patchBld
 const clayMats = monoMats('#f4f4f2'), paperMats = monoMats('#e9e4d6'), shadeMats = monoMats('#cfcfcf'), wireBld = monoMats('#e6f0ff', true), neonBld = monoMats('#8df3ff', true);
 const bldSetFor = m => m === 3 ? clayMats : m === 2 ? paperMats : m === 5 ? shadeMats : m === 4 || m === 6 ? wireBld : m === 7 ? neonBld : bldMats;
 // Roads of the city packs (<slug>_roads.png, OSM): draped ribbons 1.3 m above the ground so they sit over the city patch (0.6 m) and HD tiles (≤ 1.04 m) at any exaggeration
-const ROAD_WIDTHS = [14, 11, 9, 7, 5.5], ROAD_TILE = 12, ROAD_LIFT = 1.3;   // metres: motorway/trunk, primary, secondary, tertiary, residential; texture tile along the road
-function patchRoad(mat){
+const ROAD_WIDTHS = [14, 11, 9, 7, 5.5, 4, 3, 2], ROAD_TILE = 12, ROAD_LIFT = 1.3, PATH_LIFT = 1.15;   // metres: motorway/trunk, primary, secondary, tertiary, residential, then service, track, footway/path; texture tile along the road
+const PATH_CLS = 5;   // classes from 5 up (service, track, footway) are light unmarked strips, drawn just under the streets so junctions do not flicker
+function patchRoad(mat, lift = ROAD_LIFT){
   mat.onBeforeCompile = sh => {
     sh.uniforms.uExag = uniforms.uExag; sh.uniforms.uScale = uniforms.uScale;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float aGround; uniform float uExag; uniform float uScale;')
-      .replace('#include <begin_vertex>', 'vec3 transformed = vec3(position.x, (aGround + ' + ROAD_LIFT.toFixed(2) + ')*uExag*uScale, position.z);');
+      .replace('#include <begin_vertex>', 'vec3 transformed = vec3(position.x, (aGround + ' + lift.toFixed(2) + ')*uExag*uScale, position.z);');
   };
   return mat;
 }
@@ -1336,6 +1339,12 @@ const roadWire = patchRoad(new THREE.MeshBasicMaterial({color:'#9fc4ff', wirefra
 const roadNeon = patchRoad(new THREE.MeshBasicMaterial({color:'#ff9ad6', wireframe:true, transparent:true, opacity:0.4, depthWrite:false}));
 const roadMap = patchRoad(new THREE.MeshLambertMaterial({color:'#ffffff', emissive:'#55534f', flatShading:true}));   // «Мапа»: той самий асфальт із розміткою, піднятий до сірого, щоб не чорнів на світлій мапі
 const roadMatFor = m => m === 3 || m === 2 ? roadMono : m === 5 ? roadShade : m === 4 || m === 6 ? roadWire : m === 7 ? roadNeon : m === 8 ? roadMap : roadAsphalt;
+// Paths, yard lanes and dirt tracks: light gravel strips without markings (the park paths of a strategy-game map)
+const pathSat = patchRoad(new THREE.MeshLambertMaterial({color:'#c9b995', flatShading:true}), PATH_LIFT), pathMap = patchRoad(new THREE.MeshLambertMaterial({color:'#f1ebdd', flatShading:true}), PATH_LIFT);
+const pathMono = patchRoad(new THREE.MeshLambertMaterial({color:'#9a9893', flatShading:true}), PATH_LIFT), pathShade = patchRoad(new THREE.MeshLambertMaterial({color:'#8f8f8f', flatShading:true}), PATH_LIFT);
+const pathWire = patchRoad(new THREE.MeshBasicMaterial({color:'#9fc4ff', wireframe:true, transparent:true, opacity:0.25, depthWrite:false}), PATH_LIFT);
+const pathNeon = patchRoad(new THREE.MeshBasicMaterial({color:'#ff9ad6', wireframe:true, transparent:true, opacity:0.3, depthWrite:false}), PATH_LIFT);
+const pathMatFor = m => m === 3 || m === 2 ? pathMono : m === 5 ? pathShade : m === 4 || m === 6 ? pathWire : m === 7 ? pathNeon : m === 8 ? pathMap : pathSat;
 async function loadRoadTexture(){
   try {
     const tex = imageTexture(await loadImage('road_asphalt.jpg'), 'асфальт'); tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
@@ -1346,11 +1355,11 @@ async function loadRoadTexture(){
   }
   catch (e) { console.warn('road_asphalt.jpg', e); }
 }
-function roadMesh(r){
+function roadMesh(r, mat = roadMatFor(uniforms.uMode.value)){
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(r.pos, 3)); geo.setAttribute('aGround', new THREE.BufferAttribute(r.grd, 1)); geo.setAttribute('uv', new THREE.BufferAttribute(r.uv, 2));
   geo.setIndex(new THREE.BufferAttribute(r.idx, 1)); geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), r.radius + 0.05);
-  const m = new THREE.Mesh(geo, roadMatFor(uniforms.uMode.value)); m.position.set(r.origin[0], 0, r.origin[1]); m.visible = false; m.renderOrder = 1; return m;
+  const m = new THREE.Mesh(geo, mat); m.position.set(r.origin[0], 0, r.origin[1]); m.visible = false; m.renderOrder = 1; return m;
 }
 async function loadFacades(){
   try {
@@ -1424,9 +1433,13 @@ async function loadCity(c){
     c.bldMesh = cityMesh(r); scene.add(c.bldMesh);
     if (c.roads && !isMobile){   // roads are optional: a missing or broken pack leaves the buildings as they are
       try {
-        const rr = await Geo.call('roads', {blob:await loadBlob(c.roads), c:{b:c.bbox, lonM:c.lonM}, opts:{widths:ROAD_WIDTHS, tile:ROAD_TILE, maxSeg:80}});
+        const blob = await loadBlob(c.roads), cc = {b:c.bbox, lonM:c.lonM};
+        const [rr, pp] = await Promise.all([
+          Geo.call('roads', {blob, c:cc, opts:{widths:ROAD_WIDTHS, tile:ROAD_TILE, maxSeg:80, maxCls:PATH_CLS - 1}}),
+          Geo.call('roads', {blob, c:cc, opts:{widths:ROAD_WIDTHS, tile:ROAD_TILE, maxSeg:80, minCls:PATH_CLS}})]);
         if (c.state !== 'loading') return;
         c.roadMesh = roadMesh(rr); scene.add(c.roadMesh);
+        if (pp.idx.length){ c.pathMesh = roadMesh(pp, pathMatFor(uniforms.uMode.value)); c.pathMesh.renderOrder = 0; scene.add(c.pathMesh); }
       } catch (err) { console.warn(c.slug, 'дороги', err); }
     }
     c.state = 'ready';
@@ -1435,6 +1448,7 @@ async function loadCity(c){
 function unloadCity(c){
   if (c.bldMesh){ scene.remove(c.bldMesh); c.bldMesh.geometry.dispose(); c.bldMesh = null; }
   if (c.roadMesh){ scene.remove(c.roadMesh); c.roadMesh.geometry.dispose(); c.roadMesh = null; }
+  if (c.pathMesh){ scene.remove(c.pathMesh); c.pathMesh.geometry.dispose(); c.pathMesh = null; }
   if (c.patch){ scene.remove(c.patch); dropTex(c.patch.material.uniforms.uSat.value); dropCover(c.patch.material); c.patch.geometry.dispose(); c.patch.material.dispose(); c.patch = null; dropHole(cityHoles, c.hole); c.hole = null; }
   c.state = 'idle';
 }
@@ -1453,7 +1467,7 @@ function updateCities(){
     }
     const d = camera.position.distanceTo(c.centre);
     if (d < bestD){ bestD = d; best = c; }
-    if (c.state === 'ready'){ c.bldMesh.visible = bldOn && d < SHOW_DIST; if (c.roadMesh) c.roadMesh.visible = c.bldMesh.visible; if (d > UNLOAD_DIST) unloadCity(c); }
+    if (c.state === 'ready'){ c.bldMesh.visible = bldOn && d < SHOW_DIST; if (c.roadMesh) c.roadMesh.visible = c.bldMesh.visible; if (c.pathMesh) c.pathMesh.visible = c.bldMesh.visible; if (d > UNLOAD_DIST) unloadCity(c); }
   }
   if (!loading){
     let pick = null;
@@ -1755,7 +1769,7 @@ function setMode(m){
   uniforms.uMode.value = m; for (const k in modeBtns) setPressed(modeBtns[k], +k === m);
   const legend = $('legend'); legend.style.display = m === MODE.hyp || m === MODE.neon ? 'flex' : 'none'; legend.classList.toggle('neon', m === MODE.neon);
   dotsOn = m === MODE.dots; syncOverlays();
-  const set = bldSetFor(m), rm = roadMatFor(m); for (const c of CITY3D){ if (c.bldMesh) c.bldMesh.material = set; if (c.roadMesh) c.roadMesh.material = rm; }
+  const set = bldSetFor(m), rm = roadMatFor(m), pm = pathMatFor(m); for (const c of CITY3D){ if (c.bldMesh) c.bldMesh.material = set; if (c.roadMesh) c.roadMesh.material = rm; if (c.pathMesh) c.pathMesh.material = pm; }
   // «Мапа»: фасади тонуються в беж, дахи — у сіро-коричневий, як на мапі OSM; в інших виглядах кольори фасадів і дахів з facades.json
   wallMats.forEach(w => m === MODE.map ? w.color.setRGB(1.32, 1.18, 0.96) : w.color.set('#ffffff'));   // >1: the facade texture and lighting darken it back to a light beige
   roofMats.forEach((r, k) => r.color.set(m === MODE.map ? '#b3a393' : (FACADES[k] && FACADES[k].roof) || ROOF_COLORS[k]));

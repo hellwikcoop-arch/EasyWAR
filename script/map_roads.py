@@ -13,6 +13,8 @@ x, y — метри від північно-західного кута bbox (x 
 Класи (ширина проїжджої частини в метрах задана в map-app.js, ROAD_WIDTHS):
   0 motorway, trunk (+link)   1 primary (+link)   2 secondary (+link)   3 tertiary (+link)
   4 residential, unclassified, living_street
+  5 service (проїзди у дворах, під'їзди)   6 track (ґрунтовки)   7 footway, path, pedestrian, cycleway, steps (доріжки)
+Класи 5–7 карта малює світлими вузькими стрічками без розмітки, окремою сіткою під вулицями.
 
 Запуск: python3 script/map_roads.py [slug ...]   (без аргументів — усі міста; потрібна мережа до overpass-api.de)
 Дані © OpenStreetMap contributors, ODbL (CREDITS.md у map-assets).
@@ -43,6 +45,8 @@ CLASSES = {
     "secondary": 2, "secondary_link": 2,
     "tertiary": 3, "tertiary_link": 3,
     "residential": 4, "unclassified": 4, "living_street": 4,
+    "service": 5, "track": 6,
+    "footway": 7, "path": 7, "pedestrian": 7, "cycleway": 7, "steps": 7,
 }
 QUERY = ('[out:json][timeout:240];way["highway"~"^(%s)$"](%f,%f,%f,%f);out geom;')
 
@@ -122,7 +126,7 @@ def build(city):
             if pts and math.hypot(x - pts[-1][0], y - pts[-1][1]) < 3:
                 continue
             pts.append((x, y))
-        pts = simplify(pts, 1.5)
+        pts = simplify(pts, 1.5 if cls < 5 else 2.0)
         if len(pts) < 2:
             continue
         pts = [(int(round(x)), int(round(y))) for x, y in pts][:65535]

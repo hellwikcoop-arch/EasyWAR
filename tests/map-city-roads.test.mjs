@@ -73,12 +73,36 @@ test('дороги міст: пакети зареєстровано в cities3d
   assert.match(js, /tex\.center\.set\(0\.5, 0\.5\); tex\.rotation = Math\.PI\/2;/);
   assert.match(js, /roadAsphalt\.map = tex; roadMap\.map = tex;/);
   assert.match(js, /controls\.minDistance = 0\.004;/);
-  assert.match(js, /const ROAD_WIDTHS = \[14, 11, 9, 7, 5\.5\], ROAD_TILE = 12, ROAD_LIFT = 1\.3;/);
-  assert.match(js, /Geo\.call\('roads', \{blob:await loadBlob\(c\.roads\)/);
+  assert.match(js, /const ROAD_WIDTHS = \[14, 11, 9, 7, 5\.5, 4, 3, 2\], ROAD_TILE = 12, ROAD_LIFT = 1\.3, PATH_LIFT = 1\.15;/);
+  assert.match(js, /maxCls:PATH_CLS - 1\}/); assert.match(js, /minCls:PATH_CLS\}/);
+  assert.match(js, /if \(c\.pathMesh\)\{ scene\.remove\(c\.pathMesh\); c\.pathMesh\.geometry\.dispose\(\); c\.pathMesh = null; \}/);
+  assert.match(js, /if \(c\.pathMesh\) c\.pathMesh\.material = pm;/);
+  assert.match(js, /const blob = await loadBlob\(c\.roads\)/); assert.match(js, /Geo\.call\('roads', \{blob, c:cc,/);
   assert.match(js, /if \(c\.roadMesh\)\{ scene\.remove\(c\.roadMesh\); c\.roadMesh\.geometry\.dispose\(\); c\.roadMesh = null; \}/);
   assert.match(js, /if \(c\.roadMesh\) c\.roadMesh\.material = rm;/);
   // кнопка HD вмикає знімки одним кліком, поповер з джерелом відкриває кнопка налаштувань
   assert.match(js, /btnHd\.addEventListener\('click', \(\) => setEnabled\(!enabled\)\)/);
   const html = readSrc('map.html');
   assert.match(html, /<button class="tog hd-opt" id="t-hd-opt" aria-expanded="false" aria-controls="pop-hd"/);
+});
+
+test('buildRoads: вулиці й доріжки — окремі сітки за класом (minCls/maxCls), індекси рахуються лише для взятих доріг', () => {
+  const core = loadGeoCoreIsolated()();
+  core.setup({ w: 2048, h: 1398, lon0: 21.9, lon1: 40.5, lat0: 44.05, lat1: 52.5, sp1: 45.7, sp2: 51, scale: 1 / 68900 });
+  core.setHeights(new Float32Array(2048 * 1398).fill(50));
+  const u8 = packRoads([
+    [1, [[1000, 1000], [1060, 1000]]],          // вулиця: 2 точки
+    [7, [[2000, 2000], [2020, 2000], [2040, 2010]]],   // доріжка: 3 точки
+    [5, [[3000, 3000], [3000, 3040]]],          // проїзд: 2 точки
+  ]);
+  const c = { b: [34.85, 35.25, 48.37, 48.56], lonM: 73800 }, widths = [14, 11, 9, 7, 5.5, 4, 3, 2];
+  const streets = core.buildRoads(u8, c, { widths, maxSeg: 80, maxCls: 4 });
+  const paths = core.buildRoads(u8, c, { widths, maxSeg: 80, minCls: 5 });
+  assert.equal(streets.pos.length / 6, 2);
+  assert.equal(streets.idx.length, 6, 'один сегмент вулиці');
+  assert.equal(paths.pos.length / 6, 5);
+  assert.equal(paths.idx.length, (2 + 1) * 6, 'доріжка — два сегменти, проїзд — один, без обрізаних трикутників');
+  const dx = paths.pos[0] - paths.pos[3], dz = paths.pos[2] - paths.pos[5];
+  assert.ok(Math.abs(Math.hypot(dx, dz) * 68900 - 2) < 0.2, 'доріжка завширшки 2 м');
+  for (const v of paths.idx) assert.ok(v < paths.pos.length / 3);
 });
