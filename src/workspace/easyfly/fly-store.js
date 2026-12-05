@@ -3,7 +3,9 @@
 //
 // Файл — JSON у UTF-8, до 5 МБ:
 //   { version, unit:{ name, airfield, signers, settings }, persons, checks, admissions, flights, shifts,
-//     navFlights? }
+//     navFlights?, marks }
+// `marks` (з версії схеми 2) — особисті позначки календаря «я»: { id, personId, kind, from, to, note? },
+// дати включно, kind — з MARK_KINDS.
 // `navFlights` — збережені розрахунки штурмана ({ id, title, savedAt?, flight }); колекція необов'язкова
 // при читанні (у старих файлах її немає — отримується []). У `flight` немає ПІБ: підписантів
 // документів беруть із налаштувань частини, а поля commander/navigator/checker/captain тощо не зберігаються.
@@ -16,23 +18,25 @@
 
 import {
   AIRCRAFT_KINDS, ARTICLE_205_IDS, CLASS_QUALS, FLIGHT_SOURCES, MEDICAL_KINDS, ROLES,
-  admissionKindById, checkTypeById, normalizeDate, normalizeExercise,
+  admissionKindById, checkTypeById, markKindById, normalizeDate, normalizeExercise,
 } from './fly-core.js';
 
 /** Поточна версія схеми файлу. */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 export const FILE_EXTENSION = 'easyfly';
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_CALLSIGN_LEN = 40;
 export const MAX_NOTE_LEN = 500;
 export const MAX_NAV_TITLE_LEN = 120;
+/** Найдовша позначка календаря, днів (включно). */
+export const MAX_MARK_DAYS = 366;
 /** Розмір одного збереженого розрахунку штурмана (JSON), байт. */
 export const MAX_NAV_FLIGHT_BYTES = 20000;
 /** Поля опису польоту з іменами людей: у файлі не зберігаються (принцип позивного). */
 export const NAV_FLIGHT_NAME_FIELDS = Object.freeze(['commander', 'navigator', 'checker', 'captain', 'captainRankGen', 'iasChief', 'seniorNav']);
 
 /** Колекції верхнього рівня, що є масивами записів з полем `id`. */
-export const COLLECTIONS = Object.freeze(['persons', 'checks', 'admissions', 'flights', 'shifts', 'navFlights']);
+export const COLLECTIONS = Object.freeze(['persons', 'checks', 'admissions', 'flights', 'shifts', 'navFlights', 'marks']);
 /** Колекції, яких може не бути в старих файлах: при читанні доповнюються порожнім масивом. */
 const OPTIONAL_COLLECTIONS = Object.freeze(['navFlights']);
 
@@ -52,6 +56,7 @@ export function createEmpty() {
     flights: [],
     shifts: [],
     navFlights: [],
+    marks: [],
   };
 }
 
@@ -72,10 +77,11 @@ export function serialize(data) {
 
 /**
  * Міграції зі старих версій: `MIGRATIONS[n]` перетворює дані версії n на версію n+1.
- * Поки є лише версія 1, тож таблиця порожня; новий крок додається разом із підвищенням
- * SCHEMA_VERSION і тестом.
+ * 1 → 2: колекція особистих позначок календаря `marks`.
  */
-export const MIGRATIONS = Object.freeze({});
+export const MIGRATIONS = Object.freeze({
+  1: data => ({ ...data, marks: Array.isArray(data?.marks) ? data.marks : [] }),
+});
 
 /** Піднімає дані до поточної версії. Повертає { data, from } або { error }. */
 export function migrate(data) {
@@ -324,6 +330,21 @@ export function validate(data) {
     }
   });
 
+  const dayNo = iso => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 86400000;
+  data.marks.forEach((m, i) => {
+    const at = `marks[${i}]`;
+    personRef(`${at}.personId`, m.personId);
+    if (!markKindById(m.kind)) fail(`${at}.kind`, 'Невідомий тип позначки.');
+    const before = errors.length;
+    dateField(`${at}.from`, m.from, { required: true });
+    dateField(`${at}.to`, m.to, { required: true });
+    if (errors.length === before) {
+      if (m.to < m.from) fail(`${at}.to`, 'Дата «по» раніше за «з».');
+      else if (dayNo(m.to) - dayNo(m.from) + 1 > MAX_MARK_DAYS) fail(`${at}.to`, `Позначка довша за ${MAX_MARK_DAYS} днів.`);
+    }
+    noteField(`${at}.note`, m.note);
+  });
+
   return { ok: errors.length === 0, errors, warnings };
 }
 
@@ -354,7 +375,7 @@ export function removeById(items, id) {
 }
 
 /**
- * Видаляє пілота разом із пов'язаними перевірками й допусками; у польотах посилання на нього
+ * Видаляє пілота разом із пов'язаними перевірками, допусками й позначками календаря; у польотах посилання на нього
  * замінюється на null (запис польоту лишається).
  */
 export function removePerson(data, personId) {
@@ -364,5 +385,6 @@ export function removePerson(data, personId) {
     checks: data.checks.filter(c => c.personId !== personId),
     admissions: data.admissions.filter(a => a.personId !== personId),
     flights: data.flights.map(f => (f.personId === personId ? { ...f, personId: null } : f)),
+    marks: (data.marks || []).filter(m => m.personId !== personId),
   };
 }

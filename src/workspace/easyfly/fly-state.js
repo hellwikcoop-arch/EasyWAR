@@ -16,7 +16,7 @@ import {
 } from './fly-core.js';
 import {
   MAX_CALLSIGN_LEN, MAX_NAV_TITLE_LEN, MAX_NOTE_LEN, NAV_FLIGHT_NAME_FIELDS,
-  nextId, removeById, removePerson, upsertById, validate,
+  createEmpty, nextId, removeById, removePerson, upsertById, validate,
 } from './fly-store.js';
 
 // ───────────────────────────── Маршрути ─────────────────────────────
@@ -459,7 +459,7 @@ export function sanitizeNavFlight(flight) {
 }
 
 function checkNavRecord(record) {
-  const probe = { version: 1, unit: {}, persons: [], checks: [], admissions: [], flights: [], shifts: [], navFlights: [record] };
+  const probe = { ...createEmpty(), navFlights: [record] };
   const result = validate(probe);
   return result.ok ? null : result.errors.map(e => e.message);
 }

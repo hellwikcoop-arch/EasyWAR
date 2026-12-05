@@ -713,10 +713,10 @@ test('«скоро» залежить від налаштованого поро
 
 // ───────────── fly-store ─────────────
 
-test('createEmpty: схема версії 1 з усіма розділами, валідна', () => {
+test('createEmpty: схема версії 2 з усіма розділами, валідна', () => {
   const empty = store.createEmpty();
-  assert.equal(empty.version, 1);
-  assert.deepEqual(Object.keys(empty), ['version', 'unit', 'persons', 'checks', 'admissions', 'flights', 'shifts', 'navFlights']);
+  assert.equal(empty.version, 2);
+  assert.deepEqual(Object.keys(empty), ['version', 'unit', 'persons', 'checks', 'admissions', 'flights', 'shifts', 'navFlights', 'marks']);
   assert.deepEqual(Object.keys(empty.unit), ['name', 'airfield', 'signers', 'settings']);
   assert.equal(store.validate(empty).ok, true);
 });
@@ -753,11 +753,11 @@ test('parse: помилки українською — порожній файл
 });
 
 test('parse: версія з майбутнього — зрозуміла помилка', () => {
-  const future = JSON.stringify({ ...store.createEmpty(), version: 2 });
+  const future = JSON.stringify({ ...store.createEmpty(), version: 3 });
   const result = store.parse(future);
   assert.equal(result.ok, false);
   assert.match(result.errors[0], /новішою версією EasyFLY/);
-  assert.match(result.errors[0], /версія схеми 2/);
+  assert.match(result.errors[0], /версія схеми 3/);
   assert.equal(store.parse(JSON.stringify({ ...store.createEmpty(), version: 0 })).ok, false);
   assert.equal(store.parse(JSON.stringify({ ...store.createEmpty(), version: '1' })).ok, false);
 });
@@ -868,13 +868,13 @@ test('файл і ядро не залежать від DOM, Tauri і Date.now()
 
 const navRecord = (extra = {}) => ({ id: 'n1', title: 'Тест · маршрут', savedAt: '2026-10-20T08:30:00.000Z', flight: { date: '2026-10-20', typeId: 'mi8mtv1', legs: [] }, ...extra });
 
-test('navFlights: старий файл без колекції читається з порожнім масивом, SCHEMA_VERSION лишається 1', () => {
+test('navFlights: файл без колекції читається з порожнім масивом, SCHEMA_VERSION 2', () => {
   const old = store.createEmpty();
   delete old.navFlights;
   const parsed = store.parse(JSON.stringify(old));
   assert.equal(parsed.ok, true);
   assert.deepEqual(parsed.data.navFlights, []);
-  assert.equal(store.SCHEMA_VERSION, 1);
+  assert.equal(store.SCHEMA_VERSION, 2);
   assert.equal(store.validate(old).ok, true); // колекція необов'язкова
 });
 
@@ -913,4 +913,41 @@ test('navFlights: перевірка id, назви, savedAt, flight, розмі
   const notArray = store.createEmpty();
   notArray.navFlights = {};
   assert.equal(store.validate(notArray).ok, false);
+});
+
+// ───────────── Схема 2: позначки календаря ─────────────
+
+test('схема 2: міграція 1 → 2 додає marks', () => {
+  const r = store.parse(new TextEncoder().encode(JSON.stringify({ version: 1, persons: [] })));
+  assert.equal(r.ok, true); assert.equal(r.migratedFrom, 1);
+  assert.deepEqual(r.data.marks, []); assert.equal(r.data.version, 2);
+});
+
+test('схема 2: файл версії 3 — відмова з порадою оновити EasyWAR', () => {
+  const r = store.parse(new TextEncoder().encode(JSON.stringify({ version: 3 })));
+  assert.equal(r.ok, false); assert.match(r.errors[0], /новішою версією/);
+});
+
+test('marks: перевірка полів', () => {
+  const base = () => { const d = store.createEmpty(); d.persons.push({ id: 'p1', callsign: 'Тест-01', role: 'КЕ' }); return d; };
+  const ok = base(); ok.marks.push({ id: 'm1', personId: 'p1', kind: 'vacation', from: '2026-07-01', to: '2026-07-14' });
+  assert.equal(store.validate(ok).ok, true);
+  for (const bad of [
+    { kind: 'party' }, { to: '2026-06-30' }, { to: '2027-07-03' }, { personId: 'p9' }, { note: 'х'.repeat(501) }, { from: '2026-13-01' },
+  ]) {
+    const d = base(); d.marks.push({ id: 'm1', personId: 'p1', kind: 'vacation', from: '2026-07-01', to: '2026-07-14', ...bad });
+    assert.equal(store.validate(d).ok, false, JSON.stringify(bad));
+  }
+});
+
+test('marks: видалення пілота прибирає його позначки', () => {
+  const d = store.createEmpty(); d.persons.push({ id: 'p1', callsign: 'Тест-01', role: 'КЕ' });
+  d.marks.push({ id: 'm1', personId: 'p1', kind: 'trip', from: '2026-07-01', to: '2026-07-01' });
+  assert.deepEqual(store.removePerson(d, 'p1').marks, []);
+});
+
+test('MARK_KINDS у порядку специфікації', () => {
+  assert.deepEqual(core.MARK_KINDS.map(k => k.label), ['Відпустка', 'Відрядження', 'Лікарняний', 'Навчання', 'Особисте']);
+  assert.equal(core.markKindById('sick').label, 'Лікарняний');
+  assert.equal(core.markKindById('x'), null);
 });
