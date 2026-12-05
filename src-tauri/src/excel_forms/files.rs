@@ -180,6 +180,29 @@ pub fn list_history(path: &Path) -> Result<Vec<HistoryEntry>, ExcelFormError> {
     Ok(entries)
 }
 
+/// Шлях до копії з теки історії файла: лише назва зі списку `list_history`, без тек і `..`.
+pub fn history_copy_path(path: &Path, name: &str) -> Result<PathBuf, ExcelFormError> {
+    let extension = path
+        .extension()
+        .map(|ext| ext.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let valid = !name.is_empty()
+        && !name.starts_with('.')
+        && !name.contains(['/', '\\'])
+        && !name.contains("..")
+        && Path::new(name)
+            .extension()
+            .is_some_and(|ext| ext.to_string_lossy() == extension);
+    if !valid {
+        return Err(ExcelFormError::InvalidFileName);
+    }
+    let target = history_dir(path)?.join(name);
+    if !target.is_file() {
+        return Err(ExcelFormError::HistoryCopyMissing(name.to_owned()));
+    }
+    Ok(target)
+}
+
 /// Записує байти через тимчасовий файл у тій самій теці: оригінал або старий, або новий.
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), ExcelFormError> {
     let parent = path

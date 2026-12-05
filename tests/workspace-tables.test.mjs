@@ -5,8 +5,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
   buildBatchRequest, bulkFields, bulkRows, buildChanges, buildWriteRequest, canOpen, draftKey, newRecordDraft, recordActions, sectionTemplates, errorText, fileChip, filterRecords, formFields, groupRecords,
-  isDateText, isPermissionError, journalLine, previewLines, sortRepoFiles, tablesApi, todayText,
-} from '../src/workspace/tables-core.js';
+  isDateText, isPermissionError, journalLine, previewLines, sortRepoFiles, tablesApi, todayText, buildRestoreRequest, copyLabel } from '../src/workspace/tables-core.js';
 
 const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
 
@@ -226,4 +225,21 @@ test('вкладка й Rust: «Масове внесення» — пакет �
   const rust = await read('src-tauri/src/excel_forms/mod.rs');
   assert.match(rust, /pub batch: Vec<BatchItem>/);
   assert.match(rust, /fn prepare_batch/);
+});
+
+test('«Повернути з історії»: підпис копії, запит і текстові контракти', async () => {
+  assert.equal(copyLabel('2026-12-05_143012.xlsx'), '05.12.2026 14:30:12');
+  assert.equal(copyLabel('2026-12-05_143012-2.xlsx'), '05.12.2026 14:30:12 (2)');
+  assert.equal(copyLabel('інше.xlsx'), 'інше.xlsx');
+  const view = { digest: 'd1', layout: { sheet: 'БР', fingerprint: 'f1' } };
+  assert.deepEqual(buildRestoreRequest(view, '2026-12-05_143012.xlsx'), {
+    sheet: 'БР', row: 0, recordKey: '', expectedDigest: 'd1', expectedFingerprint: 'f1', changes: [], restore: '2026-12-05_143012.xlsx',
+  });
+  const ui = await read('src/workspace/tables.js');
+  assert.match(ui, /Повернути стан до цього запису/);
+  assert.match(ui, /button\('Повернути файл'/);
+  const rust = await read('src-tauri/src/excel_forms/mod.rs');
+  assert.match(rust, /pub restore: String/);
+  assert.match(rust, /fn prepare_restore/);
+  assert.match(await read('src-tauri/src/excel_forms/files.rs'), /pub fn history_copy_path/);
 });

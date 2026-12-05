@@ -332,3 +332,6 @@ p.ws-lib-hint{margin:0}
 .ws-tables-bulk td{padding:4px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
 .ws-tables-bulk td .ws-input{max-width:260px;min-height:30px;padding:4px 8px}
 .ws-tables-bulk input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent)}
+/* «Повернути з історії» */
+.ws-tables-history-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.ws-tables-restore{padding:3px 10px;font-size:12px}

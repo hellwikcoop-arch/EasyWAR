@@ -11,7 +11,7 @@ import { findInvoke } from './workspace-host.js';
 import { loadDashboardBooks } from './tables-dashboard-core.js';
 import {
   buildChanges, buildWriteRequest, canOpen, errorText, fileChip, filterRecords, formFields, formatLabel,
-  buildBatchRequest, bulkFields, bulkRows, draftKey, groupRecords, isDateText, newRecordDraft, recordActions, sectionTemplates, isPermissionError, journalLine, previewLines, sortRepoFiles, tablesApi, todayText,
+  buildBatchRequest, buildRestoreRequest, copyLabel, bulkFields, bulkRows, draftKey, groupRecords, isDateText, newRecordDraft, recordActions, sectionTemplates, isPermissionError, journalLine, previewLines, sortRepoFiles, tablesApi, todayText,
 } from './tables-core.js';
 
 const BUSY_TEXT = 'Зачекайте: попередня дія ще виконується.';
@@ -52,6 +52,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
     confirmRemove: false,
     blocked: '',     // текст, якщо команди недоступні
     mode: initial?.mode === 'dash' ? 'dash' : 'files', // 'files' — плитки файлів, 'dash' — дашборд теки
+    restore: null,   // «Повернути з історії»: { copy, preview, request } до підтвердження
     bulk: null,      // масове внесення: { fieldId, section, checked: Set(row), values: { row: текст }, one }
   };
   let busy = false;
@@ -101,7 +102,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
   }
 
   function closeFile() {
-    Object.assign(state, { file: null, book: null, sheet: '', view: null, doc: null, record: null, draft: {}, preview: null, history: null, query: '', bulk: null });
+    Object.assign(state, { file: null, book: null, sheet: '', view: null, doc: null, record: null, draft: {}, preview: null, history: null, query: '', bulk: null, restore: null });
   }
 
   async function openFile(file) {
@@ -122,6 +123,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
     state.sheet = name;
     state.record = null;
     state.preview = null;
+    state.restore = null;
     state.view = await api.read(state.folderId, state.file.name, name);
   }
 
@@ -417,16 +419,55 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
       })));
   }
 
+  // «Повернути з історії»: «було → стане» по аркушу форми, потім запис цілої копії у файл.
+  const canRestore = () => Boolean(state.view?.writable && state.book?.writable);
+  function restoreButton(copy, text) {
+    if (!copy || !canRestore()) return null;
+    return button(text, () => run(async () => {
+      const request = buildRestoreRequest(state.view, copy);
+      state.restore = { copy, request, preview: await api.preview(state.folderId, state.file.name, request) };
+    }), { class: 'ws-btn ws-tables-restore' });
+  }
+
+  function restorePreview() {
+    const { copy, preview, request } = state.restore;
+    const lines = previewLines(preview);
+    return el('div', { class: 'ws-tables-preview', role: 'region', 'aria-label': 'Повернення з історії: було → стане' },
+      el('strong', { text: `Повернути файл до копії ${copyLabel(copy)}: було → стане` }),
+      el('p', { class: 'ws-lib-notice', text: 'Уся книга стане такою, як ця копія (усі аркуші). Нижче — що зміниться на аркуші, який відкрито. Поточний стан файла спершу ляже в історію, тож і повернення можна відкотити.' }),
+      el('ul', { class: 'ws-lib-list' }, lines.map(line => el('li', {},
+        el('span', { text: `${line.reference} · ${line.label}: ` }),
+        el('span', { class: 'ws-tables-before', text: line.before }),
+        el('span', { text: ' → ' }),
+        el('span', { class: 'ws-tables-after', text: line.after })))),
+      el('div', { class: 'ws-lib-actions' },
+        button('Повернути файл', () => run(async () => {
+          const outcome = await api.write(state.folderId, state.file.name, request);
+          state.restore = null;
+          await openSheet(state.sheet);
+          state.history = await api.history(state.folderId, state.file.name);
+          say(`Файл повернуто до копії ${copyLabel(copy)}. Стан перед поверненням збережено: ${copyLabel(outcome.historyCopy)}.`, 'ok');
+          dashboard?.view.then(view => view?.refresh());
+        }), { class: 'ws-btn ws-primary' }),
+        button('Скасувати', () => { state.restore = null; render(); })));
+  }
+
   function historyBlock() {
     if (!state.history) return null;
     const { copies, journal } = state.history;
+    const known = new Set(copies.map(copy => copy.fileName));
     return el('div', { class: 'ws-tables-history' },
+      state.restore ? restorePreview() : null,
       el('strong', { text: 'Журнал записів' }),
       journal.length
-        ? el('ul', { class: 'ws-lib-list' }, journal.map(entry => el('li', { class: 'ws-lib-meta', text: journalLine(entry) })))
+        ? el('ul', { class: 'ws-lib-list' }, journal.map(entry => el('li', { class: 'ws-lib-meta ws-tables-history-row' },
+          el('span', { text: journalLine(entry) }),
+          known.has(entry.historyCopy) ? restoreButton(entry.historyCopy, 'Повернути стан до цього запису') : null)))
         : el('p', { class: 'ws-lib-meta', text: 'Записів через EasyWAR ще не було.' }),
       el('strong', { text: `Резервні копії (${copies.length})` }),
-      el('ul', { class: 'ws-lib-list' }, copies.slice(0, 10).map(copy => el('li', { class: 'ws-lib-meta', text: copy.fileName }))));
+      el('ul', { class: 'ws-lib-list' }, copies.slice(0, 10).map(copy => el('li', { class: 'ws-lib-meta ws-tables-history-row' },
+        el('span', { text: copyLabel(copy.fileName) }),
+        restoreButton(copy.fileName, 'Повернути')))));
   }
 
   function documentView() {
