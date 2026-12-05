@@ -4,7 +4,7 @@
 // textContent. Монтує дашборд теки (tables-dashboard.js), який уже прочитав таблиці.
 import { aircraftName } from './tables-aircraft-core.js';
 import { hoursText } from './tables-dashboard-core.js';
-import { filterPeople, letterOf, PERSON_FACT_LIMIT, peopleSections } from './tables-people-core.js';
+import { filterPeople, letterOf, PERSON_FACT_LIMIT, peopleSections, personTitle, rankFull } from './tables-people-core.js';
 
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -26,9 +26,9 @@ const tablesText = count => (count === 1 ? 'в 1 таблиці' : `у ${count} 
  * Вигляд «Льотний склад». `view` — стан, що живе в дашборді: { query, section, letter, attention, linked, person }.
  * `rerender()` — перебудувати вигляд після зміни стану; `onOpenRecord(entry)` — відкрити запис у формі.
  */
-export function peopleView({ people = [], links = null, view, rerender, onOpenRecord }) {
+export function peopleView({ people = [], links = null, view, emblem = null, rerender, onOpenRecord }) {
   const person = view.person && people.find(item => item.id === view.person);
-  if (person) return personSheet(person, { links, view, rerender, onOpenRecord });
+  if (person) return personSheet(person, { links, view, emblem, rerender, onOpenRecord });
 
   const filtered = filterPeople(people, view);
   const letters = [...new Set(filtered.map(letterOf))];
@@ -44,7 +44,7 @@ export function peopleView({ people = [], links = null, view, rerender, onOpenRe
     oninput: event => set({ query: event.target.value, letter: '' }),
   });
 
-  return el('section', { class: 'ws-dash-card ws-people', id: 'ws-dash-people' },
+  return el('section', { class: 'ws-dash-card ws-people', id: 'ws-dash-people', 'data-person': '' },
     el('header', {}, el('h3', { text: 'Льотний склад' }),
       el('small', { text: `Картка на кожну людину з усіх таблиць теки (без дублів між формами). Натисніть картку — побачите всі її записи й відкриєте потрібний. Показано ${shown.length} з ${people.length}.` })),
     el('div', { class: 'ws-lib-searchbar ws-people-bar' },
@@ -94,10 +94,10 @@ function personCard(person, open) {
   el('span', { class: 'ws-people-tags' }, tags));
 }
 
-function personSheet(person, { links, view, rerender, onOpenRecord }) {
+function personSheet(person, { links, view, emblem, rerender, onOpenRecord }) {
   const back = el('button', { type: 'button', class: 'ws-btn', text: '← Весь льотний склад', onclick: () => { view.person = ''; rerender(); } });
   const facts = [
-    person.rank && ['Звання', person.rank],
+    person.rank && ['Звання', rankFull(person.rank)],
     person.position && ['Посада', person.position],
     person.klass && ['Класність', person.klass],
     person.birth && ['Дата народження', person.birth],
@@ -107,13 +107,15 @@ function personSheet(person, { links, view, rerender, onOpenRecord }) {
     person.sections.length && ['Розділ', person.sections.join('; ')],
   ].filter(Boolean);
   const conflicts = (links?.conflicts ?? []).filter(item => item.person === person.id);
-  return el('section', { class: 'ws-dash-card ws-people ws-people-sheet', id: 'ws-dash-people' },
+  return el('section', { class: 'ws-dash-card ws-people ws-people-sheet', id: 'ws-dash-people', 'data-person': person.id },
     el('div', { class: 'ws-people-sheet-bar' }, back),
     el('header', { class: 'ws-people-sheet-head' },
-      el('span', { class: 'ws-people-avatar is-big', 'aria-hidden': 'true', text: person.initials }),
+      emblem
+        ? el('img', { class: 'ws-people-emblem', src: emblem.src, alt: `Знак: ${emblem.label}` })
+        : el('span', { class: 'ws-people-avatar is-big', 'aria-hidden': 'true', text: person.initials }),
       el('div', {},
-        el('h3', { text: `${person.surname}${person.rest ? ` ${person.rest}` : ''}` }),
-        el('p', { text: [person.rank, person.position].filter(Boolean).join(' · ') || 'Звання й посаду в таблицях не вказано' }),
+        el('h3', { text: personTitle(person) }),
+        el('p', { text: [person.position, person.sections.join('; ')].filter(Boolean).join(' · ') || 'Посаду в таблицях не вказано' }),
         person.medical ? el('span', { class: `ws-people-tag tone-${person.medical.tone}`, text: person.medical.status }) : null)),
     facts.length ? el('dl', { class: 'ws-people-facts' }, facts.map(([label, value]) => el('div', {}, el('dt', { text: label }), el('dd', { text: value })))) : null,
     conflicts.length
