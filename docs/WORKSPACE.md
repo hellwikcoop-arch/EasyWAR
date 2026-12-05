@@ -444,6 +444,16 @@ export async function mount(container, host) {
 
 .xls (BIFF8) записати з Rust нема чим — лише читання; .doc не читається.
 
+**Дашборд теки** (перемикач «Файли / Дашборд»): `tables-dashboard.js` (окремий чанк, DOM лише
+через `createElement`/`textContent`) і чиста модель `tables-dashboard-core.js` (тест
+`tests/workspace-tables-dashboard.test.mjs`). `loadDashboardBooks` читає теку наявними командами
+(`excel_form_inspect` → `excel_form_read` для кожного аркуша із записами → `excel_form_history`
+для .xlsx); помилка одного файла лишається в «Стані таблиць» і не зупиняє решту. `dashboardModel`
+рахує показники лише з клітинок записів (позначки «+», графи «Наліт», «Залишок/Отримано/Використано»
+у ПММ; числа з комою, одиницями й `год:хв`), діаграми будуються спільним ядром «Мого дашборда»
+(`dashboard-module-charts-core.js` → `chartModel`, `dashboard-module-charts.js` → `mountChart`).
+Нових команд, дозволів і міграцій дашборд не потребує.
+
 ## Файли (локальне зашифроване сховище файлів профілю)
 
 Рішення власника 29.10.2026: окрема тека на диску, а не розширення бібліотеки (бібліотека
