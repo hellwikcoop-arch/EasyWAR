@@ -1,34 +1,33 @@
-//! Локальна лабораторна черга `EnvelopeV1`. Жодного IPC, сокета чи дозволу WAN.
+//! Черга `EnvelopeV1` над сховищем [`MailboxStore`]. Жодного IPC, сокета чи дозволу WAN.
 //! Клас операції захований у ciphertext: цю чергу не можна використовувати як
 //! доказ дозволу маршруту. Rust-перевірка класу, членства й права потрібна до send.
+//!
+//! [`OfflineMailbox`] — та сама черга у файлі (`EWRELAY1`, фіча `fs`); у пам'яті —
+//! [`MemoryMailboxStore`](super::store::MemoryMailboxStore).
 
-#[cfg(feature = "fs")]
-use std::collections::HashSet;
-#[cfg(feature = "fs")]
-use std::ffi::OsString;
-#[cfg(feature = "fs")]
-use std::fs::{self, File, OpenOptions};
 use std::io;
 #[cfg(feature = "fs")]
-use std::io::Write;
-#[cfg(feature = "fs")]
-use std::path::{Path, PathBuf};
-
-#[cfg(feature = "fs")]
-use fs2::FileExt;
+use std::path::Path;
 
 use super::codec::{Reader, Writer};
 use super::envelope::Envelope;
+#[cfg(feature = "fs")]
+use super::store::FileMailboxStore;
+pub use super::store::RELAY_MAX_TTL_SECONDS;
+use super::store::{MailboxLimits, MailboxStore, StoredEntry};
 use super::{sha256, Reason, ID_LEN, KEY_LEN};
 
-#[cfg(feature = "fs")]
-const MAGIC: &[u8; 8] = b"EWRELAY1";
-pub const MAX_TTL_SECONDS: i64 = 24 * 60 * 60;
 pub const MAX_ENVELOPE_BYTES: usize = 1024 * 1024;
 pub const MAX_CAPACITY_BYTES: usize = 100 * 1024 * 1024;
-const MAX_RECORDS: usize = 10_000;
-#[cfg(feature = "fs")]
-const MAX_FILE_BYTES: u64 = (MAX_CAPACITY_BYTES + MAX_RECORDS * 20 + 20) as u64;
+pub(crate) const MAX_RECORDS: usize = 10_000;
+
+/// Квота черги: від 1 байта до [`MAX_CAPACITY_BYTES`].
+pub(crate) fn check_capacity(capacity_bytes: usize) -> Result<(), MailboxError> {
+    if capacity_bytes == 0 || capacity_bytes > MAX_CAPACITY_BYTES {
+        return Err(MailboxError::Capacity);
+    }
+    Ok(())
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum MailboxError {
@@ -46,16 +45,6 @@ pub enum MailboxError {
     Busy,
     #[error("помилка локальної черги: {0}")]
     Io(#[from] io::Error),
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct Entry {
-    seq: u64,
-    expires_at: i64,
-    scope: [u8; ID_LEN],
-    id: [u8; ID_LEN],
-    digest: [u8; KEY_LEN],
-    bytes: Vec<u8>,
 }
 
 /// Локальний результат запису. Він не є підписаною квитанцією relay чи `APPLIED`.
@@ -123,115 +112,79 @@ impl Page {
     }
 }
 
-/// Один власник файлу одночасно. Доступ до мережі та автентифікація одержувача
-/// навмисно відсутні; викликач має забезпечити їх до будь-якого транспорту.
-pub struct OfflineMailbox {
-    #[cfg(feature = "fs")]
-    path: PathBuf,
-    #[cfg(feature = "fs")]
-    _lock_file: File,
-    capacity_bytes: usize,
-    next_seq: u64,
-    entries: Vec<Entry>,
+/// Черга над сховищем `S`: строк, квота, ідемпотентний `put`, видалення лише з тим самим
+/// digest. Доступ до мережі та автентифікація одержувача навмисно відсутні; викликач має
+/// забезпечити їх до будь-якого транспорту.
+pub struct Mailbox<S: MailboxStore> {
+    store: S,
+    limits: MailboxLimits,
 }
 
-impl OfflineMailbox {
-    #[cfg(feature = "fs")]
+/// Черга у файлі `EWRELAY1` (формат не змінився відносно версії до трейтів).
+#[cfg(feature = "fs")]
+pub type OfflineMailbox = Mailbox<FileMailboxStore>;
+
+#[cfg(feature = "fs")]
+impl Mailbox<FileMailboxStore> {
+    /// Черга з найдовшим строком [`RELAY_MAX_TTL_SECONDS`].
     pub fn open(path: impl AsRef<Path>, capacity_bytes: usize) -> Result<Self, MailboxError> {
-        if capacity_bytes == 0 || capacity_bytes > MAX_CAPACITY_BYTES {
-            return Err(MailboxError::Capacity);
-        }
-        let path = path.as_ref().to_path_buf();
-        let mut lock_name: OsString = path.as_os_str().to_os_string();
-        lock_name.push(".lock");
-        let lock_file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(PathBuf::from(lock_name))?;
-        match FileExt::try_lock_exclusive(&lock_file) {
-            Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                return Err(MailboxError::Busy);
-            }
-            Err(error) => return Err(error.into()),
-        }
-        let mut mailbox = Self {
-            path,
-            _lock_file: lock_file,
-            capacity_bytes,
-            next_seq: 1,
-            entries: Vec::new(),
-        };
-        match fs::metadata(&mailbox.path) {
-            Ok(metadata) => {
-                if metadata.len() > MAX_FILE_BYTES {
-                    return Err(MailboxError::Corrupt);
-                }
-                mailbox.read_snapshot(&fs::read(&mailbox.path)?)?;
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error.into()),
-        }
-        Ok(mailbox)
+        Self::open_with(path, capacity_bytes, Some(RELAY_MAX_TTL_SECONDS))
     }
 
-    #[cfg(feature = "fs")]
-    fn read_snapshot(&mut self, bytes: &[u8]) -> Result<(), MailboxError> {
-        let mut reader = Reader::new(bytes);
-        if reader.fixed::<8>().map_err(|_| MailboxError::Corrupt)? != *MAGIC {
-            return Err(MailboxError::Corrupt);
+    /// Черга без строку (локальна черга відправки): приймає й `expires_at = i64::MAX`.
+    pub fn open_unbounded(
+        path: impl AsRef<Path>,
+        capacity_bytes: usize,
+    ) -> Result<Self, MailboxError> {
+        Self::open_with(path, capacity_bytes, None)
+    }
+
+    fn open_with(
+        path: impl AsRef<Path>,
+        capacity_bytes: usize,
+        max_ttl_seconds: Option<i64>,
+    ) -> Result<Self, MailboxError> {
+        let store = FileMailboxStore::open(path, capacity_bytes)?;
+        Self::new(
+            store,
+            MailboxLimits {
+                capacity_bytes,
+                max_ttl_seconds,
+            },
+        )
+    }
+}
+
+impl<S: MailboxStore> Mailbox<S> {
+    pub fn new(store: S, limits: MailboxLimits) -> Result<Self, MailboxError> {
+        check_capacity(limits.capacity_bytes)?;
+        if matches!(limits.max_ttl_seconds, Some(ttl) if ttl < 1) {
+            return Err(MailboxError::InvalidExpiry);
         }
-        let next_seq = reader.u64().map_err(|_| MailboxError::Corrupt)?;
-        let count = reader.u32().map_err(|_| MailboxError::Corrupt)? as usize;
-        if count > MAX_RECORDS || next_seq == 0 {
-            return Err(MailboxError::Corrupt);
+        Ok(Self { store, limits })
+    }
+
+    pub fn limits(&self) -> MailboxLimits {
+        self.limits
+    }
+
+    fn expiry_allowed(&self, expires_at: i64, now: i64) -> bool {
+        match (expires_at.checked_sub(now), self.limits.max_ttl_seconds) {
+            (Some(ttl), Some(max)) => (1..=max).contains(&ttl),
+            (_, None) => expires_at > now,
+            (None, Some(_)) => false,
         }
-        let mut entries = Vec::with_capacity(count);
-        let mut seen = HashSet::with_capacity(count);
-        let mut total = 0usize;
-        let mut last_seq = 0;
-        for _ in 0..count {
-            let seq = reader.u64().map_err(|_| MailboxError::Corrupt)?;
-            let expires_at = reader.i64().map_err(|_| MailboxError::Corrupt)?;
-            let raw = reader.var().map_err(|_| MailboxError::Corrupt)?;
-            if seq <= last_seq || seq >= next_seq || raw.len() > MAX_ENVELOPE_BYTES {
-                return Err(MailboxError::Corrupt);
-            }
-            total = total.checked_add(raw.len()).ok_or(MailboxError::Corrupt)?;
-            if total > self.capacity_bytes {
-                return Err(MailboxError::Corrupt);
-            }
-            let envelope = Envelope::from_bytes(raw).map_err(|_| MailboxError::Corrupt)?;
-            if !seen.insert((envelope.header.recipient_scope, envelope.header.envelope_id)) {
-                return Err(MailboxError::Corrupt);
-            }
-            entries.push(Entry {
-                seq,
-                expires_at,
-                scope: envelope.header.recipient_scope,
-                id: envelope.header.envelope_id,
-                digest: sha256(&[raw]),
-                bytes: raw.to_vec(),
-            });
-            last_seq = seq;
-        }
-        reader.finish().map_err(|_| MailboxError::Corrupt)?;
-        self.next_seq = next_seq;
-        self.entries = entries;
-        Ok(())
     }
 
     /// Приймає тільки синтаксично коректний `EnvelopeV1`; ciphertext не розкриває.
-    /// Пакет одержувача лишається в черзі до TTL: неперевірений ACK його не видаляє.
+    /// Пакет одержувача лишається в черзі до строку: неперевірений ACK його не видаляє.
     pub fn put(
         &mut self,
         bytes: &[u8],
         expires_at: i64,
         now: i64,
     ) -> Result<PutResult, MailboxError> {
-        if !matches!(expires_at.checked_sub(now), Some(1..=MAX_TTL_SECONDS)) {
+        if !self.expiry_allowed(expires_at, now) {
             return Err(MailboxError::InvalidExpiry);
         }
         if bytes.len() > MAX_ENVELOPE_BYTES {
@@ -241,39 +194,28 @@ impl OfflineMailbox {
         let digest = sha256(&[bytes]);
         let scope = envelope.header.recipient_scope;
         let id = envelope.header.envelope_id;
-        if let Some(old) = self
-            .entries
-            .iter()
-            .find(|entry| entry.expires_at > now && entry.scope == scope && entry.id == id)
-        {
-            return if old.digest == digest {
+        if let Some((_, old)) = self.store.find_live(scope, id, now)? {
+            return if old == digest {
                 Ok(PutResult::AlreadyStored)
             } else {
                 Err(MailboxError::ConflictingEnvelope)
             };
         }
-        let mut entries: Vec<Entry> = self
-            .entries
-            .iter()
-            .filter(|entry| entry.expires_at > now)
-            .cloned()
-            .collect();
-        let used: usize = entries.iter().map(|entry| entry.bytes.len()).sum();
-        if entries.len() >= MAX_RECORDS || bytes.len() > self.capacity_bytes.saturating_sub(used) {
+        let (records, used) = self.store.live_usage(now)?;
+        if records >= MAX_RECORDS || bytes.len() > self.limits.capacity_bytes.saturating_sub(used) {
             return Err(MailboxError::Capacity);
         }
-        let next_seq = self.next_seq.checked_add(1).ok_or(MailboxError::Capacity)?;
-        entries.push(Entry {
-            seq: self.next_seq,
+        let seq = self.store.next_seq()?;
+        seq.checked_add(1).ok_or(MailboxError::Capacity)?;
+        self.store.purge_expired(now)?;
+        self.store.insert(StoredEntry {
+            seq,
             expires_at,
             scope,
             id,
             digest,
             bytes: bytes.to_vec(),
-        });
-        self.write_snapshot(next_seq, &entries)?;
-        self.next_seq = next_seq;
-        self.entries = entries;
+        })?;
         Ok(PutResult::Stored)
     }
 
@@ -286,91 +228,39 @@ impl OfflineMailbox {
         digest: &[u8; KEY_LEN],
         now: i64,
     ) -> Result<RemoveResult, MailboxError> {
-        let Some(position) = self
-            .entries
-            .iter()
-            .position(|entry| entry.expires_at > now && entry.scope == scope && entry.id == id)
-        else {
+        let Some((seq, stored)) = self.store.find_live(scope, id, now)? else {
             return Ok(RemoveResult::NotFound);
         };
-        if &self.entries[position].digest != digest {
+        if &stored != digest {
             return Err(MailboxError::ConflictingEnvelope);
         }
-        let entries: Vec<Entry> = self
-            .entries
-            .iter()
-            .enumerate()
-            .filter(|(index, entry)| *index != position && entry.expires_at > now)
-            .map(|(_, entry)| entry.clone())
-            .collect();
-        self.write_snapshot(self.next_seq, &entries)?;
-        self.entries = entries;
+        self.store.purge_expired(now)?;
+        self.store.delete(seq)?;
         Ok(RemoveResult::Removed)
     }
 
     /// Cursor — локальний монотонний номер. Повторне читання без ACK є безпечним;
     /// лише одержувач із ключем епохи може перевірити й застосувати пакет.
-    pub fn fetch(&self, scope: [u8; ID_LEN], cursor: u64, limit: usize, now: i64) -> Page {
-        let limit = limit.min(100);
-        let mut page = Page {
-            envelopes: Vec::new(),
-            next_cursor: cursor,
-            has_more: false,
-        };
-        for entry in self
-            .entries
-            .iter()
-            .filter(|entry| entry.scope == scope && entry.seq > cursor && entry.expires_at > now)
-        {
-            if page.envelopes.len() == limit {
-                page.has_more = true;
-                break;
-            }
-            page.next_cursor = entry.seq;
-            page.envelopes.push(entry.bytes.clone());
-        }
-        page
-    }
-
-    #[cfg(feature = "fs")]
-    fn write_snapshot(&self, next_seq: u64, entries: &[Entry]) -> Result<(), MailboxError> {
-        let size = 20
-            + entries
-                .iter()
-                .map(|entry| 20 + entry.bytes.len())
-                .sum::<usize>();
-        let mut writer = Writer::with_capacity(size);
-        writer.fixed(MAGIC).u64(next_seq).u32(entries.len() as u32);
-        for entry in entries {
-            writer
-                .u64(entry.seq)
-                .i64(entry.expires_at)
-                .var(&entry.bytes);
-        }
-        let parent = self.path.parent().ok_or(MailboxError::Corrupt)?;
-        let mut temp = tempfile::NamedTempFile::new_in(parent)?;
-        temp.write_all(&writer.finish())?;
-        temp.as_file_mut().sync_all()?;
-        temp.persist(&self.path)
-            .map_err(|error| MailboxError::Io(error.error))?;
-        #[cfg(unix)]
-        File::open(parent)?.sync_all()?;
-        Ok(())
-    }
-
-    /// Без файлової системи (wasm32) черга живе лише в пам'яті: зберігати нічого.
-    #[cfg(not(feature = "fs"))]
-    fn write_snapshot(&self, _next_seq: u64, _entries: &[Entry]) -> Result<(), MailboxError> {
-        Ok(())
+    pub fn fetch(
+        &self,
+        scope: [u8; ID_LEN],
+        cursor: u64,
+        limit: usize,
+        now: i64,
+    ) -> Result<Page, MailboxError> {
+        self.store.page(scope, cursor, limit.min(100), now)
     }
 }
 
-#[cfg(all(test, feature = "fs"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::envelope::{open, sample_payload, seal, EnvelopeHeader};
     use crate::epoch::EpochKey;
     use crate::identity::{DeviceIdentity, MemberIdentity};
+    use crate::store::MemoryMailboxStore;
+    #[cfg(feature = "fs")]
+    use std::fs;
 
     fn sealed(key: &EpochKey, scope: [u8; ID_LEN], class: u8) -> Vec<u8> {
         let member = MemberIdentity::generate();
@@ -385,51 +275,99 @@ mod tests {
         .to_bytes()
     }
 
-    #[test]
-    fn offline_store_fetch_restart_and_end_to_end_open() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("relay.queue");
+    fn relay_limits(capacity_bytes: usize) -> MailboxLimits {
+        MailboxLimits {
+            capacity_bytes,
+            max_ttl_seconds: Some(RELAY_MAX_TTL_SECONDS),
+        }
+    }
+
+    /// Логіка черги однакова для сховища в пам'яті й у файлі.
+    macro_rules! on_both_stores {
+        ($($scenario:ident),* $(,)?) => {
+            mod memory {
+                $(
+                    #[test]
+                    fn $scenario() {
+                        super::$scenario(|capacity| {
+                            Mailbox::new(MemoryMailboxStore::new(), super::relay_limits(capacity))
+                                .unwrap()
+                        });
+                    }
+                )*
+                use super::*;
+            }
+            #[cfg(feature = "fs")]
+            mod file {
+                $(
+                    #[test]
+                    fn $scenario() {
+                        let dir = tempfile::tempdir().unwrap();
+                        super::$scenario(|capacity| {
+                            OfflineMailbox::open(dir.path().join("queue"), capacity).unwrap()
+                        });
+                    }
+                )*
+                use super::*;
+            }
+        };
+    }
+
+    on_both_stores!(
+        store_fetch_and_end_to_end_open,
+        quota_ttl_conflict_and_invalid_wire_fail_closed,
+        remove_needs_the_same_digest,
+        cursor_pages_only_the_requested_recipient,
+        seven_day_expiry_is_accepted_and_longer_rejected,
+    );
+
+    fn store_fetch_and_end_to_end_open<S: MailboxStore>(
+        open_mailbox: impl Fn(usize) -> Mailbox<S>,
+    ) {
         let key = EpochKey::generate();
         let scope = [2; ID_LEN];
         let bytes = sealed(&key, scope, b'C');
-        let mut mailbox = OfflineMailbox::open(&path, 4096).unwrap();
+        let mut mailbox = open_mailbox(4096);
         assert_eq!(mailbox.put(&bytes, 1000, 1).unwrap(), PutResult::Stored);
         assert_eq!(
             mailbox.put(&bytes, 1000, 1).unwrap(),
             PutResult::AlreadyStored
         );
-        drop(mailbox);
-        let mailbox = OfflineMailbox::open(&path, 4096).unwrap();
-        assert!(mailbox.fetch([3; ID_LEN], 0, 10, 2).envelopes.is_empty());
-        let page = mailbox.fetch(scope, 0, 10, 2);
+        assert!(mailbox
+            .fetch([3; ID_LEN], 0, 10, 2)
+            .unwrap()
+            .envelopes
+            .is_empty());
+        let page = mailbox.fetch(scope, 0, 10, 2).unwrap();
         assert_eq!(page.envelopes, vec![bytes]);
         assert!(!page.has_more);
         assert!(mailbox
             .fetch(scope, page.next_cursor, 10, 2)
+            .unwrap()
             .envelopes
             .is_empty());
         let parsed = Envelope::from_bytes(&page.envelopes[0]).unwrap();
         assert_eq!(open(&key, &parsed).unwrap().payload.class, b'C');
-        assert!(mailbox.fetch(scope, 0, 10, 1000).envelopes.is_empty());
-        assert!(!fs::read(path)
+        assert!(mailbox
+            .fetch(scope, 0, 10, 1000)
             .unwrap()
-            .windows(b"synthetic".len())
-            .any(|part| part == b"synthetic"));
+            .envelopes
+            .is_empty());
     }
 
-    #[test]
-    fn quota_ttl_conflict_and_invalid_wire_fail_closed() {
-        let dir = tempfile::tempdir().unwrap();
+    fn quota_ttl_conflict_and_invalid_wire_fail_closed<S: MailboxStore>(
+        open_mailbox: impl Fn(usize) -> Mailbox<S>,
+    ) {
         let key = EpochKey::generate();
         let scope = [4; ID_LEN];
         let bytes = sealed(&key, scope, b'C');
-        let mut mailbox = OfflineMailbox::open(dir.path().join("queue"), bytes.len()).unwrap();
+        let mut mailbox = open_mailbox(bytes.len());
         assert!(matches!(
             mailbox.put(&bytes, 1, 1),
             Err(MailboxError::InvalidExpiry)
         ));
         assert!(matches!(
-            mailbox.put(&bytes, MAX_TTL_SECONDS + 2, 1),
+            mailbox.put(&bytes, RELAY_MAX_TTL_SECONDS + 2, 1),
             Err(MailboxError::InvalidExpiry)
         ));
         assert!(matches!(
@@ -448,27 +386,25 @@ mod tests {
             mailbox.put(&conflicting, 100, 1),
             Err(MailboxError::ConflictingEnvelope)
         ));
-        assert!(mailbox.fetch(scope, 0, 1, 2).envelopes[0] == bytes);
+        assert!(mailbox.fetch(scope, 0, 1, 2).unwrap().envelopes[0] == bytes);
+        // Прострочений запис звільняє квоту.
         assert_eq!(mailbox.put(&another, 200, 100).unwrap(), PutResult::Stored);
     }
 
-    #[test]
-    fn remove_needs_the_same_digest_and_survives_restart() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("queue");
+    fn remove_needs_the_same_digest<S: MailboxStore>(open_mailbox: impl Fn(usize) -> Mailbox<S>) {
         let key = EpochKey::generate();
         let scope = [5; ID_LEN];
         let bytes = sealed(&key, scope, b'C');
         let envelope = Envelope::from_bytes(&bytes).unwrap();
         let id = envelope.header.envelope_id;
-        let mut mailbox = OfflineMailbox::open(&path, 4096).unwrap();
+        let mut mailbox = open_mailbox(4096);
         mailbox.put(&bytes, 100, 1).unwrap();
         assert!(matches!(
             mailbox.remove(scope, id, &[0; KEY_LEN], 2),
             Err(MailboxError::ConflictingEnvelope)
         ));
         assert_eq!(
-            mailbox.fetch(scope, 0, 10, 2).envelopes,
+            mailbox.fetch(scope, 0, 10, 2).unwrap().envelopes,
             vec![bytes.clone()]
         );
         let digest = sha256(&[&bytes]);
@@ -480,11 +416,244 @@ mod tests {
             mailbox.remove(scope, id, &digest, 2).unwrap(),
             RemoveResult::NotFound
         );
-        drop(mailbox);
-        let mailbox = OfflineMailbox::open(&path, 4096).unwrap();
-        assert!(mailbox.fetch(scope, 0, 10, 2).envelopes.is_empty());
+        assert!(mailbox.fetch(scope, 0, 10, 2).unwrap().envelopes.is_empty());
     }
 
+    fn cursor_pages_only_the_requested_recipient<S: MailboxStore>(
+        open_mailbox: impl Fn(usize) -> Mailbox<S>,
+    ) {
+        let key = EpochKey::generate();
+        let first = [6; ID_LEN];
+        let other = [7; ID_LEN];
+        let mut mailbox = open_mailbox(4096);
+        let a = sealed(&key, first, b'C');
+        let b = sealed(&key, other, b'C');
+        let c = sealed(&key, first, b'C');
+        mailbox.put(&a, 100, 1).unwrap();
+        mailbox.put(&b, 100, 1).unwrap();
+        mailbox.put(&c, 100, 1).unwrap();
+        let page = mailbox.fetch(first, 0, 1, 2).unwrap();
+        assert_eq!(page.envelopes, vec![a]);
+        assert!(page.has_more);
+        let next = mailbox.fetch(first, page.next_cursor, 1, 2).unwrap();
+        assert_eq!(next.envelopes, vec![c]);
+        assert!(!next.has_more);
+        assert_eq!(mailbox.fetch(other, 0, 1, 2).unwrap().envelopes, vec![b]);
+    }
+
+    fn seven_day_expiry_is_accepted_and_longer_rejected<S: MailboxStore>(
+        open_mailbox: impl Fn(usize) -> Mailbox<S>,
+    ) {
+        let key = EpochKey::generate();
+        let now = 1_900_000_000;
+        let mut mailbox = open_mailbox(4096);
+        let week = sealed(&key, [3; ID_LEN], b'C');
+        let longer = sealed(&key, [3; ID_LEN], b'C');
+        assert_eq!(
+            mailbox
+                .put(&week, now + RELAY_MAX_TTL_SECONDS, now)
+                .unwrap(),
+            PutResult::Stored
+        );
+        assert!(matches!(
+            mailbox.put(&longer, now + RELAY_MAX_TTL_SECONDS + 1, now),
+            Err(MailboxError::InvalidExpiry)
+        ));
+        assert!(matches!(
+            mailbox.put(&longer, i64::MAX, now),
+            Err(MailboxError::InvalidExpiry)
+        ));
+    }
+
+    #[test]
+    fn invalid_limits_are_rejected() {
+        for capacity_bytes in [0, MAX_CAPACITY_BYTES + 1] {
+            assert!(matches!(
+                Mailbox::new(MemoryMailboxStore::new(), relay_limits(capacity_bytes)),
+                Err(MailboxError::Capacity)
+            ));
+        }
+        assert!(matches!(
+            Mailbox::new(
+                MemoryMailboxStore::new(),
+                MailboxLimits {
+                    capacity_bytes: 1,
+                    max_ttl_seconds: Some(0),
+                }
+            ),
+            Err(MailboxError::InvalidExpiry)
+        ));
+    }
+
+    #[test]
+    fn unbounded_memory_mailbox_keeps_entry_forever() {
+        let key = EpochKey::generate();
+        let scope = [8; ID_LEN];
+        let bytes = sealed(&key, scope, b'C');
+        let mut mailbox = Mailbox::new(
+            MemoryMailboxStore::new(),
+            MailboxLimits {
+                capacity_bytes: 4096,
+                max_ttl_seconds: None,
+            },
+        )
+        .unwrap();
+        assert!(matches!(
+            mailbox.put(&bytes, 1, 1),
+            Err(MailboxError::InvalidExpiry)
+        ));
+        assert_eq!(mailbox.put(&bytes, i64::MAX, 1).unwrap(), PutResult::Stored);
+        assert_eq!(
+            mailbox.fetch(scope, 0, 10, i64::MAX - 1).unwrap().envelopes,
+            vec![bytes]
+        );
+    }
+
+    #[cfg(feature = "fs")]
+    #[test]
+    fn mailbox_accepts_seven_day_expiry_and_rejects_longer() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = EpochKey::generate();
+        let now = 1_900_000_000;
+        let path = dir.path().join("queue");
+        let mut mailbox = OfflineMailbox::open(&path, 4096).unwrap();
+        let week = sealed(&key, [3; ID_LEN], b'C');
+        let longer = sealed(&key, [3; ID_LEN], b'C');
+        assert_eq!(
+            mailbox
+                .put(&week, now + RELAY_MAX_TTL_SECONDS, now)
+                .unwrap(),
+            PutResult::Stored
+        );
+        assert!(matches!(
+            mailbox.put(&longer, now + RELAY_MAX_TTL_SECONDS + 1, now),
+            Err(MailboxError::InvalidExpiry)
+        ));
+        drop(mailbox);
+        // Строк переживає перезапуск: пакет видно до останньої секунди тижня.
+        let mailbox = OfflineMailbox::open(&path, 4096).unwrap();
+        let fetch_at = |at| mailbox.fetch([3; ID_LEN], 0, 10, at).unwrap().envelopes;
+        assert_eq!(fetch_at(now + RELAY_MAX_TTL_SECONDS - 1), vec![week]);
+        assert!(fetch_at(now + RELAY_MAX_TTL_SECONDS).is_empty());
+    }
+
+    #[cfg(feature = "fs")]
+    #[test]
+    fn unbounded_mailbox_keeps_entry_forever() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("outbox");
+        let key = EpochKey::generate();
+        let scope = [8; ID_LEN];
+        let bytes = sealed(&key, scope, b'C');
+        let mut mailbox = OfflineMailbox::open_unbounded(&path, 4096).unwrap();
+        assert_eq!(mailbox.put(&bytes, i64::MAX, 1).unwrap(), PutResult::Stored);
+        drop(mailbox);
+        let mailbox = OfflineMailbox::open_unbounded(&path, 4096).unwrap();
+        assert_eq!(
+            mailbox.fetch(scope, 0, 10, i64::MAX - 1).unwrap().envelopes,
+            vec![bytes]
+        );
+    }
+
+    /// Фікстура — знімок, записаний кодом до виділення трейтів (next_seq = 4; записи 1 і 3
+    /// адресата 0x21 зі строками 1 900 050 000 і 1 900 040 000; запис 2 видалено).
+    #[cfg(feature = "fs")]
+    #[test]
+    fn file_mailbox_reads_snapshot_written_by_previous_format() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("queue");
+        fs::write(
+            &path,
+            crate::hex::decode(include_str!("../testdata/ewrelay1.hex")),
+        )
+        .unwrap();
+        let a = crate::hex::decode(include_str!("../testdata/ewrelay1-a.hex"));
+        let c = crate::hex::decode(include_str!("../testdata/ewrelay1-c.hex"));
+        let now = 1_900_000_002;
+        let mut mailbox = OfflineMailbox::open(&path, 1 << 20).unwrap();
+        let page = mailbox.fetch([0x21; ID_LEN], 0, 10, now).unwrap();
+        assert_eq!(page.envelopes, vec![a.clone(), c.clone()]);
+        assert_eq!(page.next_cursor, 3);
+        assert!(mailbox
+            .fetch([0x22; ID_LEN], 0, 10, now)
+            .unwrap()
+            .envelopes
+            .is_empty());
+        // Строк кожного запису збережено: `c` минає раніше за `a`.
+        assert_eq!(
+            mailbox
+                .fetch([0x21; ID_LEN], 0, 10, 1_900_040_000)
+                .unwrap()
+                .envelopes,
+            vec![a.clone()]
+        );
+        // Наступний номер продовжується з файлу (4), а запис іде в той самий формат.
+        assert_eq!(
+            mailbox.put(&a, 1_900_050_000, now).unwrap(),
+            PutResult::AlreadyStored
+        );
+        let key = EpochKey::generate();
+        let d = sealed(&key, [0x21; ID_LEN], b'C');
+        mailbox.put(&d, 1_900_050_000, now).unwrap();
+        assert_eq!(
+            mailbox.fetch([0x21; ID_LEN], 3, 10, now).unwrap(),
+            Page {
+                envelopes: vec![d.clone()],
+                next_cursor: 4,
+                has_more: false,
+            }
+        );
+        drop(mailbox);
+        let bytes = fs::read(&path).unwrap();
+        assert_eq!(&bytes[..8], b"EWRELAY1");
+        assert_eq!(bytes[8..16], 5u64.to_be_bytes());
+        let mailbox = OfflineMailbox::open(&path, 1 << 20).unwrap();
+        assert_eq!(
+            mailbox.fetch([0x21; ID_LEN], 0, 10, now).unwrap().envelopes,
+            vec![a, c, d]
+        );
+    }
+
+    #[cfg(feature = "fs")]
+    #[test]
+    fn offline_store_survives_restart_without_plaintext() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("relay.queue");
+        let key = EpochKey::generate();
+        let scope = [2; ID_LEN];
+        let bytes = sealed(&key, scope, b'C');
+        let mut mailbox = OfflineMailbox::open(&path, 4096).unwrap();
+        assert_eq!(mailbox.put(&bytes, 1000, 1).unwrap(), PutResult::Stored);
+        drop(mailbox);
+        let mailbox = OfflineMailbox::open(&path, 4096).unwrap();
+        assert_eq!(
+            mailbox.fetch(scope, 0, 10, 2).unwrap().envelopes,
+            vec![bytes]
+        );
+        assert!(!fs::read(path)
+            .unwrap()
+            .windows(b"synthetic".len())
+            .any(|part| part == b"synthetic"));
+    }
+
+    #[cfg(feature = "fs")]
+    #[test]
+    fn remove_survives_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("queue");
+        let key = EpochKey::generate();
+        let scope = [5; ID_LEN];
+        let bytes = sealed(&key, scope, b'C');
+        let id = Envelope::from_bytes(&bytes).unwrap().header.envelope_id;
+        let mut mailbox = OfflineMailbox::open(&path, 4096).unwrap();
+        mailbox.put(&bytes, 100, 1).unwrap();
+        mailbox.remove(scope, id, &sha256(&[&bytes]), 2).unwrap();
+        drop(mailbox);
+        let mailbox = OfflineMailbox::open(&path, 4096).unwrap();
+        assert!(mailbox.fetch(scope, 0, 10, 2).unwrap().envelopes.is_empty());
+    }
+
+    #[cfg(feature = "fs")]
     #[test]
     fn damaged_snapshot_is_rejected_without_overwrite() {
         let dir = tempfile::tempdir().unwrap();
@@ -497,28 +666,7 @@ mod tests {
         assert_eq!(fs::read(path).unwrap(), b"broken");
     }
 
-    #[test]
-    fn cursor_pages_only_the_requested_recipient() {
-        let dir = tempfile::tempdir().unwrap();
-        let key = EpochKey::generate();
-        let first = [6; ID_LEN];
-        let other = [7; ID_LEN];
-        let mut mailbox = OfflineMailbox::open(dir.path().join("queue"), 4096).unwrap();
-        let a = sealed(&key, first, b'C');
-        let b = sealed(&key, other, b'C');
-        let c = sealed(&key, first, b'C');
-        mailbox.put(&a, 100, 1).unwrap();
-        mailbox.put(&b, 100, 1).unwrap();
-        mailbox.put(&c, 100, 1).unwrap();
-        let page = mailbox.fetch(first, 0, 1, 2);
-        assert_eq!(page.envelopes, vec![a]);
-        assert!(page.has_more);
-        let next = mailbox.fetch(first, page.next_cursor, 1, 2);
-        assert_eq!(next.envelopes, vec![c]);
-        assert!(!next.has_more);
-        assert_eq!(mailbox.fetch(other, 0, 1, 2).envelopes, vec![b]);
-    }
-
+    #[cfg(feature = "fs")]
     #[test]
     fn concurrent_open_is_rejected_then_restart_keeps_the_first_write() {
         let dir = tempfile::tempdir().unwrap();
@@ -534,6 +682,6 @@ mod tests {
         first.put(&bytes, 100, 1).unwrap();
         drop(first);
         let second = OfflineMailbox::open(&path, 4096).unwrap();
-        assert_eq!(second.fetch(scope, 0, 1, 2).envelopes, vec![bytes]);
+        assert_eq!(second.fetch(scope, 0, 1, 2).unwrap().envelopes, vec![bytes]);
     }
 }

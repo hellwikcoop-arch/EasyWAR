@@ -60,6 +60,7 @@ use crate::collective::rendezvous::{
     Rendezvous, RendezvousDenied, SlotToken, MAX_MESSAGE, MAX_QUEUED,
 };
 use crate::collective::send_gate::GatePolicy;
+use crate::collective::store::FileNodeStore;
 use crate::collective::{ID_LEN, KEY_LEN};
 
 /// Найбільше тіло запиту: повідомлення плюс скринька й ключ.
@@ -203,7 +204,7 @@ fn node_status(denied: NodeDenied) -> StatusCode {
 
 /// Обробити запит до Relay (без мережі — для тестів і `serve`).
 pub fn handle_relay(
-    node: &Mutex<RelayNode>,
+    node: &Mutex<RelayNode<FileNodeStore>>,
     action: &str,
     body: &[u8],
     now: i64,
@@ -220,7 +221,7 @@ pub fn handle_relay(
 /// Стан сервера: зустріч завжди, Relay — лише якщо оператор його налаштував.
 struct Hub {
     pair: Mutex<Rendezvous>,
-    relay: Option<Arc<Mutex<RelayNode>>>,
+    relay: Option<Arc<Mutex<RelayNode<FileNodeStore>>>>,
 }
 
 async fn respond(
@@ -261,7 +262,7 @@ async fn respond(
 /// завершиться `shutdown`.
 pub async fn serve(
     listener: TcpListener,
-    relay: Option<RelayNode>,
+    relay: Option<RelayNode<FileNodeStore>>,
     shutdown: impl std::future::Future<Output = ()>,
 ) -> std::io::Result<()> {
     let state = Arc::new(Hub {

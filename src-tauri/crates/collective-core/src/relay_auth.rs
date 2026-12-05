@@ -22,8 +22,9 @@ use super::codec::{Reader, Writer};
 use super::envelope::Envelope;
 use super::epoch::CollectiveId;
 use super::identity::{self, DeviceIdentity, MemberId};
-use super::relay::{MailboxError, OfflineMailbox, Page, PutResult, RemoveResult};
+use super::relay::{Mailbox, MailboxError, Page, PutResult, RemoveResult};
 use super::replay::MembershipView;
+use super::store::MailboxStore;
 use super::{labels, random_array, sha256, Reason, ID_LEN, KEY_LEN, SIGNATURE_LEN};
 
 /// Допустиме розходження годинників запитувача й вузла.
@@ -563,23 +564,29 @@ impl From<RelayDenied> for RelayError {
 }
 
 /// Вузол черги одного колективу: перевіряє запити й підписує квитанції.
-pub struct AuthenticatedRelay {
+///
+/// Рішення щодо кешу одноразових номерів (`seen`): він лишається в пам'яті й не йде в
+/// сховище. Усі дії ідемпотентні — повторений `put` дає `AlreadyStored`, `fetch` лише читає,
+/// повторні `ack` і `journal` безпечні, — тож скидання кешу (перезапуск процесу,
+/// вивантаження Durable Object) дає нападнику не більше, ніж звичайний повтор у вікні
+/// свіжості [`FRESHNESS_SECONDS`].
+pub struct AuthenticatedRelay<M: MailboxStore> {
     collective_id: CollectiveId,
     node: DeviceIdentity,
-    mailbox: OfflineMailbox,
+    mailbox: Mailbox<M>,
     seen: HashMap<[u8; ID_LEN], i64>,
     nonce_capacity: usize,
 }
 
-impl AuthenticatedRelay {
-    pub fn new(collective_id: CollectiveId, node: DeviceIdentity, mailbox: OfflineMailbox) -> Self {
+impl<M: MailboxStore> AuthenticatedRelay<M> {
+    pub fn new(collective_id: CollectiveId, node: DeviceIdentity, mailbox: Mailbox<M>) -> Self {
         Self::with_nonce_capacity(collective_id, node, mailbox, MAX_SEEN_NONCES)
     }
 
     fn with_nonce_capacity(
         collective_id: CollectiveId,
         node: DeviceIdentity,
-        mailbox: OfflineMailbox,
+        mailbox: Mailbox<M>,
         nonce_capacity: usize,
     ) -> Self {
         Self {
@@ -695,7 +702,7 @@ impl AuthenticatedRelay {
         }
         Ok(self
             .mailbox
-            .fetch(request.scope, request.cursor, request.limit as usize, now))
+            .fetch(request.scope, request.cursor, request.limit as usize, now)?)
     }
 
     pub fn ack(
@@ -724,13 +731,14 @@ impl AuthenticatedRelay {
     }
 }
 
-#[cfg(all(test, feature = "fs"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::envelope::{sample_payload, seal, EnvelopeHeader};
     use crate::epoch::EpochKey;
     use crate::identity::MemberIdentity;
     use crate::replay::{receive, Decision, InMemoryMembership, Journals, RevokedPolicy};
+    use crate::store::{MailboxLimits, MemoryMailboxStore};
 
     const NOW: i64 = 1_761_900_000;
 
@@ -745,7 +753,7 @@ mod tests {
         }
     }
 
-    struct World {
+    struct World<M: MailboxStore> {
         collective: CollectiveId,
         membership: InMemoryMembership,
         key: EpochKey,
@@ -753,16 +761,16 @@ mod tests {
         alice: Member,
         bob: Member,
         carol: Member,
-        relay: AuthenticatedRelay,
-        _dir: tempfile::TempDir,
+        relay: AuthenticatedRelay<M>,
+        _dir: Option<tempfile::TempDir>,
     }
 
-    impl World {
-        fn new() -> Self {
-            Self::with_capacity(MAX_SEEN_NONCES)
-        }
-
-        fn with_capacity(nonce_capacity: usize) -> Self {
+    impl<M: MailboxStore> World<M> {
+        fn build(
+            nonce_capacity: usize,
+            mailbox: Mailbox<M>,
+            dir: Option<tempfile::TempDir>,
+        ) -> Self {
             let collective = [4; ID_LEN];
             let table = [7; ID_LEN];
             let mut membership = InMemoryMembership::new(collective);
@@ -781,8 +789,6 @@ mod tests {
                 member
             };
             let (alice, bob, carol) = (add(1), add(2), add(3));
-            let dir = tempfile::tempdir().unwrap();
-            let mailbox = OfflineMailbox::open(dir.path().join("relay.queue"), 1 << 20).unwrap();
             let relay = AuthenticatedRelay::with_nonce_capacity(
                 collective,
                 DeviceIdentity::generate(),
@@ -862,13 +868,66 @@ mod tests {
         }
     }
 
+    fn memory_world(nonce_capacity: usize) -> World<MemoryMailboxStore> {
+        let limits = MailboxLimits {
+            capacity_bytes: 1 << 20,
+            max_ttl_seconds: Some(crate::store::RELAY_MAX_TTL_SECONDS),
+        };
+        World::build(
+            nonce_capacity,
+            Mailbox::new(MemoryMailboxStore::new(), limits).unwrap(),
+            None,
+        )
+    }
+
+    #[cfg(feature = "fs")]
+    fn file_world(nonce_capacity: usize) -> World<crate::store::FileMailboxStore> {
+        let dir = tempfile::tempdir().unwrap();
+        let mailbox =
+            crate::relay::OfflineMailbox::open(dir.path().join("relay.queue"), 1 << 20).unwrap();
+        World::build(nonce_capacity, mailbox, Some(dir))
+    }
+
+    /// Перевірки вузла однакові над чергою в пам'яті й у файлі.
+    macro_rules! on_both_stores {
+        ($($scenario:ident),* $(,)?) => {
+            mod memory {
+                $(
+                    #[test]
+                    fn $scenario() {
+                        super::$scenario(super::memory_world);
+                    }
+                )*
+            }
+            #[cfg(feature = "fs")]
+            mod file {
+                $(
+                    #[test]
+                    fn $scenario() {
+                        super::$scenario(super::file_world);
+                    }
+                )*
+            }
+        };
+    }
+
+    on_both_stores!(
+        signed_store_fetch_apply_and_verified_ack_remove_the_packet,
+        member_scope_is_private_and_collective_scope_is_shared_until_ttl,
+        outsiders_revoked_members_foreign_devices_and_bad_signatures_are_rejected,
+        stale_and_replayed_requests_are_rejected_and_the_nonce_cache_is_bounded,
+        ack_with_another_digest_or_unverified_signature_keeps_the_packet,
+        foreign_collective_envelopes_and_bad_limits_are_rejected,
+    );
+
     const ALICE: usize = 0;
     const BOB: usize = 1;
     const CAROL: usize = 2;
 
-    #[test]
-    fn signed_store_fetch_apply_and_verified_ack_remove_the_packet() {
-        let mut w = World::new();
+    fn signed_store_fetch_apply_and_verified_ack_remove_the_packet<M: MailboxStore>(
+        world: fn(usize) -> World<M>,
+    ) {
+        let mut w = world(MAX_SEEN_NONCES);
         let bob_scope = member_scope(&w.collective, &w.bob.id());
         let bytes = w.envelope_from(&w.alice, bob_scope);
         let receipt = w.put(ALICE, bytes.clone()).unwrap();
@@ -902,9 +961,10 @@ mod tests {
         assert_eq!(w.ack_as(BOB, &bytes).unwrap(), AckStatus::NotFound);
     }
 
-    #[test]
-    fn member_scope_is_private_and_collective_scope_is_shared_until_ttl() {
-        let mut w = World::new();
+    fn member_scope_is_private_and_collective_scope_is_shared_until_ttl<M: MailboxStore>(
+        world: fn(usize) -> World<M>,
+    ) {
+        let mut w = world(MAX_SEEN_NONCES);
         let bob_scope = member_scope(&w.collective, &w.bob.id());
         let private = w.envelope_from(&w.alice, bob_scope);
         let shared = w.envelope_from(&w.alice, COLLECTIVE_SCOPE);
@@ -932,9 +992,12 @@ mod tests {
         );
     }
 
-    #[test]
-    fn outsiders_revoked_members_foreign_devices_and_bad_signatures_are_rejected() {
-        let mut w = World::new();
+    fn outsiders_revoked_members_foreign_devices_and_bad_signatures_are_rejected<
+        M: MailboxStore,
+    >(
+        world: fn(usize) -> World<M>,
+    ) {
+        let mut w = world(MAX_SEEN_NONCES);
         let bytes = w.envelope_from(&w.alice, COLLECTIVE_SCOPE);
         // Сторонній з власним ключем пристрою.
         let stranger = DeviceIdentity::generate();
@@ -990,9 +1053,10 @@ mod tests {
             .is_empty());
     }
 
-    #[test]
-    fn stale_and_replayed_requests_are_rejected_and_the_nonce_cache_is_bounded() {
-        let mut w = World::with_capacity(2);
+    fn stale_and_replayed_requests_are_rejected_and_the_nonce_cache_is_bounded<M: MailboxStore>(
+        world: fn(usize) -> World<M>,
+    ) {
+        let mut w = world(2);
         let request = FetchRequest::sign(
             &w.collective,
             w.bob.id(),
@@ -1043,9 +1107,10 @@ mod tests {
         );
     }
 
-    #[test]
-    fn ack_with_another_digest_or_unverified_signature_keeps_the_packet() {
-        let mut w = World::new();
+    fn ack_with_another_digest_or_unverified_signature_keeps_the_packet<M: MailboxStore>(
+        world: fn(usize) -> World<M>,
+    ) {
+        let mut w = world(MAX_SEEN_NONCES);
         let bob_scope = member_scope(&w.collective, &w.bob.id());
         let bytes = w.envelope_from(&w.alice, bob_scope);
         w.put(ALICE, bytes.clone()).unwrap();
@@ -1068,9 +1133,10 @@ mod tests {
         assert_eq!(w.fetch_as(BOB, bob_scope).unwrap().envelopes, vec![bytes]);
     }
 
-    #[test]
-    fn foreign_collective_envelopes_and_bad_limits_are_rejected() {
-        let mut w = World::new();
+    fn foreign_collective_envelopes_and_bad_limits_are_rejected<M: MailboxStore>(
+        world: fn(usize) -> World<M>,
+    ) {
+        let mut w = world(MAX_SEEN_NONCES);
         let mut payload = sample_payload(&w.alice.device, w.alice.id(), 1);
         payload.table_id = w.table;
         let foreign = seal(

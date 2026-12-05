@@ -470,7 +470,7 @@ impl CollectiveStore {
             }
             let mailbox = OfflineMailbox::open(&path, OUTBOX_CAPACITY_BYTES)
                 .map_err(|error| CollectiveStoreError::Io(error.to_string()))?;
-            Ok(count_scope(&mailbox, now))
+            count_scope(&mailbox, now)
         })
         .await
         .map_err(|error| CollectiveStoreError::Io(error.to_string()))?
@@ -1205,7 +1205,7 @@ impl CollectiveStore {
                 allowed: true,
                 code: "queued",
                 message: "Зміни збережено в таблиці колективу й покладено в локальну чергу відправки; мережі немає, передача — після окремого рішення власника",
-                outbox: count_scope(&mailbox, now_unix),
+                outbox: count_scope(&mailbox, now_unix)?,
             })
         })
         .await
@@ -1517,14 +1517,16 @@ fn summary(
     }
 }
 
-fn count_scope(mailbox: &OfflineMailbox, now: i64) -> usize {
+fn count_scope(mailbox: &OfflineMailbox, now: i64) -> Result<usize> {
     let mut cursor = 0;
     let mut total = 0;
     loop {
-        let page = mailbox.fetch(COLLECTIVE_SCOPE, cursor, 100, now);
+        let page = mailbox
+            .fetch(COLLECTIVE_SCOPE, cursor, 100, now)
+            .map_err(|error| CollectiveStoreError::Io(error.to_string()))?;
         total += page.envelopes.len();
         if !page.has_more {
-            return total;
+            return Ok(total);
         }
         cursor = page.next_cursor;
     }

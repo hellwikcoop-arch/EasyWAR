@@ -10,27 +10,30 @@
 //! - Пакети — запечатані конверти [`EnvelopeV1`](super::envelope). Ключів епох на вузлі немає,
 //!   тож вміст він не читає; квитанцію `STORED` підписує ключ вузла, що зберігається в теці
 //!   даних і переживає перезапуск.
-//! - Квота й строк зберігання — з [`OfflineMailbox`]: ≤ 100 МБ, ≤ 24 год.
+//! - Квота й строк зберігання — з [`Mailbox`](super::relay::Mailbox): ≤ 100 МБ, ≤ 7 діб
+//!   ([`RELAY_MAX_TTL_SECONDS`](super::store::RELAY_MAX_TTL_SECONDS)).
+//! - Де лежить стан — вирішує [`NodeStore`]: тека даних ([`FileNodeStore`], `--relay-server`)
+//!   або сховище Durable Object (один об'єкт — один колектив, [`RelayNode::with_store`]).
 
 use std::collections::HashMap;
-use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+#[cfg(feature = "fs")]
+use std::path::Path;
 
-use super::codec::{Reader, Writer};
 use super::epoch::CollectiveId;
 use super::identity::{DeviceIdentity, MemberId};
-use super::relay::{MailboxError, OfflineMailbox, MAX_ENVELOPE_BYTES};
+use super::relay::{Mailbox, MailboxError, MAX_ENVELOPE_BYTES};
 use super::relay_auth::{
     AckRequest, AuthenticatedRelay, FetchRequest, JournalRequest, PutRequest, RelayDenied,
     RelayError,
 };
 use super::replay::{InMemoryMembership, MembershipRecord, MembershipView};
-use super::{random_array, ID_LEN, KEY_LEN};
+#[cfg(feature = "fs")]
+use super::store::FileNodeStore;
+#[cfg(feature = "fs")]
+use super::store::RELAY_MAX_TTL_SECONDS;
+use super::store::{MailboxLimits, NodeStore};
+use super::{ID_LEN, KEY_LEN};
 use crate::fingerprint;
-
-const JOURNAL_MAGIC: &[u8; 8] = b"EWRJRNL1";
-const NODE_KEY_FILE: &str = "node.key";
 
 /// Колектив, який оператор дозволив обслуговувати.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -175,7 +178,7 @@ impl From<RelayError> for NodeDenied {
     }
 }
 
-fn mailbox_denied(error: MailboxError) -> NodeDenied {
+pub(crate) fn mailbox_denied(error: MailboxError) -> NodeDenied {
     match error {
         MailboxError::Capacity => NodeDenied::Capacity,
         MailboxError::InvalidExpiry => NodeDenied::InvalidExpiry,
@@ -183,21 +186,6 @@ fn mailbox_denied(error: MailboxError) -> NodeDenied {
         MailboxError::ConflictingEnvelope => NodeDenied::ConflictingEnvelope,
         MailboxError::Corrupt | MailboxError::Busy | MailboxError::Io(_) => NodeDenied::Storage,
     }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-fn unhex(text: &str) -> Option<CollectiveId> {
-    if text.len() != 2 * ID_LEN {
-        return None;
-    }
-    let mut id = [0; ID_LEN];
-    for (i, byte) in id.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(text.get(2 * i..2 * i + 2)?, 16).ok()?;
-    }
-    Some(id)
 }
 
 /// Журнал із сирих записів: усі мають застосуватися суцільно від `seq = 1`.
@@ -226,22 +214,23 @@ fn founder(collective_id: &CollectiveId, membership: &InMemoryMembership) -> Opt
     }
 }
 
-struct Hosted {
+struct Hosted<M: super::store::MailboxStore> {
     records: Vec<Vec<u8>>,
     membership: InMemoryMembership,
-    relay: AuthenticatedRelay,
+    relay: AuthenticatedRelay<M>,
 }
 
 /// Стан вузла: ключ, список оператора й колективи, чий журнал уже відомий.
-pub struct RelayNode {
-    dir: PathBuf,
+pub struct RelayNode<S: NodeStore> {
+    store: S,
     node_secret: [u8; KEY_LEN],
     allowed: Vec<HostedCollective>,
-    capacity_bytes: usize,
-    hosted: HashMap<CollectiveId, Hosted>,
+    limits: MailboxLimits,
+    hosted: HashMap<CollectiveId, Hosted<S::Mailbox>>,
 }
 
-impl RelayNode {
+#[cfg(feature = "fs")]
+impl RelayNode<FileNodeStore> {
     /// Відкрити теку даних: ключ вузла (створюється один раз), журнали й черги колективів зі
     /// списку. Журнал колективу, якого вже немає в списку, не завантажується й не видаляється.
     pub fn open(
@@ -249,32 +238,37 @@ impl RelayNode {
         allowed: Vec<HostedCollective>,
         capacity_bytes: usize,
     ) -> Result<Self, String> {
-        let dir = dir.as_ref().to_path_buf();
-        fs::create_dir_all(&dir).map_err(|error| format!("тека даних вузла: {error}"))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700));
-        }
-        let node_secret = Self::node_secret(&dir.join(NODE_KEY_FILE))?;
+        Self::with_store(
+            FileNodeStore::open(dir)?,
+            allowed,
+            MailboxLimits {
+                capacity_bytes,
+                max_ttl_seconds: Some(RELAY_MAX_TTL_SECONDS),
+            },
+        )
+    }
+}
+
+impl<S: NodeStore> RelayNode<S> {
+    /// Вузол над сховищем `store`: ключ вузла (створюється один раз), журнали й черги
+    /// колективів зі списку. Журнал колективу поза списком не завантажується й не видаляється.
+    pub fn with_store(
+        mut store: S,
+        allowed: Vec<HostedCollective>,
+        limits: MailboxLimits,
+    ) -> Result<Self, String> {
+        let node_secret = store.node_secret()?;
+        let journals = store.journals()?;
         let mut node = Self {
-            dir,
+            store,
             node_secret,
             allowed,
-            capacity_bytes,
+            limits,
             hosted: HashMap::new(),
         };
-        let entries =
-            fs::read_dir(&node.dir).map_err(|error| format!("тека даних вузла: {error}"))?;
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let Some(collective_id) = name.strip_suffix(".journal").and_then(unhex) else {
-                continue;
-            };
-            let records = Self::read_journal(&entry.path())
-                .map_err(|_| format!("журнал {name} пошкоджений"))?;
-            let membership =
-                rebuild(collective_id, &records).map_err(|_| format!("журнал {name} недійсний"))?;
+        for (collective_id, records) in journals {
+            let membership = rebuild(collective_id, &records)
+                .map_err(|_| format!("журнал {} недійсний", fingerprint(&collective_id)))?;
             if !node.is_allowed(&collective_id, &membership) {
                 continue;
             }
@@ -291,39 +285,6 @@ impl RelayNode {
             );
         }
         Ok(node)
-    }
-
-    fn node_secret(path: &Path) -> Result<[u8; KEY_LEN], String> {
-        let secret: [u8; KEY_LEN];
-        match File::open(path) {
-            Ok(mut file) => {
-                let mut bytes = Vec::new();
-                file.read_to_end(&mut bytes)
-                    .map_err(|error| format!("ключ вузла: {error}"))?;
-                secret = bytes
-                    .as_slice()
-                    .try_into()
-                    .map_err(|_| "ключ вузла пошкоджений".to_owned())?;
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                secret = random_array();
-                let mut options = OpenOptions::new();
-                options.write(true).create_new(true);
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::OpenOptionsExt;
-                    options.mode(0o600);
-                }
-                let mut file = options
-                    .open(path)
-                    .map_err(|error| format!("ключ вузла: {error}"))?;
-                file.write_all(&secret)
-                    .and_then(|()| file.sync_all())
-                    .map_err(|error| format!("ключ вузла: {error}"))?;
-            }
-            Err(error) => return Err(format!("ключ вузла: {error}")),
-        }
-        Ok(secret)
     }
 
     /// Відкритий ключ вузла: учасники звіряють його відбиток з оператором і вносять у довірені.
@@ -346,55 +307,17 @@ impl RelayNode {
             .any(|entry| entry.collective == collective && entry.founder == founder)
     }
 
-    fn relay_for(&self, collective_id: &CollectiveId) -> Result<AuthenticatedRelay, NodeDenied> {
-        let mailbox = OfflineMailbox::open(
-            self.dir.join(format!("{}.mailbox", hex(collective_id))),
-            self.capacity_bytes,
-        )
-        .map_err(mailbox_denied)?;
+    fn relay_for(
+        &mut self,
+        collective_id: &CollectiveId,
+    ) -> Result<AuthenticatedRelay<S::Mailbox>, NodeDenied> {
+        let store = self.store.mailbox(collective_id, self.limits)?;
+        let mailbox = Mailbox::new(store, self.limits).map_err(mailbox_denied)?;
         Ok(AuthenticatedRelay::new(
             *collective_id,
             DeviceIdentity::from_secret(&self.node_secret),
             mailbox,
         ))
-    }
-
-    fn read_journal(path: &Path) -> Result<Vec<Vec<u8>>, ()> {
-        let bytes = fs::read(path).map_err(|_| ())?;
-        let mut r = Reader::new(&bytes);
-        if &r.fixed::<8>().map_err(|_| ())? != JOURNAL_MAGIC {
-            return Err(());
-        }
-        let count = r.u32().map_err(|_| ())? as usize;
-        let mut records = Vec::with_capacity(count.min(4096));
-        for _ in 0..count {
-            records.push(r.var().map_err(|_| ())?.to_vec());
-        }
-        r.finish().map_err(|_| ())?;
-        Ok(records)
-    }
-
-    fn write_journal(
-        &self,
-        collective_id: &CollectiveId,
-        records: &[Vec<u8>],
-    ) -> Result<(), NodeDenied> {
-        let mut w = Writer::with_capacity(12 + records.iter().map(|r| r.len() + 4).sum::<usize>());
-        w.fixed(JOURNAL_MAGIC).u32(records.len() as u32);
-        for record in records {
-            w.var(record);
-        }
-        let write = || -> std::io::Result<()> {
-            let mut temp = tempfile::NamedTempFile::new_in(&self.dir)?;
-            temp.write_all(&w.finish())?;
-            temp.as_file_mut().sync_all()?;
-            temp.persist(self.dir.join(format!("{}.journal", hex(collective_id))))
-                .map_err(|error| error.error)?;
-            #[cfg(unix)]
-            File::open(&self.dir)?.sync_all()?;
-            Ok(())
-        };
-        write().map_err(|_| NodeDenied::Storage)
     }
 
     /// Прийняти журнал складу. Повертає номер останнього запису, відомого вузлу.
@@ -424,7 +347,7 @@ impl RelayNode {
             if request.records.len() <= hosted.records.len() {
                 return Ok(hosted.membership.latest_seq());
             }
-            self.write_journal(&collective_id, &request.records)?;
+            self.store.write_journal(&collective_id, &request.records)?;
             let latest = membership.latest_seq();
             let hosted = self
                 .hosted
@@ -439,7 +362,7 @@ impl RelayNode {
         }
         let mut relay = self.relay_for(&collective_id)?;
         relay.journal(&membership, request, now)?;
-        self.write_journal(&collective_id, &request.records)?;
+        self.store.write_journal(&collective_id, &request.records)?;
         let latest = membership.latest_seq();
         self.hosted.insert(
             collective_id,
@@ -512,8 +435,10 @@ mod tests {
     use crate::envelope::{sample_payload, seal, EnvelopeHeader};
     use crate::epoch::EpochKey;
     use crate::identity::MemberIdentity;
+    use crate::random_array;
     use crate::relay::Page;
     use crate::relay_auth::{member_scope, AckStatus, StoredReceipt};
+    use crate::store::RELAY_MAX_TTL_SECONDS;
 
     const NOW: i64 = 1_761_900_000;
 
@@ -610,8 +535,52 @@ mod tests {
         }
     }
 
-    fn node(dir: &Path, world: &World) -> RelayNode {
-        RelayNode::open(dir, vec![world.allowed()], 1 << 20).unwrap()
+    fn limits() -> MailboxLimits {
+        MailboxLimits {
+            capacity_bytes: 1 << 20,
+            max_ttl_seconds: Some(RELAY_MAX_TTL_SECONDS),
+        }
+    }
+
+    fn node<S: NodeStore>(make: &impl Fn() -> S, world: &World) -> RelayNode<S> {
+        RelayNode::with_store(make(), vec![world.allowed()], limits()).unwrap()
+    }
+
+    /// Логіка вузла однакова над сховищем у пам'яті й у теці даних. «Перезапуск» — новий
+    /// вузол над тим самим сховищем (клон пам'яті ділить стан; тека та сама).
+    mod node_logic_is_the_same_on_memory_and_file_store {
+        macro_rules! on_both_stores {
+            ($($scenario:ident),* $(,)?) => {
+                mod memory {
+                    $(
+                        #[test]
+                        fn $scenario() {
+                            let store = crate::store::MemoryNodeStore::new();
+                            super::super::$scenario(move || store.clone());
+                        }
+                    )*
+                }
+                #[cfg(feature = "fs")]
+                mod file {
+                    $(
+                        #[test]
+                        fn $scenario() {
+                            let dir = tempfile::tempdir().unwrap();
+                            super::super::$scenario(|| {
+                                crate::store::FileNodeStore::open(dir.path()).unwrap()
+                            });
+                        }
+                    )*
+                }
+            };
+        }
+
+        on_both_stores!(
+            founder_journal_then_put_fetch_ack_survive_restart,
+            only_listed_collectives_and_the_founder_start_a_journal,
+            journal_grows_only_from_members_and_never_diverges,
+            node_keeps_packets_up_to_seven_days,
+        );
     }
 
     #[test]
@@ -633,11 +602,9 @@ mod tests {
         }
     }
 
-    #[test]
-    fn founder_journal_then_put_fetch_ack_survive_restart() {
+    fn founder_journal_then_put_fetch_ack_survive_restart<S: NodeStore>(make: impl Fn() -> S) {
         let world = World::new();
-        let dir = tempfile::tempdir().unwrap();
-        let mut relay = node(dir.path(), &world);
+        let mut relay = node(&make, &world);
         let node_pub = relay.node_public();
         // Поки журналу немає, пакети не приймаються.
         let scope = member_scope(&world.collective, &world.bob.id());
@@ -665,7 +632,7 @@ mod tests {
         drop(relay);
 
         // Перезапуск: той самий ключ вузла, журнал і пакет на місці.
-        let mut relay = node(dir.path(), &world);
+        let mut relay = node(&make, &world);
         assert_eq!(relay.node_public(), node_pub);
         assert_eq!(relay.hosted_len(), 1);
         assert_eq!(relay.handle("node", b"", NOW).unwrap(), node_pub.to_vec());
@@ -729,13 +696,11 @@ mod tests {
         assert!(page.envelopes.is_empty());
     }
 
-    #[test]
-    fn only_listed_collectives_and_the_founder_start_a_journal() {
+    fn only_listed_collectives_and_the_founder_start_a_journal<S: NodeStore>(make: impl Fn() -> S) {
         let world = World::new();
-        let dir = tempfile::tempdir().unwrap();
         // Колектив поза списком.
         let other = World::new();
-        let mut relay = RelayNode::open(dir.path(), vec![other.allowed()], 1 << 20).unwrap();
+        let mut relay = RelayNode::with_store(make(), vec![other.allowed()], limits()).unwrap();
         assert_eq!(
             relay.handle("journal", &world.journal(&world.founder, 4), NOW),
             Err(NodeDenied::NotHosted)
@@ -743,13 +708,13 @@ mod tests {
         // У списку той самий колектив, але інший засновник.
         let mut wrong = world.allowed();
         wrong.founder = fingerprint(&world.bob.id());
-        let mut relay = RelayNode::open(dir.path(), vec![wrong], 1 << 20).unwrap();
+        let mut relay = RelayNode::with_store(make(), vec![wrong], limits()).unwrap();
         assert_eq!(
             relay.handle("journal", &world.journal(&world.founder, 4), NOW),
             Err(NodeDenied::NotHosted)
         );
         // Перший журнал приносить не засновник.
-        let mut relay = node(dir.path(), &world);
+        let mut relay = node(&make, &world);
         assert_eq!(
             relay.handle("journal", &world.journal(&world.bob, 4), NOW),
             Err(NodeDenied::NotFounder)
@@ -777,11 +742,9 @@ mod tests {
         );
     }
 
-    #[test]
-    fn journal_grows_only_from_members_and_never_diverges() {
+    fn journal_grows_only_from_members_and_never_diverges<S: NodeStore>(make: impl Fn() -> S) {
         let world = World::new();
-        let dir = tempfile::tempdir().unwrap();
-        let mut relay = node(dir.path(), &world);
+        let mut relay = node(&make, &world);
         // Засновник приносить лише себе (2 записи).
         assert_eq!(
             relay
@@ -854,7 +817,58 @@ mod tests {
             Err(NodeDenied::JournalInvalid)
         );
         drop(relay);
-        assert_eq!(node(dir.path(), &world).hosted_len(), 1);
+        assert_eq!(node(&make, &world).hosted_len(), 1);
+    }
+
+    fn node_keeps_packets_up_to_seven_days<S: NodeStore>(make: impl Fn() -> S) {
+        let world = World::new();
+        let mut relay = node(&make, &world);
+        relay
+            .handle("journal", &world.journal(&world.founder, 4), NOW)
+            .unwrap();
+        let scope = member_scope(&world.collective, &world.bob.id());
+        let put = |expires_at: i64| {
+            world.body(
+                PutRequest::sign(
+                    &world.collective,
+                    world.founder.id(),
+                    &world.founder.device,
+                    world.envelope(&world.founder, scope),
+                    expires_at,
+                    NOW,
+                )
+                .to_bytes(),
+            )
+        };
+        assert_eq!(
+            relay.handle("put", &put(NOW + RELAY_MAX_TTL_SECONDS + 1), NOW),
+            Err(NodeDenied::InvalidExpiry)
+        );
+        relay
+            .handle("put", &put(NOW + RELAY_MAX_TTL_SECONDS), NOW)
+            .unwrap();
+        drop(relay);
+        let mut relay = node(&make, &world);
+        let fetch = |at: i64| {
+            world.body(
+                FetchRequest::sign(
+                    &world.collective,
+                    world.bob.id(),
+                    &world.bob.device,
+                    scope,
+                    0,
+                    10,
+                    at,
+                )
+                .to_bytes(),
+            )
+        };
+        let late = NOW + RELAY_MAX_TTL_SECONDS - 1;
+        let page = Page::from_bytes(&relay.handle("fetch", &fetch(late), late).unwrap()).unwrap();
+        assert_eq!(page.envelopes.len(), 1);
+        let gone = NOW + RELAY_MAX_TTL_SECONDS;
+        let page = Page::from_bytes(&relay.handle("fetch", &fetch(gone), gone).unwrap()).unwrap();
+        assert!(page.envelopes.is_empty());
     }
 
     #[test]

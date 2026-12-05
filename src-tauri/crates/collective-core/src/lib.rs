@@ -20,11 +20,11 @@ pub mod invite;
 pub mod pairing;
 pub mod relay;
 pub mod relay_auth;
-#[cfg(feature = "fs")]
 pub mod relay_node;
 pub mod rendezvous;
 pub mod replay;
 pub mod send_gate;
+pub mod store;
 pub mod table_record;
 
 pub use fingerprint::{base32, fingerprint, FINGERPRINT_LEN};
