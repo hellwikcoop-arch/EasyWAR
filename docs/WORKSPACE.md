@@ -487,6 +487,13 @@ export async function mount(container, host) {
 `plan_changes` (ключ, редагована графа, без формул і об'єднань), повтор клітинки — відмова; лише з
 `action = edit` і без `newRecord`. Один атомарний запис, одна копія в історії, у журнал іде
 «Масове внесення: записів N». UI — `bulkFields`/`bulkRows`/`buildBatchRequest` у `tables-core.js`.
+Повернення з історії (`WriteRequest.restore` — ім'я копії з `list_history`; `files::history_copy_path`
+відкидає порожні імена, `.`/`..`, шляхи й інше розширення, відсутня копія — `HistoryCopyMissing`;
+`prepare_restore`): той самий формат, однакові байти — `NothingToWrite`; перегляд — різниця клітинок
+поточного аркуша й копії (до `RESTORE_PREVIEW_LIMIT` = 300 рядків, `written_as = "restore"`, кількість
+записів). `Prepared.replacement` записує байти копії як є (без `verify_written`), поточний файл перед
+тим лягає в історію звичайним порядком; у журнал іде «Повернуто з історії: <копія>». Без нових команд
+і дозволів. UI — `buildRestoreRequest`/`copyLabel` у `tables-core.js`, кнопки в «Історії записів».
 Нових команд, дозволів і міграцій дашборд не потребує.
 Плитки на «Мій дашборд»: `src/workspace/tables-mine.js` (окремий чанк, підвантажує
 `dashboard-module-catalog.js` у `renderHost`, якщо профіль відкрито) читає теки тими самими

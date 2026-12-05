@@ -192,7 +192,9 @@ pub(crate) async fn excel_form_write(
     main_window(&window)?;
     let (profile_id, path) = file_in_folder(&store, &session, &folder_id, &file_name).await?;
     let sheet = request.sheet.clone();
-    let record_key = if request.batch.is_empty() {
+    let record_key = if !request.restore.is_empty() {
+        format!("Повернуто з історії: {}", request.restore)
+    } else if request.batch.is_empty() {
         request.record_key.clone()
     } else {
         format!("Масове внесення: записів {}", request.batch.len())

@@ -63,6 +63,8 @@ pub enum ExcelFormError {
     VerificationFailed(String),
     #[error("недопустима назва файла")]
     InvalidFileName,
+    #[error("копії «{0}» немає в історії файла (її могли видалити як застарілу)")]
+    HistoryCopyMissing(String),
     #[error("файл уже існує: {0}")]
     AlreadyExists(String),
     #[error("помилка файлу: {0}")]
@@ -299,6 +301,10 @@ pub struct WriteRequest {
     /// копія в історії. Коли не порожній, `row`/`recordKey`/`changes` ігноруються.
     #[serde(default)]
     pub batch: Vec<BatchItem>,
+    /// «Повернути з історії»: назва копії з `<назва>.easywar-history/`. Файл стає таким, як
+    /// копія (уся книга); поточний вміст спершу ляже в історію, тож повернення теж можна відкотити.
+    #[serde(default)]
+    pub restore: String,
 }
 
 #[derive(Clone, Debug, serde::Deserialize)]
@@ -338,6 +344,8 @@ struct Prepared {
     layout: FormLayout,
     /// Запис змінює рядки чи ключ сам по собі — порожні `edits` не означають «нічого».
     new_record: bool,
+    /// Повернення з історії: ці байти записуються замість латання `base`.
+    replacement: Option<Vec<u8>>,
 }
 
 fn prepare(path: &Path, request: &WriteRequest) -> Result<Prepared, ExcelFormError> {
@@ -357,6 +365,9 @@ fn prepare(path: &Path, request: &WriteRequest) -> Result<Prepared, ExcelFormErr
     let bytes = read_bytes(path)?;
     if files::sha256_hex(&bytes) != request.expected_digest {
         return Err(ExcelFormError::FileChanged);
+    }
+    if !request.restore.is_empty() {
+        return prepare_restore(path, bytes, format, request);
     }
     let (grid, layout) = detect_sheet(&bytes, format, &request.sheet)?;
     if layout.kind == FormKind::Unknown || layout.fingerprint != request.expected_fingerprint {
@@ -389,6 +400,118 @@ fn prepare(path: &Path, request: &WriteRequest) -> Result<Prepared, ExcelFormErr
         edits,
         layout,
         new_record: false,
+        replacement: None,
+    })
+}
+
+/// Найбільше клітинок у «було → стане» повернення; решта — одним рядком «ще клітинок».
+const RESTORE_PREVIEW_LIMIT: usize = 300;
+
+/// Підпис клітинки: запис і графа форми, якщо клітинка в записі, інакше номер рядка.
+fn cell_label(layout: &FormLayout, row: u32, col: u32) -> String {
+    let record = layout
+        .records
+        .iter()
+        .find(|record| (record.row..record.row + record.rows.max(1)).contains(&row));
+    let field = record.and_then(|record| {
+        layout
+            .fields
+            .iter()
+            .find(|field| field.column == col && record.row + field.row_offset == row)
+    });
+    match (record, field) {
+        (Some(record), Some(field)) if !record.key.is_empty() => {
+            format!("{} · {}", record.key, field.label)
+        }
+        (_, Some(field)) => field.label.clone(),
+        _ => format!("Рядок {row}"),
+    }
+}
+
+/// Повернення з історії: уся книга стає такою, як копія; «було → стане» — по аркушу форми.
+fn prepare_restore(
+    path: &Path,
+    bytes: Vec<u8>,
+    format: RepoFormat,
+    request: &WriteRequest,
+) -> Result<Prepared, ExcelFormError> {
+    let copy = read_bytes(&files::history_copy_path(path, &request.restore)?)?;
+    if workbook::detect_format(&copy) != workbook::detect_format(&bytes) {
+        return Err(ExcelFormError::InvalidWorkbook(
+            "копія в історії не є книгою Excel".to_owned(),
+        ));
+    }
+    if files::sha256_hex(&copy) == files::sha256_hex(&bytes) {
+        return Err(ExcelFormError::NothingToWrite);
+    }
+    let (current, layout_now) = detect_sheet(&bytes, format, &request.sheet)?;
+    let (restored, layout_then) = detect_sheet(&copy, format, &request.sheet)?;
+    let mut keys: Vec<(u32, u32)> = current
+        .cells
+        .keys()
+        .chain(restored.cells.keys())
+        .copied()
+        .collect();
+    keys.sort_unstable();
+    keys.dedup();
+    let changed: Vec<(u32, u32)> = keys
+        .into_iter()
+        .filter(|&(row, col)| current.text(row, col).trim() != restored.text(row, col).trim())
+        .collect();
+    let mut planned = Vec::new();
+    if layout_now.records.len() != layout_then.records.len() || current.max_row != restored.max_row
+    {
+        planned.push(PlannedCell {
+            reference: "рядки".to_owned(),
+            field_id: String::new(),
+            label: "Записів у формі · рядків на аркуші".to_owned(),
+            before: format!("{} · {}", layout_now.records.len(), current.max_row),
+            after: format!("{} · {}", layout_then.records.len(), restored.max_row),
+            written_as: "row".to_owned(),
+            warning: None,
+        });
+    }
+    for &(row, col) in changed.iter().take(RESTORE_PREVIEW_LIMIT) {
+        planned.push(PlannedCell {
+            reference: xlsx_patch::cell_reference(row, col),
+            field_id: String::new(),
+            label: cell_label(&layout_then, row, col),
+            before: current.text(row, col).trim().to_owned(),
+            after: restored.text(row, col).trim().to_owned(),
+            written_as: "restore".to_owned(),
+            warning: None,
+        });
+    }
+    if changed.len() > RESTORE_PREVIEW_LIMIT {
+        planned.push(PlannedCell {
+            reference: "…".to_owned(),
+            field_id: String::new(),
+            label: format!("Ще клітинок: {}", changed.len() - RESTORE_PREVIEW_LIMIT),
+            before: String::new(),
+            after: String::new(),
+            written_as: "row".to_owned(),
+            warning: None,
+        });
+    }
+    if planned.is_empty() {
+        planned.push(PlannedCell {
+            reference: "книга".to_owned(),
+            field_id: String::new(),
+            label: "Інші аркуші або оформлення".to_owned(),
+            before: "як зараз".to_owned(),
+            after: "як у копії".to_owned(),
+            written_as: "row".to_owned(),
+            warning: None,
+        });
+    }
+    Ok(Prepared {
+        base: bytes.clone(),
+        bytes,
+        planned,
+        edits: Vec::new(),
+        layout: layout_then,
+        new_record: true,
+        replacement: Some(copy),
     })
 }
 
@@ -540,6 +663,7 @@ fn prepare_new_record(
         edits: more_edits,
         layout: new_layout,
         new_record: true,
+        replacement: None,
     })
 }
 
@@ -599,6 +723,7 @@ fn prepare_batch(
         edits,
         layout,
         new_record: false,
+        replacement: None,
     })
 }
 
@@ -716,6 +841,7 @@ fn prepare_vacate(
         edits,
         layout: new_layout,
         new_record: true,
+        replacement: None,
     })
 }
 
@@ -797,6 +923,7 @@ fn prepare_delete(
         edits,
         layout: new_layout,
         new_record: true,
+        replacement: None,
     })
 }
 
@@ -861,8 +988,14 @@ pub fn write_form(path: &Path, request: &WriteRequest) -> Result<WriteOutcome, E
     if prepared.edits.is_empty() && !prepared.new_record {
         return Err(ExcelFormError::NothingToWrite);
     }
-    let new_bytes = xlsx_patch::patch_xlsx(&prepared.base, &request.sheet, &prepared.edits)?;
-    verify_written(&new_bytes, request, &prepared)?;
+    let new_bytes = match &prepared.replacement {
+        Some(copy) => copy.clone(),
+        None => {
+            let patched = xlsx_patch::patch_xlsx(&prepared.base, &request.sheet, &prepared.edits)?;
+            verify_written(&patched, request, &prepared)?;
+            patched
+        }
+    };
     let digest_before = files::sha256_hex(&prepared.bytes);
     let digest_after = files::sha256_hex(&new_bytes);
     let note = serde_json::json!({
@@ -872,6 +1005,7 @@ pub fn write_form(path: &Path, request: &WriteRequest) -> Result<WriteOutcome, E
         "cells": prepared.planned.iter().map(|cell| cell.reference.clone()).collect::<Vec<_>>(),
         "digestBefore": digest_before,
         "digestAfter": digest_after,
+        "restoredFrom": request.restore,
     });
     let copy = files::save_history_copy(path, &prepared.bytes, &note)?;
     files::ensure_not_open(path)?;
@@ -1005,6 +1139,7 @@ mod tests {
             new_record: false,
             action: RecordAction::Edit,
             batch: vec![],
+            restore: String::new(),
         }
     }
 
@@ -1154,6 +1289,59 @@ mod tests {
             Err(ExcelFormError::ProtectedCell(_))
         ));
         assert_eq!(files::sha256_hex(&fs::read(&path).unwrap()), fresh.digest);
+    }
+
+    #[test]
+    fn restore_brings_back_history_copy_and_keeps_current_in_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("БР.xlsx");
+        let original = synthetic::roster_workbook();
+        fs::write(&path, &original).unwrap();
+        let view = read_form(&path, "БР").unwrap();
+        let person = view
+            .layout
+            .records
+            .iter()
+            .find(|record| !record.vacant)
+            .unwrap()
+            .clone();
+        let edit = request(
+            &view.layout,
+            &view.digest,
+            person.row,
+            &person.key,
+            &[("G", "777")],
+        );
+        let outcome = write_form(&path, &edit).unwrap();
+        let after = read_form(&path, "БР").unwrap();
+
+        // Чужі назви копій не приймаються.
+        for bad in ["../БР.xlsx", ".lock", "manifest.jsonl", "немає.xlsx"] {
+            let mut wrong = request(&after.layout, &after.digest, 0, "", &[]);
+            wrong.restore = bad.into();
+            assert!(preview_write(&path, &wrong).is_err(), "{bad}");
+        }
+
+        let mut back = request(&after.layout, &after.digest, 0, "", &[]);
+        back.restore = outcome.history_copy.clone();
+        let preview = preview_write(&path, &back).unwrap();
+        let cell = preview
+            .cells
+            .iter()
+            .find(|cell| cell.before == "777")
+            .expect("клітинка наліту в «було → стане»");
+        assert!(cell.label.contains("Наліт за 2026"));
+        write_form(&path, &back).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), original);
+        assert_eq!(files::list_history(&path).unwrap().len(), 2);
+
+        // Файл змінився після перегляду — нічого не записується.
+        let mut stale = request(&after.layout, &after.digest, 0, "", &[]);
+        stale.restore = outcome.history_copy;
+        assert!(matches!(
+            write_form(&path, &stale),
+            Err(ExcelFormError::FileChanged)
+        ));
     }
 
     #[test]
@@ -1366,6 +1554,7 @@ mod tests {
             new_record: false,
             action: RecordAction::Edit,
             batch: vec![],
+            restore: String::new(),
         };
         assert!(matches!(
             write_form(&xls, &request),
