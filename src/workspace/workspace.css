@@ -305,3 +305,15 @@ p.ws-lib-hint{margin:0}
 .ws-dash-table tr.is-vacant td:first-child{color:#ffb84d}
 .ws-dash-open{min-height:30px;padding:3px 10px;font-size:12.5px}
 @media (max-width:720px){.ws-dash-card.is-wide{grid-column:auto}.ws-dash-hero h2{font-size:26px}}
+
+/* Дашборд таблиць: таблиця обраної форми з усіма графами, «Потребує уваги». */
+.ws-dash-form { max-width: 22rem; }
+.ws-dash-table.is-form { min-width: max-content; }
+.ws-dash-table.is-form th { max-width: 14rem; white-space: normal; vertical-align: bottom; }
+.ws-dash-table.is-form td { white-space: nowrap; max-width: 18rem; overflow: hidden; text-overflow: ellipsis; }
+.ws-dash-table.is-form td:nth-child(-n+2) { position: sticky; background: var(--panel); z-index: 1; }
+.ws-dash-table.is-form th:nth-child(-n+2) { position: sticky; z-index: 2; }
+.ws-dash-table.is-form th:first-child, .ws-dash-table.is-form td:first-child { left: 0; }
+.ws-dash-table.is-form th:nth-child(2), .ws-dash-table.is-form td:nth-child(2) { left: 10rem; }
+.ws-dash-table.is-form td:first-child { width: 10rem; min-width: 10rem; max-width: 10rem; }
+.ws-dash-chip-btn { cursor: pointer; border: 0; font: inherit; }
