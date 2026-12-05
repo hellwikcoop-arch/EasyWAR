@@ -232,6 +232,7 @@ body{padding:10px 12px}
 .g-cats button:hover{border-color:rgba(255,213,74,.6);color:#fff}
 .g-cats button.on{background:#f2c230;color:#151a1b;border-color:#f2c230}.g-cats button.on i{color:#3b3410}
 .g-cats button:disabled{opacity:.35;cursor:default}
+.g-cats button.g-air{border-style:dashed;color:#9fd3e8}.g-cats button.g-air:hover{border-color:#9fd3e8}
 .ui-car .chip[hidden]{display:none!important}
 .hx-band{grid-auto-flow:column;justify-content:center;align-items:center}.hx-band .nflag{position:relative;z-index:1}.hx-nb .oflag{width:15px;height:10px;margin-right:5px}
 /* ---------- вкладка «Ворог»: червона гама ---------- */
@@ -430,7 +431,7 @@ body.enemy .ui2 .ui-car .chip.on img.cimg,body.enemyA .ui2 .ui-car .chip.on img.
 <span id="mHint">літальні апарати ПС ЗСУ</span></div>
 <div class="fig" id="aFig">
   <div class="stage" id="stage">
-    <div class="hx-head"><div class="bar"><b>Вибір літака</b><small>PLANE SELECT</small><span class="code">ПС-ЗСУ · 05</span><button type="button" class="hx-tth" id="hxTth" title="Показати або приховати ТТХ (клавіша .)">ТТХ</button></div>
+    <div class="hx-head"><div class="bar"><b>Вибір літака</b><span class="code">ПС-ЗСУ · 05</span><button type="button" class="hx-tth" id="hxTth" title="Показати або приховати ТТХ (клавіша .)">ТТХ</button></div>
       <div class="hx-leg"><span class="n" id="hxNew"><i>!</i>Новий</span><span class="r" id="hxRec"><i>✓</i>Рекомендовано</span></div></div>
     <div class="hx-stats">
       <span>Повітря – повітря</span><div class="hx-stars" id="hxA2A"></div>
@@ -466,7 +467,7 @@ body.enemy .ui2 .ui-car .chip.on img.cimg,body.enemyA .ui2 .ui-car .chip.on img.
 </div>
 <div class="fig" id="gFig" hidden>
   <div class="stage gstage" id="gStage">
-    <div class="hx-head"><div class="bar"><b>Вибір техніки</b><small>VEHICLE SELECT</small><span class="code">ПАРК · БОКС 3</span><button type="button" class="hx-tth" id="gxTth" title="Показати або приховати ТТХ (клавіша .)">ТТХ</button></div>
+    <div class="hx-head"><div class="bar"><b>Вибір техніки</b><span class="code">ПАРК · БОКС 3</span><button type="button" class="hx-tth" id="gxTth" title="Показати або приховати ТТХ (клавіша .)">ТТХ</button></div>
       <div class="hx-leg"><span class="c" id="gCls"><i>▸</i>РСЗВ</span><span class="o" id="gOrg"><i>✓</i>США</span></div></div>
     <div class="hx-stats">
       <span>Вогнева міць</span><div class="hx-stars" id="gFire"></div>
@@ -8381,7 +8382,10 @@ const MODES=[['park','Стоянка'],['orbit','Огляд'],['engine','Зап�
 function chip(k,label){const b=document.createElement('button');b.type='button';b.className='chip';b.innerHTML=`<kbd>${k}</kbd><span>${label}</span>`;return b;}
 function buildChips(){const rv=$('#gRowV'),rm=$('#gRowM');rv.innerHTML=rm.innerHTML='';{const oc=$('#gCats');if(oc)oc.remove();}G.vChips={};G.mChips={};
   GV_ORDER.forEach((id,i)=>{const b=chip(VKEYS[i]||String(i+1),flagSVG(GV[id].origin)+GV[id].n);b.onclick=()=>setVehicle(id);rv.append(b);G.vChips[id]=b;});
-  {const cb=document.createElement('div');cb.className='g-cats';cb.id='gCats';GV_CATS.forEach(([k,l])=>{const b=document.createElement('button');b.type='button';b.dataset.cat=k;const n=k==='all'?GV_ORDER.length:GV_ORDER.filter(i=>GV[i].cat===k).length;b.innerHTML=`${l}<i>${n}</i>`;b.disabled=!n;b.onclick=()=>setCat(k);cb.append(b);});rv.before(cb);setCat('all',true);}
+  {const cb=document.createElement('div');cb.className='g-cats';cb.id='gCats';GV_CATS.forEach(([k,l])=>{const b=document.createElement('button');b.type='button';b.dataset.cat=k;const n=k==='all'?GV_ORDER.length:GV_ORDER.filter(i=>GV[i].cat===k).length;b.innerHTML=`${l}<i>${n}</i>`;b.disabled=!n;b.onclick=()=>setCat(k);cb.append(b);});
+  // «Авіація» в гаражі немає: чип веде в ангар (своя авіація) або до авіації ворога.
+  {const b=document.createElement('button');b.type='button';b.className='g-air';b.innerHTML='Авіація<i>→ ангар</i>';b.title='Літальні апарати показує ангар';b.onclick=()=>{const t=document.getElementById(G.side==='en'?'eA':'mAir');if(t)t.click();};cb.append(b);}
+  rv.before(cb);setCat('all',true);}
   MODES.forEach(([m,l],i)=>{const b=chip(i+1,l);b.onclick=()=>setMode(m);rm.append(b);G.mChips[m]=b;});}
 function modeOk(m){const D=GV[G.cur];if(m==='combat')return !!D.combat;if(m==='reload')return !!D.reload;return true;}
 function syncChips(){for(const id in G.vChips)G.vChips[id].classList.toggle('on',id===G.cur);

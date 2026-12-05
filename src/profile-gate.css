@@ -135,14 +135,14 @@ html.ew-locked, html.ew-locked body { overflow: hidden; }
   letter-spacing: .04em;
   text-transform: uppercase;
   line-height: 1;
-  background: linear-gradient(180deg, #7ee8f1, #4fcfdb);
-  border: 1px solid #6fe0ea;
+  background: linear-gradient(180deg, #e2c372, #c9a24e);
+  border: 1px solid #d9b85f;
   border-radius: 10px;
-  box-shadow: 0 8px 22px rgba(96, 221, 232, .22);
+  box-shadow: 0 8px 22px rgba(207, 174, 98, .24);
   cursor: pointer;
   transition: transform .12s, box-shadow .12s, filter .12s;
 }
-.ew-gate-button:hover:not(:disabled) { filter: brightness(1.06); box-shadow: 0 10px 26px rgba(96, 221, 232, .3); transform: translateY(-1px); }
+.ew-gate-button:hover:not(:disabled) { filter: brightness(1.06); box-shadow: 0 10px 26px rgba(207, 174, 98, .32); transform: translateY(-1px); }
 .ew-gate-button:active:not(:disabled) { transform: translateY(0); }
 .ew-gate-button:disabled { opacity: .55; cursor: progress; }
 .ew-gate-button-quiet { color: var(--gate-ink); background: transparent; border-color: var(--gate-line); box-shadow: none; text-transform: none; letter-spacing: 0; }
