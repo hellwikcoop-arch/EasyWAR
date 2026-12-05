@@ -120,6 +120,7 @@ html[data-module="army"] .mn-bar i { background: linear-gradient(90deg, #4f8a24,
 <title>easyWAR — дашборд і внесення доповідей</title>
 <script src="./map-3d-bridge.js"></script>
 <script src="./map-hexbin.js"></script>
+<script src="./map-borders.js"></script>
 <script src="./dimap-layer-core.js"></script>
 <script src="./dimap-layer.js"></script>
 <script>try { document.documentElement.dataset.theme = localStorage.getItem('aviahub.theme') === 'light' ? 'light' : 'dark'; } catch (e) { document.documentElement.dataset.theme = 'dark'; }
@@ -4840,6 +4841,8 @@ function drawMap() {
   for (let la = Math.ceil(latAt(MH) / stepDeg) * stepDeg; la <= latAt(0); la += stepDeg) { const y = sy(-(la - ORG.lat) * ORG.ky); g.append(h('svg:line', { x1: 0, x2: MW, y1: y, y2: y, style: gl }), h('svg:text', { x: 6, y: y - 4, style: gt }, la.toFixed(dec) + '°N')); }
   for (let lo = Math.ceil(lonAt(0) / stepDeg) * stepDeg; lo <= lonAt(MW); lo += stepDeg) { const x = sx((lo - ORG.lon) * ORG.kx); g.append(h('svg:line', { x1: x, x2: x, y1: 0, y2: MH, style: gl }), h('svg:text', { x: x + 4, y: MH - 8, style: gt }, lo.toFixed(dec) + '°E')); }
   svg.append(g);
+  // державний кордон і межі областей (public/map-borders.js, локальний файл map-assets/oblast-borders.json)
+  if (window.EWBorders) EWBorders.paint(svg, (lon, lat) => ({ x: sx((lon - ORG.lon) * ORG.kx), y: sy(-(lat - ORG.lat) * ORG.ky) }), { onImagery: T.on || !!BASE, redraw: () => { if (el.mapSvg && el.mapSvg.isConnected) drawMap(); } });
   // зони відповідальності
   if (ZR.items.length) {
     const vx0 = M.cx - MW / 2 / M.ppk, vx1 = M.cx + MW / 2 / M.ppk, vy0 = M.cy - MH / 2 / M.ppk, vy1 = M.cy + MH / 2 / M.ppk, labs = [];

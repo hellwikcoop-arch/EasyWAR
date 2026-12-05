@@ -69,7 +69,10 @@
     var view = model();
     if (!view || typeof project !== 'function') return;
     var box = core.viewSize(svg.getAttribute('viewBox'), svg.clientWidth, svg.clientHeight);
-    var halos = core.layoutHalos(view.halos, project);
+    /* Області з тривогою — червоним контуром за межами з map-borders.js; поки меж немає, лишається пляма в центрі. */
+    var zoned = 0;
+    if (root.EWBorders && root.EWBorders.ready()) zoned = root.EWBorders.paintZones(svg, project, view.zones, 'dimap-layer dimap-zones');
+    var halos = core.layoutHalos((view.halos || []).filter(function (h) { return !(zoned && root.EWBorders.has(h.region)); }), project);
     var tracks = core.layoutTracks(view.targets, project);
     var marks = core.layoutMarkers(view.targets, project);
     if (halos.length || tracks.length) {

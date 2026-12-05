@@ -425,6 +425,15 @@ editor.
 - Вкладка «Довідник» Артилерії викликає `ref-wiki.mount(..., { illustrationOnly })`: лише список, 3D-сцена й підпис про походження моделі; повну
   статтю вмикає прапорець `REF_ILLUSTRATION_ONLY = false` в `artillery-app.js`.
 
+## Карта дашборда: кордон, межі областей, шар DIMAP
+
+`src/public/map-borders.js` (класичний скрипт, `window.EWBorders`; тест `tests/map-borders.test.mjs`) читає локальний
+`map-assets/oblast-borders.json` (генерує `script/map_borders.py`) і в `drawMap()` обох сторінок (`air.html`, `rocket.html`)
+малює після сітки групу `.ew-borders`: межі областей і державний кордон. Контури лежать у градусах і накладаються одним
+`transform="matrix(…)"`, бо проєкція карти лінійна; товщина ліній тримається через `vector-effect: non-scaling-stroke`.
+Шар DIMAP (`src/public/dimap-layer-core.js` — логіка, `dimap-layer.js` — DOM) віддає `view.zones` (область і рівень
+тривоги) і малює їх через `EWBorders.paintZones`; поки файл меж не завантажився, лишається пляма в центрі області.
+
 ## Довідник: сцена «Інтерактивної моделі»
 
 Стан на 05.12.2026: у `air.html` і `rocket.html` кнопка `#tab-ref` має підпис «easyWIKI», а `showView('ref')`

@@ -131,6 +131,16 @@
       .split(' ').filter(function (word) { return word && !drop[word]; }).join(' ');
   }
 
+  /* Область для контуру тривоги: назва з OBLASTS або місто Київ. Районна тривога теж позначає свою область. */
+  function zoneRegion(region) {
+    var place = oblastByName(region);
+    if (place) return place.name;
+    var key = normRegion(region);
+    if (key === 'київ' || key === 'м київ') return 'м. Київ';
+    if (key === 'севастополь' || key === 'м севастополь') return 'м. Севастополь';
+    return '';
+  }
+
   function oblastByName(region) {
     var key = normRegion(region);
     if (!key) return null;
@@ -237,6 +247,8 @@
     var alerts = [];
     var halos = [];
     var haloAt = {};
+    var zoneAt = {};
+    var zones = [];
     for (var a = 0; a < rawAlerts.length; a++) {
       var alert = rawAlerts[a];
       if (!alert || typeof alert !== 'object') continue;
@@ -247,6 +259,11 @@
       var typeName = cleanText(alert.typeName, 40);
       var placeName = cleanText(alert.city || alert.district || region, 80) || region;
       var id = cleanText(alert.id, 64) || ('a' + a);
+      var zoneName = zoneRegion(region);
+      if (zoneName) {
+        var level = LOCAL_KIND[kindAlert] ? 'local' : 'oblast';
+        if (!zoneAt[zoneName] || level === 'oblast') zoneAt[zoneName] = { name: zoneName, level: level };
+      }
       alerts.push({ id: id, region: region, color: color, fill: alertFill(color), kind: kindAlert, place: placeName, typeName: typeName, label: typeName ? placeName + ' · ' + typeName : placeName });
       if (LOCAL_KIND[kindAlert]) continue;
       var place = oblastByName(region);
@@ -257,12 +274,14 @@
       haloAt[place.name] = { rank: rank, id: id, lat: place.lat, lng: place.lng, fill: alertFill(color), title: typeName ? place.name + ' · ' + typeName : place.name, region: place.name };
     }
     for (var key in haloAt) if (Object.prototype.hasOwnProperty.call(haloAt, key)) halos.push(haloAt[key]);
+    for (var zk in zoneAt) if (Object.prototype.hasOwnProperty.call(zoneAt, zk)) zones.push(zoneAt[zk]);
     var when = updatedMs(input);
     var has = targets.length || alerts.length;
     return {
       updatedAtMs: when,
       targets: targets,
       halos: halos,
+      zones: zones,
       alerts: alerts,
       statusText: has ? '' : EMPTY,
       updatedLabel: when ? formatKyiv(when) : '',

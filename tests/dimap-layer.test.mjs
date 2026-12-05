@@ -137,3 +137,15 @@ test('легенда маркерів бере лише наявні типи, �
   assert.equal(view.targets[0].typeLabel, 'Шахед');
   assert.equal(core.layoutMarkers(view.targets, (lng, lat) => ({ x: lng, y: lat }))[0].typeLabel, 'Шахед');
 });
+
+test('області з тривогою: обласна тривога дає суцільний контур, районна — пунктир своєї області', () => {
+  const view = core.present({ type: 'polling_update', data: { alerts: { alerts: [
+    { id: 'a1', region: 'Харківська область', kind: 'oblast', color: 'red' },
+    { id: 'a2', region: 'Сумська область', district: 'Тестовий район', kind: 'district', color: 'red' },
+    { id: 'a3', region: 'Харківська область', district: 'Інший район', kind: 'district', color: 'yellow' },
+    { id: 'a4', region: 'м. Київ', kind: 'city', color: 'red' },
+    { id: 'a5', region: 'Невідома земля', kind: 'oblast', color: 'red' },
+  ] } } });
+  const zones = Object.fromEntries(view.zones.map(z => [z.name, z.level]));
+  assert.deepEqual({ ...zones }, { 'Харківська': 'oblast', 'Сумська': 'local', 'м. Київ': 'local' });
+});
