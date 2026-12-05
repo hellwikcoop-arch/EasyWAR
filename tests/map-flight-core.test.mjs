@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { SPEED_KMH, COAST_MAX_S, BLEND_S, modelKind, speedKmh, destination, fixTime, coast, turnDeg, blendPose, bankDeg, hash01 } from '../src/map-flight-core.js';
-import { FLIGHT_MODELS, buildFlightModel } from '../src/map-flight-models.js';
+import { FLIGHT_GLB, FLIGHT_MODELS, attachFlightGlb, buildFlightModel } from '../src/map-flight-models.js';
+import { loadGlbScene } from './helpers/glb-scene.mjs';
+import { Box3, Vector3 } from 'three';
 
 test('тип моделі для кожного типу цілі шару', () => {
   assert.equal(modelKind('shahed'), 'shahed');
@@ -68,7 +70,7 @@ test('крен у повороті обмежений, у ракет і КАБ �
 
 test('моделі збираються для кожного типу, мають розмах, довжину й реальний масштаб', () => {
   for (const k of FLIGHT_MODELS) {
-    const m = buildFlightModel(k);
+    const m = buildFlightModel(k, { glb: false });
     let meshes = 0; m.group.traverse(o => { if (o.isMesh) meshes++; });
     assert.ok(meshes >= 3, k);
     assert.ok(m.span > 0.2 && m.span < 20 && m.length > 0.2 && m.length < 25, k);
@@ -86,4 +88,51 @@ test('карта малює цілі шару 3D-моделями, що летя
   assert.match(app, /if \(fleet\.size \|\| trailGeo\.drawRange\.count\) fly\(\)/);
   assert.match(app, /n\.className = 'mk m3d'/);
   assert.doesNotMatch(app, /DIMAP'/);
+});
+
+test('Шахед, реактивний Шахед і БпЛА — справжні моделі з ангара: файл на місці, ніс у +Z, довжина як у процедурної', async () => {
+  const { existsSync, statSync } = await import('node:fs');
+  const dir = new URL('../src/public/map-assets/flight/', import.meta.url);
+  const credits = readFileSync(new URL('../src/models/CREDITS.md', import.meta.url), 'utf8');
+  const page = readFileSync(new URL('../src/map.html', import.meta.url), 'utf8');
+  assert.deepEqual(Object.keys(FLIGHT_GLB).sort(), ['jetshahed', 'shahed', 'uav']);
+  for (const [kind, cfg] of Object.entries(FLIGHT_GLB)) {
+    const file = new URL(cfg.file, dir);
+    assert.ok(existsSync(file), cfg.file);
+    assert.ok(statSync(file).size < 1024 * 1024, `${cfg.file} менший за 1 МБ`);
+    const head = readFileSync(file);
+    assert.equal(head.subarray(0, 4).toString(), 'glTF');
+    const json = JSON.parse(head.subarray(20, 20 + head.readUInt32LE(12)).toString());
+    assert.match(json.asset.copyright || JSON.stringify(json.asset.extras || {}), /CC-BY-4\.0/, `${cfg.file}: ліцензія CC BY 4.0`);
+    assert.ok(credits.includes(cfg.file), `${cfg.file} у CREDITS.md`);
+    const { scene } = await loadGlbScene(cfg.file.replace(/\.glb$/, ''), { base: dir });
+    const out = buildFlightModel(kind, { glb: false });
+    assert.ok(attachFlightGlb(out, kind, scene), kind);
+    assert.equal(attachFlightGlb(out, kind, scene), false, 'вдруге не ставиться');
+    out.group.updateMatrixWorld(true);
+    const box = new Box3().setFromObject(out.glb), size = box.getSize(new Vector3());
+    assert.ok(Math.abs(size.z - out.length) < 0.01, `${kind}: довжина ${size.z.toFixed(2)} ≈ ${out.length}`);
+    assert.ok(size.x > size.z * 0.4, `${kind}: розмах поперек курсу`);
+    // ніс — у +Z: у Шахедів широка частина (крило й кілі) позаду, у «Орлана» гвинт попереду, крило посередині
+    let shared = 0, hiddenBody = 0;
+    out.glb.traverse(o => { if (o.isMesh && o.userData.shared) shared++; });
+    for (const o of out.group.children) if (o !== out.glb && o !== out.flame && o !== out.spin && !o.visible) hiddenBody++;
+    assert.ok(shared > 0 && hiddenBody > 0, `${kind}: процедурний корпус схований, копія ділить геометрію`);
+  }
+  assert.match(page, /моделі цілей: [^<]*CC BY 4\.0/, 'автори моделей у підписі карти');
+  assert.match(readFileSync(new URL('../src/map-app.js', import.meta.url), 'utf8'), /o\.isMesh && !o\.userData\.shared\)\{ o\.geometry\.dispose\(\)/, 'карта не звільняє спільну геометрію');
+});
+
+test('ніс справжнього Шахеда дивиться в +Z: широке крило з кілями — у хвості', async () => {
+  const dir = new URL('../src/public/map-assets/flight/', import.meta.url);
+  const { scene } = await loadGlbScene('geran-2', { base: dir });
+  const out = buildFlightModel('shahed', { glb: false });
+  attachFlightGlb(out, 'shahed', scene); out.group.updateMatrixWorld(true);
+  const box = new Box3().setFromObject(out.glb);
+  let front = 0, back = 0; const v = new Vector3();
+  out.glb.traverse(o => { if (!o.isMesh) return; const p = o.geometry.attributes.position;
+    for (let i = 0; i < p.count; i += 3) { v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld);
+      const f = (v.z - box.min.z) / (box.max.z - box.min.z);
+      if (f > 0.9) front = Math.max(front, Math.abs(v.x)); if (f < 0.1) back = Math.max(back, Math.abs(v.x)); } });
+  assert.ok(back > front * 3, `хвіст ширший за ніс (${back.toFixed(2)} vs ${front.toFixed(2)})`);
 });

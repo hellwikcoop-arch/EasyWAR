@@ -3404,7 +3404,7 @@ const DimapLive = (() => {
   trailMesh.frustumCulled = false; trailMesh.renderOrder = 6; air.add(trailMesh);
   const _w = new THREE.Vector3(), _n = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Vector3();
   let lastT = performance.now();
-  function dropModel(e){ if (!e.model) return; air.remove(e.model.group); e.model.group.traverse(o => { if (o.isMesh){ o.geometry.dispose(); if (o.material && o.material.blending === THREE.AdditiveBlending) o.material.dispose(); } }); e.model = null; }
+  function dropModel(e){ if (!e.model) return; air.remove(e.model.group); e.model.group.traverse(o => { if (o.isMesh && !o.userData.shared){ o.geometry.dispose(); if (o.material && o.material.blending === THREE.AdditiveBlending) o.material.dispose(); } }); e.model = null; }
   function poseOf(e, now){
     const c = coast(e.fix, now), to = {lon:c.lon, lat:c.lat, bearing:e.fix.bearing};
     if (!e.from) return to;
