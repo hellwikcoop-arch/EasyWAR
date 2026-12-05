@@ -18,7 +18,7 @@ use super::*;
 use crate::collective::identity::DeviceIdentity;
 use crate::collective::relay::{MailboxError, RELAY_MAX_TTL_SECONDS};
 use crate::collective::relay_auth::{
-    AckRequest, FetchRequest, JournalRequest, PutRequest, RelayDenied,
+    AckRequest, FetchRequest, JournalRequest, PutRequest, RelayDenied, FRESHNESS_SECONDS,
 };
 use crate::collective::relay_node::NodeDenied;
 use crate::pair_relay::{PairClientError, RelayClient, RelayClientError};
@@ -85,8 +85,10 @@ const LIMIT: &str = "Ретранслятор тимчасово відмовл�
 pub(super) const RELAY_RETRY_LIMIT: u32 = 5;
 /// Сторінка вхідних конвертів (найбільша, яку приймає вузол).
 const FETCH_PAGE: u32 = 100;
-/// Запас строку на вузлі, щоб `put` не впирався в межу 7 діб через розбіжність годинників.
-const RELAY_EXPIRY_MARGIN_SECONDS: i64 = 60;
+/// Запас строку на вузлі, щоб `put` не впирався в межу 7 діб через розбіжність годинників:
+/// не менший за вікно свіжості запиту, інакше годинник, що йде попереду в межах свіжості,
+/// давав би строк за межею 7 діб за годинником вузла.
+const RELAY_EXPIRY_MARGIN_SECONDS: i64 = FRESHNESS_SECONDS + 60;
 
 /// Чому обмін зупинився: код і текст для людини.
 struct Stop {
@@ -113,9 +115,9 @@ impl Stop {
             | RelayClientError::Denied(NodeDenied::Relay(RelayDenied::Busy)) => {
                 Self::new("limit", LIMIT)
             }
-            RelayClientError::Denied(NodeDenied::Relay(RelayDenied::Stale)) => {
-                Self::new("stale-clock", STALE_CLOCK)
-            }
+            RelayClientError::Denied(
+                NodeDenied::Relay(RelayDenied::Stale) | NodeDenied::InvalidExpiry,
+            ) => Self::new("stale-clock", STALE_CLOCK),
             RelayClientError::Denied(NodeDenied::NotHosted | NodeDenied::NotFounder) => {
                 Self::new("not-hosted", NOT_HOSTED)
             }
@@ -2052,6 +2054,45 @@ mod tests {
             outcome.message,
             "Час на комп'ютері розходиться з ретранслятором — перевірте годинник"
         );
+    }
+
+    /// Годинник учасника на 200 с попереду (у межах свіжості 300 с): `put` проходить, а не
+    /// отримує загальну відмову через строк зберігання.
+    #[tokio::test]
+    async fn clock_ahead_within_freshness_still_uploads() {
+        let (owner, guest, _dirs, collective, table) = owner_guest_table().await;
+        let relay = TestRelay::start(&owner, &collective).await;
+        join_relay(&owner, OWNER, &collective, &relay).await;
+        join_relay(&guest, GUEST, &collective, &relay).await;
+        assert_eq!(sync(&owner, OWNER, &collective).await.code, "ok");
+        report_via(
+            &guest,
+            GUEST,
+            &collective,
+            &table,
+            "relay",
+            &change("годинник"),
+            real_now(),
+        )
+        .await;
+        let sent = guest
+            .relay_sync(GUEST, password(), &collective, real_now() + 200)
+            .await
+            .unwrap();
+        assert_ne!(sent.code, "relay-denied", "{}", sent.message);
+        assert_eq!(
+            (sent.code, sent.sent, sent.outbox),
+            ("ok", 1, 0),
+            "{}",
+            sent.message
+        );
+    }
+
+    #[test]
+    fn invalid_expiry_is_reported_as_stale_clock() {
+        let stop = Stop::from_client(&RelayClientError::Denied(NodeDenied::InvalidExpiry));
+        assert_eq!(stop.code, "stale-clock");
+        assert_eq!(stop.message, STALE_CLOCK);
     }
 
     #[tokio::test]
