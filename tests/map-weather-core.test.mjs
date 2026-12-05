@@ -1,0 +1,99 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import {
+  WEATHER_GRID, weatherGridPoints, windVector, weatherField, sampleWeather, cellHash, fallbackCover,
+  cellDegrees, cloudCells, cloudPuffs, cloudSourceText,
+} from '../src/map-weather-core.js';
+
+const near = (a, b, eps = 1e-6) => Math.abs(a - b) < eps;
+
+test('сітка погоди: 32 вузли над Україною, у межах 22,5–40° сх. д. і 44,5–52° пн. ш.', () => {
+  const pts = weatherGridPoints();
+  assert.equal(pts.length, WEATHER_GRID.cols * WEATHER_GRID.rows);
+  assert.equal(pts.length, 32);
+  for (const p of pts) {
+    assert.ok(p.longitude >= 22.5 && p.longitude <= 40);
+    assert.ok(p.latitude >= 44.5 && p.latitude <= 52);
+  }
+});
+
+test('windVector: західний вітер (дме з 270°) несе повітря на схід', () => {
+  const w = windVector(10, 270);
+  assert.ok(near(w.u, 10) && near(w.v, 0, 1e-9));
+  const n = windVector(5, 0);   // північний вітер несе на південь
+  assert.ok(near(n.v, -5) && near(n.u, 0, 1e-9));
+  assert.deepEqual(windVector(null, 90), { u: 0, v: 0 });
+});
+
+test('weatherField: нижня хмарність важить більше, пропуски заповнюються середнім, без відповідей — null', () => {
+  assert.equal(weatherField([]), null);
+  assert.equal(weatherField([{ i: 0, j: 0 }]), null, 'без хмарності вузол не рахується');
+  const f = weatherField([
+    { i: 0, j: 0, cloud_cover: 100, cloud_cover_low: 0, wind_speed: 4, wind_direction: 270, time: '2026-12-05T13:00' },
+    { i: 1, j: 0, cloud_cover: 40, cloud_cover_low: 80, wind_speed: 4, wind_direction: 270, time: '2026-12-05T14:00' },
+    { i: 99, j: 0, cloud_cover: 50 },   // поза сіткою — відкидається
+  ]);
+  assert.equal(f.points, 2);
+  assert.ok(near(f.cover[0], 0.35, 1e-6));
+  assert.ok(near(f.cover[1], 0.65 * 0.8 + 0.35 * 0.4, 1e-6));
+  assert.ok(near(f.cover[5], (f.cover[0] + f.cover[1]) / 2, 1e-6), 'вузол без відповіді — середнє');
+  assert.equal(f.time, '2026-12-05T14:00');
+  assert.ok(near(f.u[3], 4, 1e-5));
+});
+
+test('sampleWeather: у вузлі — значення вузла, між вузлами — плавно, за межами — край', () => {
+  const obs = weatherGridPoints().map(p => ({ i: p.i, j: p.j, cloud_cover: p.i * 10, cloud_cover_low: p.i * 10, wind_speed: 0, wind_direction: 0 }));
+  const f = weatherField(obs);
+  assert.ok(near(sampleWeather(f, 25, 47).cover, 0.1, 1e-5));
+  assert.ok(near(sampleWeather(f, 26.25, 47).cover, 0.15, 1e-5));
+  assert.ok(near(sampleWeather(f, 10, 47).cover, 0, 1e-5));
+  assert.ok(near(sampleWeather(f, 60, 60).cover, 0.7, 1e-5));
+});
+
+test('хмари в клітинках: детерміновані, густіші при більшій хмарності, пливуть разом із повітрям', () => {
+  assert.equal(cellHash(3, 4, 1), cellHash(3, 4, 1));
+  assert.notEqual(cellHash(3, 4, 1), cellHash(4, 3, 1));
+  for (let k = 0; k < 50; k++) { const h = cellHash(k, -k, 2); assert.ok(h >= 0 && h < 1); }
+  const none = cloudCells(35, 48.5, 6, { lon: 0, lat: 0 }, () => 0);
+  const half = cloudCells(35, 48.5, 6, { lon: 0, lat: 0 }, () => 0.5);
+  const full = cloudCells(35, 48.5, 6, { lon: 0, lat: 0 }, () => 1);
+  assert.equal(none.length, 0);
+  assert.equal(full.length, 13 * 13);
+  assert.ok(half.length > 40 && half.length < 130, `приблизно половина клітинок: ${half.length}`);
+  for (const c of full) { assert.ok(c.base >= 1100 && c.base <= 1800); assert.ok(c.size > 0 && c.size < 7); }
+  // зсув повітря на одну клітинку переносить ту саму хмару на одну клітинку далі
+  const { dLon } = cellDegrees(48.5);
+  const moved = cloudCells(35 + dLon, 48.5, 6, { lon: dLon, lat: 0 }, () => 0.5);
+  const a = half.find(c => c.ix === half[0].ix && c.iy === half[0].iy), b = moved.find(c => c.ix === a.ix && c.iy === a.iy);
+  assert.ok(b && near(b.lon - a.lon, dLon, 1e-9) && near(b.lat, a.lat, 1e-12));
+});
+
+test('частинки хмари: від 6 до 18, у межах хмари, вищі — менші й світліші', () => {
+  const [c] = cloudCells(35, 48.5, 0, { lon: 0, lat: 0 }, () => 1);
+  const puffs = cloudPuffs(c);
+  assert.ok(puffs.length >= 6 && puffs.length <= 18);
+  for (const p of puffs) {
+    assert.ok(Math.hypot(p.east, p.north) <= c.size * 0.5 + 1e-9);
+    assert.ok(p.height >= 120 && p.height <= 820);
+    assert.ok(p.radius > 0 && p.light >= 0.75 && p.light <= 1);
+  }
+});
+
+test('процедурна хмарність у межах 0..1 і змінюється по країні', () => {
+  const v = [];
+  for (let lon = 23; lon < 40; lon += 1.7) for (let lat = 45; lat < 52; lat += 1.1) v.push(fallbackCover(lon, lat));
+  for (const x of v) assert.ok(x >= 0 && x <= 1);
+  assert.ok(Math.max(...v) - Math.min(...v) > 0.2);
+});
+
+test('підпис джерела хмар і зв’язок із картою: модуль «Погода», без власних мережевих запитів', () => {
+  assert.match(cloudSourceText({ points: 32, time: '2026-12-05T14:00' }), /Open-Meteo.*32 точок.*2026-12-05 14:00/);
+  assert.match(cloudSourceText(null, 'denied'), /процедурні.*«Погода»/);
+  const core = readFileSync(new URL('../src/map-weather-core.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(core, /fetch\(|XMLHttpRequest|https?:\/\//, 'ядро не ходить у мережу');
+  const app = readFileSync(new URL('../src/map-app.js', import.meta.url), 'utf8');
+  assert.match(app, /from '\.\/map-weather-core\.js'/);
+  assert.match(app, /invoke\('weather_online_fetch', \{latitude:p\.latitude, longitude:p\.longitude\}\)/);
+  assert.doesNotMatch(app, /api\.open-meteo\.com|fetch\(['"`]https/, 'карта не звертається до служби напряму, лише через команду модуля «Погода»');
+});

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { haversineKm, bearingDeg, compassDirUk, polygonAreaKm2, buildElevationProfile, searchPlaces } from './map-measure-core.js';
 import { HD_SOURCES, pickHdZoom, visibleTileSpecs } from './map-hd-tiles-core.js';
+import { WEATHER_REFRESH_MINUTES, CLOUD_CELL_KM, weatherGridPoints, weatherField, sampleWeather, fallbackCover, cellDegrees, cloudCells, cloudPuffs, cloudSourceText } from './map-weather-core.js';
 // Армійська авіація відкриває карту з ?module=army: тло, панелі й сітка в її зеленому кольорі (map.css).
 if (new URLSearchParams(location.search).get('module') === 'army') document.documentElement.dataset.module = 'army';
 
@@ -2557,6 +2558,117 @@ const HdTiles = (() => {
 
 // ---------- loop ----------
 let ready = false, startTime = 0, frame = 0, introDone = false, lastNow = performance.now();
+// ---------- об'ємні хмари: пухнасті частинки над рельєфом, хмарність за реальною погодою або процедурна ----------
+// Хмари — розмиті кулі-білборди (InstancedBufferGeometry), зібрані в купчасті хмари по клітинках повітряної сітки 5 км
+// (map-weather-core.js). Повітря зсувається за вітром, тож хмари пливуть; камера пролітає крізь них (висота основи
+// 1,1–1,8 км над морем, не нижче 300 м над перебільшеним рельєфом). Хмарність і вітер — з модуля «Погода»
+// (команда weather_online_fetch, Open-Meteo), але лише коли користувач увімкнув там онлайн-оновлення: Rust
+// перевіряє дозвіл до будь-якого запиту. Інакше — процедурне поле без мережі.
+const Clouds3D = (() => {
+  if (isMobile) return {update(){}, state(){ return null; }};
+  const CAP = 8000, WIND_SPEEDUP = 6, DEFAULT_WIND = {u:4, v:1};
+  const plane = new THREE.PlaneGeometry(2, 2), geo = new THREE.InstancedBufferGeometry();
+  geo.index = plane.index; geo.setAttribute('position', plane.attributes.position);
+  const aPuff = new THREE.InstancedBufferAttribute(new Float32Array(CAP*4), 4), aLight = new THREE.InstancedBufferAttribute(new Float32Array(CAP*2), 2);   // x: brightness, y: cloud base height (scene units) — puffs are cut flat there
+  aPuff.setUsage(THREE.DynamicDrawUsage); aLight.setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('aPuff', aPuff); geo.setAttribute('aLight', aLight); geo.instanceCount = 0;
+  const mat = new THREE.ShaderMaterial({
+    uniforms:{uDrift:{value:new THREE.Vector3()}, uCenter:{value:new THREE.Vector3()}, uRadius:{value:1}, uSun:uniforms.uSun, uNight:uniforms.uNight},
+    transparent:true, depthWrite:false,
+    vertexShader:`#include <common>
+      #include <logdepthbuf_pars_vertex>
+      attribute vec4 aPuff; attribute vec2 aLight; uniform vec3 uDrift; uniform vec3 uCenter; uniform float uRadius;
+      varying vec2 vUv; varying float vLight; varying float vFade; varying float vAbove; varying float vSeed;
+      void main(){
+        vUv = position.xy; vLight = aLight.x; vSeed = fract(aPuff.x*917.3 + aPuff.z*311.1);
+        vec3 c = aPuff.xyz + uDrift; vec4 mv = viewMatrix * vec4(c, 1.0); mv.xy += position.xy * aPuff.w;
+        vAbove = (c.y + position.y*aPuff.w - aLight.y) / aPuff.w;   // height of this point of the billboard over the cloud base, in puff radii
+        float d = length(mv.xyz);
+        // fade a puff the camera is inside (no white wall) and the ring at the edge of the window (no popping)
+        vFade = smoothstep(aPuff.w*0.5, aPuff.w*2.2, d) * (1.0 - smoothstep(uRadius*0.72, uRadius, length(c.xz - uCenter.xz)));
+        gl_Position = projectionMatrix * mv;
+        #include <logdepthbuf_vertex>
+      }`,
+    fragmentShader:`precision highp float; uniform vec3 uSun; uniform float uNight; varying vec2 vUv; varying float vLight; varying float vFade; varying float vAbove; varying float vSeed;
+      #include <logdepthbuf_pars_fragment>
+      void main(){
+        #include <logdepthbuf_fragment>
+        float r = length(vUv); if (r > 1.0 || vFade < 0.003) discard;
+        // cauliflower rim: the edge wobbles with angle, so a puff reads as a lumpy cumulus and not a soft blob
+        float ang = atan(vUv.y, vUv.x), seed = vSeed*6.2832;
+        float rim = 0.78 + 0.09*sin(ang*5.0 + seed) + 0.06*sin(ang*9.0 - seed*1.7) + 0.04*sin(ang*15.0 + seed*2.3);
+        float a = 1.0 - smoothstep(rim - 0.22, rim, r);
+        a *= smoothstep(-0.05, 0.25, vAbove);   // flat grey base, as fair-weather cumulus have
+        if (a < 0.01) discard;
+        float sunSide = dot(normalize(vec2(vUv.x, vUv.y + 0.6)), normalize(vec2(uSun.x, max(uSun.y, 0.15)))) * 0.5 + 0.5;
+        float body = clamp(vLight*0.45 + vUv.y*0.35 + sunSide*0.3 + (1.0 - r)*0.15, 0.0, 1.0);
+        vec3 col = mix(vec3(0.56, 0.61, 0.70), vec3(1.0, 0.995, 0.97), body);   // grey underside, white sunlit top
+        col = mix(col, vec3(0.22, 0.27, 0.38), uNight*0.8);
+        gl_FragColor = vec4(col, a*0.92*vFade);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`
+  });
+  const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.renderOrder = 6; mesh.visible = false; scene.add(mesh);
+  let field = null, fieldErr = null, fieldVer = 0, fetching = false, fetchedAt = -Infinity;
+  const drift = {lon:0, lat:0}; let built = null;
+  // Tauri invoke цієї сторінки або батьківських кадрів (вбудована карта лежить у вкладеному кадрі застосунку)
+  function findInvoke(){
+    for (let w = window, d = 0; w && d < 4; d++){
+      try { const inv = w.__TAURI_INTERNALS__ && w.__TAURI_INTERNALS__.invoke; if (typeof inv === 'function') return inv.bind(w.__TAURI_INTERNALS__); } catch (e) { return null; }
+      if (w.parent === w) break; w = w.parent;
+    }
+    return null;
+  }
+  async function refresh(){
+    const invoke = findInvoke(); fetchedAt = performance.now();
+    if (!invoke){ fieldErr = null; return; }   // браузер без застосунку: процедурні хмари, жодних запитів
+    fetching = true; const obs = [];
+    try {
+      for (const p of weatherGridPoints()){
+        try { const r = await invoke('weather_online_fetch', {latitude:p.latitude, longitude:p.longitude}); obs.push(Object.assign({}, r, {i:p.i, j:p.j})); }
+        catch (e){ if (!obs.length){ fieldErr = String(e && e.message || e); break; } }   // перша ж відмова (онлайн у «Погоді» вимкнено) зупиняє опитування
+      }
+      const f = weatherField(obs); if (f){ field = f; fieldErr = null; fieldVer++; }
+    } finally { fetching = false; const b = document.getElementById('t-clouds'); if (b) b.title = cloudSourceText(field, fieldErr); }
+  }
+  const _p = new THREE.Vector3();
+  function build(lon, lat, half){
+    const coverAt = field ? (lo, la) => sampleWeather(field, lo, la).cover : fallbackCover, exag = uniforms.uExag.value;
+    const clouds = cloudCells(lon, lat, half, drift, coverAt);
+    let n = 0;
+    for (const c of clouds){
+      const kLon = 1/(111.32*Math.cos(c.lat*Math.PI/180)), base = Math.max(c.base, sampleH(c.lon, c.lat)*exag + 300);
+      for (const p of cloudPuffs(c)){
+        if (n >= CAP) break;
+        const w = toWorld(c.lon + p.east*kLon, c.lat + p.north/111.32);
+        aPuff.array[n*4] = w.x; aPuff.array[n*4 + 1] = (base + p.height)*SCALE; aPuff.array[n*4 + 2] = w.z; aPuff.array[n*4 + 3] = p.radius*1000*SCALE; aLight.array[n*2] = p.light; aLight.array[n*2 + 1] = base*SCALE; n++;
+      }
+    }
+    geo.instanceCount = n; aPuff.needsUpdate = aLight.needsUpdate = true;
+    built = {lon, lat, half, dLon:drift.lon, dLat:drift.lat, ver:fieldVer, exag, origin:toWorld(lon, lat)};
+    mat.uniforms.uRadius.value = half*CLOUD_CELL_KM*1000*SCALE;
+  }
+  function update(dt){
+    const m = uniforms.uMode.value, dist = camera.position.distanceTo(controls.target);
+    const on = ready && skyMat.uniforms.uClouds.value > 0.5 && (m === MODE.sat || m === MODE.hyp || m === MODE.map) && dist < 3;
+    mesh.visible = on; if (!on) return;
+    if (!fetching && performance.now() - fetchedAt > WEATHER_REFRESH_MINUTES*60000) refresh();
+    core.inv(controls.target.x, controls.target.z, _q); const lon = _q[0], lat = _q[1];
+    const wind = field ? sampleWeather(field, lon, lat) : DEFAULT_WIND;
+    drift.lon += wind.u*dt*WIND_SPEEDUP/(111320*Math.cos(lat*Math.PI/180)); drift.lat += wind.v*dt*WIND_SPEEDUP/111320;
+    const half = Math.max(4, Math.min(14, Math.round(dist*KM_PER_UNIT/CLOUD_CELL_KM*0.9)));
+    const {dLat, dLon} = cellDegrees(lat);
+    if (!built || built.half !== half || built.ver !== fieldVer || Math.abs(built.exag - uniforms.uExag.value) > 0.05
+        || Math.abs(lon - built.lon) > dLon || Math.abs(lat - built.lat) > dLat
+        || Math.abs(drift.lon - built.dLon) > dLon*0.5 || Math.abs(drift.lat - built.dLat) > dLat*0.5) build(lon, lat, half);
+    // between rebuilds the whole layer slides with the wind
+    _p.copy(toWorld(built.lon + drift.lon - built.dLon, built.lat + drift.lat - built.dLat)).sub(built.origin);
+    mat.uniforms.uDrift.value.set(_p.x, 0, _p.z); mat.uniforms.uCenter.value.copy(controls.target);
+  }
+  return {update, state(){ return {field, fieldErr, puffs:geo.instanceCount, visible:mesh.visible}; }};
+})();
+
 const ease = t => 1 - Math.pow(1-t, 3);
 function tick(now){
   requestAnimationFrame(tick);
@@ -2585,6 +2697,7 @@ function tick(now){
   updateRegions();
   HdTiles.update();
   Trees.update();
+  Clouds3D.update(dt);
   Measure.syncExag();
   Labels.update(dt, camera.position.distanceTo(controls.target), uniforms.uExag.value, labelsOn && ready, bordersOn);
   if ((frame++ & 1) === 0) pick();
@@ -2594,7 +2707,7 @@ function tick(now){
   if (typeof DimapLive !== 'undefined') DimapLive.place();
 }
 requestAnimationFrame(tick);
-window.__ukr = {Trees, REGIONS, CITY3D, camera, controls, renderer, scene, toWorld, chunks, Labels, Measure, HdTiles, seaMesh, layers:Layers, reloadLayer, perf:() => Perf.read(), geo:Geo};   // debug hook
+window.__ukr = {Trees, Clouds3D, REGIONS, CITY3D, camera, controls, renderer, scene, toWorld, chunks, Labels, Measure, HdTiles, seaMesh, layers:Layers, reloadLayer, perf:() => Perf.read(), geo:Geo};   // debug hook
 addEventListener('resize', () => { camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); Labels.material.uniforms.uView.value.set(innerWidth, innerHeight); });
 
 // ---------- вбудований режим: точки DPI з вікна модуля (ПС / РВ) ----------
