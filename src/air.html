@@ -4781,14 +4781,11 @@ function pick(px, py) {
 }
 function schedule() { if (!M.raf) M.raf = requestAnimationFrame(() => { M.raf = 0; drawMap(); }); }
 function fitMap() {
-  const P = M.pts; M.outside = 0;
-  if (!P.length) { M.cx = 0; M.cy = 0; M.ppk = 8; return; }
-  const q = (arr, f) => arr[Math.min(arr.length - 1, Math.max(0, Math.round(f * (arr.length - 1))))];
-  const xs = P.map(p => p.x).sort((a, b) => a - b), ys = P.map(p => p.y).sort((a, b) => a - b);
-  const lo = P.length >= 30 ? 0.02 : 0, hi = 1 - lo;
-  const x0 = q(xs, lo), x1 = q(xs, hi), y0 = q(ys, lo), y1 = q(ys, hi);
-  const bw = Math.max(x1 - x0, 3), bh = Math.max(y1 - y0, 3);
-  M.ppk = Math.min(MW / (bw * 1.2), MH / (bh * 1.2)); M.cx = (x0 + x1) / 2; M.cy = (y0 + y1) / 2;
+  // Базове положення карти — уся Україна з Кримом у кадрі (рішення власника 05.12.2026), а не лише точки таблиці.
+  try { camStop(); } catch (e) { /* анімацію камери ще не оголошено */ } // незавершений політ камери не перебиває базове положення
+  const P = M.pts, UA = { w: 21.9, e: 40.4, s: 44.1, n: 52.5 };
+  const x0 = (UA.w - ORG.lon) * ORG.kx, x1 = (UA.e - ORG.lon) * ORG.kx, y0 = -(UA.n - ORG.lat) * ORG.ky, y1 = -(UA.s - ORG.lat) * ORG.ky;
+  M.ppk = Math.min(MW / ((x1 - x0) * 1.08), MH / ((y1 - y0) * 1.08)); M.cx = (x0 + x1) / 2; M.cy = (y0 + y1) / 2;
   M.outside = P.filter(p => { const x = (p.x - M.cx) * M.ppk + MW / 2, y = (p.y - M.cy) * M.ppk + MH / 2; return x < 0 || x > MW || y < 0 || y > MH; }).length;
 }
 function showSel() {

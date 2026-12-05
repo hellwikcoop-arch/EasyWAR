@@ -2252,6 +2252,8 @@ const Pts = (() => {
     return best;
   }
   function view(focusId){
+    // без вибраної точки базовий ракурс — уся Україна (HOME), а не рамка навколо точок таблиці
+    if (focusId == null){ flyTo = {from:camera.position.clone(), to:HOME.pos.clone(), tFrom:controls.target.clone(), tTo:HOME.target.clone(), t0:performance.now()}; return; }
     if (!items.length) return;
     let list = items;
     if (focusId != null){ const f = items.find(i => i.id === focusId); if (f) list = [f]; }

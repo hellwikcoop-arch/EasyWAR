@@ -65,3 +65,16 @@ test('обидві сторінки підключають шар меж до к
   const script = await read('public/map-borders.js');
   assert.doesNotMatch(script, /https?:\/\/(?!www\.w3\.org)/, 'жодних мережевих адрес');
 });
+
+test('базове положення карти — уся Україна: 2D-карта обох сторінок і 3D-карта', async () => {
+  const { readFile } = await import('node:fs/promises');
+  for (const page of ['air.html', 'rocket.html']) {
+    const html = await readFile(new URL(`../src/${page}`, import.meta.url), 'utf8');
+    const m = /UA = \{ w: ([\d.]+), e: ([\d.]+), s: ([\d.]+), n: ([\d.]+) \}/.exec(html);
+    assert.ok(m, `${page}: рамка України у fitMap`);
+    const [w, e, s2, n] = m.slice(1).map(Number);
+    assert.ok(w < 22.2 && e > 40.2 && s2 < 44.4 && n > 52.3, `${page}: рамка охоплює країну з Кримом`);
+  }
+  const app = await readFile(new URL('../src/map-app.js', import.meta.url), 'utf8');
+  assert.match(app, /if \(focusId == null\)\{ flyTo = \{from:camera\.position\.clone\(\), to:HOME\.pos\.clone\(\)/);
+});
