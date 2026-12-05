@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
-  buildChanges, buildWriteRequest, canOpen, draftKey, newRecordDraft, recordActions, sectionTemplates, errorText, fileChip, filterRecords, formFields, groupRecords,
+  buildBatchRequest, bulkFields, bulkRows, buildChanges, buildWriteRequest, canOpen, draftKey, newRecordDraft, recordActions, sectionTemplates, errorText, fileChip, filterRecords, formFields, groupRecords,
   isDateText, isPermissionError, journalLine, previewLines, sortRepoFiles, tablesApi, todayText,
 } from '../src/workspace/tables-core.js';
 
@@ -199,4 +199,31 @@ test('вкладка й Rust: кнопки «Звільнити посаду» /
   const rust = await read('src-tauri/src/excel_forms/mod.rs');
   assert.match(rust, /pub action: RecordAction/);
   assert.match(rust, /#\[serde\(rename_all = "camelCase"\)\]\npub enum RecordAction/);
+});
+
+test('масове внесення: графи, рядки за розділом і пакетний запит', () => {
+  assert.deepEqual(bulkFields(layout).map(field => field.id), ['E', 'G+1']);
+  const all = bulkRows(layout, 'E');
+  assert.deepEqual(all.map(row => row.record.row), [8, 10], 'вакантні посади не беруть участі');
+  assert.deepEqual(bulkRows(layout, 'E', '2 АЕ'), []);
+  assert.equal(all[0].current, '12.5');
+  const view = { digest: 'd'.repeat(64), layout };
+  const request = buildBatchRequest(view, 'E', [
+    { record: layout.records[0], value: ' 20 ' },
+    { record: layout.records[1], value: '3' },   // без змін — пропуск
+    { record: layout.records[1], value: '' },    // порожнє — «не змінювати»
+  ]);
+  assert.deepEqual(request.batch, [{ row: 8, recordKey: 'Тестенко Іван Іванович', changes: [{ fieldId: 'E', value: '20' }] }]);
+  assert.equal(request.expectedDigest, view.digest);
+  assert.deepEqual(request.changes, []);
+});
+
+test('вкладка й Rust: «Масове внесення» — пакет у WriteRequest без нової команди', async () => {
+  const tables = await read('src/workspace/tables.js');
+  for (const text of ['Масове внесення', 'Заповнити позначені', 'buildBatchRequest', "action: 'batch'"]) {
+    assert.ok(tables.includes(text), `немає «${text}» у tables.js`);
+  }
+  const rust = await read('src-tauri/src/excel_forms/mod.rs');
+  assert.match(rust, /pub batch: Vec<BatchItem>/);
+  assert.match(rust, /fn prepare_batch/);
 });

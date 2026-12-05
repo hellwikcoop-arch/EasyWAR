@@ -11,7 +11,7 @@ import { findInvoke } from './workspace-host.js';
 import { loadDashboardBooks } from './tables-dashboard-core.js';
 import {
   buildChanges, buildWriteRequest, canOpen, errorText, fileChip, filterRecords, formFields, formatLabel,
-  draftKey, groupRecords, isDateText, newRecordDraft, recordActions, sectionTemplates, isPermissionError, journalLine, previewLines, sortRepoFiles, tablesApi, todayText,
+  buildBatchRequest, bulkFields, bulkRows, draftKey, groupRecords, isDateText, newRecordDraft, recordActions, sectionTemplates, isPermissionError, journalLine, previewLines, sortRepoFiles, tablesApi, todayText,
 } from './tables-core.js';
 
 const BUSY_TEXT = 'Зачекайте: попередня дія ще виконується.';
@@ -52,6 +52,7 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
     confirmRemove: false,
     blocked: '',     // текст, якщо команди недоступні
     mode: 'files',   // 'files' — плитки файлів, 'dash' — дашборд теки
+    bulk: null,      // масове внесення: { fieldId, section, checked: Set(row), values: { row: текст }, one }
   };
   let busy = false;
   // Дашборд монтується один раз на теку; його вузол переживає перемальовування вкладки.
@@ -94,7 +95,7 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
   }
 
   function closeFile() {
-    Object.assign(state, { file: null, book: null, sheet: '', view: null, doc: null, record: null, draft: {}, preview: null, history: null, query: '' });
+    Object.assign(state, { file: null, book: null, sheet: '', view: null, doc: null, record: null, draft: {}, preview: null, history: null, query: '', bulk: null });
   }
 
   async function openFile(file) {
@@ -111,6 +112,7 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
   }
 
   async function openSheet(name) {
+    if (state.sheet !== name) state.bulk = null;
     state.sheet = name;
     state.record = null;
     state.preview = null;
@@ -338,7 +340,7 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
   function previewBlock(changes) {
     const lines = previewLines(state.preview);
     const action = state.preview.action ?? null;
-    const title = action === 'delete' ? 'Видалення: було → стане' : action === 'vacate' ? 'Звільнення посади: було → стане' : 'Було → стане';
+    const title = action === 'delete' ? 'Видалення: було → стане' : action === 'vacate' ? 'Звільнення посади: було → стане' : action === 'batch' ? 'Масове внесення: було → стане' : 'Було → стане';
     return el('div', { class: 'ws-tables-preview', role: 'region', 'aria-label': title },
       el('strong', { text: title }),
       action === 'delete'
@@ -356,6 +358,14 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
       el('p', { class: 'ws-lib-meta', text: 'Перед записом EasyWAR збереже копію файла в теку історії поруч із ним. Якщо файл відкрито в Excel, запис не відбудеться.' }),
       el('div', { class: 'ws-lib-actions' },
         button('Записати у файл', () => run(async () => {
+          if (action === 'batch') {
+            const outcome = await api.write(state.folderId, state.file.name, state.preview.request);
+            await openSheet(state.sheet);
+            state.bulk = { ...state.bulk, checked: new Set(), values: {}, one: '' };
+            say(`Внесено масово, клітинок: ${outcome.cells.length}. Копія до запису: ${outcome.historyCopy}.`, 'ok');
+            dashboard?.view.then(view => view?.refresh());
+            return;
+          }
           const outcome = await api.write(state.folderId, state.file.name, action
             ? buildWriteRequest(state.view, state.record, [], action)
             : buildWriteRequest(state.view, state.record, changes));
@@ -377,6 +387,13 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
     if (!state.book?.writable) return null;
     const date = el('input', { class: 'ws-input', value: todayText(), 'aria-label': 'Дата копії', size: 10 });
     return el('div', { class: 'ws-lib-toolbar' },
+      state.view?.writable
+        ? button(state.bulk ? 'До записів' : 'Масове внесення', () => {
+          state.bulk = state.bulk ? null : { fieldId: '', section: '', checked: new Set(), values: {}, one: '' };
+          state.preview = null;
+          render();
+        }, { class: state.bulk ? 'ws-btn ws-primary' : 'ws-btn' })
+        : null,
       el('span', { class: 'ws-lib-meta', text: 'Копія файла на дату:' }), date,
       button('Створити копію', () => run(async () => {
         if (!isDateText(date.value)) {
@@ -436,6 +453,83 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
       table);
   }
 
+  function bulkPanel() {
+    const { view } = state;
+    const layout = view.layout;
+    const bulk = state.bulk;
+    const fields = bulkFields(layout);
+    if (!fields.some(field => field.id === bulk.fieldId)) bulk.fieldId = fields[0]?.id ?? '';
+    if (!fields.length) return el('p', { class: 'ws-lib-note', text: 'У цій формі немає граф, які можна вносити масово.' });
+    const fieldSelect = el('select', {
+      class: 'ws-input', 'aria-label': 'Графа для масового внесення',
+      onchange: event => { bulk.fieldId = event.target.value; bulk.values = {}; state.preview = null; render(); },
+    }, fields.map(field => el('option', { value: field.id, text: `${field.label} (${field.columnLetter})`, selected: field.id === bulk.fieldId })));
+    const sectionSelect = el('select', {
+      class: 'ws-input', 'aria-label': 'Розділ',
+      onchange: event => { bulk.section = event.target.value; state.preview = null; render(); },
+    }, [el('option', { value: '', text: 'Усі розділи', selected: !bulk.section }),
+      ...groupRecords(layout).map(group => el('option', { value: group.title, text: group.title, selected: group.title === bulk.section }))]);
+    const rows = bulkRows(layout, bulk.fieldId, bulk.section);
+    const field = fields.find(item => item.id === bulk.fieldId);
+    const inputs = new Map();
+    const boxes = new Map();
+    const one = el('input', {
+      class: 'ws-input', value: bulk.one ?? '', 'aria-label': 'Одне значення для позначених',
+      placeholder: field?.kind === 'date' ? 'дд.мм.рррр — одне для всіх позначених' : 'Одне значення для всіх позначених',
+      oninput: event => { bulk.one = event.target.value; },
+    });
+    const table = el('table', { class: 'ws-tables-bulk' },
+      el('thead', {}, el('tr', {}, ['', layout.kind === 'fuel' ? 'Запис' : 'ПІБ', 'Розділ', 'Зараз', 'Стане'].map(text => el('th', { text })))),
+      el('tbody', {}, rows.map(({ record, section, current }) => {
+        const box = el('input', {
+          type: 'checkbox', checked: bulk.checked.has(record.row), 'aria-label': `Позначити ${record.key}`,
+          onchange: event => { if (event.target.checked) bulk.checked.add(record.row); else bulk.checked.delete(record.row); state.preview = null; },
+        });
+        const input = el('input', {
+          class: 'ws-input', value: bulk.values[record.row] ?? current, 'aria-label': `Нове значення: ${record.key}`,
+          oninput: event => {
+            bulk.values[record.row] = event.target.value;
+            bulk.checked.add(record.row);
+            box.checked = true;
+            state.preview = null;
+          },
+        });
+        boxes.set(record.row, box);
+        inputs.set(record.row, input);
+        return el('tr', {}, el('td', {}, box), el('td', { text: record.key }), el('td', { class: 'ws-lib-meta', text: section }),
+          el('td', { text: current || '—' }), el('td', {}, input));
+      })));
+    return el('div', { class: 'ws-tables-bulk-panel' },
+      el('h3', { class: 'ws-lib-title', text: 'Масове внесення' }),
+      el('p', { class: 'ws-lib-notice', text: 'Оберіть графу й розділ, позначте осіб і впишіть значення (одне для всіх або своє кожному). Порожнє поле означає «не змінювати». Усе запишеться у файл одним записом з однією копією в історії.' }),
+      el('div', { class: 'ws-lib-toolbar' }, fieldSelect, sectionSelect),
+      el('div', { class: 'ws-lib-toolbar' }, one,
+        button('Заповнити позначені', () => {
+          for (const [row, box] of boxes) {
+            if (!box.checked) continue;
+            bulk.values[row] = bulk.one ?? '';
+            inputs.get(row).value = bulk.one ?? '';
+          }
+          state.preview = null;
+        }),
+        button('Позначити всіх', () => { for (const [row, box] of boxes) { box.checked = true; bulk.checked.add(row); } }),
+        button('Зняти позначки', () => { for (const [row, box] of boxes) { box.checked = false; bulk.checked.delete(row); } })),
+      rows.length ? table : el('p', { class: 'ws-lib-note', text: 'У розділі немає записів з особами.' }),
+      el('div', { class: 'ws-lib-actions' },
+        button('Переглянути зміни', () => run(async () => {
+          const entries = rows.filter(({ record }) => bulk.checked.has(record.row))
+            .map(({ record, current }) => ({ record, value: bulk.values[record.row] ?? current }));
+          const request = buildBatchRequest(view, bulk.fieldId, entries);
+          if (!request.batch.length) {
+            say('Змін немає: позначте осіб і впишіть нові значення.');
+            return;
+          }
+          state.preview = Object.assign(await api.preview(state.folderId, state.file.name, request), { action: 'batch', request });
+        }), { class: 'ws-btn ws-primary' }),
+        button('Закрити', () => { state.bulk = null; state.preview = null; render(); })),
+      state.preview?.action === 'batch' ? previewBlock([]) : null);
+  }
+
   function render() {
     if (state.blocked) {
       body.replaceChildren(el('p', { class: 'ws-lib-note', text: `${state.blocked} Вкладка запрацює після оновлення застосунку з дозволами репозиторію таблиць.` }));
@@ -454,7 +548,9 @@ export function mountTables(root, { invoke = findInvoke(window) } = {}) {
       body.replaceChildren(header, documentView());
       return;
     }
-    const content = state.view
+    const content = state.view && state.bulk
+      ? bulkPanel()
+      : state.view
       ? el('div', { class: 'ws-tables-split' }, recordList(), recordForm())
       : el('p', { class: 'ws-lib-note', text: 'У книзі немає аркушів.' });
     body.replaceChildren(...[header, sheetTabs(), fileTools(), historyBlock(), content].filter(Boolean));
