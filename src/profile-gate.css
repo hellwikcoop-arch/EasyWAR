@@ -115,6 +115,8 @@ html.ew-locked, html.ew-locked body { overflow: hidden; }
 .ew-gate input[type="password"]:focus-visible { outline: none; }
 .ew-gate-hint { color: var(--gate-muted); font-size: 12px; line-height: 1.4; }
 .ew-gate-error, .ew-gate-message { min-height: 1.2em; margin: 0; color: var(--gate-bad); font-size: 13px; font-weight: 600; }
+.ew-gate-message.is-pending { color: inherit; opacity: .8; font-weight: 500; }
+.ew-gate-form[aria-busy="true"] .ew-gate-button { cursor: progress; }
 .ew-gate-check { display: inline-flex; align-items: center; gap: 8px; color: var(--gate-muted); font-size: 13px; }
 /* Новий код відновлення після «Забули пароль?» */
 .ew-gate-code {

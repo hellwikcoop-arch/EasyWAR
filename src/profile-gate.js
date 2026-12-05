@@ -144,7 +144,7 @@ export function createProfileGate({ el, avatar, readAvatar }) {
           type: 'button',
           class: 'ew-gate-link',
           text: '+ Додати користувача',
-          onclick: () => resolve('add'),
+          onclick: () => { if (busy) return; resolve('add'); },
         });
 
         show(
@@ -201,12 +201,13 @@ export function createProfileGate({ el, avatar, readAvatar }) {
             return;
           }
           busy = true;
-          submit.disabled = true;
+          const done = waitState(form, submit, [password, confirm], error, 'Перевіряємо…');
           try {
             if (needsPassword) await setLocalProfilePassword(selected.id, null, password.value);
             await signInLocalProfile(selected.id, password.value);
             resolve('signed-in');
           } catch (failure) {
+            done();
             const next = registerLoginFailure({ failures, blockedUntil }, String(failure?.message || failure), Date.now());
             ({ failures, blockedUntil } = next);
             error.textContent = next.message;
@@ -215,10 +216,32 @@ export function createProfileGate({ el, avatar, readAvatar }) {
             password.focus();
           } finally {
             busy = false;
-            submit.disabled = false;
+            done();
           }
         });
         return form;
+      }
+
+      // Стан очікування входу: ядро перевіряє пароль і відкриває дані профілю кілька секунд,
+      // тому форма показує, що працює. Повертає функцію, яка знімає цей стан.
+      function waitState(form, submit, inputs, status, label) {
+        const idle = submit.textContent;
+        submit.textContent = label;
+        submit.disabled = true;
+        submit.setAttribute('aria-busy', 'true');
+        form.setAttribute('aria-busy', 'true');
+        inputs.forEach(input => { if (input) input.readOnly = true; });
+        status.classList.add('is-pending');
+        status.textContent = 'Перевіряємо пароль і відкриваємо дані профілю…';
+        return () => {
+          submit.textContent = idle;
+          submit.disabled = false;
+          submit.removeAttribute('aria-busy');
+          form.removeAttribute('aria-busy');
+          inputs.forEach(input => { if (input) input.readOnly = false; });
+          status.classList.remove('is-pending');
+          if (status.textContent === 'Перевіряємо пароль і відкриваємо дані профілю…') status.textContent = '';
+        };
       }
 
       // «Забули пароль?»: код відновлення бібліотеки «Робочого середовища» задає новий пароль
@@ -249,7 +272,7 @@ export function createProfileGate({ el, avatar, readAvatar }) {
           setErrors(form, errors);
           if (Object.keys(errors).length) return;
           busy = true;
-          submit.disabled = true;
+          const done = waitState(form, submit, [code, password, confirm], error, 'Перевіряємо…');
           try {
             const recovered = await recoverProfileWithCode(selected.id, code.value.trim(), password.value);
             code.value = '';
@@ -258,13 +281,14 @@ export function createProfileGate({ el, avatar, readAvatar }) {
             if (recovered?.recoveryCode) showNewRecoveryCode(recovered, () => resolve('signed-in'));
             else resolve('signed-in');
           } catch (failure) {
+            done();
             error.textContent = recoveryFailure(String(failure?.message || failure));
             password.value = '';
             confirm.value = '';
             code.focus();
           } finally {
             busy = false;
-            submit.disabled = false;
+            done();
           }
         });
         return form;
