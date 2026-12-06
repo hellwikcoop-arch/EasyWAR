@@ -1,104 +1,158 @@
-// Міні-дашборд «Зведення» EasyFLY: модель dashboardView (готовність, частки строків, відпустки,
-// остання зміна, штурман, плитки розділів) і текстові контракти екрана. Лише синтетичні дані.
+// Тести логіки «ДАШБОРД» EasyFLY (src/workspace/easyfly/dashboard-core.js). Лише синтетичні дані.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { NAV_ITEMS, SOLO_PILOTS_LABEL, addLeave, addPerson, dashboardView, navItemsFor, profileCards, recordCheck, shares } from '../src/workspace/easyfly/fly-state.js';
-import { createEmpty } from '../src/workspace/easyfly/fly-store.js';
+import { DASH_CAPSULES, dashboardView, mePerson } from '../src/workspace/easyfly/dashboard-core.js';
+import { addDays, personItems } from '../src/workspace/easyfly/fly-core.js';
+import { addLeave, addMark, addPerson, coreCtx, deletePerson, logbookView } from '../src/workspace/easyfly/fly-state.js';
 import { createDemo, DEMO_TODAY } from '../src/workspace/easyfly/fly-demo.js';
+import { createEmpty } from '../src/workspace/easyfly/fly-store.js';
 
-test('shares: цілі відсотки, разом 100, порожньо — нулі', () => {
-  assert.deepEqual(shares({ a: 1, b: 1, c: 1 }), { a: 34, b: 33, c: 33 });
-  assert.deepEqual(shares({ overdue: 4, soon: 11, valid: 71 }), { overdue: 4, soon: 12, valid: 84 });
-  assert.deepEqual(shares({ a: 0, b: 0 }), { a: 0, b: 0 });
-  assert.deepEqual(shares({ a: 5, b: 0 }), { a: 100, b: 0 });
-});
-
-test('dashboardView на демо-наборі: готовність, лічильники, зміна, штурман, відпустки', () => {
-  const view = dashboardView(createDemo(), DEMO_TODAY);
-  assert.equal(view.pilots, 12);
-  assert.equal(view.blockedCount, 4);
-  assert.equal(view.ready, 8);
-  assert.equal(view.readyPercent, 67);
-  assert.deepEqual(view.counters, { overdue: 4, soon: 11, valid: 71, total: 86 });
-  assert.deepEqual(view.share, { overdue: 4, soon: 12, valid: 84 });
-  assert.deepEqual(view.shift, { date: '2026-10-20', flights: 23, crews: 4, airtime: '11:40' });
-  assert.equal(view.nav.count, 1);
-  assert.match(view.nav.title, /Зоря/);
-  assert.equal(view.leavesNow.length, 0);
-  assert.deepEqual(view.leavesNext.map(r => r.leave.from), ['2027-01-11', '2027-02-01', '2027-03-01']);
-  assert.equal(view.reminders, 15);
-  assert.ok(view.problems.length >= 15 && view.buckets.length > 0, 'успадковує summaryView');
-});
-
-test('плитки: усі розділи, крім самого зведення, з підписами з NAV_ITEMS і числами', () => {
-  const view = dashboardView(createDemo(), DEMO_TODAY);
-  assert.deepEqual(view.tiles.map(t => t.route).sort(), NAV_ITEMS.map(i => i.route).filter(r => r !== 'summary' && r !== 'more').sort());
-  const tile = route => view.tiles.find(t => t.route === route);
-  assert.deepEqual([tile('pilots').label, tile('pilots').value, tile('pilots').hint, tile('pilots').tone], ['Пілоти', '12', '8 без блокувань', 'red']);
-  assert.equal(tile('chrono').value, '23');
-  assert.equal(tile('leaves').hint, 'наступна з 11.01.2027');
-  assert.equal(tile('settings').value, null);
-  for (const t of view.tiles) assert.ok(t.icon && t.label && t.hint, t.route);
-});
-
-test('фільтр за ланкою, відпустка «зараз», порожня база', () => {
+const demoMe = () => {
   const data = createDemo();
-  const link = dashboardView(data, DEMO_TODAY, { link: 'Ланка-1' });
-  assert.equal(link.pilots, 4);
-  assert.ok(link.counters.total < 86);
-  const now = addLeave(data, { personId: 'p05', kind: 'basic', from: '2026-10-15', to: '2026-10-29' }).data;
-  const view = dashboardView(now, DEMO_TODAY);
-  assert.equal(view.leavesNow.length, 1);
-  assert.equal(view.leavesNow[0].callsign, 'Лелека-09');
-  assert.equal(view.tiles.find(t => t.route === 'leaves').value, '1');
-  const empty = dashboardView(createEmpty(), '2026-10-20');
-  assert.deepEqual([empty.pilots, empty.ready, empty.readyPercent, empty.shift, empty.nav.count], [0, 0, 0, null, 0]);
-  assert.deepEqual(empty.share, { overdue: 0, soon: 0, valid: 0 });
+  data.unit.settings = { ...data.unit.settings, mePersonId: 'p01' };
+  return data;
+};
+const withNew = (input, extra = {}) => {
+  const out = addPerson(createEmpty(), { callsign: 'Тест-01', role: 'КЕ', ...input });
+  const data = out.data;
+  Object.assign(data.persons[0], extra);
+  data.unit.settings = { mePersonId: out.id };
+  return data;
+};
+
+test('без «я» — стан no-me', () => {
+  assert.equal(dashboardView(createEmpty(), DEMO_TODAY).state, 'no-me');
+  const data = createDemo();
+  data.unit.settings = { ...data.unit.settings, mePersonId: 'p999' };
+  assert.equal(mePerson(data), null);
+  const view = dashboardView(data, DEMO_TODAY);
+  assert.equal(view.state, 'no-me');
+  assert.equal(view.chip, '20.10.2026');
 });
 
-test('екран «Сьогодні»: дуга, зміна, заборони, стан за пілотами; схема маршруту згорнута', () => {
-  const view = readFileSync(new URL('../src/workspace/easyfly/views/summary.js', import.meta.url), 'utf8');
-  const css = readFileSync(new URL('../src/workspace/easyfly/easyfly.css', import.meta.url), 'utf8');
-  for (const text of ['todayHome', 'Сьогодні', 'Льотна зміна', 'Польоти заборонені', 'Стан за пілотами', 'ef-arc']) {
-    assert.ok(view.includes(text), text);
-  }
-  assert.match(view, /el\('details', \{ class: 'ef-card ef-dash-route' \}/);
-  assert.doesNotMatch(view, /root\.append\(routeBoard\(ctx\)\)/, 'схема маршруту не стоїть першою');
-  for (const cls of ['.ef-today', '.ef-arc', '.ef-shift-pill', '.ef-glow-card', '.ef-dot-bad']) assert.ok(css.includes(cls), cls);
-  assert.doesNotMatch(css, /https?:\/\//, 'тема без зовнішніх адрес');
+test('капсули в порядку макета', () => {
+  const view = dashboardView(demoMe(), DEMO_TODAY);
+  assert.equal(view.state, 'ok');
+  assert.deepEqual(DASH_CAPSULES.map(c => c.label), ['ВЛК', '205', 'ОВП', 'Дублі', 'ГМВ', 'Пар']);
+  assert.deepEqual(view.capsules.map(c => c.label), ['ВЛК', '205', 'ОВП', 'Дублі', 'ГМВ', 'Пар']);
+  for (const c of view.capsules) assert.ok(['valid', 'soon', 'overdue', null].includes(c.status), c.key);
+  assert.equal(view.chip, 'Сокіл-21 · 20.10.2026');
 });
 
-test('без підлеглих пункт зветься «Профіль» і відкриває комісацію', () => {
-  assert.equal(SOLO_PILOTS_LABEL, 'Комісація');
-  const empty = createEmpty();
-  assert.equal(navItemsFor(empty).find(i => i.route === 'pilots').label, 'Профіль');
-  const one = addPerson(empty, { callsign: 'Тест-01', role: 'КЕ' }).data;
-  const item = navItemsFor(one).find(i => i.route === 'pilots');
-  assert.deepEqual([item.label, item.target.name, item.target.params.id, item.target.params.tab], ['Профіль', 'pilot', one.persons[0].id, 'komis']);
-  assert.deepEqual(navItemsFor(one).map(i => i.route), NAV_ITEMS.map(i => i.route));
-  assert.deepEqual(navItemsFor(one).find(i => i.route === 'leaves').target, { name: 'leaves', params: {} });
-  const tile = dashboardView(one, '2026-10-20').tiles.find(t => t.route === 'pilots');
-  assert.deepEqual([tile.label, tile.value, tile.target.name, tile.target.params.tab], ['Профіль', null, 'pilot', 'komis']);
-  const two = addPerson(one, { callsign: 'Тест-02', role: 'ЛШ' }).data;
-  assert.equal(navItemsFor(two).find(i => i.route === 'pilots').label, 'Профіль');
-  assert.equal(navItemsFor(createDemo()).find(i => i.route === 'pilots').label, 'Пілоти');
-  assert.equal(navItemsFor(createDemo()).find(i => i.route === 'pilots').target.name, 'pilots');
+test('найближча подія — мінімальний daysLeft', () => {
+  const data = demoMe();
+  const view = dashboardView(data, DEMO_TODAY);
+  const p01 = data.persons.find(p => p.id === 'p01');
+  const min = Math.min(...personItems(p01, DEMO_TODAY, coreCtx(data)).map(i => i.daysLeft));
+  assert.equal(view.nearest.daysLeft, min);
+  assert.equal(view.arc.value, String(Math.abs(min)));
+  assert.ok(view.arc.fraction >= 0 && view.arc.fraction <= 1);
 });
 
-test('картки профілю: ВЛК раз на 12 міс, ПМО раз на 6 міс', () => {
-  let data = addPerson(createEmpty(), { callsign: 'Тест-01', role: 'КЕ' }).data;
-  const id = data.persons[0].id;
-  data = recordCheck(data, id, { kind: 'medical:ВЛК', date: '2026-08-01' }).data;
-  let cards = profileCards(data.persons[0], data, '2026-10-20');
-  const vlk = cards.find(c => c.key === 'medical:ВЛК');
-  const pmo = cards.find(c => c.key === 'medical:ПМО');
-  assert.match(vlk.lines[0], /01\.08\.2026/);
-  assert.match(vlk.footer, /Наступна ВЛК до 01\.08\.2027/);
-  assert.match(pmo.lines[0], /14\.06\.2026|01\.08\.2026|Дата/);
-  assert.match(pmo.footer, /Наступна ПМО до 01\.02\.2027/);
-  data = recordCheck(data, id, { kind: 'medical:ПМО', date: '2027-02-01' }).data;
-  cards = profileCards(data.persons[0], data, '2027-02-02');
-  assert.match(cards.find(c => c.key === 'medical:ВЛК').footer, /Наступна ВЛК до 01\.08\.2027/);
-  assert.match(cards.find(c => c.key === 'medical:ПМО').footer, /Наступною — ВЛК до 01\.08\.2027/);
+test('прострочений строк', () => {
+  // ВЛК 6 місяців тому + 10 днів: строк минув 10 днів тому.
+  const data = withNew({}, { medical: [{ kind: 'ВЛК', date: '2026-04-10' }] });
+  const view = dashboardView(data, '2026-10-20');
+  assert.equal(view.arc.value, '10');
+  assert.equal(view.arc.caption, 'днів прострочено');
+  assert.equal(view.arc.tone, 'overdue');
+  assert.equal(view.badge.tone, 'overdue');
+  assert.equal(view.badge.text, '1 ПРОСТРОЧЕНО');
+});
+
+test('найближча подія в майбутньому: підпис і деталь', () => {
+  const data = withNew({}, { ovp: { date: addDays('2025-10-20', 22) } });
+  const view = dashboardView(data, '2026-10-20');
+  assert.equal(view.arc.value, '22');
+  assert.equal(view.arc.caption, 'дні до найближчої події');
+  assert.equal(view.arc.detail, 'ОВП · 11.11.2026');
+  assert.equal(view.arc.tone, 'soon');
+  assert.equal(view.badge.text, 'ВСЕ ДОБРЕ', 'рішення власника: «скоро» без прострочених — ВСЕ ДОБРЕ');
+  assert.equal(view.badge.tone, 'valid');
+});
+
+test('пілот без записів', () => {
+  const view = dashboardView(withNew({}), DEMO_TODAY);
+  assert.equal(view.state, 'ok');
+  for (const c of view.capsules) assert.equal(c.status, null);
+  assert.equal(view.badge, null);
+  assert.equal(view.arc.caption, 'Строків ще не внесено');
+  assert.equal(view.arc.value, '—');
+  assert.equal(view.arc.fraction, 0);
+  assert.equal(view.stats.yearAirtime, '—');
+  assert.equal(view.stats.monthAirtime, '—');
+  assert.equal(view.stats.lastFlight, '—');
+});
+
+test('ЛШ: групи без перевірок — null', () => {
+  const view = dashboardView(withNew({ role: 'ЛШ' }), DEMO_TODAY);
+  assert.equal(view.capsules.find(c => c.key === 'instruments').status, null);
+});
+
+test('статистика', () => {
+  const data = demoMe();
+  const view = dashboardView(data, DEMO_TODAY);
+  const lb = logbookView(data.persons.find(p => p.id === 'p01'), data, DEMO_TODAY);
+  assert.equal(view.stats.yearLabel, 'наліт за 2026 рік');
+  assert.equal(view.stats.monthLabel, 'наліт за жовтень');
+  assert.equal(view.stats.monthAirtime, lb.monthAirtime ?? '—');
+  assert.equal(view.stats.lastFlight, '20.10');
+});
+
+test('зміна сьогодні', () => {
+  const view = dashboardView(demoMe(), DEMO_TODAY);
+  assert.equal(view.shift.title, 'Льотна зміна сьогодні');
+  assert.equal(view.shift.sub, '23 польоти · 11:40');
+  const none = dashboardView(withNew({}), DEMO_TODAY);
+  assert.equal(none.shift.title, 'Льотних змін не заплановано');
+});
+
+test('рецензія: видалив себе, додав нового пілота з тим самим id — «я» не переходить', () => {
+  const data = createDemo();
+  const last = data.persons[data.persons.length - 1].id;
+  data.unit.settings = { ...data.unit.settings, mePersonId: last };
+  const gone = deletePerson(data, last, { confirmed: true }).data;
+  assert.equal('mePersonId' in gone.unit.settings, false);
+  const added = addPerson(gone, { callsign: 'Новий-99', role: 'КЕ' });
+  assert.equal(added.id, last);
+  assert.equal(dashboardView(added.data, DEMO_TODAY).state, 'no-me');
+});
+
+test('рецензія: прострочені стрибки — бейдж не суперечить дузі', () => {
+  const data = withNew({}, { jumps: [{ date: '2024-01-10' }], ovp: { date: '2026-01-01' } });
+  const view = dashboardView(data, '2026-10-20');
+  assert.equal(view.arc.tone, 'overdue');
+  assert.equal(view.badge.tone, 'overdue');
+});
+
+test('рецензія: відмінювання днів у підписі дуги', () => {
+  const at = days => dashboardView(withNew({}, { ovp: { date: addDays('2025-10-20', days) } }), '2026-10-20').arc.caption;
+  assert.equal(at(22), 'дні до найближчої події');
+  assert.equal(at(1), 'день до найближчої події');
+  assert.equal(at(9), 'днів до найближчої події');
+  assert.equal(at(12), 'днів до найближчої події');
+  const over = days => dashboardView(withNew({}, { ovp: { date: addDays('2025-10-20', -days) } }), '2026-10-20').arc.caption;
+  assert.equal(over(3), 'дні прострочено');
+  assert.equal(over(1), 'день прострочено');
+  assert.equal(over(10), 'днів прострочено');
+});
+
+test('відпустки на дашборді — з «Відпусток» «я», позначки календаря не рахуються', () => {
+  const data = demoMe();
+  data.marks = [];
+  data.leaves = [];
+  const withLeave = addLeave(addMark(data, { kind: 'trip', from: '2026-11-20', to: '2026-11-21' }).data,
+    { personId: data.unit.settings.mePersonId, kind: 'ubd', from: '2026-11-02', to: '2026-11-15' }).data;
+  assert.deepEqual(dashboardView(withLeave, DEMO_TODAY).leaves.map(l => [l.from, l.to, l.days, l.kind]), [['2026-11-02', '2026-11-15', 14, 'ubd']]);
+  assert.deepEqual(dashboardView(data, DEMO_TODAY).leaves, []);
+  assert.equal(dashboardView(createEmpty(), DEMO_TODAY).leaves, null);
+});
+
+test('заборони й комісування «я» на дашборді (колишній «Сьогодні»)', () => {
+  const data = demoMe();
+  const view = dashboardView(data, DEMO_TODAY);
+  assert.ok(Array.isArray(view.blockers) && Array.isArray(view.board));
+  const blocked = dashboardView(withNew({}, { medical: [{ kind: 'ВЛК', date: '2025-01-10' }] }), '2026-10-20');
+  assert.ok(blocked.blockers.length >= 1, JSON.stringify(blocked.blockers));
+  assert.deepEqual([dashboardView(createEmpty(), DEMO_TODAY).blockers, dashboardView(createEmpty(), DEMO_TODAY).board], [[], []]);
 });

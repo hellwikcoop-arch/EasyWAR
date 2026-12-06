@@ -1,4 +1,4 @@
-// Мої пілоти: таблиця з фільтрами ланка / роль / пошук за позивним і статусами строків.
+// Колектив: таблиця з фільтрами ланка / роль / пошук за позивним і статусами строків.
 import { CLASS_LABELS, ROLES, formatDate, hasSubordinates } from '../fly-core.js';
 import { filterPilots, pilotOverview } from '../fly-state.js';
 import {
@@ -42,8 +42,8 @@ export function render(ctx) {
   }
   const root = el('div', { class: 'ef-view' });
   root.append(pageHeader({
-    crumbs: [{ label: 'EasyFLY' }, { label: 'Пілоти' }],
-    title: 'Пілоти',
+    crumbs: [{ label: 'EasyFLY' }, { label: 'Колектив' }],
+    title: 'Колектив',
     subtitle: 'Особовий склад частини · самооблік строків і допусків',
     actions: [button('Додати пілота', { variant: 'primary', iconName: 'vnesty', onClick: () => openPilotForm(ctx) })],
   }));

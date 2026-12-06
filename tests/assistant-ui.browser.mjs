@@ -445,7 +445,7 @@ try {
   const fixtureDir = await mkdtemp(join(tmpdir(), 'easywar-explain-'));
   execFileSync('python3', ['.claude/skills/run-easywar/fixtures.py', fixtureDir], { stdio: 'ignore' });
   const airBytes = [...await readFile(join(fixtureDir, 'air.xlsx'))];
-  await page.evaluate(() => document.querySelector('.branch-card[data-branch="air"]')?.click());
+  await page.evaluate(() => (document.querySelector('[data-hud-launch="air"]') || document.querySelector('.branch-card[data-branch="air"]'))?.click());
   await page.waitForFunction(() => document.body.dataset.activeBranch === 'air');
   const airFrame = await (async () => {
     for (let attempt = 0; attempt < 100; attempt++) {

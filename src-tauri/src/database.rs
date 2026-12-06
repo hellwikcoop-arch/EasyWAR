@@ -116,6 +116,14 @@ pub(crate) const COLLECTIVE_TABLE_DATA_SQL: &str =
     include_str!("../migrations/0023_collective_table_data.sql");
 pub(crate) const TABLE_REPOSITORY_SQL: &str =
     include_str!("../migrations/0024_table_repository.sql");
+pub(crate) const COLLECTIVE_RELAY_SQL: &str =
+    include_str!("../migrations/0025_collective_relay.sql");
+pub(crate) const COLLECTIVE_RELAY_RETRIES_SQL: &str =
+    include_str!("../migrations/0026_collective_relay_retries.sql");
+pub(crate) const COLLECTIVE_RELAY_ORIGIN_SQL: &str =
+    include_str!("../migrations/0027_collective_relay_origin.sql");
+pub(crate) const COLLECTIVE_SHARE_SQL: &str =
+    include_str!("../migrations/0028_collective_share.sql");
 
 pub fn migrations() -> Vec<Migration> {
     vec![
@@ -263,6 +271,30 @@ pub fn migrations() -> Vec<Migration> {
             sql: TABLE_REPOSITORY_SQL,
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 25,
+            description: "add_collective_relay",
+            sql: COLLECTIVE_RELAY_SQL,
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 26,
+            description: "add_collective_relay_retries",
+            sql: COLLECTIVE_RELAY_RETRIES_SQL,
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 27,
+            description: "add_collective_relay_origin",
+            sql: COLLECTIVE_RELAY_ORIGIN_SQL,
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 28,
+            description: "add_collective_share",
+            sql: COLLECTIVE_SHARE_SQL,
+            kind: MigrationKind::Up,
+        },
     ]
 }
 
@@ -347,7 +379,7 @@ mod tests {
         assert_eq!(DATABASE_URL, "sqlite:easywar.db");
         assert!(include_str!("../tauri.conf.json").contains(DATABASE_URL));
         let registered = migrations();
-        assert_eq!(registered.len(), 24);
+        assert_eq!(registered.len(), 28);
         assert_eq!(registered[0].version, 1);
         assert_eq!(registered[0].description, "create_provenance_schema");
         assert_eq!(registered[1].version, 2);
@@ -398,6 +430,14 @@ mod tests {
         assert_eq!(registered[22].description, "add_collective_table_data");
         assert_eq!(registered[23].version, 24);
         assert_eq!(registered[23].description, "add_table_repository");
+        assert_eq!(registered[24].version, 25);
+        assert_eq!(registered[24].description, "add_collective_relay");
+        assert_eq!(registered[25].version, 26);
+        assert_eq!(registered[25].description, "add_collective_relay_retries");
+        assert_eq!(registered[26].version, 27);
+        assert_eq!(registered[26].description, "add_collective_relay_origin");
+        assert_eq!(registered[27].version, 28);
+        assert_eq!(registered[27].description, "add_collective_share");
         assert_eq!(
             EMBEDDED_MIGRATOR
                 .iter()
@@ -418,7 +458,7 @@ mod tests {
                 .map(|migration| migration.sql)
                 .collect::<Vec<_>>()
         );
-        assert_eq!(super::latest_schema_version(), Some(24));
+        assert_eq!(super::latest_schema_version(), Some(28));
     }
 
     #[tokio::test]
@@ -430,9 +470,9 @@ mod tests {
             DatabaseStatusStore::new(pool.clone()).load().await.unwrap(),
             super::DatabaseStatus {
                 app_version: env!("CARGO_PKG_VERSION").to_owned(),
-                schema_version: 24,
-                supported_schema_version: 24,
-                migration_count: 24,
+                schema_version: 28,
+                supported_schema_version: 28,
+                migration_count: 28,
                 migration_state: DatabaseMigrationState::Current,
             }
         );

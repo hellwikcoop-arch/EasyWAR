@@ -139,3 +139,28 @@ test('all splash texts are shown in capitals by CSS, the source strings stay in 
   }
   assert.notEqual(SPLASH_SLOGAN, SPLASH_SLOGAN.toUpperCase(), 'text is stored in normal case');
 });
+
+test('uplink-смужка: кроки лише з реальних подій, ступінчасті поділки й табло', async () => {
+  const core = await import('../src/startup-splash-core.js');
+  const { uplinkPhase, litTicks, uplinkPercent, UPLINK_PHASES } = core;
+  assert.deepEqual(UPLINK_PHASES.map(p => p.id), ['page', 'fonts', 'launch', 'ready']);
+  assert.equal(uplinkPhase({}).id, 'page');
+  assert.equal(uplinkPhase({ pageLoaded: true }).id, 'fonts');
+  assert.equal(uplinkPhase({ pageLoaded: true, fontsReady: true }).id, 'launch', '«Готово» лише на 100%');
+  assert.equal(uplinkPhase({ done: true }).id, 'ready');
+  assert.equal(litTicks(0), 0);
+  assert.equal(litTicks(0.5), 12);
+  assert.equal(litTicks(0.999), 23, 'остання поділка лише на 100%');
+  assert.equal(litTicks(1), 24);
+  assert.equal(litTicks(NaN), 0);
+  assert.equal(uplinkPercent(0.47), '047');
+  assert.equal(uplinkPercent(1), '100');
+  for (const p of UPLINK_PHASES) assert.notEqual(p.label, p.label.toUpperCase(), 'текст у звичайному регістрі');
+  const js = await read('startup-splash.js');
+  assert.match(js, /uplinkPhase\(\{ pageLoaded, fontsReady: fontsLoaded, done: ready && progress >= 1 \}\)/);
+  assert.match(js, /ew-uplink__ticks/);
+  const css = await read('startup-splash.css');
+  assert.match(css, /html\[data-motion="off"\] \.ew-uplink__rail i/);
+  assert.match(css, /prefers-reduced-motion: reduce\) \{\s*\.ew-uplink__rail i, \.ew-uplink__fx \{ animation: none; \}/);
+  assert.doesNotMatch(css.slice(css.indexOf('.ew-uplink')), /https?:\/\/(?!www\.w3\.org)/, 'без зовнішніх запитів');
+});

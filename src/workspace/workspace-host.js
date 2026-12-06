@@ -217,8 +217,11 @@ export function createHost({
         columns: Array.isArray(columns) ? columns.map(String) : null,
       }),
       // «Оновити таблицю»: Rust відкриває збережені пакети змін паролем і перевіряє кожен.
-      tableRead: (password, collective, table) => invoke('collective_table_read', {
+      // `refresh: true` — лише саме натискання «Оновити таблицю» без пакета: тоді Rust один раз
+      // перевіряє вбудований сервер EasyWAR; перезбирання після інших дій — `false`.
+      tableRead: (password, collective, table, refresh = false) => invoke('collective_table_read', {
         password: String(password ?? ''), collective: String(collective ?? ''), table: String(table ?? ''),
+        refresh: refresh === true,
       }),
       // Пакет оновлення `EWSYNC1.`: текст люди передають самі, мережі немає.
       syncExport: (password, collective) => invoke('collective_sync_export', {
@@ -247,6 +250,51 @@ export function createHost({
       reportConfirm: (password, intent) => invoke('collective_report_confirm', {
         password: String(password ?? ''), intent: String(intent ?? ''),
       }),
+      // Ретранслятор колективу (Cloudflare, лише зашифровані конверти). «Перевірити» лише питає
+      // вузол про ключ; закріплює його «Підключити» за відбитком, який засновник звірив.
+      relayProbe: url => invoke('collective_relay_probe', { url: String(url ?? '') }),
+      relayConnect: (collective, url, nodeFingerprint) => invoke('collective_relay_connect', {
+        collective: String(collective ?? ''), url: String(url ?? ''), nodeFingerprint: String(nodeFingerprint ?? ''),
+      }),
+      relayShare: collective => invoke('collective_relay_share', { collective: String(collective ?? '') }),
+      relayJoin: (collective, text) => invoke('collective_relay_join', {
+        collective: String(collective ?? ''), text: String(text ?? ''),
+      }),
+      relayDisable: collective => invoke('collective_relay_disable', { collective: String(collective ?? '') }),
+      relayStatus: collective => invoke('collective_relay_status', { collective: String(collective ?? '') }),
+      relaySync: (password, collective) => invoke('collective_relay_sync', {
+        password: String(password ?? ''), collective: String(collective ?? ''),
+      }),
+      // Вбудований сервер EasyWAR: адресу й відбиток вузла задає лише Rust, JS їх не передає.
+      // Перемикач «Обмін через сервер EasyWAR» (засновник або учасник, що вмикає знову).
+      // Автоперевірку для учасника Rust робить сам: після вступу, у пакеті оновлення й у
+      // `tableRead(..., refresh = true)`; результат видно в `relayStatus` (`origin`).
+      relayEnableBuiltin: (password, collective) => invoke('collective_relay_enable_builtin', {
+        password: String(password ?? ''), collective: String(collective ?? ''),
+      }),
+      // Дані EasyFLY (2а): згода учасника в цьому колективі. «Так» — з паролем профілю: Rust
+      // тримає його лише в пам'яті до виходу з профілю, щоб зміни EasyFLY йшли самі.
+      shareState: collective => invoke('collective_share_state', { collective: String(collective ?? '') }),
+      shareConsentSet: (collective, granted, password = null) => invoke('collective_share_consent_set', {
+        collective: String(collective ?? ''), granted: granted === true,
+        password: password == null ? null : String(password),
+      }),
+      // Засновник: учасники з позначкою «Отримує дані колективу» (повний список, засновник — завжди).
+      shareRecipientsSet: (password, collective, members) => invoke('collective_share_recipients_set', {
+        collective: String(collective ?? ''), members: Array.isArray(members) ? members.map(String) : [],
+        password: String(password ?? ''),
+      }),
+      shareRecipientsRefresh: (password, collective) => invoke('collective_share_recipients_refresh', {
+        collective: String(collective ?? ''), password: String(password ?? ''),
+      }),
+    })
+    : null;
+
+  // EasyFLY → колектив (2а): вікно EasyFLY лише передає зміни даних «я»; кому — вирішує Rust за
+  // згодою учасника й одержувачами засновника. Пароль тут не передається ніколи.
+  const easyflyShare = invoke && appEntry.id === 'easyfly'
+    ? Object.freeze({
+      push: (changes, force = false) => invoke('collective_share_push', { changes: String(changes ?? ''), force: force === true }),
     })
     : null;
 
@@ -277,6 +325,7 @@ export function createHost({
     saveFileAs,
     closeFile,
     collectives,
+    easyflyShare,
     workspaceSync,
     profile,
     setTitle(title) {

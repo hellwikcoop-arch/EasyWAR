@@ -162,6 +162,9 @@ module script before `</body>`. `script/import_unified_html.mjs` rewrites
 | `src/start-tech-core.js` | чиста логіка: кількість і рух вузлів, лінії між ними, позиція курсора, коли анімувати, текст годинника (тести — `tests/start-tech.test.mjs`) |
 | `src/start-tech.js` | DOM: додає `canvas.ew-tech-field`, `.ew-hud`, `.ew-radar` (усі `aria-hidden`) і обробник `pointermove` на `.branch-cards` |
 | `src/start-tech.css` | стилі шару; бірюзовий акцент `#60dde8` узято із заставки |
+| `src/launcher-hud.js`, `src/launcher-hud-core.js`, `src/launcher-hud.css` | радіально-орбітальний HUD: картки модулів обабіч радара, панель захоплення, годинник (тести — `tests/launcher-hud.test.mjs`) |
+| `src/launcher-radar-core.js` | чиста логіка фосфорного радара: кут променя, азимут картки, сила спалаху, детермінований рельєф і ізолінії (marching squares); тести — `tests/launcher-radar-core.test.mjs` |
+| `src/launcher-radar.js` | `canvas.ring-phosphor` усередині `.hud-radar`: промінь домальовує рельєф з післясвіченням і ставить картці `--ping` (0…1); без руху — статичний тьмяний рельєф, без `--ping` |
 
 - `src/index.html` має лише два рядки: `<link>` на стилі після `startup-splash.css` і модуль після
   `launcher-tools.js`. Після `script/import_unified_html.mjs` поверни їх; тест упаде, якщо рядків немає.
@@ -481,6 +484,10 @@ The script rewrites `src/index.html` and `src/rocket.html` (adding the module
 editor hook and scripts) and saves the Air module for review. `src/air.html` is **not** overwritten: port the Air changes
 by hand with narrow anchored patches (see `AGENTS.md`), then run
 `npm run test:unit`.
+
+## Стиль «Глибина» (`design-depth.css`)
+
+`src/design-depth.css` — спільні токени стилю «Глибина» з макета Figma «EasyWAR — 3D-макет» (сторінка «00 Основа стилю»): фон і поверхні `--dp-bg-*`/`--dp-surface-*`, лінії, текст, кольори родів військ і результатів, радіуси, тіні шарів глибини `--dp-depth-1…4`, перспектива. Файл містить лише змінні й сам нічого не перефарбовує. Перший модуль на токенах — «Робоче середовище»: `workspace/index.html` підключає `../design-depth.css` перед `workspace.css`, а шар `workspace/workspace-depth.css` після нього (колір кожного застосунку `--app` за `data-app`, нахил карток із перспективою, що вимикається «зменшити рух» і `html[data-motion="off"]`). Контрастна рамка кнопок `--interactive-line` лишається з `workspace.css`. Тест — `tests/design-depth.test.mjs`.
 
 ## Спільний шар оформлення дашбордів (`ui-kit`)
 

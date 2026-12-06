@@ -29,6 +29,15 @@
   transition: opacity .4s ease;
 }
 .ew-splash.is-playing .ew-splash__video { opacity: 1; }
+.ew-splash__logo {
+  position: absolute; left: 50%; top: 36%; z-index: 2;
+  width: min(280px, 42vw); height: auto;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  filter: drop-shadow(0 0 8px rgba(255, 255, 255, .42)) drop-shadow(0 0 16px rgba(251, 191, 36, .3));
+  transition: opacity .4s ease;
+}
+.ew-splash.is-playing .ew-splash__logo { opacity: 0; }
 /* Ультраширокі вікна (21:9 і ширше): при cover відео збільшується так, що слоган сідає на плитки.
    Показуємо кадр цілком, а краї м'яко згасають у фон, без видимого шва. */
 @media (min-aspect-ratio: 2/1) {
@@ -139,21 +148,112 @@
 
 .ew-splash__loader { width: min(560px, 70vw); opacity: 0; transition: opacity .4s ease; }
 .ew-splash__loader.is-in { opacity: 1; }
+/* «Канал зв'язку»: рамка з кутовими мітками, бокові рейки, поділки й табло. */
+.ew-uplink {
+  --uplink: #60dde8;
+  position: relative;
+  display: grid;
+  grid-template-columns: 10px 1fr 10px;
+  gap: 12px;
+  align-items: stretch;
+  padding: 12px 14px;
+  background: linear-gradient(180deg, rgba(6, 16, 26, .78), rgba(4, 10, 18, .62));
+  border: 1px solid rgba(96, 221, 232, .18);
+  isolation: isolate;
+}
+.ew-uplink::before,
+.ew-uplink::after {
+  content: '';
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border: 0 solid var(--uplink);
+  pointer-events: none;
+}
+.ew-uplink::before { top: -1px; left: -1px; border-top-width: 2px; border-left-width: 2px; }
+.ew-uplink::after { right: -1px; bottom: -1px; border-right-width: 2px; border-bottom-width: 2px; }
+.ew-uplink__body { min-width: 0; }
+.ew-uplink__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
 .ew-splash__loading-text {
   display: block;
-  margin-bottom: 8px;
-  text-align: center;
-  font-size: 13px;
-  letter-spacing: .12em;
+  font-size: 12px;
+  letter-spacing: .14em;
   text-transform: uppercase;
   color: #c4d3de;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ew-uplink[data-phase="ready"] .ew-splash__loading-text { color: var(--uplink); }
+.ew-uplink__pct {
+  font: 600 18px/1 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  letter-spacing: .08em;
+  color: var(--uplink);
+  text-shadow: 0 0 10px rgba(96, 221, 232, .6);
+  font-variant-numeric: tabular-nums;
+}
+.ew-uplink__pct::after { content: '%'; margin-left: 2px; font-size: 11px; opacity: .7; }
+.ew-uplink__ticks {
+  display: grid;
+  grid-template-columns: repeat(24, 1fr);
+  gap: 3px;
+  height: 14px;
+  margin-bottom: 6px;
+}
+.ew-uplink__tick {
+  background: rgba(96, 221, 232, .12);
+  transition: background .12s steps(1), box-shadow .12s steps(1);
+}
+.ew-uplink__tick:nth-child(6n) { transform: scaleY(1.25); }
+.ew-uplink__tick.is-lit { background: var(--uplink); box-shadow: 0 0 8px rgba(96, 221, 232, .65); }
+.ew-uplink__rail {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  border-inline: 1px solid rgba(96, 221, 232, .22);
+}
+.ew-uplink__rail i {
+  width: 4px;
+  height: 4px;
+  background: var(--uplink);
+  opacity: .25;
+  animation: ew-uplink-blink 1.6s steps(2, jump-none) infinite;
+}
+.ew-uplink__rail i:nth-child(2) { animation-delay: .4s; }
+.ew-uplink__rail i:nth-child(3) { animation-delay: .8s; }
+.ew-uplink__rail--right i { animation-direction: reverse; }
+@keyframes ew-uplink-blink { to { opacity: .9; } }
+/* Розгортка й зерно: лише CSS і вбудований SVG, без запитів назовні. */
+.ew-uplink__fx {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background:
+    repeating-linear-gradient(180deg, rgba(255, 255, 255, .045) 0 1px, transparent 1px 3px),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='.35'/%3E%3C/svg%3E");
+  mix-blend-mode: overlay;
+  opacity: .55;
+  animation: ew-uplink-grain .9s steps(3) infinite;
+}
+@keyframes ew-uplink-grain {
+  0% { background-position: 0 0, 0 0; }
+  50% { background-position: 0 1px, -30px 20px; }
+  100% { background-position: 0 0, 25px -15px; }
 }
 .ew-splash__bar {
-  height: 10px;
-  padding: 2px;
-  border: 1px solid rgba(96, 221, 232, .55);
-  border-radius: 2px;
-  background: rgba(5, 12, 20, .6);
+  height: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: rgba(96, 221, 232, .1);
 }
 .ew-splash__fill {
   height: 100%;
@@ -162,6 +262,13 @@
   transform: scaleX(0);
   transform-origin: left center;
 }
+@media (prefers-reduced-motion: reduce) {
+  .ew-uplink__rail i, .ew-uplink__fx { animation: none; }
+  .ew-uplink__tick { transition: none; }
+}
+html[data-motion="off"] .ew-uplink__rail i,
+html[data-motion="off"] .ew-uplink__fx { animation: none; }
+html[data-motion="off"] .ew-uplink__tick { transition: none; }
 
 .ew-splash__skip {
   position: absolute;

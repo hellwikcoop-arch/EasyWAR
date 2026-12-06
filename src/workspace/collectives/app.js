@@ -14,9 +14,10 @@ import {
   ASSIGNABLE_ROLE_OPTIONS, CLASS_OPTIONS, FILE_KIND_OPTIONS, PURPOSE_OPTIONS, ROLES,
   assignMemberRole, canAssignRole, canCreateCollective, canCreateIdentity, checkHours,
   checkPassword, createCollectiveWorkspace, deleteWorkspaceFile, detailLine, expectText,
-  formatAuditLine, formatInviteCode, issueInviteCode, keyStoreText, memberInitials,
+  formatAuditLine, formatInviteCode, isRelayShareText, issueInviteCode, keyStoreText, memberInitials,
   memberLine, memberRoleLabel, membersWord, mergeWorkspaceStates, parseInviteCode,
-  pickCollective, preparedText, redeemInviteCode, removeWorkspaceMember, reportText,
+  pickCollective, preparedText, redeemInviteCode, relayEnableResult, relaySwitch, relaySyncText, shareView,
+  relayTransport, removeWorkspaceMember, reportText,
   roleLabel, rolePermissions, saveWorkspaceFile, syncExportText, syncImportText, tableLine,
 } from './secure-core.js';
 import {
@@ -946,6 +947,16 @@ export async function mount(container, host) {
   let exchangeFp = '';
   let detail = null;
   let shared = null;
+  // Ретранслятор вибраного колективу: стан із Rust (`null` — вимкнено), відповідь вузла на
+  // «Перевірити» (адреса й відбиток, ще не закріплені) і підсумок останнього обміну.
+  let relay = null;
+  let relayProbed = null;
+  let relayResult = '';
+  // Підсумок ввімкнення перемикача (`ok` / `pending`) і прапорець «показати форму пароля».
+  let relayNotice = null;
+  let relayAsk = false;
+  // Дані EasyFLY (2а): стан згоди з Rust для вибраного колективу.
+  let shareInfo = null;
   // Відкрита таблиця колективу: перевірені Rust пакети змін, стан із них (`base`) і робоча
   // копія, яку людина редагує (`edit`). `message` — відповідь «Оновити таблицю» чи «Доповісти».
   let openTable = null;
@@ -979,6 +990,9 @@ export async function mount(container, host) {
       secureState = await host.collectives.status();
       exchangeFp = pickCollective(secureState.collectives, exchangeFp);
       detail = exchangeFp ? await host.collectives.detail(exchangeFp).catch(() => null) : null;
+      relay = exchangeFp ? await host.collectives.relayStatus(exchangeFp).catch(() => null) : null;
+      shareInfo = exchangeFp && host.collectives.shareState
+        ? await host.collectives.shareState(exchangeFp).catch(() => null) : null;
     }
     catch (error) { secureError = String(error?.message || error || 'Не вдалося виконати дію.'); secureErrorAt = at; }
     finally { secureBusy = false; renderSecure(); }
@@ -1014,6 +1028,7 @@ export async function mount(container, host) {
   function selectCollective(fp) {
     if (fp === exchangeFp) return;
     exchangeFp = fp; openTable = null; tablePreview = null; prepared = null; syncResult = '';
+    relayProbed = null; relayResult = ''; relayNotice = null; relayAsk = false;
     secureAction(async () => {});
   }
   function renderSecure() {
@@ -1165,7 +1180,12 @@ export async function mount(container, host) {
     text.rows = 4;
     const hide = button('Сховати');
     hide.addEventListener('click', () => { shared = null; renderSecure(); });
-    box.append($('p', 'ec-label', shared.title), $('p', 'ec-caption', shared.hint), text, hide);
+    const copy = button('Скопіювати');
+    copy.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(text.value); copy.textContent = 'Скопійовано'; }
+      catch { text.select(); copy.textContent = 'Виділено: натисніть Ctrl+C'; }
+    });
+    box.append($('p', 'ec-label', shared.title), $('p', 'ec-caption', shared.hint), text, copy, hide);
     return box;
   }
   function passwordForm(submitText, fields, run, at = '') {
@@ -1278,6 +1298,14 @@ export async function mount(container, host) {
 
     const current = openTable && detail.tables.find(table => table.fingerprint === openTable.fp);
     if (current) actions.append(section('data', `Дані: ${current.title}`, tableDataBody(current), { open: true }));
+    const easyfly = shareView(shareInfo, detail.members, detail.name);
+    if (easyfly) {
+      actions.append(section('share', 'Дані EasyFLY', shareBody(easyfly), {
+        open: easyfly.mode === 'ask' || easyfly.mode === 'locked' || secureErrorAt.startsWith('share'),
+        count: easyfly.mode === 'on' ? 'ділитеся' : null,
+      }));
+    }
+    actions.append(section('relay', 'Сервер', relayBody(), { open: secureErrorAt.startsWith('relay') || relayAsk, count: relaySwitch(relay, false).on ? 'увімкнено' : null }));
     actions.append(section('sync', 'Пакет оновлення', syncBody()));
     actions.append(section('tech', 'Технічні дані', [$('p', 'ec-caption', detailLine(detail))]));
     panel.append(actions);
@@ -1285,8 +1313,9 @@ export async function mount(container, host) {
   }
 
   // «Оновити таблицю»: Rust відкриває збережені пакети змін паролем і перевіряє кожен.
-  async function loadTable(password, fp) {
-    const data = await host.collectives.tableRead(password, exchangeFp, fp);
+  // `refresh` — саме «Оновити таблицю» без пакета: Rust один раз перевіряє вбудований сервер.
+  async function loadTable(password, fp, refresh = false) {
+    const data = await host.collectives.tableRead(password, exchangeFp, fp, refresh);
     const seen = openTable?.fp === fp && openTable.data ? openTable.data.changes.length : null;
     const built = buildTable(data);
     openTable = {
@@ -1304,13 +1333,214 @@ export async function mount(container, host) {
       if (openTable?.data && diffTable(openTable.base, openTable.edit, openTable.data.columns).length
         && !window.confirm('Є недоповідені зміни. Оновити таблицю й відкинути їх?')) return;
       let imported = '';
-      if (pack.value.trim()) {
+      // Ретранслятор увімкнено: той самий пароль забирає нові конверти перед збиранням таблиці.
+      // Помилка ретранслятора не зупиняє ручний пакет і збирання таблиці (працює й без нього).
+      if (relay) {
+        try { relayResult = relaySyncText(await host.collectives.relaySync(password, exchangeFp)); }
+        catch (error) { relayResult = `Ретранслятор: ${String(error?.message || error || 'обмін не вдався')}`; }
+      }
+      const withPack = Boolean(pack.value.trim());
+      if (withPack) {
         expectText(pack.value, 'sync');
         imported = syncImportText(await host.collectives.syncImport(password, pack.value));
       }
-      await loadTable(password, fp);
+      // З пакетом автоперевірку вже зробив `syncImport`; без пакета — тут, один раз.
+      await loadTable(password, fp, !withPack);
       if (imported) openTable.message = `${imported} ${openTable.message}`;
     }, 'data');
+  }
+  // Дані EasyFLY (рішення власника 05.12.2026): згода в цьому колективі — один раз; «Так» з
+  // паролем профілю (Rust тримає його лише в пам'яті до виходу). Засновник позначає учасників
+  // «Отримує дані колективу»; інші учасники даних пілотів не бачать.
+  function shareBody(view) {
+    const out = [$('p', 'ec-status', view.status)];
+    out[0].dataset.state = view.mode;
+    const consent = (granted, password = null) => host.collectives.shareConsentSet(exchangeFp, granted, password);
+    const refuse = (label, question) => {
+      const no = button(label);
+      no.disabled = secureBusy;
+      no.addEventListener('click', () => {
+        if (question && !window.confirm(question)) return;
+        secureAction(() => consent(false), 'share');
+      });
+      return no;
+    };
+    if (view.mode === 'ask') {
+      out.push(withError(passwordForm('Так, ділитися', [], password => consent(true, password), 'share'), 'share'));
+      out.push(refuse('Ні, не ділитися'));
+    } else if (view.mode === 'locked') {
+      out.push(withError(passwordForm('Підтвердити пароль', [], password => consent(true, password), 'share'), 'share'));
+      out.push(refuse('Відкликати згоду', 'Відкликати згоду? Нові зміни EasyFLY більше не йтимуть у цей колектив.'));
+    } else if (view.mode === 'on') {
+      out.push(refuse('Відкликати згоду', 'Відкликати згоду? Нові зміни EasyFLY більше не йтимуть у цей колектив.'), ...errorAt('share'));
+    } else {
+      out.push(withError(passwordForm('Ділитися', [], password => consent(true, password), 'share'), 'share'));
+    }
+    view.notes.forEach(note => out.push($('p', 'ec-caption', note)));
+    out.push($('p', 'ec-caption', 'Йдуть лише ваші строки ВЛК/ПМО, чергові перевірки й наліт — зашифровано, без кнопок. Відпустки, позначки календаря й окремі польоти не йдуть ніколи.'));
+    if (view.founder) {
+      out.push($('p', 'ec-label', 'ОТРИМУЄ ДАНІ КОЛЕКТИВУ'));
+      if (!view.candidates.length) {
+        out.push($('p', 'ec-caption', 'Інших учасників ще немає. Ви як засновник отримуєте дані завжди.'));
+      } else {
+        const boxes = view.candidates.map(candidate => {
+          const box = $('input', '');
+          box.type = 'checkbox';
+          box.checked = candidate.checked;
+          box.value = candidate.fingerprint;
+          const label = $('label', 'ec-check');
+          label.append(box, $('span', '', candidate.name));
+          return { box, label };
+        });
+        const list = $('div', 'ec-check-list');
+        boxes.forEach(item => list.append(item.label));
+        out.push(list, $('p', 'ec-caption', 'Ви отримуєте дані завжди; позначте, наприклад, заступника. Пілоти даних одне одного не бачать.'));
+        out.push(withError(passwordForm('Зберегти одержувачів', [], password => host.collectives.shareRecipientsSet(
+          password, exchangeFp, boxes.filter(item => item.box.checked).map(item => item.box.value),
+        ), 'share-recipients'), 'share-recipients'));
+      }
+    }
+    return out;
+  }
+  // Обмін через сервер EasyWAR: один перемикач. Сервер бачить лише шифротекст і службові відбитки.
+  // Вимкнене → «Увімкнути» питає пароль профілю (як «Синхронізувати», у JS не зберігається).
+  // Адреса, «Перевірити», «Рядок для учасників» і вставка EWRELAY1. — у розділі «Для розробників».
+  function relayBody() {
+    const founder = Boolean(detail?.members.some(member => member.me && member.founder));
+    const sw = relaySwitch(relay, founder);
+    const out = [];
+    const toggle = $('button', 'ec-switch');
+    toggle.type = 'button';
+    toggle.setAttribute('role', 'switch');
+    toggle.setAttribute('aria-checked', String(sw.on));
+    toggle.disabled = secureBusy || sw.custom;
+    toggle.append($('span', 'ec-switch-knob'), $('span', 'ec-switch-text', 'Обмін через сервер EasyWAR'));
+    toggle.addEventListener('click', () => {
+      if (!sw.on) { relayAsk = !relayAsk; renderSecure(); return; }
+      if (!window.confirm('Вимкнути обмін через сервер для цього колективу? Локальна черга й журнал лишаться, обмін зупиниться.')) return;
+      secureAction(async () => {
+        await host.collectives.relayDisable(exchangeFp);
+        relayProbed = null; relayResult = ''; relayNotice = null; relayAsk = false;
+      }, 'relay');
+    });
+    out.push(toggle, $('p', 'ec-caption', 'На сервер іде лише зашифроване, без імен; зберігається до 7 днів.'));
+    if (sw.hint) out.push($('p', 'ec-caption', sw.hint));
+    if (sw.on) {
+      const state = $('p', 'ec-status', sw.status);
+      state.dataset.state = 'on';
+      out.push(state);
+    }
+    if (sw.on) {
+      if (sw.lines.length) {
+        const list = $('ul', 'ec-relay-state');
+        sw.lines.forEach(line => list.append($('li', '', line)));
+        list.dataset.state = 'on';
+        out.push(list);
+      }
+      if (sw.lastNote) out.push($('p', 'ec-caption', sw.lastNote));
+    } else if (sw.custom) {
+      out.push($('p', 'ec-caption', 'Підключено власний сервер — див. «Для розробників».'));
+    } else if (!relayAsk) {
+      out.push($('p', 'ec-caption', 'Вимкнено. Зміни доходять пакетом оновлення, який ви передаєте самі.'));
+    }
+    if (relayAsk && !relay?.url) {
+      out.push(passwordForm('Увімкнути', [], async password => {
+        const result = relayEnableResult(await host.collectives.relayEnableBuiltin(password, exchangeFp));
+        if (result.kind === 'error') throw new Error(result.text);
+        relayAsk = false;
+        relayNotice = result;
+        if (result.kind === 'ok') openSections.delete('relay'); else openSections.add('relay');
+      }, 'relay'));
+    }
+    // Після очікувального ввімкнення той самий текст уже показує `lastNote` — не дублюємо.
+    if (relayNotice && !(sw.on && sw.lastNote === relayNotice.text)) out.push($('p', 'ec-status', relayNotice.text));
+    if (relay?.url) {
+      out.push(withError(passwordForm('Синхронізувати', [], async password => {
+        relayResult = relaySyncText(await host.collectives.relaySync(password, exchangeFp));
+      }, 'relay-sync'), 'relay-sync'));
+      if (relayResult) out.push($('p', 'ec-status', relayResult));
+    }
+    out.push(...errorAt('relay'));
+    out.push(section('relay-dev', 'Для розробників', relayDevBody(founder)));
+    return out;
+  }
+  // Ручне підключення: власна адреса вузла, відбиток його ключа, рядок для учасників.
+  function relayDevBody(founder) {
+    const out = [];
+    if (relay?.url) {
+      const list = $('ul', 'ec-relay-state');
+      list.append($('li', 'ec-relay-url', relay.url));
+      list.dataset.state = 'on';
+      out.push(list, $('p', 'ec-caption', `Відбиток ключа вузла: ${relay.nodeFingerprint}. Конверти йдуть лише зашифрованими: вузол не бачить вмісту.`));
+      const row = $('div', 'ec-inline');
+      if (founder) {
+        const share = button('Рядок для учасників');
+        share.disabled = secureBusy;
+        share.addEventListener('click', () => secureAction(async () => {
+          const text = await host.collectives.relayShare(exchangeFp);
+          shared = { title: 'РЯДОК РЕТРАНСЛЯТОРА', text,
+            hint: 'Передайте рядок учасникам колективу поза EasyWAR. У ньому адреса вузла й відбиток ключа, секретів немає.' };
+        }, 'relay-dev'));
+        row.append(share);
+      }
+      if (relay.builtin) {
+        out.push(row, $('p', 'ec-caption', 'Вимкнути обмін можна перемикачем вище.'), ...errorAt('relay-dev'));
+        return out;
+      }
+      const off = button('Вимкнути');
+      off.disabled = secureBusy;
+      off.addEventListener('click', () => {
+        if (!window.confirm('Вимкнути ретранслятор для цього колективу? Локальна черга й журнал лишаться, обмін зупиниться.')) return;
+        secureAction(async () => {
+          await host.collectives.relayDisable(exchangeFp);
+          relayProbed = null; relayResult = ''; relayNotice = null;
+        }, 'relay-dev');
+      });
+      row.append(off);
+      out.push(row, ...errorAt('relay-dev'));
+      return out;
+    }
+    if (founder) {
+      const url = input('Адреса (https://…)');
+      url.maxLength = 512;
+      url.inputMode = 'url';
+      if (relayProbed) url.value = relayProbed.url;
+      const check = button('Перевірити');
+      check.disabled = secureBusy;
+      check.addEventListener('click', () => secureAction(async () => {
+        relayProbed = null;
+        relayProbed = await host.collectives.relayProbe(url.value.trim());
+      }, 'relay-dev'));
+      const form = $('div', 'ec-inline');
+      form.append(field('Адреса вузла', url), check);
+      out.push($('p', 'ec-caption', 'Ви засновник: вкажіть адресу власного вузла, перевірте її й звірте відбиток з тим, що надрукував оператор вузла.'), form);
+      if (relayProbed) {
+        const connect = button('Підключити');
+        connect.disabled = secureBusy;
+        connect.addEventListener('click', () => secureAction(async () => {
+          await host.collectives.relayConnect(exchangeFp, relayProbed.url, relayProbed.nodeFingerprint);
+          relayProbed = null;
+          openSections.delete('relay-dev'); openSections.delete('relay');
+        }, 'relay-dev'));
+        const print = $('code', 'ec-relay-fp', relayProbed.nodeFingerprint);
+        out.push($('p', 'ec-label', 'ВІДБИТОК КЛЮЧА ВУЗЛА'), print,
+          $('p', 'ec-caption', 'Підключайте лише якщо відбиток збігається з відбитком оператора: так вузол не підмінить ключ.'), connect);
+      }
+    } else {
+      const text = area('EWRELAY1.…');
+      const join = button('Підключити');
+      join.disabled = secureBusy;
+      join.addEventListener('click', () => secureAction(async () => {
+        if (!isRelayShareText(text.value)) throw new Error('Вставте повністю рядок ретранслятора від командира (починається з EWRELAY1.).');
+        await host.collectives.relayJoin(exchangeFp, text.value);
+        text.value = '';
+        openSections.delete('relay-dev'); openSections.delete('relay');
+      }, 'relay-dev'));
+      out.push($('p', 'ec-caption', 'Командир колективу надсилає рядок ретранслятора поза EasyWAR.'),
+        field('Рядок ретранслятора від командира', text), join);
+    }
+    out.push(...errorAt('relay-dev'));
+    return out;
   }
   // Пакет оновлення для інших учасників і приймання пакета без відкритої таблиці.
   function syncBody() {
@@ -1477,7 +1707,7 @@ export async function mount(container, host) {
       // Rust перевіряє зміну, маршрут і права й запам'ятовує намір на 60 секунд.
       const operation = changeOperation(tablePreview, columns);
       const outcome = await host.collectives.reportPrepare({ collective: exchangeFp, table: table.fingerprint,
-        transport: 'lan', explicitWan: false, operation });
+        transport: relayTransport(relay), explicitWan: false, operation });
       if (outcome.allowed) prepared = { intent: outcome.intent, text: preparedText(outcome) };
       else openTable.message = reportText(outcome);
     }, 'data'));

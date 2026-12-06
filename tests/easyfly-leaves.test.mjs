@@ -176,7 +176,7 @@ test('маршрут «Відпустки», вкладка профілю, те
   assert.deepEqual(parseRoute('#/pilot/p01/leaves'), { name: 'pilot', params: { id: 'p01', tab: 'leaves' } });
   assert.equal(buildRoute('pilot', { id: 'p01', tab: 'leaves' }), '#/pilot/p01/leaves');
   assert.deepEqual(PILOT_TABS.map(t => t.label), ['Комісація', 'Перевірки', 'Льотна книжка', 'Штурманські документи', 'Відпустки']);
-  assert.deepEqual(PHONE_NAV, ['summary', 'pilots', 'flights', 'navigator']);
+  assert.deepEqual(PHONE_NAV, ['dashboard', 'calendar', 'flights', 'navigator']);
 });
 
 test('екран і форма: текстові контракти (без імен, українські підписи, маршрут у app.js)', () => {

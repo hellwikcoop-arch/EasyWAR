@@ -31,6 +31,7 @@ import os
 import struct
 import sys
 import tempfile
+import time
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -87,15 +88,16 @@ class HttpRangeFile(io.RawIOBase):
             want = max(n, self.chunk)
             end = min(self.size, self.pos + want) - 1
             req = urllib.request.Request(self.url, headers={"Range": f"bytes={self.pos}-{end}", "User-Agent": "EasyWAR map landcover (one-off export)"})
-            for attempt in range(5):
+            for attempt in range(12):
                 try:
                     with urllib.request.urlopen(req, timeout=300) as r:
                         self.buf = r.read()
                     break
-                except Exception as e:  # noqa: BLE001 — мережеві збої: повторюємо той самий діапазон
-                    if attempt == 4:
+                except Exception as e:  # noqa: BLE001 — мережеві збої: повторюємо той самий діапазон із паузою
+                    if attempt == 11:
                         raise
                     print(f"  повтор діапазону {self.pos}: {e}", flush=True)
+                    time.sleep(3 * (attempt + 1))
             self.buf_at = self.pos
         o = self.pos - self.buf_at
         self.pos += n

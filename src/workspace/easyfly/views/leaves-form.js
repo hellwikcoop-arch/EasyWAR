@@ -8,16 +8,16 @@ import {
 
 /**
  * Відкриває форму. leave — наявний запис (зміна); personId — пілот за умовчанням;
- * lockPilot — не давати змінити пілота (вкладка профілю).
+ * lockPilot — не давати змінити пілота (вкладка профілю); from — дата початку нової відпустки (з Календаря).
  */
-export function openLeaveForm(ctx, { leave = null, personId = null, lockPilot = false } = {}) {
+export function openLeaveForm(ctx, { leave = null, personId = null, lockPilot = false, from: startDate = null } = {}) {
   const persons = [...ctx.data.persons].sort((a, b) => a.callsign.localeCompare(b.callsign, 'uk'));
   if (!persons.length) { toast('Спершу додайте пілота.', 'error'); return; }
   const errors = errorBox();
   const pilot = select(persons.map(p => ({ value: p.id, label: p.callsign })), leave?.personId || personId || persons[0].id);
   if (leave || lockPilot) pilot.disabled = true;
   const kind = select(LEAVE_KINDS.map(k => ({ value: k.id, label: k.label })), leave?.kind || 'basic');
-  const from = dateInput(leave?.from || '');
+  const from = dateInput(leave?.from || startDate || '');
   let endTouched = Boolean(leave?.to);
   const to = dateInput(leave?.to || '');
   const status = select(LEAVE_STATUSES.map(s => ({ value: s, label: LEAVE_STATUS_LABELS[s] })), leave?.status || 'planned');

@@ -17,7 +17,7 @@ import {
 } from './card.js';
 import { openEntry } from './entry.js';
 import { nearestDeadline } from '../glow-core.js';
-import { daysHero } from './summary.js';
+import { daysHero } from './unit-today.js';
 import { openLeaveForm } from './leaves-form.js';
 import { leaveColumns } from './leaves.js';
 
@@ -320,7 +320,7 @@ export function render(ctx) {
   root.append(pageHeader({
     crumbs: personal
       ? [{ label: 'EasyFLY' }, { label: person.callsign }]
-      : [{ label: 'EasyFLY' }, { label: 'Пілоти', onClick: () => ctx.go('pilots') }, { label: person.callsign }],
+      : [{ label: 'EasyFLY' }, { label: 'Колектив', onClick: () => ctx.go('pilots') }, { label: person.callsign }],
     title: person.callsign,
     actions: [
       personal ? null : button('До списку', { variant: 'secondary', iconName: 'nazad', onClick: () => ctx.go('pilots') }),

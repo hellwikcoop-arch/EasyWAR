@@ -16,7 +16,8 @@ x, y — метри від північно-західного кута bbox (x 
   5 service (проїзди у дворах, під'їзди)   6 track (ґрунтовки)   7 footway, path, pedestrian, cycleway, steps (доріжки)
 Класи 5–7 карта малює світлими вузькими стрічками без розмітки, окремою сіткою під вулицями.
 
-Запуск: python3 script/map_roads.py [slug ...]   (без аргументів — усі міста; потрібна мережа до overpass-api.de)
+Запуск: python3 script/map_roads.py [--skip-paths] [slug ...]   (без аргументів — усі міста; потрібна мережа до overpass-api.de)
+--skip-paths не пакує клас 7 (доріжки): для найбільших міст (Київ), щоб пакет укладався в 1,5 МБ.
 Дані © OpenStreetMap contributors, ODbL (CREDITS.md у map-assets).
 """
 import json
@@ -105,7 +106,7 @@ def to_png(blob, path):
     Image.fromarray(arr.reshape(h, w), "L").save(path, optimize=True)
 
 
-def build(city):
+def build(city, skip_paths=False):
     lon0, lon1, lat0, lat1 = city["bbox"]
     lon_m = 111320 * math.cos(math.radians((lat0 + lat1) / 2))
     data = fetch(city["bbox"])
@@ -115,7 +116,7 @@ def build(city):
         if el.get("type") != "way":
             continue
         cls = CLASSES.get(el.get("tags", {}).get("highway", ""))
-        if cls is None or "geometry" not in el:
+        if cls is None or "geometry" not in el or (skip_paths and cls == 7):
             continue
         pts = []
         for g in el["geometry"]:
@@ -142,11 +143,13 @@ def build(city):
 def main(argv):
     cities_path = ASSETS / "cities3d.json"
     cities = json.loads(cities_path.read_text("utf8"))
+    skip_paths = "--skip-paths" in argv
+    argv = [a for a in argv if not a.startswith("--")]
     wanted = set(argv) or {c["slug"] for c in cities}
     for city in cities:
         if city["slug"] not in wanted:
             continue
-        city["roads"] = build(city)
+        city["roads"] = build(city, skip_paths)
         cities_path.write_text(json.dumps(cities, ensure_ascii=False, indent=1) + "\n", "utf8")
         time.sleep(5)   # ввічлива пауза для Overpass
 
