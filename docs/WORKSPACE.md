@@ -759,6 +759,20 @@ EasyFLY» будує `secure-core.shareView(state, members, name)`: режими
 (згода є, пароля цього входу в пам'яті Rust немає) / `off`, у засновника — позначки «Отримує дані
 колективу». Пароль у JS не зберігається; Rust тримає його в пам'яті до виходу з профілю.
 
+**Оновлення EasyFLY у «Таблицях» (2б, рішення власника 05.12.2026).** `tables.js` після
+`activate()` опитує `collective_share_inbox(refresh)` (Rust: рядки інших учасників з таблиці
+«Оновлення EasyFLY» колективів, де я одержувач; без пароля сеансу — `needs-password`; сервер —
+не частіше 120 с на колектив) лише коли панель вкладки не прихована й вікно видиме: при відкритті,
+кожні 5 хв (`POLL_MS`) і на `visibilitychange`. План — `planEasyflyWrites(updates, books, applied)`
+(`tables-easyfly-core.js`, чиста логіка): зіставлення за `personKey`, `roleColumns` (`medical`,
+`total`), пізніший рядок перемагає, «кілька збігів» — несумісні ПІБ (`sameName`). Порядок:
+`excel_form_write` батчем з `expectedDigest`/`expectedFingerprint` на кожен аркуш (копію робить
+Rust) → `table_repo_journal_append(folderId, rows)` (`excel_forms/journal.rs`: створює
+`Журнал оновлень.xlsx` з шапкою, дописує рядки через `xlsx_patch`, копія попередньої версії,
+відмова, якщо відкрито в Excel; `scan_folder` журнал не показує) → профіль: `tables.easyfly.applied`
+(`{ [id теки]: { pairs, people } }`, час рядка в секундах) і `tables.easyfly.journal-queue`
+(рядки, які не вдалося дописати). Помітку на картці дає опція дашборда `selfUpdates`.
+
 ## EasyFLY (розділ «Авіація»)
 
 Застосунок `easyfly`, файли `.easyfly` (JSON), власний код без WASM.

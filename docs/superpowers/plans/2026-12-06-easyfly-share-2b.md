@@ -57,48 +57,48 @@
 
 ### Задача 1. Rust: вхідні оновлення EasyFLY
 
-- [ ] `CollectiveStore::share_inbox(profile_id, session, refresh, now)`: для кожного колективу, де
+- [x] `CollectiveStore::share_inbox(profile_id, session, refresh, now)`: для кожного колективу, де
   я одержувач і пароль сеансу є, — за `refresh` `relay_sync` (не частіше 120 с), потім
   `read_table(easyfly_updates_table_id)`; рядки інших учасників → `ShareUpdate { id, collective,
   collectiveName, who, rank, when, what, before, after }` (`id` = конверт + номер зміни).
   Без пароля сеансу → `{ code: "needs-password" }`; колективів-одержувачів немає → `"none"`.
-- [ ] Команда `collective_share_inbox(refresh)` лише для головного вікна; реєстрація в
+- [x] Команда `collective_share_inbox(refresh)` лише для головного вікна; реєстрація в
   `build.rs`, рядок у `default.json` (після «так»).
-- [ ] Тести: лише рядки інших, лише колективи, де я одержувач, без пароля — `needs-password`,
+- [x] Тести: лише рядки інших, лише колективи, де я одержувач, без пароля — `needs-password`,
   обмеження частоти сервера.
 
 ### Задача 2. Rust: `Журнал оновлень.xlsx`
 
-- [ ] `excel_forms::journal`: створити книгу з шапкою, якщо файла немає; дописати рядки в кінець
+- [x] `excel_forms::journal`: створити книгу з шапкою, якщо файла немає; дописати рядки в кінець
   через `xlsx_patch` (атомарний запис, копія попередньої версії в історію журналу); відмова, якщо
   журнал відкрито в Excel (рядки лишаються в черзі).
-- [ ] Команда `table_repo_journal_append(folderId, rows)`; `table_repo_scan` не показує журнал
+- [x] Команда `table_repo_journal_append(folderId, rows)`; `table_repo_scan` не показує журнал
   серед форм.
-- [ ] Контрактний тест на синтетичній теці: створення, дописування, читання calamine.
+- [x] Контрактний тест на синтетичній теці: створення, дописування, читання calamine.
 
 ### Задача 3. JS: чиста логіка `src/workspace/tables-easyfly-core.js`
 
-- [ ] `updateTargets(what)` → роль графи або `null`; `patchMedicalCell(old, date)`.
-- [ ] `planEasyflyWrites(updates, model, applied)` → `{ files: [{ fileName, batch }], journal,
+- [x] `updateTargets(what)` → роль графи або `null`; `patchMedicalCell(old, date)`.
+- [x] `planEasyflyWrites(updates, model, applied)` → `{ files: [{ fileName, batch }], journal,
   applied }`: зіставлення за `personKey`, кілька збігів, немає графи, людина в кількох формах —
   запис у кожну, пізніший рядок перемагає, повтор пропускається.
-- [ ] Тести `tests/workspace-tables-easyfly.test.mjs` (синтетичні ПІБ).
+- [x] Тести `tests/workspace-tables-easyfly.test.mjs` (синтетичні ПІБ).
 
 ### Задача 4. JS: вкладка «Таблиці»
 
-- [ ] `tables.js`: опитування (відкриття + 5 хв, лише видиме вікно), читання форм теки, запис
+- [x] `tables.js`: опитування (відкриття + 5 хв, лише видиме вікно), читання форм теки, запис
   батчами з `expectedDigest`, потім журнал, потім `applied` у профіль; помилка запису одного
   файла не зупиняє інші.
-- [ ] Рядок стану на вкладці: «Оновлення EasyFLY: внесено N, не внесено M · <час>» /
+- [x] Рядок стану на вкладці: «Оновлення EasyFLY: внесено N, не внесено M · <час>» /
   «Підтвердіть пароль у «Колективах» → «Дані EasyFLY»».
-- [ ] Помітка «Оновлює дані сама · дата» на картці людини (`tables-people.js`).
-- [ ] Перевірка в браузері (vite preview + Playwright, підставний `invoke`).
+- [x] Помітка «Оновлює дані сама · дата» на картці людини (`tables-people.js`).
+- [x] Перевірка в браузері (vite preview + Playwright, підставний `invoke`).
 
 ### Задача 5. Документація
 
-- [ ] AGENTS.md: рішення власника про фонове отримання в «Таблицях» і запис у XLSX теки (специфікація
+- [x] AGENTS.md: рішення власника про фонове отримання в «Таблицях» і запис у XLSX теки (специфікація
   вимагає дописати).
-- [ ] `docs/USER_GUIDE.md`, `docs/WORKSPACE.md`, `docs/BACKLOG.md` (P2-28), індекс довідки.
+- [x] `docs/USER_GUIDE.md`, `docs/WORKSPACE.md`, `docs/BACKLOG.md` (P2-28), індекс довідки.
 
 ## Не перевірено буде
 

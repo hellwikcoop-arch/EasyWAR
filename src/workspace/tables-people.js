@@ -204,6 +204,8 @@ function personCard(person, emblem, art, open) {
     person.hours != null ? el('span', { class: 'ws-people-tag', text: `наліт ${hoursText(person.hours)}` }) : null,
     person.medical ? el('span', { class: `ws-people-tag tone-${person.medical.tone}`, text: person.medical.status }) : null,
     el('span', { class: `ws-people-tag${person.forms > 1 ? ' is-linked' : ''}`, text: tablesText(person.forms) }),
+    // Частина 2б: пілот сам оновлює дані через EasyFLY → колектив.
+    person.selfUpdate ? el('span', { class: 'ws-people-tag is-self', text: person.selfUpdate }) : null,
   ];
   return el('button', {
     type: 'button', class: `ws-people-card${person.medical && person.medical.tone !== 'good' ? ` tone-${person.medical.tone}` : ''}`,
