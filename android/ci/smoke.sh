@@ -72,11 +72,16 @@ check "Екран сховища (кнопка «Створити сховище
 if [ "$lock_ok" != "0" ] || has lock "Сховище браузера недоступне"; then mem=1; else mem=0; fi
 check "Сховище WebView доступне (немає попередження про пам'ять)" "$mem" "IndexedDB/localStorage у WebView"
 
-# Створення сховища: поле фрази вже у фокусі; Tab переходить до повтору, Enter надсилає форму.
-adb shell input text "$PHRASE"
-adb shell input keyevent 61
-adb shell input text "$PHRASE"
-adb shell input keyevent 66
+# Створення сховища: заповнюємо обидва поля і надсилаємо форму через DevTools (введення з
+# клавіатури емулятора ненадійне: IME ріже рядки). Далі працює справжня логіка сторінки.
+fill=$(node "$(dirname "$0")/webview-eval.mjs" 9222 "(() => {
+  const [a, b] = document.querySelectorAll('input[type=password]');
+  if (!a || !b) return 'немає полів';
+  a.value = '$PHRASE'; b.value = '$PHRASE';
+  document.querySelector('form').requestSubmit();
+  return 'надіслано';
+})()" 2>&1)
+echo "заповнення форми: $fill"
 app_ok=1
 for _ in $(seq 1 30); do
   sleep 2
@@ -85,9 +90,15 @@ for _ in $(seq 1 30); do
   [ "$lock_ok" = "0" ] || break
 done
 shot 2-app
+if [ "$app_ok" = "0" ]; then
+  mounted=$(node "$(dirname "$0")/webview-eval.mjs" 9222 "String(!!document.querySelector('.efp-easyfly') && document.querySelector('.efp-easyfly').innerText.length > 20)" 2>&1)
+  [ "$mounted" = "true" ] || app_ok=1
+fi
 detail="дерево: app.xml, скриншот: 2-app.png"
 if [ "$lock_ok" != "0" ]; then detail="пропущено: екран сховища не з'явився"; fi
 if has app "Фрази не збігаються"; then detail="форма відповіла «Фрази не збігаються»"; fi
+if [ "$app_ok" != "0" ] && [ "${mounted:-}" != "" ] && [ "$mounted" != "true" ]; then detail="екран блокування зник, але EasyFLY не змонтовано: $mounted"; fi
+if [ "$app_ok" != "0" ] && [ "$fill" != "надіслано" ]; then detail="форму не заповнено: $fill"; fi
 check "Сховище створено, застосунок відкрився" "$app_ok" "$detail"
 
 # Перестворення активності (зміна розміру шрифту не входить у configChanges): сторінка має
