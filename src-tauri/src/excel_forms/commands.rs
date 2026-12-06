@@ -11,6 +11,7 @@ use serde::Serialize;
 use tauri_plugin_dialog::DialogExt;
 
 use super::files::{list_history, HistoryEntry};
+use super::journal::{append_journal, JournalOutcome, JournalRow};
 use super::store::{NewWrite, RepositoryFolder, TableRepositoryStore, WriteJournalEntry};
 use super::{
     copy_for_date, document_convert, document_snapshot, docx::DocCellEdit, inspect_book,
@@ -136,6 +137,20 @@ pub(crate) async fn table_repo_scan(
     main_window(&window)?;
     let dir = folder_dir(&store, &active_profile_id(&session)?, &folder_id).await?;
     blocking(move || scan_folder(&dir)).await
+}
+
+/// Дописує рядки в `Журнал оновлень.xlsx` теки (створює книгу з шапкою за потреби).
+#[tauri::command]
+pub(crate) async fn table_repo_journal_append(
+    window: tauri::WebviewWindow,
+    store: tauri::State<'_, TableRepositoryStore>,
+    session: tauri::State<'_, ProfileSession>,
+    folder_id: String,
+    rows: Vec<JournalRow>,
+) -> Result<JournalOutcome, String> {
+    main_window(&window)?;
+    let dir = folder_dir(&store, &active_profile_id(&session)?, &folder_id).await?;
+    blocking(move || append_journal(&dir, &rows)).await
 }
 
 #[tauri::command]

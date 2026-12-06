@@ -160,7 +160,7 @@ function chartCard(chart, onPick) {
  * Монтує дашборд у `root`. `load()` → масив книг для dashboardModel (читає tables.js тими
  * самими командами); `onOpenRecord(record)` — відкрити запис у формі вкладки.
  */
-export function mountTablesDashboard(root, { emblem: emblemStore = null, folderLabel = '', focus = '', view = 'stats', load, onOpenRecord, onOpenFile, onAddRecord, onView } = {}) {
+export function mountTablesDashboard(root, { emblem: emblemStore = null, folderLabel = '', focus = '', view = 'stats', load, selfUpdates = null, onOpenRecord, onOpenFile, onAddRecord, onView } = {}) {
   // Картка, з якої прийшли з «Мого дашборда»: її дія виконується один раз після першого читання.
   let pendingFocus = focus;
   const state = { model: null, aircraft: [], links: null, linkField: '', loading: false, error: '', query: '', vacantOnly: false, formId: '', facet: null, updated: '', emblem: '',
@@ -179,6 +179,9 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, folderL
       state.model = dashboardModel(books);
       state.links = linksModel(books);
       state.people = peopleModel(state.model.records, state.model.forms);
+      // «Оновлює дані сама · дата» (EasyFLY → колектив, 2б): помітки з профілю за ключем особи.
+      const marks = selfUpdates ? await Promise.resolve(selfUpdates()).catch(() => ({})) : {};
+      state.people = state.people.map(person => (marks?.[person.id] ? { ...person, selfUpdate: marks[person.id] } : person));
       state.aircraft = aircraftModel(books, record => personKey(record.key));
       state.updated = updatedText();
     } catch (error) {

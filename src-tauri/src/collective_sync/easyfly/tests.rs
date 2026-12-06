@@ -563,3 +563,128 @@ fn share_rows_are_keyed_by_member_and_metric_and_validated() {
             .is_err()
     );
 }
+
+#[tokio::test]
+async fn inbox_gives_recipients_the_rows_of_other_members_only() {
+    let ((owner, _a), (pilot, _b), (zam, _c), collective) = unit().await;
+    let zam_fp = member_fp(&zam, ZAM).await;
+    let pilot_fp = member_fp(&pilot, GUEST).await;
+    // Зам ще не позначений одержувачем — нічого.
+    zam.share_consent_set(ZAM, &collective, true, Some(password()), SESSION, T1)
+        .await
+        .unwrap();
+    assert_eq!(
+        zam.share_inbox(ZAM, SESSION, false, UNIX)
+            .await
+            .unwrap()
+            .code,
+        "none"
+    );
+    owner
+        .share_recipients_set(
+            OWNER,
+            &collective,
+            std::slice::from_ref(&zam_fp),
+            password(),
+            SESSION,
+            UNIX + 35,
+        )
+        .await
+        .unwrap();
+    deliver(&owner, &collective, &pilot, GUEST).await;
+    deliver(&owner, &collective, &zam, ZAM).await;
+    pilot
+        .share_consent_set(GUEST, &collective, true, Some(password()), SESSION, T1)
+        .await
+        .unwrap();
+    let result = pilot
+        .easyfly_share_push(
+            GUEST,
+            SESSION,
+            &push_json("ВЛК: пройдено", "01.02.2027"),
+            true,
+            UNIX + 100,
+        )
+        .await
+        .unwrap();
+    assert_eq!(result.code, "ok");
+    // Пілот сам не одержувач: його «Таблиці» нічого не тягнуть.
+    assert_eq!(
+        pilot
+            .share_inbox(GUEST, SESSION, false, UNIX)
+            .await
+            .unwrap()
+            .code,
+        "none"
+    );
+    let package = pilot
+        .sync_export(GUEST, password(), &collective, UNIX + 120)
+        .await
+        .unwrap();
+    for (store, profile) in [(&owner, OWNER), (&zam, ZAM)] {
+        store
+            .sync_import(profile, password(), &package.text, UNIX + 121)
+            .await
+            .unwrap();
+        let inbox = store
+            .share_inbox(profile, SESSION, false, UNIX + 130)
+            .await
+            .unwrap();
+        assert_eq!(inbox.code, "ok", "{profile}");
+        assert_eq!(inbox.updates.len(), 1, "{profile}: {:?}", inbox.updates);
+        let update = &inbox.updates[0];
+        assert_eq!(update.author, pilot_fp);
+        assert_eq!(update.what, "ВЛК: пройдено");
+        assert_eq!(update.after, "01.02.2027");
+        assert_eq!(update.rank, "капітан");
+        assert_eq!(update.collective, collective);
+        assert!(update.id.starts_with(&pilot_fp));
+    }
+    // Інший сеанс входу — пароль треба підтвердити знову.
+    assert_eq!(
+        zam.share_inbox(ZAM, SESSION + 1, false, UNIX)
+            .await
+            .unwrap()
+            .code,
+        "needs-password"
+    );
+}
+
+#[test]
+fn inbox_skips_own_rows_and_rows_keyed_to_someone_else() {
+    let mut values = BTreeMap::new();
+    values.insert("хто".to_owned(), "Синтетик Пілот".to_owned());
+    values.insert("що".to_owned(), "ВЛК: пройдено".to_owned());
+    values.insert("стало".to_owned(), "01.02.2027".to_owned());
+    let row = |key: &str| RowChange {
+        key: key.to_owned(),
+        kind: RowKind::Upsert,
+        values: values.clone(),
+    };
+    let data = TableData {
+        fingerprint: "T".into(),
+        title: "Оновлення EasyFLY".into(),
+        columns: Vec::new(),
+        changes: vec![
+            TableChangeEntry {
+                author: "A".into(),
+                author_name: None,
+                mine: false,
+                client_time: 5,
+                rows: vec![row("A:ВЛК: пройдено"), row("B:ВЛК: пройдено")],
+            },
+            TableChangeEntry {
+                author: "ME".into(),
+                author_name: None,
+                mine: true,
+                client_time: 6,
+                rows: vec![row("ME:ВЛК: пройдено")],
+            },
+        ],
+        rejected: 0,
+    };
+    let out = inbox_updates(&data, "C", "Колектив");
+    assert_eq!(out.len(), 1, "лише свій ключ автора і не мої пакети");
+    assert_eq!(out[0].id, "A:5:A:ВЛК: пройдено");
+    assert_eq!(out[0].collective_name, "Колектив");
+}

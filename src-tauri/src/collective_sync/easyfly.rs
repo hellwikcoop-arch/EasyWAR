@@ -45,6 +45,7 @@ pub fn recipients_table_id(collective_id: &CollectiveId) -> [u8; ID_LEN] {
 pub struct ShareSessions(
     Mutex<HashMap<String, (u64, Zeroizing<String>)>>,
     Mutex<HashMap<String, i64>>,
+    Mutex<HashMap<(String, CollectiveId), i64>>,
 );
 
 impl ShareSessions {
@@ -81,6 +82,22 @@ impl ShareSessions {
         }
     }
 
+    /// Дозвіл на звернення «Таблиць» до сервера по колективу: не частіше
+    /// [`INBOX_MIN_INTERVAL_SECONDS`].
+    fn take_inbox_slot(&self, profile_id: &str, collective: &CollectiveId, now_unix: i64) -> bool {
+        let Ok(mut last) = self.2.lock() else {
+            return false;
+        };
+        let key = (profile_id.to_owned(), *collective);
+        match last.get(&key) {
+            Some(at) if now_unix - at < INBOX_MIN_INTERVAL_SECONDS => false,
+            _ => {
+                last.insert(key, now_unix);
+                true
+            }
+        }
+    }
+
     fn forget(&self, profile_id: &str) {
         if let Ok(mut held) = self.0.lock() {
             held.remove(profile_id);
@@ -90,6 +107,8 @@ impl ShareSessions {
 
 /// Найменший проміжок між автоматичними заходами відправки одного профілю.
 pub const PUSH_MIN_INTERVAL_SECONDS: i64 = 30;
+/// Найменший проміжок між зверненнями «Таблиць» до сервера по одному колективу.
+pub const INBOX_MIN_INTERVAL_SECONDS: i64 = 120;
 /// Змін в одному заході не більше.
 pub const MAX_SHARE_CHANGES: usize = 200;
 const MAX_SHARE_CELL_CHARS: usize = 200;
@@ -155,7 +174,130 @@ pub struct ShareState {
     pub recipients: Vec<String>,
 }
 
+/// Одна зміна пілота для «Таблиць» одержувача.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShareUpdate {
+    /// Стійкий ідентифікатор: автор, час пакета й ключ рядка.
+    pub id: String,
+    pub collective: String,
+    pub collective_name: String,
+    /// Відбиток учасника-автора.
+    pub author: String,
+    pub who: String,
+    pub rank: String,
+    pub what: String,
+    pub before: String,
+    pub after: String,
+    /// «Коли» з рядка пілота (ДД.ММ.РРРР).
+    pub when: String,
+    /// Час пакета (UNIX, годинник пілота) — для порядку «пізніше перемагає».
+    pub at: i64,
+}
+
+/// Відповідь «Таблицям»: `code` — `ok` | `none` (я ніде не одержувач) | `needs-password`.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShareInbox {
+    pub code: &'static str,
+    pub updates: Vec<ShareUpdate>,
+    /// Колективи, з якими обмін через сервер не вдався цього разу (дані — з того, що вже є).
+    pub offline: Vec<String>,
+}
+
 impl CollectiveStore {
+    /// Вхідні зміни EasyFLY для «Таблиць» одержувача: колективи, де я засновник чи позначений
+    /// одержувач і згода цього сеансу чинна. З `refresh` спершу обмін через сервер (не частіше
+    /// разу на 120 с по колективу). Лише рядки інших учасників; рядки, де «стало» порожнє, теж
+    /// ідуть (одержувач вирішує, що з ними робити).
+    pub async fn share_inbox(
+        &self,
+        profile_id: &str,
+        session: u64,
+        refresh: bool,
+        now_unix: i64,
+    ) -> Result<ShareInbox> {
+        let me = self.me(profile_id).await?.member_id;
+        let held = self.share_sessions.get(profile_id, session);
+        let mut mine = Vec::new();
+        for collective_id in self.granted_collectives(profile_id).await? {
+            let (membership, _) = self.load_journal(profile_id, &collective_id).await?;
+            let mut recipients = self
+                .recipient_ids(profile_id, &collective_id, &membership)
+                .await?;
+            // Засновник міг позначити мене після останнього оновлення списку.
+            if !recipients.contains(&me) {
+                if let Some(password) = &held {
+                    let fp = fingerprint(&collective_id);
+                    let now = unix_text(now_unix);
+                    if self
+                        .share_recipients_refresh(profile_id, &fp, password.clone(), &now)
+                        .await
+                        .is_ok()
+                    {
+                        recipients = self
+                            .recipient_ids(profile_id, &collective_id, &membership)
+                            .await?;
+                    }
+                }
+            }
+            if recipients.contains(&me) {
+                mine.push(collective_id);
+            }
+        }
+        if mine.is_empty() {
+            return Ok(ShareInbox {
+                code: "none",
+                updates: Vec::new(),
+                offline: Vec::new(),
+            });
+        }
+        let Some(password) = held else {
+            return Ok(ShareInbox {
+                code: "needs-password",
+                updates: Vec::new(),
+                offline: Vec::new(),
+            });
+        };
+        let mut updates = Vec::new();
+        let mut offline = Vec::new();
+        for collective_id in mine {
+            let fp = fingerprint(&collective_id);
+            if refresh
+                && self.load_relay(profile_id, &collective_id).await?.is_some()
+                && self
+                    .share_sessions
+                    .take_inbox_slot(profile_id, &collective_id, now_unix)
+            {
+                let synced = self
+                    .relay_sync(profile_id, password.clone(), &fp, now_unix)
+                    .await;
+                if !matches!(synced, Ok(ref outcome) if outcome.allowed) {
+                    offline.push(fp.clone());
+                }
+            }
+            let table = easyfly_updates_table_id(&collective_id);
+            if self
+                .stored_table(profile_id, &collective_id, &table)
+                .await?
+                .is_none()
+            {
+                continue;
+            }
+            let (_, name) = self.find_collective(profile_id, &fp).await?;
+            let data = self
+                .read_table(profile_id, password.clone(), &fp, &fingerprint(&table))
+                .await?;
+            updates.extend(inbox_updates(&data, &fp, &name));
+        }
+        updates.sort_by(|a, b| a.at.cmp(&b.at).then_with(|| a.id.cmp(&b.id)));
+        Ok(ShareInbox {
+            code: "ok",
+            updates,
+            offline,
+        })
+    }
+
     /// Автоматична відправка змін EasyFLY: для кожного колективу з чинною згодою — оновити
     /// одержувачів, запечатати зміни кожному й, якщо ввімкнено сервер, обмінятися. Без пароля в
     /// пам'яті цього сеансу — `needs-password`, нічого не губиться (EasyFLY тримає зміни
@@ -764,6 +906,39 @@ fn share_rows(me: &MemberId, push: &SharePush) -> Result<Vec<RowChange>> {
         });
     }
     Ok(rows)
+}
+
+/// Зміни пілотів із таблиці «Оновлення EasyFLY»: лише чужі пакети, лише рядки з ключем
+/// автора (`<відбиток автора>:<що>`), тож учасник не може писати від імені іншого.
+fn inbox_updates(data: &TableData, collective: &str, name: &str) -> Vec<ShareUpdate> {
+    let mut out = Vec::new();
+    for change in data.changes.iter().filter(|c| !c.mine) {
+        let prefix = format!("{}:", change.author);
+        for row in &change.rows {
+            if row.kind != RowKind::Upsert || !row.key.starts_with(&prefix) {
+                continue;
+            }
+            let value = |key: &str| row.values.get(key).cloned().unwrap_or_default();
+            let what = value("що");
+            if what.is_empty() || value("хто").is_empty() {
+                continue;
+            }
+            out.push(ShareUpdate {
+                id: format!("{}:{}:{}", change.author, change.client_time, row.key),
+                collective: collective.to_owned(),
+                collective_name: name.to_owned(),
+                author: change.author.clone(),
+                who: value("хто"),
+                rank: value("звання"),
+                what,
+                before: value("було"),
+                after: value("стало"),
+                when: value("коли"),
+                at: change.client_time,
+            });
+        }
+    }
+    out
 }
 
 /// Чинні учасники за журналом складу.
