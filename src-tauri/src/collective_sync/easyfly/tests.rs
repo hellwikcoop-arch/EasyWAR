@@ -563,3 +563,384 @@ fn share_rows_are_keyed_by_member_and_metric_and_validated() {
             .is_err()
     );
 }
+
+#[tokio::test]
+async fn inbox_gives_recipients_the_rows_of_other_members_only() {
+    let ((owner, _a), (pilot, _b), (zam, _c), collective) = unit().await;
+    let zam_fp = member_fp(&zam, ZAM).await;
+    let pilot_fp = member_fp(&pilot, GUEST).await;
+    // Зам ще не позначений одержувачем — нічого.
+    zam.share_consent_set(ZAM, &collective, true, Some(password()), SESSION, T1)
+        .await
+        .unwrap();
+    assert_eq!(
+        zam.share_inbox(ZAM, SESSION, false, UNIX)
+            .await
+            .unwrap()
+            .code,
+        "none"
+    );
+    owner
+        .share_recipients_set(
+            OWNER,
+            &collective,
+            std::slice::from_ref(&zam_fp),
+            password(),
+            SESSION,
+            UNIX + 35,
+        )
+        .await
+        .unwrap();
+    deliver(&owner, &collective, &pilot, GUEST).await;
+    deliver(&owner, &collective, &zam, ZAM).await;
+    pilot
+        .share_consent_set(GUEST, &collective, true, Some(password()), SESSION, T1)
+        .await
+        .unwrap();
+    let result = pilot
+        .easyfly_share_push(
+            GUEST,
+            SESSION,
+            &push_json("ВЛК: пройдено", "01.02.2027"),
+            true,
+            UNIX + 100,
+        )
+        .await
+        .unwrap();
+    assert_eq!(result.code, "ok");
+    // Пілот сам не одержувач: його «Таблиці» нічого не тягнуть.
+    assert_eq!(
+        pilot
+            .share_inbox(GUEST, SESSION, false, UNIX)
+            .await
+            .unwrap()
+            .code,
+        "none"
+    );
+    let package = pilot
+        .sync_export(GUEST, password(), &collective, UNIX + 120)
+        .await
+        .unwrap();
+    for (store, profile) in [(&owner, OWNER), (&zam, ZAM)] {
+        store
+            .sync_import(profile, password(), &package.text, UNIX + 121)
+            .await
+            .unwrap();
+        let inbox = store
+            .share_inbox(profile, SESSION, false, UNIX + 130)
+            .await
+            .unwrap();
+        assert_eq!(inbox.code, "ok", "{profile}");
+        assert_eq!(inbox.updates.len(), 1, "{profile}: {:?}", inbox.updates);
+        let update = &inbox.updates[0];
+        assert_eq!(update.author, pilot_fp);
+        assert_eq!(update.what, "ВЛК: пройдено");
+        assert_eq!(update.after, "01.02.2027");
+        assert_eq!(update.rank, "капітан");
+        assert_eq!(update.collective, collective);
+        assert!(update.id.starts_with(&pilot_fp));
+    }
+    // Інший сеанс входу — пароль треба підтвердити знову.
+    assert_eq!(
+        zam.share_inbox(ZAM, SESSION + 1, false, UNIX)
+            .await
+            .unwrap()
+            .code,
+        "needs-password"
+    );
+}
+
+#[test]
+fn inbox_skips_own_rows_and_rows_keyed_to_someone_else() {
+    let mut values = BTreeMap::new();
+    values.insert("хто".to_owned(), "Синтетик Пілот".to_owned());
+    values.insert("що".to_owned(), "ВЛК: пройдено".to_owned());
+    values.insert("стало".to_owned(), "01.02.2027".to_owned());
+    let row = |key: &str| RowChange {
+        key: key.to_owned(),
+        kind: RowKind::Upsert,
+        values: values.clone(),
+    };
+    let data = TableData {
+        fingerprint: "T".into(),
+        title: "Оновлення EasyFLY".into(),
+        columns: Vec::new(),
+        changes: vec![
+            TableChangeEntry {
+                author: "A".into(),
+                author_name: None,
+                mine: false,
+                client_time: 5,
+                rows: vec![row("A:ВЛК: пройдено"), row("B:ВЛК: пройдено")],
+            },
+            TableChangeEntry {
+                author: "ME".into(),
+                author_name: None,
+                mine: true,
+                client_time: 6,
+                rows: vec![row("ME:ВЛК: пройдено")],
+            },
+        ],
+        rejected: 0,
+    };
+    let out = inbox_updates(&data, "C", "Колектив");
+    assert_eq!(out.len(), 1, "лише свій ключ автора і не мої пакети");
+    assert_eq!(out[0].id, "A:5:A:ВЛК: пройдено");
+    assert_eq!(out[0].collective_name, "Колектив");
+}
+
+const BRIGADE: &str = "profile-dddddddddddddddddddddddd";
+
+/// Вступ `guest` у колектив, який веде `founder` (будь-який профіль засновника).
+async fn join_as(
+    founder: &CollectiveStore,
+    founder_profile: &str,
+    collective: &str,
+    guest: &CollectiveStore,
+    profile: &str,
+    name: &str,
+) {
+    let invitation = founder
+        .create_invitation(founder_profile, password(), collective, 24, UNIX)
+        .await
+        .unwrap();
+    let request = guest
+        .join_request(profile, password(), &invitation.text, name, UNIX + 10)
+        .await
+        .unwrap();
+    let admission = founder
+        .admit(
+            founder_profile,
+            password(),
+            collective,
+            &request.text,
+            T1,
+            UNIX + 20,
+        )
+        .await
+        .unwrap();
+    guest
+        .join_accept(profile, password(), &admission.text, T1)
+        .await
+        .unwrap();
+}
+
+/// Пакет оновлення від будь-якого вузла до іншого.
+async fn carry(
+    from: &CollectiveStore,
+    from_profile: &str,
+    collective: &str,
+    to: &CollectiveStore,
+    to_profile: &str,
+    at: i64,
+) {
+    let package = from
+        .sync_export(from_profile, password(), collective, at)
+        .await
+        .unwrap();
+    to.sync_import(to_profile, password(), &package.text, at + 1)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn squadron_founder_forwards_pilot_rows_to_the_brigade_only_with_consent() {
+    let ((owner, _a), (pilot, _b), (_zam, _c), squadron) = unit().await;
+    let pilot_fp = member_fp(&pilot, GUEST).await;
+    // Бригадний колектив: засновник — інший вузол, командир ескадрильї (OWNER) — учасник.
+    let (brigade, _d) = node(BRIGADE).await;
+    let created = brigade
+        .create_collective(
+            BRIGADE,
+            password(),
+            "Синтетична бригада",
+            "Синтетик Комбриг",
+            T1,
+            UNIX,
+        )
+        .await
+        .unwrap();
+    let brig = created.fingerprint;
+    join_as(&brigade, BRIGADE, &brig, &owner, OWNER, "Синтетик Комеск").await;
+    brigade
+        .share_consent_set(BRIGADE, &brig, true, Some(password()), SESSION, T1)
+        .await
+        .unwrap();
+    carry(&brigade, BRIGADE, &brig, &owner, OWNER, UNIX + 40).await;
+
+    // Пілот ескадрильї ділиться — командир ескадрильї отримує.
+    pilot
+        .share_consent_set(GUEST, &squadron, true, Some(password()), SESSION, T1)
+        .await
+        .unwrap();
+    pilot
+        .easyfly_share_push(
+            GUEST,
+            SESSION,
+            &push_json("ВЛК: пройдено", "01.02.2027"),
+            true,
+            UNIX + 100,
+        )
+        .await
+        .unwrap();
+    carry(&pilot, GUEST, &squadron, &owner, OWNER, UNIX + 120).await;
+
+    // Без згоди командира в бригаді нічого не пересилається.
+    let inbox = owner
+        .share_inbox(OWNER, SESSION, true, UNIX + 130)
+        .await
+        .unwrap();
+    assert_eq!(inbox.updates.len(), 1);
+    assert_eq!(inbox.updates[0].origin, pilot_fp);
+    assert_eq!(inbox.updates[0].chain, "");
+    assert_eq!(inbox.forwarded, 0);
+
+    // Згода в бригаді — пересилання йде само, повтор не пересилається вдруге.
+    owner
+        .share_consent_set(OWNER, &brig, true, Some(password()), SESSION, T1)
+        .await
+        .unwrap();
+    assert_eq!(
+        owner
+            .share_inbox(OWNER, SESSION, false, UNIX + 140)
+            .await
+            .unwrap()
+            .forwarded,
+        0,
+        "без опитування сервера нічого не пересилається"
+    );
+    let first = owner
+        .share_inbox(OWNER, SESSION, true, UNIX + 150)
+        .await
+        .unwrap();
+    assert_eq!(first.forwarded, 1);
+    let again = owner
+        .share_inbox(OWNER, SESSION, true, UNIX + 160)
+        .await
+        .unwrap();
+    assert_eq!(again.forwarded, 0, "уже переслане не повторюється");
+
+    // Комбриг бачить дані пілота з ланцюжком «ескадрилья (командир)».
+    carry(&owner, OWNER, &brig, &brigade, BRIGADE, UNIX + 170).await;
+    let top = brigade
+        .share_inbox(BRIGADE, SESSION, false, UNIX + 180)
+        .await
+        .unwrap();
+    assert_eq!(top.code, "ok");
+    assert_eq!(top.updates.len(), 1, "{:?}", top.updates);
+    let update = &top.updates[0];
+    assert_eq!(update.who, "Синтетик Пілот");
+    assert_eq!(update.what, "ВЛК: пройдено");
+    assert_eq!(update.after, "01.02.2027");
+    assert_eq!(update.origin, pilot_fp);
+    assert_eq!(update.chain, "Навчальна група (Синтетик Комеск)");
+    assert_eq!(update.collective, brig);
+
+    // Нове значення пілота пересилається знову.
+    pilot
+        .easyfly_share_push(
+            GUEST,
+            SESSION,
+            &push_json("ВЛК: пройдено", "02.03.2027"),
+            true,
+            UNIX + 200,
+        )
+        .await
+        .unwrap();
+    carry(&pilot, GUEST, &squadron, &owner, OWNER, UNIX + 220).await;
+    let next = owner
+        .share_inbox(OWNER, SESSION, true, UNIX + 230)
+        .await
+        .unwrap();
+    assert_eq!(next.forwarded, 1);
+}
+
+fn forwarded_update(origin: &str, chain: &str, collective: &str, name: &str) -> ShareUpdate {
+    ShareUpdate {
+        id: "x".into(),
+        collective: collective.into(),
+        collective_name: name.into(),
+        author: origin.into(),
+        who: "Синтетик Пілот".into(),
+        rank: "капітан".into(),
+        what: "ВЛК: пройдено".into(),
+        before: String::new(),
+        after: "01.02.2027".into(),
+        when: "06.12.2026".into(),
+        at: 10,
+        origin: origin.into(),
+        chain: chain.into(),
+    }
+}
+
+#[test]
+fn forward_rows_stop_on_loops_and_long_chains_and_skip_what_was_sent() {
+    let empty = TableData {
+        fingerprint: "T".into(),
+        title: "Оновлення EasyFLY".into(),
+        columns: Vec::new(),
+        changes: Vec::new(),
+        rejected: 0,
+    };
+    let direct = forwarded_update("PILOTAAAAA", "", "SQ", "Ескадрилья");
+    let rows = forward_rows("MEMEMEMEME", &[&direct], "Бригада", &empty);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].key, "MEMEMEMEME:PILOTAAAAA:ВЛК: пройдено");
+    assert_eq!(rows[0].values["ланцюжок"], "Ескадрилья");
+    // Ціль уже в ланцюжку — по колу не йде.
+    let looped = forwarded_update("PILOTAAAAA", "Бригада (Комбриг)", "SQ", "Ескадрилья");
+    assert!(forward_rows("MEMEMEMEME", &[&looped], "Бригада", &empty).is_empty());
+    // Ланцюжок задовгий.
+    let long = forwarded_update("PILOTAAAAA", "А (1) → Б (2) → В (3)", "SQ", "Ескадрилья");
+    assert!(forward_rows("MEMEMEMEME", &[&long], "Дивізія", &empty).is_empty());
+    // Наступна ланка дописується в ланцюжок.
+    let one = forwarded_update("PILOTAAAAA", "Ескадрилья (Комеск)", "BR", "Бригада");
+    let rows = forward_rows("MEMEMEMEME", &[&one], "Дивізія", &empty);
+    assert_eq!(rows[0].values["ланцюжок"], "Ескадрилья (Комеск) → Бригада");
+    // Те саме вже переслано — не повторюється.
+    let sent = TableData {
+        changes: vec![TableChangeEntry {
+            author: "MEMEMEMEME".into(),
+            author_name: None,
+            mine: true,
+            client_time: 5,
+            rows: rows.clone(),
+        }],
+        ..empty.clone()
+    };
+    assert!(forward_rows("MEMEMEMEME", &[&one], "Дивізія", &sent).is_empty());
+}
+
+#[test]
+fn inbox_takes_the_pilot_of_a_forwarded_row_from_its_key() {
+    let mut values = BTreeMap::new();
+    values.insert("хто".to_owned(), "Синтетик Пілот".to_owned());
+    values.insert("що".to_owned(), "ВЛК: пройдено".to_owned());
+    values.insert("ланцюжок".to_owned(), "Ескадрилья".to_owned());
+    let row = |key: &str| RowChange {
+        key: key.to_owned(),
+        kind: RowKind::Upsert,
+        values: values.clone(),
+    };
+    let data = TableData {
+        fingerprint: "T".into(),
+        title: "Оновлення EasyFLY".into(),
+        columns: Vec::new(),
+        changes: vec![TableChangeEntry {
+            author: "KOMESKAAAA".into(),
+            author_name: Some("Синтетик Комеск".into()),
+            mine: false,
+            client_time: 7,
+            rows: vec![
+                row("KOMESKAAAA:PILOTAAAAA:ВЛК: пройдено"),
+                // Без відбитка пілота в ключі — відкидається.
+                row("KOMESKAAAA:ВЛК: пройдено"),
+            ],
+        }],
+        rejected: 0,
+    };
+    let out = inbox_updates(&data, "BR", "Бригада");
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].origin, "PILOTAAAAA");
+    assert_eq!(out[0].chain, "Ескадрилья (Синтетик Комеск)");
+}

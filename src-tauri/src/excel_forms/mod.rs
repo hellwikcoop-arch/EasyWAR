@@ -10,6 +10,7 @@ pub mod commands;
 pub mod doc_binary;
 pub mod docx;
 pub mod files;
+pub mod journal;
 pub mod layout;
 pub mod plan;
 pub mod rows;
@@ -127,7 +128,8 @@ pub fn scan_folder(dir: &Path) -> Result<Vec<RepoFile>, ExcelFormError> {
         .filter_map(Result::ok)
         .filter_map(|entry| {
             let name = entry.file_name().to_string_lossy().into_owned();
-            if name.starts_with("~$") || name.starts_with('.') {
+            if name.starts_with("~$") || name.starts_with('.') || name == journal::JOURNAL_FILE_NAME
+            {
                 return None;
             }
             let metadata = entry.metadata().ok()?;

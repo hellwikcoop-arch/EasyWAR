@@ -95,8 +95,69 @@
 .ws-tabs { border-bottom-color: var(--dp-line-quiet); }
 .ws-state-panel { background: var(--dp-panel); border-color: var(--dp-line); box-shadow: var(--dp-depth-3); border-radius: var(--dp-r-lg); }
 
+/*
+ * Поява екрана, як у макеті Figma «04 · Робоче середовище»: верхня панель, заголовок розділу,
+ * картки по черзі, далі наступний розділ. Рух через властивість translate (не transform), тож
+ * нахил карток при наведенні не конфліктує; fill-mode backwards — після появи стилі не тримаються.
+ */
+@keyframes dp-rise {
+  from { opacity: 0; translate: 0 var(--dp-rise, 18px); }
+}
+.ws-topbar-home { --dp-rise: -12px; animation: dp-rise 500ms var(--dp-ease) backwards; }
+.ws-home-heading { --dp-rise: 14px; animation: dp-rise 600ms var(--dp-ease) 150ms backwards; }
+.ws-cards > .ws-card { --dp-rise: 40px; animation: dp-rise 700ms var(--dp-ease) calc(350ms + var(--dp-i, 6) * 100ms) backwards; }
+.ws-cards > .ws-card:nth-child(1) { --dp-i: 0; }
+.ws-cards > .ws-card:nth-child(2) { --dp-i: 1; }
+.ws-cards > .ws-card:nth-child(3) { --dp-i: 2; }
+.ws-cards > .ws-card:nth-child(4) { --dp-i: 3; }
+.ws-cards > .ws-card:nth-child(5) { --dp-i: 4; }
+.ws-cards > .ws-card:nth-child(6) { --dp-i: 5; }
+.ws-section + .ws-section .ws-home-heading { animation-delay: 750ms; }
+.ws-section + .ws-section .ws-cards > .ws-card { --dp-rise: 16px; animation-delay: calc(900ms + var(--dp-i, 6) * 60ms); }
+
 @media (prefers-reduced-motion: reduce) {
   .ws-card, .ws-card:hover { transition: none; transform: none; }
+  .ws-topbar-home, .ws-home-heading, .ws-cards > .ws-card { animation: none; }
 }
 :root[data-motion="off"] .ws-card,
 :root[data-motion="off"] .ws-card:hover { transition: none; transform: none; }
+:root[data-motion="off"] .ws-topbar-home,
+:root[data-motion="off"] .ws-home-heading,
+:root[data-motion="off"] .ws-cards > .ws-card { animation: none; }
+
+/* Дашборд таблиць (екран 07 макета): панелі на поверхні «Глибини», плитки зі світінням тону. */
+.ws-dash-card,
+.ws-dash-type {
+  border-color: var(--dp-line-quiet);
+  background: var(--dp-panel);
+  box-shadow: var(--dp-depth-2);
+}
+.ws-dash-kpi {
+  border-color: color-mix(in srgb, var(--tone) 34%, var(--dp-line-quiet));
+  background:
+    radial-gradient(90% 110% at 100% 0%, color-mix(in srgb, var(--tone) 18%, transparent), transparent 62%),
+    var(--dp-panel);
+  box-shadow: var(--dp-depth-3);
+}
+.ws-dash-kpi.tone-green { --tone: var(--dp-hit); }
+.ws-dash-kpi.tone-amber { --tone: var(--dp-damaged); }
+.ws-dash-kpi.tone-red { --tone: var(--dp-missed); }
+.ws-dash-bar i { box-shadow: 0 0 10px color-mix(in srgb, var(--tone) 55%, transparent); }
+.ws-dash-type.is-summary {
+  border-color: color-mix(in srgb, var(--dp-ps) 45%, var(--dp-line-quiet));
+  background:
+    radial-gradient(90% 70% at 50% 0%, color-mix(in srgb, var(--dp-ps) 22%, transparent), transparent 75%),
+    var(--dp-panel);
+}
+.ws-dash-strack i.is-ok { box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 50%, transparent); }
+.ws-dash-donut-ok { stroke: var(--dp-hit); filter: drop-shadow(0 0 6px color-mix(in srgb, var(--dp-hit) 45%, transparent)); }
+.ws-dash-donut-vacant { stroke: var(--dp-damaged); }
+.ws-dash-legend i.is-ok { background: var(--dp-hit); }
+.ws-dash-legend i.is-vacant { background: var(--dp-damaged); }
+.ws-dash-strip {
+  border-color: color-mix(in srgb, var(--dp-damaged) 40%, var(--dp-line-quiet));
+  background: color-mix(in srgb, var(--dp-damaged) 9%, transparent);
+  color: var(--dp-damaged);
+}
+@media (prefers-reduced-motion: reduce) { .ws-dash-kpi:hover { transform: none; } }
+:root[data-motion="off"] .ws-dash-kpi:hover { transform: none; }

@@ -190,6 +190,7 @@ export function dashboardModel(books = [], { now = new Date() } = {}) {
 
   const records = [];
   const bySection = new Map();
+  const vacantBySection = new Map();
   const byKind = new Map();
   const flight = new Map();
   const fuelLeft = new Map();
@@ -252,6 +253,7 @@ export function dashboardModel(books = [], { now = new Date() } = {}) {
       if (record.vacant) {
         vacant += 1;
         add(bySection, section, 0);
+        add(vacantBySection, section);
         continue;
       }
       add(bySection, section);
@@ -365,14 +367,16 @@ export function dashboardModel(books = [], { now = new Date() } = {}) {
         : `Форм: ${forms.length} · розділів: ${sections}`,
     },
     {
-      id: 'vacant', label: 'Вакантні', sub: 'Посади без особи', icon: 'vacant', tone: vacant ? 'amber' : 'green',
-      value: String(vacant), share: share(vacant, records.length), note: `${share(vacant, records.length)}% від усіх посад`,
+      // Макет «Глибина»: вакантні посади — всередині картки укомплектованості, смуга — частка зайнятих.
+      id: 'vacant', label: 'Укомплектованість', sub: 'Зайняті посади', icon: 'vacant', tone: vacant ? 'amber' : 'green',
+      value: `${share(people, records.length)}%`, bar: share(people, records.length), vacant,
+      note: `Зайнято ${people} з ${records.length} посад`,
     },
   ];
   if (markCells) {
     kpis.push({
       id: 'marks', label: 'Готовність', sub: 'Заповнені позначки «+»', icon: 'check', tone: 'green',
-      value: `${share(markedCells, markCells)}%`, share: share(markedCells, markCells), note: `${markedCells} з ${markCells} клітинок`,
+      value: `${share(markedCells, markCells)}%`, bar: share(markedCells, markCells), note: `${markedCells} з ${markCells} клітинок`,
     });
   }
   if (flightCells) {
@@ -397,25 +401,22 @@ export function dashboardModel(books = [], { now = new Date() } = {}) {
     });
   }
 
+  // Розділи для блоку «Записи і наліт за розділами» та списку вакансій: записи без розділу йдуть
+  // окремою смугою, щоб не забивати стовпчики.
+  const sectionRows = [...bySection.keys()].filter(key => key !== NO_SECTION).map(section => ({
+    section, records: bySection.get(section) ?? 0, vacant: vacantBySection.get(section) ?? 0, hours: flight.has(section) ? flight.get(section) : null,
+  })).sort((a, b) => (b.records + b.vacant) - (a.records + a.vacant) || collator.compare(a.section, b.section));
+  const noSection = { records: bySection.get(NO_SECTION) ?? 0, vacant: vacantBySection.get(NO_SECTION) ?? 0, hours: flight.get(NO_SECTION) ?? null };
+  const staffing = {
+    total: records.length, occupied: people, vacant, share: share(people, records.length),
+    bySection: [...sectionRows, ...(noSection.vacant ? [{ section: NO_SECTION, ...noSection }] : [])]
+      .filter(row => row.vacant > 0).sort((a, b) => b.vacant - a.vacant || collator.compare(a.section, b.section))
+      .map(row => ({ section: row.section, vacant: row.vacant, total: row.records + row.vacant })),
+  };
+
   const charts = [];
-  if (people || vacant) {
-    charts.push({
-      id: 'sections', title: 'Записи за розділами', sub: 'Скільки осіб у кожному розділі форм', wide: true,
-      module: horizontal('Розділ', 'Записи'), rows: topRows(bySection),
-    });
-    charts.push({
-      id: 'staffing', title: 'Укомплектованість', sub: 'Зайняті й вакантні посади',
-      module: donut('Стан', 'Посади'), rows: [{ category: 'Зайнято', value: people }, { category: 'Вакантно', value: vacant }].filter(row => row.value > 0),
-    });
-  }
   if (byKind.size > 1) {
     charts.push({ id: 'kinds', title: 'Записи за формами', sub: 'Вид розпізнаної форми', module: donut('Форма', 'Записи'), rows: topRows(byKind) });
-  }
-  if (flight.size) {
-    charts.push({
-      id: 'flight', title: 'Наліт за розділами', sub: 'Загальний наліт осіб розділу, год', wide: true,
-      module: horizontal('Розділ', 'Години'), rows: topRows(flight),
-    });
   }
   if (classCount.size) {
     charts.push({ id: 'class', title: 'Класність', sub: 'Особи за графою «клас»', module: donut('Клас', 'Особи'), rows: topRows(classCount) });
@@ -497,8 +498,27 @@ export function dashboardModel(books = [], { now = new Date() } = {}) {
     records,
     forms: formsOut,
     attention,
+    sections: sectionRows,
+    noSection,
+    flightKnown: flight.size > 0,
+    staffing,
     totals: { files: filesTotal, forms: forms.length, people, persons: persons.size, vacant, sections },
   };
+}
+
+/**
+ * Підсумкова картка блоку «Типи повітряних суден»: скільки типів, осіб з хоча б одним типом
+ * (без дублів) і сумарний наліт на типах.
+ */
+export function aircraftSummary(types = [], records = []) {
+  const people = new Set(records.filter(record => !record.vacant && record.aircraft?.length).map(record => record.person || `${record.formId}|${record.row}`));
+  return { types: types.length, people: people.size, hours: types.reduce((sum, type) => sum + (type.hours ?? 0), 0) };
+}
+
+/** Частка для смуги розділу: від найбільшого розділу (записи + вакантні). */
+export function sectionShare(row, rows) {
+  const max = Math.max(1, ...rows.map(item => item.records + item.vacant));
+  return { occupied: Math.round((row.records / max) * 100), vacant: Math.round((row.vacant / max) * 100) };
 }
 
 /** Записи «Бази даних»: пошук за ПІБ / розділом / файлом, лише зайняті або всі. */
