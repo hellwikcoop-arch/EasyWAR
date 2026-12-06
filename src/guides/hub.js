@@ -15,9 +15,9 @@ const plural = (n, one, few, many) => {
 };
 
 // Мініатюри карток: банери власника (banner-*, 640×360 webp, 06.12.2026) для ангара, танків,
-// артилерії, ворожої техніки й БпАК; знімки гаража (480×270) для решти; колаж емблем для бригад.
+// артилерії, ППО, ворожої техніки й БпАК; знімки гаража (480×270) для решти; колаж емблем для бригад.
 const THUMB_BY_MODE = { hangar: 'banner-aviation', enemy: 'banner-enemy', 'enemy-air': 'enemy-air' };
-const BANNER_BY_CAT = { tank: 'banner-ground', art: 'banner-artillery' };
+const BANNER_BY_CAT = { tank: 'banner-ground', art: 'banner-artillery', ad: 'banner-ppo' };
 const thumbFor = link => THUMB_BY_MODE[link.mode]
   || (link.mode === 'garage' && link.cat ? BANNER_BY_CAT[link.cat] || `garage-${link.cat}` : null);
 const thumb = name => {
