@@ -239,7 +239,7 @@ ends, and the launcher stays `inert` until sign-in.
 | Файл | Роль |
 | --- | --- |
 | `src/guides-launcher.js`, `src/guides-launcher.css` | кнопка (`prepend` у `.appbar-right`; імпорт останній у `launcher-tools.js`, тож кнопка стоїть крайньою ліворуч) і накладка з `<iframe>` на `guides/index.html`; «Закрити» та `Esc` ставлять `about:blank`, щоб WebGL-сцена не лишалась у пам'яті |
-| `src/guides/index.html`, `hub.js`, `hub.css` | хаб (логотип `easywiki-wordmark.svg` і значок `hub-thumbs/icon-easywiki.webp`, банери `hub-thumbs/banner-*.webp`, значки ангара й гаража `hub-thumbs/icon-{hangar,garage}.webp` біля назв карток): картки ангара й гаража (`src/hangar-catalog-core.js`), БпАК і бригади; посилання «До EasyWAR» видиме лише тоді, коли хаб відкрито не в накладці |
+| `src/guides/index.html`, `hub.js`, `hub.css` | хаб (логотип `easywiki-wordmark.svg` і значок `hub-thumbs/icon-easywiki.webp`, банери `hub-thumbs/banner-*.webp`, значки ангара й гаража `hub-thumbs/icon-{hangar,garage}.webp` біля назв карток, фон `hub-bg.webp` під затемненням): картки ангара й гаража (`src/hangar-catalog-core.js`), БпАК і бригади; посилання «До EasyWAR» видиме лише тоді, коли хаб відкрито не в накладці |
 | `hangar/EasyWAR_hangar.html`, `hangar/models/` | офлайн-ангар; плагін `easywar-hangar-static` копіює їх у `dist/hangar` і віддає в `vite` dev. У `bundle.resources` другої копії немає |
 | `src/guides/<id>/` | БпАК (`uav`) входить у збірку. `rvia`, `ppo`, `ground-forces`, `aviation`, `enemy-ground` у збірку не входять |
 | `src/guides/credits.js` | авторство моделей БпАК і вихідних сторінок; від нього залежать підписи сцен і `src/models/CREDITS.md` |

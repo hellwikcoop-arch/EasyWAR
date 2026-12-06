@@ -195,6 +195,10 @@ test('хаб easyWIKI: векторний логотип і банери кар�
   assert.match(html, /<h1><img class="hub-mark" src="\.\/hub-thumbs\/icon-easywiki\.webp" alt=""[^>]*><img class="hub-wordmark" src="\.\/easywiki-wordmark\.svg" alt="easyWIKI"/);
   assert.match(html, /<link rel="icon" href="\.\/hub-thumbs\/icon-easywiki\.webp">/);
   await stat(new URL('src/guides/hub-thumbs/icon-easywiki.webp', root));
+  assert.match(await read('src/guides/hub.css'), /url\("\.\/hub-bg\.webp"\) center\/cover fixed no-repeat/);
+  const bg = await readFile(new URL('src/guides/hub-bg.webp', root));
+  assert.equal(bg.toString('latin1', 8, 12), 'WEBP');
+  assert.ok(bg.length < 120 * 1024, 'фон хаба легкий');
   const mark = await read('src/guides/easywiki-wordmark.svg');
   assert.ok(mark.includes('fill="#e7eaee"') && mark.includes('fill="#a8e62a"'));
   assert.doesNotMatch(mark, /<image|href|<script|base64/i);
