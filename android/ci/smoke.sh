@@ -90,6 +90,19 @@ if [ "$lock_ok" != "0" ]; then detail="пропущено: екран схови
 if has app "Фрази не збігаються"; then detail="форма відповіла «Фрази не збігаються»"; fi
 check "Сховище створено, застосунок відкрився" "$app_ok" "$detail"
 
+# Перестворення активності (зміна розміру шрифту не входить у configChanges): сторінка має
+# завантажитися знову і показати замок «Відкрити» для вже створеного сховища.
+adb shell settings put system font_scale 1.15
+re_ok=1
+for _ in $(seq 1 20); do
+  sleep 2
+  dump_ui recreate
+  if has recreate "Відкрити"; then re_ok=0; break; fi
+done
+shot 3-recreate
+adb shell settings put system font_scale 1.0
+check "Після перестворення активності сторінка відкривається знову" "$re_ok" "дерево: recreate.xml, скриншот: 3-recreate.png"
+
 pid=$(adb shell pidof "$PKG" | tr -d '\r')
 check "Процес живий після сценарію" "$([ -n "$pid" ] && echo 0 || echo 1)" "pid ${pid:-немає}"
 

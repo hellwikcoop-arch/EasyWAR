@@ -56,5 +56,11 @@ test('android: CI збирає APK, проганяє емулятор і оно�
   assert.match(wf, /\.\/gradlew --no-daemon -PeasyflyVersionCode=\$\{\{ github\.run_number \}\} lint assembleDebug/);
   assert.match(wf, /android\/ci\/smoke\.sh/);
   const smoke = read('android/ci/smoke.sh');
-  for (const s of ['Створити сховище', 'FATAL EXCEPTION', 'android.permission.INTERNET', 'report.md']) assert.ok(smoke.includes(s), s);
+  for (const s of ['Створити сховище', 'FATAL EXCEPTION', 'android.permission.INTERNET', 'report.md', 'font_scale', 'webview-probe.mjs']) assert.ok(smoke.includes(s), s);
+});
+
+test('android: після перестворення активності сторінка вантажиться наново, а не з restoreState', () => {
+  const src = read(ACTIVITY);
+  assert.doesNotMatch(src, /webView\.(restoreState|saveState)\(/);
+  assert.match(src, /webView\.loadUrl\(PAGE\);/);
 });

@@ -121,8 +121,11 @@ public class MainActivity extends Activity {
         webView.setDownloadListener((url, ua, disposition, mime, length) ->
                 toast("Збереження з цієї адреси не підтримується."));
 
-        if (state != null) webView.restoreState(state);
-        else webView.loadUrl(PAGE);
+        // Завжди вантажимо сторінку наново. restoreState() після перестворення активності (поворот,
+        // зміна шрифту, вивантаження системою) лишав WebView порожнім, бо збережена історія могла
+        // бути неповною (знайдено регресійним прогоном у CI). Дані живуть у сховищі сторінки,
+        // замок просто попросить фразу.
+        webView.loadUrl(PAGE);
     }
 
     /**
@@ -255,12 +258,6 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (webView != null) webView.onResume();
-    }
-
-    @Override
-    protected void onSaveInstanceState(Bundle out) {
-        super.onSaveInstanceState(out);
-        if (webView != null) webView.saveState(out);
     }
 
     @Override
