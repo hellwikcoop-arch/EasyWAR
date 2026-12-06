@@ -32,9 +32,9 @@
 
 /* колір застосунку */
 .ws-card { --app: var(--accent); }
-.ws-card[data-app="easygreen"] { --app: #2fa36b; }
-.ws-card[data-app="easydoc"] { --app: var(--dp-ps); }
-.ws-card[data-app="easyslide"] { --app: var(--dp-artillery); }
+.ws-card[data-app="easygreen"] { --app: #7f9b46; }  /* олива логотипа EasyGREEN (#6f8a3c), трохи світліша для темного фону */
+.ws-card[data-app="easydoc"] { --app: #2d8cf0; }    /* синій логотипа EasyDOC */
+.ws-card[data-app="easyslide"] { --app: #e5141b; }  /* червоний логотипа EasySLIDE */
 .ws-card[data-app="weather"] { --app: var(--dp-glow); }
 .ws-card[data-app="sun"] { --app: var(--dp-damaged); }
 .ws-card[data-app="easypay"] { --app: var(--dp-army-aviation); }
@@ -75,6 +75,15 @@
   background: linear-gradient(160deg, var(--app), color-mix(in srgb, var(--app) 30%, var(--dp-bg-0)));
   box-shadow: 0 1px 0 rgba(255, 255, 255, .22) inset, 0 10px 26px color-mix(in srgb, var(--app) 45%, transparent);
 }
+
+/* кольорова емблема (EasyGreen, EasyDoc, EasySlide): темна плитка, емблема лишається у своїх кольорах */
+.ws-icon-tile.has-mark {
+  background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--app) 22%, var(--dp-bg-1)), var(--dp-bg-0));
+  border-color: color-mix(in srgb, var(--app) 45%, rgba(255, 255, 255, .12));
+}
+.ws-app-mark { display: block; object-fit: contain; filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .45)); }
+.ws-card-name.is-brand .ws-card-name-brand { color: var(--app); text-transform: uppercase; letter-spacing: -.01em; }
+.ws-card.is-unavailable .ws-app-mark { filter: grayscale(1) opacity(.55); }
 
 /* недоступний застосунок — без світіння */
 .ws-card.is-unavailable,

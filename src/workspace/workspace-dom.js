@@ -1,6 +1,19 @@
 // Спільні DOM-помічники оболонки й сторінки застосунку: іконки застосунків (SVG з APP_ICONS
-// через createElementNS) і стрілка дії картки.
+// через createElementNS або кольорова емблема з src/brand-art) і стрілка дії картки.
 import { APP_ICONS } from './workspace-core.js';
+
+// Кольорові емблеми офісних застосунків (векторизовані логотипи власника). Решта застосунків
+// лишається з контурними іконками APP_ICONS.
+const APP_MARKS = {
+  easygreen: new URL('../brand-art/easygreen-mark.svg', import.meta.url).href,
+  easydoc: new URL('../brand-art/easydoc-mark.svg', import.meta.url).href,
+  easyslide: new URL('../brand-art/easyslide-mark.svg', import.meta.url).href,
+};
+
+/** Чи має застосунок `id` кольорову емблему замість контурної іконки. */
+export function hasAppMark(id) {
+  return Object.hasOwn(APP_MARKS, id);
+}
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -24,6 +37,18 @@ function shapes(doc, node, list) {
 
 /** Іконка застосунку `id` розміром `size` px (24 або 48). */
 export function appIcon(doc, id, size) {
+  if (hasAppMark(id)) {
+    const img = doc.createElement('img');
+    img.className = 'ws-app-mark';
+    img.src = APP_MARKS[id];
+    img.alt = '';
+    img.width = size;
+    img.height = size;
+    img.decoding = 'async';
+    img.setAttribute('aria-hidden', 'true');
+    img.draggable = false;
+    return img;
+  }
   return shapes(doc, svg(doc, size), APP_ICONS[id] || []);
 }
 

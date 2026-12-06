@@ -584,3 +584,25 @@ test('host.collectives: команди обміну передають лише 
   ], 'явний вибір WAN — лише true; прапорець reviewed з JS не передається (SEC-003)');
   assert.equal(host.collectives.report, undefined, 'однокрокового «Доповісти» більше немає');
 });
+
+test('офіс: кольорові емблеми EasyGreen, EasyDoc, EasySlide і двоколірні назви карток', async () => {
+  const marks = { easygreen: ['#6f8a3c', '#d9d5c9'], easydoc: ['#2d8cf0', '#cfe4fb'], easyslide: ['#e5141b'] };
+  const dom = await read('src/workspace/workspace-dom.js');
+  for (const [id, fills] of Object.entries(marks)) {
+    const file = await read(`src/brand-art/${id}-mark.svg`);
+    assert.match(file, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="/);
+    for (const fill of fills) assert.ok(file.includes(`fill="${fill}"`), `${id}: колір ${fill}`);
+    assert.doesNotMatch(file, /<image|href|<script|base64|<text/i, `${id}: лише контури`);
+    assert.ok(dom.includes(`${id}: new URL('../brand-art/${id}-mark.svg', import.meta.url).href`), `${id}: емблема через import.meta.url`);
+  }
+  assert.match(dom, /img\.alt = ''/);
+  assert.match(dom, /img\.setAttribute\('aria-hidden', 'true'\)/);
+  const shell = await read('src/workspace/workspace.js');
+  assert.match(shell, /marked \? 'ws-icon-tile has-mark' : 'ws-icon-tile'/);
+  assert.match(shell, /element\('span', 'ws-card-name-easy', 'Easy'\), element\('span', 'ws-card-name-brand', brand\[1\]\)/);
+  const depth = await read('src/workspace/workspace-depth.css');
+  assert.match(depth, /data-app="easygreen"\] \{ --app: #7f9b46; \}/);
+  assert.match(depth, /data-app="easydoc"\] \{ --app: #2d8cf0; \}/);
+  assert.match(depth, /data-app="easyslide"\] \{ --app: #e5141b; \}/);
+  assert.match(depth, /\.ws-card-name-brand \{ color: var\(--app\); text-transform: uppercase;/);
+});

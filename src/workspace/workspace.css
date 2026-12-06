@@ -69,7 +69,7 @@ button:disabled{cursor:not-allowed}
 .ws-card-spine{position:absolute;left:0;top:117px;width:3px;height:54px;background:var(--accent);border-radius:0 3px 3px 0;box-shadow:0 0 12px color-mix(in srgb,var(--accent) 45%,transparent)}
 .ws-card-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .ws-icon-tile{display:grid;place-items:center;width:70px;height:70px;flex:none;color:var(--accent);border:1px solid color-mix(in srgb,var(--accent) 26%,var(--line-2));border-radius:var(--radius-icon);background:radial-gradient(circle at 30% 20%,color-mix(in srgb,var(--accent) 16%,var(--raised)),var(--raised));box-shadow:0 1px 0 rgba(255,255,255,.06) inset}
-.ws-icon-tile svg,.ws-card-arrow svg,.ws-appbar-icon svg,.ws-state-symbol svg{display:block}
+.ws-icon-tile svg,.ws-card-arrow svg,.ws-appbar-icon svg,.ws-state-symbol svg,.ws-app-mark{display:block}
 .ws-card-type{font-size:11px;line-height:16px;letter-spacing:.1em;color:var(--muted);text-align:right}
 .ws-card-name{display:block;margin-top:33px;font-size:29px;line-height:36px;font-weight:600;letter-spacing:-.025em}
 .ws-card-desc{display:block;max-width:29ch;margin-top:8px;font-size:15px;line-height:23px;color:var(--muted)}
@@ -212,7 +212,7 @@ p.ws-lib-hint{margin:0}
   .ws-home-heading h1{font-size:42px;line-height:50px}.ws-home-subtitle{font-size:15px;line-height:23px}
   .ws-cards{grid-template-columns:minmax(0,1fr);gap:14px;margin-top:28px}
   .ws-card{min-height:290px;padding:22px 24px}.ws-card-spine{top:103px;height:45px}.ws-card-name{margin-top:24px}
-  .ws-icon-tile{width:64px;height:64px}.ws-icon-tile svg{width:42px;height:42px}
+  .ws-icon-tile{width:64px;height:64px}.ws-icon-tile svg,.ws-icon-tile .ws-app-mark{width:42px;height:42px}
   .ws-appbar-label{font-size:15px}
   .ws-state-area{padding:20px}.ws-state-panel{padding:30px 26px}.ws-state-panel h1{font-size:24px;line-height:31px}
   .ws-confirm{align-items:flex-start;flex-wrap:wrap;gap:10px;padding:14px 20px}

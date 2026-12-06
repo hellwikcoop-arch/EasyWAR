@@ -231,7 +231,7 @@ export async function mount(container, host) {
 Оболонку перенесено з макета, специфікація й еталонні знімки — у
 [`design/workspace-office/`](design/workspace-office/SPEC.md): токени кольорів (`--interactive-line`,
 `--weak` для контрасту 4,5:1), шрифт UAF Sans (`src/fonts/UAFSans.ttf`,
-рішення власника замість IBM Plex з макета; дрібні підписи — тим самим шрифтом), власні монохромні іконки (`APP_ICONS` у `workspace-core.js`). Екран
+рішення власника замість IBM Plex з макета; дрібні підписи — тим самим шрифтом), власні монохромні іконки (`APP_ICONS` у `workspace-core.js`); EasyGreen, EasyDoc і EasySlide показують замість них кольорові емблеми з логотипів власника (`src/brand-art/easygreen-mark.svg`, `easydoc-mark.svg`, `easyslide-mark.svg`, векторизовані, без растру), на темній плитці `.ws-icon-tile.has-mark`, з двоколірною назвою картки й акцентом `--app` кольору логотипа. Екран
 завантаження показує етапи «Завантаження…» (вантажиться `app.js`) → «Підготовка…» (працює
 `mount`) → «Готово» (зникає); що відбувається в редакторі після `mount`, показує сам застосунок.
 Кольори — темно-синя схема лаунчера з акцентом роду військ (рішення власника 20.10.2026, замість
@@ -684,7 +684,7 @@ Rust (`app.dialog()`, `std::fs`), плагіни `fs`/`dialog` для JS не в
 | `src/workspace/weather/weather-icons.js` | значки «Погоди» (SVG з пакета референсів, очищені) і українські назви кодів WMO |
 | `src-tauri/src/weather_online.rs` | запит поточної погоди й пошук пункту в Open-Meteo (лише HTTPS, фіксовані адреси) |
 | `src/workspace/app.html`, `app-frame.js` | сторінка одного застосунку: «Підготовка редактора…» з етапами, помилка запуску з «Спробувати ще раз», заглушка «у розробці» або `mount(container, host)` |
-| `src/workspace/workspace-dom.js` | іконки застосунків (SVG з `APP_ICONS` через `createElementNS`) і стрілка дії картки |
+| `src/workspace/workspace-dom.js` | іконки застосунків (SVG з `APP_ICONS` через `createElementNS` або кольорова емблема `img.ws-app-mark` з `src/brand-art` для офісних застосунків, `hasAppMark`) і стрілка дії картки |
 | `src/workspace/workspace-registry.js` | `import.meta.glob('./*/app.js')`: де шукати код застосунків |
 | `src/workspace/workspace-core.js` | чиста логіка: реєстр, контракт, параметри вікон, повідомлення між кадрами (тести — `tests/workspace.test.mjs`) |
 | `src/workspace/workspace-host.js` | об'єкт `host`: Tauri-команди `office_*` або запасний шлях браузера, `pendingFile` і позначка виданого документа (`markPendingTaken`), підписка на події Rust (`listenTauriEvent`) |
