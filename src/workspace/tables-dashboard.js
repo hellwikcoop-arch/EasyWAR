@@ -272,9 +272,8 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, title: 
       // заголовок «Основні показники» з підписом, гаслом і «Оновити».
       const banner = el('header', { class: `ws-dash-hero has-art is-banner${emblem ? ` is-unit is-${emblem.id}` : ''}`, style: emblem ? `--unit-art:url("${emblem.hero}")` : null },
         el('div', { class: 'ws-dash-hero-main' },
-          el('span', { class: 'ws-dash-frame' }, el('img', { class: 'ws-dash-emblem', src: BASE_MARK, alt: '' })),
+          emblemStore ? unitBadge(emblem) : el('span', { class: 'ws-dash-frame' }, el('img', { class: 'ws-dash-emblem', src: emblem ? emblem.src : BASE_MARK, alt: '' })),
           el('span', { class: 'ws-dash-slash', 'aria-hidden': 'true' }),
-          emblemStore ? unitBadge(emblem) : null,
           el('div', { class: 'ws-dash-hero-text' }, bannerTitleNode(label))));
       const head = el('div', { class: 'ws-dash-head' },
         el('div', { class: 'ws-dash-head-text' }, el('h2', { text: title }), totals ? el('p', { text: line.replace(/^Тека «[^»]*» · /, '') }) : null),
@@ -291,14 +290,14 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, title: 
         refreshButton))];
   }
 
-  /** Знак бригади ліворуч від «Кабінету»: клік відкриває вибір — відомі знаки, свій з файла, без знака. */
+  /** Знак бригади в рамці банера (замість емблеми easyBASE): клік відкриває вибір — відомі знаки, свій з файла, без знака. */
   function unitBadge(emblem) {
     const custom = state.emblem === CUSTOM_EMBLEM && state.emblemImage;
     const src = emblem ? emblem.src : custom ? state.emblemImage : '';
-    const badge = el('button', { type: 'button', class: `ws-dash-badge${src ? '' : ' is-empty'}`, 'aria-haspopup': 'true', 'aria-expanded': String(state.pickingEmblem),
+    const badge = el('button', { type: 'button', class: `ws-dash-frame ws-dash-badge${src ? '' : ' is-empty'}`, 'aria-haspopup': 'true', 'aria-expanded': String(state.pickingEmblem),
       title: 'Змінити знак бригади', 'aria-label': src ? 'Знак бригади: змінити' : 'Додати знак бригади',
       onclick: () => { state.pickingEmblem = !state.pickingEmblem; render(); } },
-    src ? el('img', { src, alt: emblem ? `Знак: ${emblem.label}` : 'Знак бригади' }) : el('span', { text: '+', 'aria-hidden': 'true' }));
+    src ? el('img', { class: 'ws-dash-emblem', src, alt: emblem ? `Знак: ${emblem.label}` : 'Знак бригади' }) : el('span', { class: 'ws-dash-badge-add', text: '+ знак', 'aria-hidden': 'true' }));
     if (!state.pickingEmblem) return el('div', { class: 'ws-dash-badge-wrap' }, badge);
     const choose = id => {
       state.emblem = id;
