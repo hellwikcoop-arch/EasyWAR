@@ -95,8 +95,32 @@
 .ws-tabs { border-bottom-color: var(--dp-line-quiet); }
 .ws-state-panel { background: var(--dp-panel); border-color: var(--dp-line); box-shadow: var(--dp-depth-3); border-radius: var(--dp-r-lg); }
 
+/*
+ * Поява екрана, як у макеті Figma «04 · Робоче середовище»: верхня панель, заголовок розділу,
+ * картки по черзі, далі наступний розділ. Рух через властивість translate (не transform), тож
+ * нахил карток при наведенні не конфліктує; fill-mode backwards — після появи стилі не тримаються.
+ */
+@keyframes dp-rise {
+  from { opacity: 0; translate: 0 var(--dp-rise, 18px); }
+}
+.ws-topbar-home { --dp-rise: -12px; animation: dp-rise 500ms var(--dp-ease) backwards; }
+.ws-home-heading { --dp-rise: 14px; animation: dp-rise 600ms var(--dp-ease) 150ms backwards; }
+.ws-cards > .ws-card { --dp-rise: 40px; animation: dp-rise 700ms var(--dp-ease) calc(350ms + var(--dp-i, 6) * 100ms) backwards; }
+.ws-cards > .ws-card:nth-child(1) { --dp-i: 0; }
+.ws-cards > .ws-card:nth-child(2) { --dp-i: 1; }
+.ws-cards > .ws-card:nth-child(3) { --dp-i: 2; }
+.ws-cards > .ws-card:nth-child(4) { --dp-i: 3; }
+.ws-cards > .ws-card:nth-child(5) { --dp-i: 4; }
+.ws-cards > .ws-card:nth-child(6) { --dp-i: 5; }
+.ws-section + .ws-section .ws-home-heading { animation-delay: 750ms; }
+.ws-section + .ws-section .ws-cards > .ws-card { --dp-rise: 16px; animation-delay: calc(900ms + var(--dp-i, 6) * 60ms); }
+
 @media (prefers-reduced-motion: reduce) {
   .ws-card, .ws-card:hover { transition: none; transform: none; }
+  .ws-topbar-home, .ws-home-heading, .ws-cards > .ws-card { animation: none; }
 }
 :root[data-motion="off"] .ws-card,
 :root[data-motion="off"] .ws-card:hover { transition: none; transform: none; }
+:root[data-motion="off"] .ws-topbar-home,
+:root[data-motion="off"] .ws-home-heading,
+:root[data-motion="off"] .ws-cards > .ws-card { animation: none; }
