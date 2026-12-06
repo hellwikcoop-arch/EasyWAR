@@ -42,6 +42,24 @@ start=$(adb shell am start -W -n "$PKG/.MainActivity" 2>&1)
 total=$(printf '%s\n' "$start" | sed -n 's/^TotalTime: *//p' | tr -d '\r')
 check "Запуск активності" "$(printf '%s' "$start" | grep -q 'Status: ok' && echo 0 || echo 1)" "холодний старт ${total:-?} мс"
 
+# Зонд WebView через DevTools (debug-APK налагоджуваний): винятки JS, консоль, стан документа,
+# доступність localStorage/IndexedDB. Перезавантажує сторінку, тому йде до сценарію.
+sleep 8
+wpid=$(adb shell pidof "$PKG" | tr -d '\r')
+if [ -n "$wpid" ] && adb forward tcp:9222 "localabstract:webview_devtools_remote_$wpid" >/dev/null 2>&1; then
+  node "$(dirname "$0")/webview-probe.mjs" 9222 "$OUT/probe.json" > /dev/null
+  probe=$(node -e '
+    const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+    if (!r.ok) { console.log("1|зонд не спрацював: " + String(r.error).split("\n")[0]); process.exit(); }
+    const s = r.state;
+    const bad = r.exceptions.length > 0 || s.bodyLength < 200 || s.idbOpen !== "ok" || s.localStorage !== "ok";
+    console.log((bad ? 1 : 0) + "|" + `body ${s.bodyLength} симв., винятків ${r.exceptions.length}, IndexedDB: ${s.idbOpen}, localStorage: ${s.localStorage}, secure: ${s.secure}, origin: ${s.origin} (probe.json)`);
+  ' "$OUT/probe.json")
+  check "Стан сторінки у WebView (зонд DevTools)" "${probe%%|*}" "${probe#*|}"
+else
+  check "Стан сторінки у WebView (зонд DevTools)" 1 "немає сокета налагодження WebView (pid ${wpid:-немає})"
+fi
+
 # Сторінка вантажиться з assets і розгортає Vite-бандл: даємо їй час.
 lock_ok=1
 for _ in $(seq 1 30); do
@@ -51,7 +69,7 @@ for _ in $(seq 1 30); do
 done
 shot 1-lock
 check "Екран сховища (кнопка «Створити сховище»)" "$lock_ok" "дерево: lock.xml, скриншот: 1-lock.png"
-if has lock "Сховище браузера недоступне"; then mem=1; else mem=0; fi
+if [ "$lock_ok" != "0" ] || has lock "Сховище браузера недоступне"; then mem=1; else mem=0; fi
 check "Сховище WebView доступне (немає попередження про пам'ять)" "$mem" "IndexedDB/localStorage у WebView"
 
 # Створення сховища: поле фрази вже у фокусі; Tab переходить до повтору, Enter надсилає форму.
@@ -63,10 +81,12 @@ app_ok=1
 for _ in $(seq 1 30); do
   sleep 2
   dump_ui app
-  if ! has app "Створити сховище" && ! has app "Створюю"; then app_ok=0; break; fi
+  if [ "$lock_ok" = "0" ] && ! has app "Створити сховище" && ! has app "Створюю"; then app_ok=0; break; fi
+  [ "$lock_ok" = "0" ] || break
 done
 shot 2-app
 detail="дерево: app.xml, скриншот: 2-app.png"
+if [ "$lock_ok" != "0" ]; then detail="пропущено: екран сховища не з'явився"; fi
 if has app "Фрази не збігаються"; then detail="форма відповіла «Фрази не збігаються»"; fi
 check "Сховище створено, застосунок відкрився" "$app_ok" "$detail"
 
