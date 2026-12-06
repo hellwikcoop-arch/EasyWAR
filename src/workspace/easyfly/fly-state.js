@@ -24,12 +24,13 @@ import {
 
 // ───────────────────────────── Маршрути ─────────────────────────────
 
-/** Пункти навігації. На телефоні перші чотири — нижня панель, «Ще» відкриває решту.
- *  «Сьогодні» замінено ДАШБОРДОМ (рішення власника 2026-12-05): старий `#/summary` веде на дашборд. */
+/** Пункти навігації. На телефоні нижня панель — PHONE_NAV, «Ще» відкриває решту.
+ *  «Сьогодні» замінено ДАШБОРДОМ (рішення власника 2026-12-05): старий `#/summary` веде на дашборд.
+ *  `short` — підпис у нижній панелі (макет «світіння»: ДАШБОРД · МІЙ · Польоти · Штурман · Ще). */
 export const NAV_ITEMS = Object.freeze([
   { route: 'dashboard', label: 'Дашборд', short: 'ДАШБОРД', icon: 'zvedennia' },
-  { route: 'calendar', label: 'Календар', short: 'Календар', icon: 'kalendar' },
-  { route: 'pilots', label: 'Колектив', icon: 'moi-piloty' },
+  { route: 'calendar', label: 'Календар', icon: 'kalendar' },
+  { route: 'pilots', label: 'Колектив', short: 'МІЙ', icon: 'moi-piloty' },
   { route: 'flights', label: 'Польоти', short: 'Польоти', icon: 'khronometrazh' },
   { route: 'navigator', label: 'Штурман', short: 'Штурман', icon: 'shturman' },
   { route: 'chrono', label: 'Хронометраж', icon: 'khronometrazh' },
@@ -43,8 +44,9 @@ export const NAV_ITEMS = Object.freeze([
   { route: 'more', label: 'Ще', icon: 'more' },
 ]);
 
-/** Нижня навігація телефона («тепле світіння»: ДАШБОРД · Календар · Польоти · Штурман); решта — екран «Ще». */
-export const PHONE_NAV = Object.freeze(['dashboard', 'calendar', 'flights', 'navigator']);
+/** Нижня навігація телефона (макет «світіння»: ДАШБОРД · МІЙ · Польоти · Штурман); решта, зокрема Календар, — екран «Ще».
+ *  «МІЙ» — мій профіль; з підлеглими — список «Колектив» (navItemsFor). */
+export const PHONE_NAV = Object.freeze(['dashboard', 'pilots', 'flights', 'navigator']);
 
 /** Вкладки профілю пілота. «Комісація» є в кожного, не лише коли пілот один. */
 export const PILOT_TABS = Object.freeze([
@@ -130,7 +132,7 @@ export function backTarget(route, data) {
   const name = route?.name;
   if (name === 'timing' || name === 'sheet') return { name: 'navigator', params: {} };
   if (name === 'pilot' && hasSubordinates(data)) return { name: 'pilots', params: {} };
-  if (['chrono', 'sunmoon', 'import', 'reminders', 'leaves', 'settings', 'about'].includes(name)) {
+  if (['calendar', 'chrono', 'sunmoon', 'import', 'reminders', 'leaves', 'settings', 'about'].includes(name)) {
     return { name: 'more', params: {} };
   }
   return null;

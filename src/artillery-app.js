@@ -806,7 +806,7 @@ window.addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.
 window.addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('drag'); const f = e.dataTransfer?.files?.[0]; if (f) fromFile(f); });
 window.addEventListener('beforeunload', e => { const p = pendingEdits(); if (p && p.edits.length) { e.preventDefault(); e.returnValue = ''; } });
 if (window.showOpenFilePicker && window.indexedDB) idbGet(HANDLE_KEY).then(fh => { if (fh && fh.kind === 'file') { S.storedHandle = fh; if (!S.model) renderAll(); } }).catch(() => {});
-// Живий фон «Плазма» в бурштиновому кольорі артилерії замість плаката сторінки: одне полотно позаду всього вмісту.
+// Живий фон «Плазма» в бурштиновому кольорі артилерії — ледь помітним шаром поверх плаката: одне полотно позаду вмісту.
 const plasma = createGradientBackground({ config: plasmaForBranch('artillery'), maxRatio: 0.5 });
 plasma.canvas.classList.add('ewmc-bg-page');
 document.body.prepend(plasma.canvas);

@@ -13,6 +13,7 @@
 // видимості список перечитується (файл могли змінити в редакторі). DOM лише через
 // createElement і textContent.
 import { findInvoke, listenTauriEvent } from './workspace-host.js';
+import { fileMark } from './workspace-dom.js';
 import { addSummary, appName, errorText, filesApi, filterFiles, isLockedError, metaLine, sortFiles, storeScreen, tableDeletable, tableMetaLine } from './files-core.js';
 
 const BUSY_TEXT = 'Зачекайте: попередня дія ще виконується.';
@@ -245,6 +246,7 @@ export function mountFiles(root, { invoke = findInvoke(window), listen = listenT
       button('Видалити', () => { state.confirmDelete = file.id; renderList(); }));
     return el('article', { class: 'ws-lib-item ws-files-item' },
       el('div', { class: 'ws-lib-item-head' },
+        fileMark(document, file.app),
         el('h3', { class: 'ws-lib-name', text: file.name }),
         app ? null : el('span', { class: 'ws-lib-badge', text: 'без редактора' })),
       el('p', { class: 'ws-lib-meta', text: metaLine(file, { offsetMinutes: localOffset() }) }),

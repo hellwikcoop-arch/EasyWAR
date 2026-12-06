@@ -53,6 +53,9 @@ button:disabled{cursor:not-allowed}
 /* Головна «Офіс» */
 .ws-screen{min-height:100%;background:radial-gradient(60% 45% at 18% 0%,color-mix(in srgb,var(--accent) 10%,transparent),transparent 70%),var(--bg)}
 .ws-home-main{max-width:1216px;margin:0 auto;padding:80px 0}
+/* фон «Середовища» (власника): графітові грані й лінії рельєфу; затемнення, щоб картки читалися.
+   Селектор з id сильніший за фон .ws-screen у workspace-depth.css (там url( заборонено тестом). */
+#ws-home.ws-screen{background:linear-gradient(180deg,rgba(8,12,18,.42),rgba(8,12,18,.66)),url("../brand-art/workspace-bg.webp") center/cover fixed no-repeat,var(--bg)}
 .ws-home-heading{max-width:760px}
 .ws-eyebrow,.ws-state-eyebrow{margin:0 0 18px;color:var(--accent);font-size:11px;line-height:16px;letter-spacing:.13em}
 .ws-home-heading h1{margin:0;font-size:56px;line-height:64px;letter-spacing:-.035em;font-weight:600}
@@ -69,7 +72,7 @@ button:disabled{cursor:not-allowed}
 .ws-card-spine{position:absolute;left:0;top:117px;width:3px;height:54px;background:var(--accent);border-radius:0 3px 3px 0;box-shadow:0 0 12px color-mix(in srgb,var(--accent) 45%,transparent)}
 .ws-card-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .ws-icon-tile{display:grid;place-items:center;width:70px;height:70px;flex:none;color:var(--accent);border:1px solid color-mix(in srgb,var(--accent) 26%,var(--line-2));border-radius:var(--radius-icon);background:radial-gradient(circle at 30% 20%,color-mix(in srgb,var(--accent) 16%,var(--raised)),var(--raised));box-shadow:0 1px 0 rgba(255,255,255,.06) inset}
-.ws-icon-tile svg,.ws-card-arrow svg,.ws-appbar-icon svg,.ws-state-symbol svg{display:block}
+.ws-icon-tile svg,.ws-card-arrow svg,.ws-appbar-icon svg,.ws-state-symbol svg,.ws-app-mark{display:block}
 .ws-card-type{font-size:11px;line-height:16px;letter-spacing:.1em;color:var(--muted);text-align:right}
 .ws-card-name{display:block;margin-top:33px;font-size:29px;line-height:36px;font-weight:600;letter-spacing:-.025em}
 .ws-card-desc{display:block;max-width:29ch;margin-top:8px;font-size:15px;line-height:23px;color:var(--muted)}
@@ -201,6 +204,10 @@ p.ws-lib-hint{margin:0}
 .ws-lib-block p{margin:4px 0 0;font:400 12px/1.5 var(--sans);color:var(--muted)}
 
 .ws-library{padding-top:40px}
+/* easyBASE (src/workspace/easybase) — у власному iframe, без вкладок оболонки над ним. */
+.ws-easybase{padding-top:32px}
+/* Фон сторінки easyBASE — від власника (06.12.2026), затемнений під текст. */
+.ws-app-page.ws-easybase-page{background:linear-gradient(180deg,rgba(8,10,12,.45),rgba(8,10,12,.7)),url("../brand-art/easybase-bg.webp") center/cover fixed no-repeat,var(--bg)}
 @media(max-width:1279px){.ws-home-main{margin-inline:32px}.ws-tabs{margin-inline:32px}}
 @media(max-height:780px) and (min-width:720px){.ws-home-main{padding-top:48px;padding-bottom:32px}.ws-cards{margin-top:30px}.ws-card{min-height:340px}}
 @media(max-width:1039px){.ws-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -212,7 +219,7 @@ p.ws-lib-hint{margin:0}
   .ws-home-heading h1{font-size:42px;line-height:50px}.ws-home-subtitle{font-size:15px;line-height:23px}
   .ws-cards{grid-template-columns:minmax(0,1fr);gap:14px;margin-top:28px}
   .ws-card{min-height:290px;padding:22px 24px}.ws-card-spine{top:103px;height:45px}.ws-card-name{margin-top:24px}
-  .ws-icon-tile{width:64px;height:64px}.ws-icon-tile svg{width:42px;height:42px}
+  .ws-icon-tile{width:64px;height:64px}.ws-icon-tile svg,.ws-icon-tile .ws-app-mark{width:42px;height:42px}
   .ws-appbar-label{font-size:15px}
   .ws-state-area{padding:20px}.ws-state-panel{padding:30px 26px}.ws-state-panel h1{font-size:24px;line-height:31px}
   .ws-confirm{align-items:flex-start;flex-wrap:wrap;gap:10px;padding:14px 20px}
@@ -616,3 +623,8 @@ strong.ws-people-crumb{color:var(--text);cursor:default}
 @media (max-width:1100px){.ws-dash-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.ws-dash-kpis>*{grid-column:auto!important}.ws-dash-split{grid-template-columns:1fr}}
 @media (max-width:720px){.ws-dash-types{grid-template-columns:repeat(2,minmax(0,1fr))}.ws-dash-kpis{grid-template-columns:1fr}.ws-dash-srows li{grid-template-columns:minmax(6rem,1fr) 1fr auto}.ws-dash-shours{display:none}}
 .ws-dash-grid>:only-child{grid-column:1/-1}
+/* значок файлу (емблема застосунку) у списках «Бібліотеки» й «Файлів»; емблема над завантаженням редактора */
+.ws-file-mark{display:inline-grid;place-items:center;width:20px;height:20px;flex:none;align-self:center}
+.ws-file-mark .ws-app-mark,.ws-file-mark svg{display:block;width:20px;height:20px}
+.ws-state-mark{display:block;margin:0 auto 18px}
+.ws-state-mark .ws-app-mark{display:block;width:72px;height:72px;margin:0 auto}

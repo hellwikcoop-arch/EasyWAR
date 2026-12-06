@@ -12,6 +12,7 @@ const POSTERS = {
   'artillery-background.webp': 'artillery.css',
   'army-background.webp': 'air.html',
   'start-background.webp': 'index.html',
+  'neutral-background.webp': 'custom.css',
 };
 
 test('плакати фонів лежать у brand-art, легкі й підключені там, де їх малюють', async () => {

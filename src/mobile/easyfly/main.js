@@ -8,7 +8,7 @@
 import { mount } from '../../workspace/easyfly/app.js';
 import { createPhoneHost, shareViaNavigator } from './phone-host-core.js';
 import { createVault, passphraseProblem, selectStorage } from './vault-core.js';
-import { icon } from '../../workspace/easyfly/icons.js';
+import heroLock from '../../workspace/easyfly/art/heli-lock.webp';
 
 /** Через стільки хвилин у фоні сховище закривається і знову просить фразу. */
 const AUTO_LOCK_MINUTES = 5;
@@ -84,8 +84,8 @@ function showLockScreen({ exists, error = null }) {
   if (mounted) { try { mounted.unmount?.(); } catch { /* уже знято */ } mounted = null; }
   vault.lock();
   const errorBox = el('p', { class: 'efp-error', role: 'alert', text: error || '' });
-  const phrase = el('input', { class: 'efp-input', type: 'password', autocomplete: exists ? 'current-password' : 'new-password', autocapitalize: 'off', spellcheck: 'false', name: 'passphrase', 'aria-label': 'Парольна фраза', required: true });
-  const repeat = exists ? null : el('input', { class: 'efp-input', type: 'password', autocomplete: 'new-password', autocapitalize: 'off', spellcheck: 'false', name: 'passphrase-repeat', 'aria-label': 'Повторіть парольну фразу', required: true });
+  const phrase = el('input', { class: 'efp-input', type: 'password', autocomplete: exists ? 'current-password' : 'new-password', autocapitalize: 'off', spellcheck: 'false', name: 'passphrase', 'aria-label': 'Пароль', required: true });
+  const repeat = exists ? null : el('input', { class: 'efp-input', type: 'password', autocomplete: 'new-password', autocapitalize: 'off', spellcheck: 'false', name: 'passphrase-repeat', 'aria-label': 'Повторіть пароль', required: true });
   const submit = el('button', { class: 'efp-btn efp-btn-primary', type: 'submit', text: exists ? 'Відкрити' : 'Створити сховище' });
   const form = el('form', { class: 'efp-form', onSubmit: async event => {
     event.preventDefault();
@@ -93,7 +93,7 @@ function showLockScreen({ exists, error = null }) {
     if (!exists) {
       const problem = passphraseProblem(phrase.value);
       if (problem) { errorBox.textContent = problem; phrase.focus(); return; }
-      if (phrase.value !== repeat.value) { errorBox.textContent = 'Фрази не збігаються.'; repeat.focus(); return; }
+      if (phrase.value !== repeat.value) { errorBox.textContent = 'Паролі не збігаються.'; repeat.focus(); return; }
     }
     submit.disabled = true;
     submit.textContent = exists ? 'Відкриваю…' : 'Створюю…';
@@ -109,9 +109,10 @@ function showLockScreen({ exists, error = null }) {
       phrase.focus();
     }
   } },
-  el('label', { class: 'efp-label' }, 'Парольна фраза', phrase),
-  repeat ? el('label', { class: 'efp-label' }, 'Повторіть фразу', repeat) : null,
+  el('label', { class: 'efp-label' }, el('span', { text: 'Пароль' }), phrase),
+  repeat ? el('label', { class: 'efp-label' }, el('span', { text: 'Повторіть пароль' }), repeat) : null,
   errorBox,
+  exists ? null : el('p', { class: 'efp-warn', text: 'Пароль відновити неможливо: якщо його забути, допоможе лише копія у файлі .easyfly.' }),
   el('div', { class: 'efp-actions' }, submit,
     exists ? el('button', { class: 'efp-btn efp-btn-ghost', type: 'button', text: 'Стерти сховище на цьому пристрої…', onClick: async () => {
       if (!window.confirm('Стерти всі дані EasyFLY на цьому пристрої? Копії у файлах .easyfly лишаться.')) return;
@@ -119,11 +120,11 @@ function showLockScreen({ exists, error = null }) {
       await lockScreen({ exists: false });
     } }) : null));
   root.replaceChildren(el('main', { class: 'efp-lock' }, el('div', { class: 'efp-card' },
-    el('div', { class: 'efp-logo', 'aria-hidden': 'true' }, icon('shturman', 28)),
+    el('img', { class: 'efp-hero', src: heroLock, alt: '', width: '360', height: '169' }),
     el('h1', { class: 'efp-title', text: 'EasyFLY' }),
     el('p', { class: 'efp-lead', text: exists
-      ? 'Дані на цьому пристрої зашифровано. Введіть парольну фразу, щоб відкрити їх.'
-      : 'Дані зберігатимуться лише на цьому телефоні, зашифровані парольною фразою. Інтернет не потрібен. Фразу відновити неможливо: якщо її забути, допоможе лише копія у файлі .easyfly.' }),
+      ? 'Дані на цьому пристрої зашифровано. Введіть пароль, щоб відкрити їх.'
+      : 'Дані зберігатимуться лише на цьому телефоні, зашифровані паролем. Інтернет не потрібен.' }),
     form,
     storageKind === 'memory' ? el('p', { class: 'efp-error', role: 'alert', text: STORAGE_WARNING }) : null,
     el('p', { class: 'efp-hint', text: `Сховище закривається само через ${AUTO_LOCK_MINUTES} хв у фоні. Лише позивні, без ПІБ і номерів документів.` }))));

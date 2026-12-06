@@ -78,7 +78,7 @@ test('лончер підключає HUD і лишає запасний пря�
   assert.match(html, /<script type="module" src="\.\/startup-splash\.js"><\/script>\s*<\/body>/);
   const js = await read('launcher-hud.js');
   assert.match(js, /EW_LAUNCHER\?\.openBranch/);
-  assert.match(js, /brand-art\/easywar-trident\.webp/);
+  assert.match(js, /brand-art\/easywar-ew\.svg/);
   assert.match(js, /Обери свій рід військ/);
   assert.doesNotMatch(js, /easywar-logo\.webp/);
   assert.match(js, /brand-art\/emblems\//);
@@ -101,7 +101,7 @@ test('зображення HUD і заставки йдуть через new URL
   for (const id of HUD_CARDS.map(card => card.id)) {
     assert.match(hud, new RegExp(`new URL\\('\\./brand-art/emblems/${id}\\.webp', import\\.meta\\.url\\)`));
   }
-  assert.match(hud, /new URL\('\.\/brand-art\/easywar-trident\.webp', import\.meta\.url\)/);
+  assert.match(hud, /new URL\('\.\/brand-art\/easywar-ew\.svg', import\.meta\.url\)/);
   assert.match(splash, /new URL\('\.\/brand-art\/easywar-logo\.webp', import\.meta\.url\)/);
 });
 
@@ -164,4 +164,32 @@ test('поліровка карток: лише миша й увімкнена �
   assert.match(css, /html\[data-motion="off"\] \.orb-card \.hud-edge \{ opacity: 0 !important; \}/);
   assert.match(css, /html\[data-motion="off"\] #view-start\.hud-ready \.orb-col \.orb-card\.is-locked,\nhtml\[data-motion="off"\] #view-start\.hud-ready \.orb-col \.orb-card\.is-tilting \{ transition: none !important; \}/);
   assert.match(css, /\.hud-lock:not\(\[hidden\]\) \{ animation: hud-lock-in/);
+});
+
+test('HUD: емблеми й фото родів військ із макета лаунчера власника', async () => {
+  const js = await readFile(new URL('../src/launcher-hud.js', import.meta.url), 'utf8');
+  for (const id of ['pvk', 'air', 'army', 'artillery', 'dshv', 'rocket', 'custom', 'sso']) {
+    assert.ok(js.includes(`${id}: new URL('./brand-art/branch-art/${id}.webp', import.meta.url).href`), `${id}: фото`);
+    const art = await readFile(new URL(`../src/brand-art/branch-art/${id}.webp`, import.meta.url));
+    assert.equal(art.subarray(8, 12).toString(), 'WEBP');
+    assert.ok(art.length < 20 * 1024, `${id}: легке фото`);
+  }
+  assert.match(js, /button\.prepend\(artLayer\(card\.id\), icon\)/);
+  assert.match(js, /art\.setAttribute\('aria-hidden', 'true'\)/);
+  const css = await readFile(new URL('../src/launcher-hud.css', import.meta.url), 'utf8');
+  assert.match(css, /\.hud-art \{[^}]*z-index: -1; pointer-events: none;/);
+});
+
+test('верхня смуга: значки «Робоче середовище», easyWIKI і «3D-карта» — плитки власника', async () => {
+  const js = await readFile(new URL('../src/launcher-hud.js', import.meta.url), 'utf8');
+  for (const id of ['workspace', 'easywiki', 'map3d']) {
+    assert.ok(js.includes(`${id}: new URL('./brand-art/tool-icons/${id}.webp', import.meta.url).href`), id);
+    const file = await readFile(new URL(`../src/brand-art/tool-icons/${id}.webp`, import.meta.url));
+    assert.equal(file.subarray(8, 12).toString(), 'WEBP', id);
+    assert.ok(file.length < 16 * 1024, `${id}: легкий значок`);
+  }
+  assert.match(js, /toolIcon\(workspaceBtn, 'workspace'\);/);
+  assert.match(js, /toolIcon\(wikiBtn, 'easywiki'\);/);
+  assert.match(js, /toolIcon\(mapBtn, 'map3d'\);/);
+  assert.match(js, /img\.alt = '';/);
 });

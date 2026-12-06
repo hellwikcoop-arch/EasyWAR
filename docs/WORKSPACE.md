@@ -1,7 +1,7 @@
 # Робоче середовище: розділи «Офіс», «Обстановка» і контракт підключення застосунків
 
 Модуль «Робоче середовище» (англійський id `workspace`) відкривається кнопкою **Робоче
-середовище** на стартовому екрані. Головна сторінка має три вкладки: **Розділи** (розділи «Обстановка» із застосунком «Погода», «Особисте», «Авіація» з EasyFLY і «Офіс» з картками застосунків), **Бібліотека** — зашифроване сховище документів профілю (див. «Бібліотека» нижче) **Таблиці** — репозиторій таблиць користувача в його теці (див. «Таблиці» нижче) і **Файли** — сховище файлів будь-якого типу в теці на диску, зашифрованих ключем бібліотеки (кнопку сховано з 2026-12-04; див. «Файли» нижче). **Офіс** має три застосунки:
+середовище** на стартовому екрані. Головна сторінка має вкладки: **Розділи** (розділи «Офіс» з картками застосунків, «Дані» з easyBASE — репозиторієм таблиць користувача в його теці й дашбордом теки (див. «Таблиці» нижче), «Обстановка» із застосунком «Погода», «Колективи», «Особисте», «Авіація» з EasyFLY), **Бібліотека** — зашифроване сховище документів профілю (див. «Бібліотека» нижче) і **Файли** — сховище файлів будь-якого типу в теці на диску, зашифрованих ключем бібліотеки (кнопку сховано з 2026-12-04; див. «Файли» нижче). **Офіс** має три застосунки:
 
 | id | Назва | Аналог | Основа | Типові файли |
 |---|---|---|---|---|
@@ -231,7 +231,7 @@ export async function mount(container, host) {
 Оболонку перенесено з макета, специфікація й еталонні знімки — у
 [`design/workspace-office/`](design/workspace-office/SPEC.md): токени кольорів (`--interactive-line`,
 `--weak` для контрасту 4,5:1), шрифт UAF Sans (`src/fonts/UAFSans.ttf`,
-рішення власника замість IBM Plex з макета; дрібні підписи — тим самим шрифтом), власні монохромні іконки (`APP_ICONS` у `workspace-core.js`). Екран
+рішення власника замість IBM Plex з макета; дрібні підписи — тим самим шрифтом), власні монохромні іконки (`APP_ICONS` у `workspace-core.js`); EasyGreen, EasyDoc і EasySlide показують замість них кольорові емблеми з логотипів власника (`src/brand-art/easygreen-mark.svg`, `easydoc-mark.svg`, `easyslide-mark.svg`, векторизовані, без растру), на темній плитці `.ws-icon-tile.has-mark`, з двоколірною назвою картки й акцентом `--app` кольору логотипа. EasyFLY і easyPay мають готові плитки-зображення `src/brand-art/easyfly-mark.webp` і `easypay-mark.webp` (`art: true`, клас `.has-art`, на всю плитку). Обкладинки карток — банери модулів `src/workspace/covers/{weather,sun,easypay,easyfly,collectives,collective-demo}.webp` (у «Колективів» — банер WAN, у демо — LAN) (640×360, `appCover` у `workspace-dom.js`, клас `.has-cover`, смуга-«корінець» тоді не малюється). Тло екрана — фон «Середовища» `src/brand-art/workspace-bg.webp` (графітові грані й лінії рельєфу, під затемненням, нерухомий при прокручуванні; правило `#ws-home.ws-screen` у `workspace.css`). Ті самі емблеми: `fileMark` (20 px) у рядках «Бібліотеки» (`appForExt(item.ext)`) і «Файлів» (`file.app`), значок вікна редактора й емблема над завантаженням (`app-frame.js`), шапка EasyGreen (`easygreen-panel.js`), завантаження EasySlide (`easyslide/app.js`) і EasyDoc (копія `src/public/workspace/easydoc/easydoc-mark.svg`, бо сторінка редактора лежить у `public` і не проходить через Vite; тест звіряє копію з `src/brand-art`). Екран
 завантаження показує етапи «Завантаження…» (вантажиться `app.js`) → «Підготовка…» (працює
 `mount`) → «Готово» (зникає); що відбувається в редакторі після `mount`, показує сам застосунок.
 Кольори — темно-синя схема лаунчера з акцентом роду військ (рішення власника 20.10.2026, замість
@@ -427,7 +427,13 @@ export async function mount(container, host) {
 
 ## Таблиці (репозиторій таблиць користувача)
 
-Вкладка лише головного вікна: `src/workspace/tables.js` (окремий чанк) і чиста логіка
+З 2026-12-06 (рішення власника) — окремий застосунок **easyBASE** розділу «Дані» (`id: easybase`,
+`DATA_APPS` у `workspace-core.js`, вхід `src/workspace/easybase/app.js`). Він відкривається лише в
+iframe головного вікна (`MAIN_WINDOW_APPS`, не у вікні редактора: потрібні команди таблиць); у браузері
+показує, що працює лише в застосунку EasyWAR. Посилання `?tab=tables&mode=…&folder=…&focus=…` на
+адресі оболонки (плитки «Мого дашборда», `workspaceTablesUrl`) відкриває easyBASE і передає ці
+параметри в `app.html?app=easybase…` (`easybaseQuery`, лише на перше відкриття). Код:
+`src/workspace/tables.js` (той самий модуль, що був вкладкою «Таблиці»; оформлення від власника: обкладинка `covers/easybase.webp`, плитка `brand-art/easybase-mark.webp`, фон сторінки `brand-art/easybase-bg.webp` через клас `ws-easybase-page`; тема за макетом власника — `easybase/easybase.css`: чорна шапка («← Розділи», вибір теки через параметр `toolbar` у `mountTables`, праворуч Easy/BASE), лаймовий акцент, вкладки Дашборд → Льотний склад → Файли (типово дашборд), дашборд без банера — одразу заголовок `ws-dash-head`, картки 6 у ряд з кільцем `ring()`) і чиста логіка
 `tables-core.js` (тест `tests/workspace-tables.test.mjs`). Rust — `src-tauri/src/excel_forms/`:
 
 - `xlsx_patch.rs` — точкова правка `sheetN.xml` у zip без перебудови книги: зберігається стиль
@@ -523,7 +529,7 @@ export async function mount(container, host) {
 `aircraftFacet`. Блок `#ws-dash-aircraft`; силуети `src/brand-art/aircraft/*.png` фарбуються акцентом через CSS mask,
 для типів без силуету — іконка (Мі-9 бере силует Мі-8). Плакат шапки — `src/brand-art/tables-hero.webp` (від власника).
 Знаки підрозділів у шапці: `EMBLEMS` у `tables-dashboard.js`, файли `src/brand-art/emblems/*.webp`; вибір на теку —
-у даних профілю, ключ `tables.emblems` (`{ id теки: id знака }`, `emblemStore` у `tables.js`). Коли знак вибрано, шапка отримує клас `is-unit is-<id>` і змінну `--unit-art` з фоном `emblems/<id>-hero.webp`.
+у даних профілю, ключ `tables.emblems`; знак бригади в кутиковій рамці перед «Основними показниками» (`unitBadge`): `tables.emblems` = id відомого знака або `custom`, власна картинка (≤256 px, `data:image/png`) — ключ `tables.emblemImages` (`emblemImageStore`) (`{ id теки: id знака }`, `emblemStore` у `tables.js`). Коли знак вибрано, шапка отримує клас `is-unit is-<id>` і змінну `--unit-art` з фоном `emblems/<id>-hero.webp`.
 Нових команд, дозволів і міграцій дашборд не потребує.
 Плитки на «Мій дашборд»: `src/workspace/tables-mine.js` (окремий чанк, підвантажує
 `dashboard-module-catalog.js` у `renderHost`, якщо профіль відкрито) читає теки тими самими
@@ -684,7 +690,7 @@ Rust (`app.dialog()`, `std::fs`), плагіни `fs`/`dialog` для JS не в
 | `src/workspace/weather/weather-icons.js` | значки «Погоди» (SVG з пакета референсів, очищені) і українські назви кодів WMO |
 | `src-tauri/src/weather_online.rs` | запит поточної погоди й пошук пункту в Open-Meteo (лише HTTPS, фіксовані адреси) |
 | `src/workspace/app.html`, `app-frame.js` | сторінка одного застосунку: «Підготовка редактора…» з етапами, помилка запуску з «Спробувати ще раз», заглушка «у розробці» або `mount(container, host)` |
-| `src/workspace/workspace-dom.js` | іконки застосунків (SVG з `APP_ICONS` через `createElementNS`) і стрілка дії картки |
+| `src/workspace/workspace-dom.js` | іконки застосунків (SVG з `APP_ICONS` через `createElementNS` або кольорова емблема `img.ws-app-mark` з `src/brand-art` для офісних застосунків, `hasAppMark`) і стрілка дії картки |
 | `src/workspace/workspace-registry.js` | `import.meta.glob('./*/app.js')`: де шукати код застосунків |
 | `src/workspace/workspace-core.js` | чиста логіка: реєстр, контракт, параметри вікон, повідомлення між кадрами (тести — `tests/workspace.test.mjs`) |
 | `src/workspace/workspace-host.js` | об'єкт `host`: Tauri-команди `office_*` або запасний шлях браузера, `pendingFile` і позначка виданого документа (`markPendingTaken`), підписка на події Rust (`listenTauriEvent`) |

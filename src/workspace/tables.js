@@ -38,7 +38,7 @@ const flatText = value => String(value ?? '').replace(/\s+/g, ' ').trim();
 const button = (text, onclick, extra = {}) => el('button', { type: 'button', class: 'ws-btn', text, onclick, ...extra });
 
 /** Монтує вкладку в `root`. → { activate() } — перечитати теки, коли вкладку відкрито. */
-export function mountTables(root, { invoke = findInvoke(window), initial = null } = {}) {
+export function mountTables(root, { invoke = findInvoke(window), initial = null, toolbar = null } = {}) {
   const api = tablesApi(invoke);
   const profile = createProfileStore({ invoke });
   const state = {
@@ -57,8 +57,8 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
     history: null,
     confirmRemove: false,
     blocked: '',     // текст, якщо команди недоступні
-    // Першим відкривається «Льотний склад»; 'dash' — дашборд теки, 'files' — плитки файлів.
-    mode: ['files', 'dash', 'people'].includes(initial?.mode) ? initial.mode : 'people',
+    // Першим відкривається дашборд теки; 'people' — «Льотний склад», 'files' — плитки файлів.
+    mode: ['files', 'dash', 'people'].includes(initial?.mode) ? initial.mode : 'dash',
     restore: null,   // «Повернути з історії»: { copy, preview, request } до підтвердження
     bulk: null,      // масове внесення: { fieldId, section, checked: Set(row), values: { row: текст }, one }
   };
@@ -171,6 +171,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
         view: import('./tables-dashboard.js').then(module => {
           const view = module.mountTablesDashboard(dashHost, {
             emblem: emblemStore(profile, folderId),
+            emblemImage: emblemImageStore(profile, folderId),
             folderLabel: folder.label,
             focus: pendingFocus,
             view: state.mode === 'people' ? 'people' : 'stats',
@@ -200,7 +201,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
       type: 'button', class: state.mode === mode ? 'ws-btn ws-primary' : 'ws-btn', text, 'aria-pressed': String(state.mode === mode),
       onclick: () => { state.mode = mode; render(); },
     });
-    return el('div', { class: 'ws-tables-mode', role: 'group', 'aria-label': 'Вигляд теки' }, option('people', 'Льотний склад'), option('dash', 'Дашборд'), option('files', 'Файли'));
+    return el('div', { class: 'ws-tables-mode', role: 'group', 'aria-label': 'Вигляд теки' }, option('dash', 'Дашборд'), option('people', 'Льотний склад'), option('files', 'Файли'));
   }
 
   function pickRecord(record) {
@@ -653,9 +654,11 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
       body.replaceChildren(el('p', { class: 'ws-lib-note', text: `${state.blocked} Вкладка запрацює після оновлення застосунку з дозволами репозиторію таблиць.` }));
       return;
     }
+    if (toolbar) toolbar.replaceChildren(folderBar());
     if (!state.file) {
       const dash = state.mode === 'dash' || state.mode === 'people' ? showDashboard() : null;
-      body.replaceChildren(...[folderBar(), modeSwitch(), dash ?? fileTiles()].filter(Boolean));
+      // easyBASE передає `toolbar` — вибір теки живе в його чорній шапці, а не над вкладками.
+      body.replaceChildren(...[toolbar ? null : folderBar(), modeSwitch(), dash ?? fileTiles()].filter(Boolean));
       return;
     }
     const header = el('div', { class: 'ws-lib-toolbar' },
@@ -817,17 +820,21 @@ const QUEUE_LIMIT = 500;
 
 // Знак підрозділу в шапці дашборда: { [id теки]: id знака } у даних профілю (`tables.emblems`).
 const EMBLEMS_KEY = 'tables.emblems';
-function emblemStore(profile, folderId) {
+const emblemStore = (profile, folderId) => folderValueStore(profile, folderId, EMBLEMS_KEY);
+// Власний знак бригади (картинка, зменшена до 256 px, data:-рядок): { [id теки]: рядок } (`tables.emblemImages`).
+const EMBLEM_IMAGES_KEY = 'tables.emblemImages';
+const emblemImageStore = (profile, folderId) => folderValueStore(profile, folderId, EMBLEM_IMAGES_KEY);
+function folderValueStore(profile, folderId, key) {
   if (!profile.available) return null;
   const readAll = async () => {
-    try { return JSON.parse((await profile.read(EMBLEMS_KEY))?.value || '{}') || {}; } catch { return {}; }
+    try { return JSON.parse((await profile.read(key))?.value || '{}') || {}; } catch { return {}; }
   };
   return {
     load: async () => (await readAll())[folderId] || '',
     save: async id => {
       const all = await readAll();
       if (id) all[folderId] = id; else delete all[folderId];
-      await profile.write(EMBLEMS_KEY, JSON.stringify(all));
+      await profile.write(key, JSON.stringify(all));
     },
   };
 }

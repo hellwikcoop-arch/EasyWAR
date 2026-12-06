@@ -67,6 +67,15 @@ export function tablesDeepLink(search) {
   return { mode: ['files', 'dash', 'people'].includes(params.get('mode')) ? params.get('mode') : 'people', folderId, focus };
 }
 
+/** Параметри адреси easyBASE (app.html?app=easybase…) з розібраного посилання: «&tab=tables&mode=…». */
+export function easybaseQuery(link) {
+  if (!link) return '';
+  const params = new URLSearchParams({ tab: 'tables', mode: link.mode });
+  if (link.folderId) params.set('folder', link.folderId);
+  if (link.focus) params.set('focus', link.focus);
+  return `&${params}`;
+}
+
 /** Чи ще свіжі прочитані плитки. */
 export function cacheFresh(entry, now = Date.now()) {
   return Boolean(entry?.at) && now - entry.at < CACHE_MINUTES * 60 * 1000;

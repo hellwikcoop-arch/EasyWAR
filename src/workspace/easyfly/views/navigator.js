@@ -5,7 +5,7 @@ import './navigator.css';
 import { confirmDialog, el, openModal, toast as globalToast } from '../ui.js';
 import { addNavFlight, removeNavFlight, updateNavFlight } from '../fly-state.js';
 import { icon } from '../icons.js';
-import { EQUIPMENT_WEIGHTS, normalizeLegs, kgToLiters } from '../nav-core.js';
+import { EQUIPMENT_WEIGHTS, departureName, normalizeLegs, kgToLiters } from '../nav-core.js';
 import { renderBortjournalHtml, renderIshrHtml, renderShppHtml } from '../nav-docs.js';
 import {
   AIRCRAFT_TYPES,
@@ -85,13 +85,16 @@ export function render(ctx) {
   const paint = () => {
     root.replaceChildren();
     const tab = navSession.tab;
-    const body = tab === 'calc' ? calcScreen() : docScreen(tab);
+    const body = tab === 'home' ? homeScreen() : tab === 'calc' ? calcScreen() : docScreen(tab);
     root.append(body, toastBox);
   };
   const switchTab = tab => { navSession.tab = tab; paint(); };
+  // Макет (плата 22): «Штурман» відкривається оглядом маршруту; форма — за «Змінити розрахунок» або «+».
+  if (!requested && navSession.tab === 'calc' && !navSession.editing) navSession.tab = 'home';
 
   function tabsBar(active) {
     const items = [{ id: 'calc', label: 'Розрахунок' }, ...DOC_ORDER.map(id => ({ id, label: DOC_KINDS[id].tab }))];
+    if (active !== 'home') items.unshift({ id: 'home', label: 'Огляд' });
     return el('div', { class: 'nv-tabs', role: 'tablist', 'aria-label': 'Розділи штурмана' },
       items.map(item => el('button', {
         type: 'button', class: 'nv-tab', role: 'tab', 'aria-selected': String(item.id === active),
@@ -110,6 +113,107 @@ export function render(ctx) {
         el('h1', { class: 'nv-title', text: title }),
         el('p', { class: 'nv-sub', text: subtitle })),
       el('div', { class: 'nv-actions' }, actions));
+  }
+
+  // ───────────────────────────── Огляд (макет, плата 22) ─────────────────────────────
+
+  /** Джерело огляду: поточна чернетка, якщо в ній є маршрут, інакше останній збережений розрахунок. */
+  function homeSource() {
+    const draft = navSession.draft;
+    let snap = summarize(draft, unit);
+    if (snap.totalKm) return { snap, draft, saved: null };
+    const saved = (ctx.data?.navFlights || []).at(-1) || null;
+    if (saved?.flight) {
+      const d = flightToDraft(saved.flight, { today: ctx.today, unit });
+      return { snap: summarize(d, unit), draft: d, saved };
+    }
+    return { snap, draft, saved: null };
+  }
+
+  /** Схема маршруту: точки за координатами (якщо є в усіх), інакше рівномірно з легким зигзагом. */
+  function routeSvg(flight) {
+    const legs = normalizeLegs(flight);
+    const names = [departureName(flight) || flight.departure?.name || 'виліт', ...legs.map(leg => leg.name || leg.label)];
+    const coords = [flight.departure, ...legs].map(pt => (Number.isFinite(Number(pt?.lat)) && Number.isFinite(Number(pt?.lon)) && pt?.lat !== null && pt?.lat !== '' ? { x: Number(pt.lon), y: -Number(pt.lat) } : null));
+    const W = 360; const H = 150; const pad = 34;
+    let pts;
+    if (coords.length > 1 && coords.every(Boolean)) {
+      const xs = coords.map(c => c.x); const ys = coords.map(c => c.y);
+      const minX = Math.min(...xs); const maxX = Math.max(...xs); const minY = Math.min(...ys); const maxY = Math.max(...ys);
+      const sx = (W - pad * 2) / Math.max(maxX - minX, 1e-6); const sy = (H - pad * 2) / Math.max(maxY - minY, 1e-6);
+      const k = Math.min(sx, sy);
+      pts = coords.map(c => ({ x: pad + (c.x - minX) * k + ((W - pad * 2) - (maxX - minX) * k) / 2, y: pad + (c.y - minY) * k + ((H - pad * 2) - (maxY - minY) * k) / 2 }));
+    } else {
+      const n = names.length;
+      pts = names.map((_, i) => ({ x: pad + (n > 1 ? (W - pad * 2) * i / (n - 1) : (W - pad * 2) / 2), y: i % 2 ? pad + 10 : H - pad }));
+    }
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('class', 'nv-home-map'); svg.setAttribute('aria-hidden', 'true');
+    const line = document.createElementNS(NS, 'polyline');
+    line.setAttribute('points', pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
+    svg.append(line);
+    pts.forEach((p, i) => {
+      const dot = document.createElementNS(NS, 'circle');
+      dot.setAttribute('cx', p.x.toFixed(1)); dot.setAttribute('cy', p.y.toFixed(1)); dot.setAttribute('r', i === 0 ? '6' : '4');
+      if (i === 0) dot.setAttribute('class', 'nv-home-start');
+      const label = document.createElementNS(NS, 'text');
+      label.setAttribute('x', (p.x + 10).toFixed(1)); label.setAttribute('y', (p.y + (p.y < H / 2 ? -8 : 16)).toFixed(1));
+      label.textContent = names[i];
+      svg.append(dot, label);
+    });
+    return svg;
+  }
+
+  function homeScreen() {
+    const { snap, draft, saved } = homeSource();
+    const flight = snap.flight || {};
+    const legs = normalizeLegs(flight);
+    const subtitle = [draft?.callsign, snap.type?.label, draft?.board ? `борт ${draft.board}` : null, draft?.exercise ? `вправа № ${draft.exercise}` : null].filter(Boolean).join(' · ');
+    const edit = () => { navSession.editing = true; navSession.tab = 'calc'; paint(); };
+    const fresh = () => { navSession.draft = defaultDraft({ today: ctx.today, unit }); edit(); };
+    const tile = (label, value) => el('div', { class: 'nv-home-tile' }, el('span', { class: 'nv-home-tile-label', text: label }), el('span', { class: 'nv-home-tile-value', text: value }));
+    const dateText = draft?.date ? dateUk(String(draft.date).slice(0, 10)) : '';
+    const stages = legs.length;
+    const points = [departureName(flight) || '', ...legs.map(leg => leg.name || leg.label)];
+    const legRow = (leg, i) => el('div', { class: 'nv-home-leg' },
+      el('span', { class: 'nv-home-leg-n', text: String(i + 1) }),
+      el('span', { class: 'nv-home-leg-text' },
+        el('strong', { text: `${points[i] || '—'} → ${points[i + 1] || '—'}` }),
+        el('span', { text: `МШК ${Number.isFinite(leg.mshk) ? `${fmtInt(leg.mshk)}°` : '—'} · ${Number.isFinite(leg.v) ? `${fmtInt(leg.v)} км/год` : '—'}` })),
+      el('span', { class: 'nv-home-leg-km', text: Number.isFinite(leg.s) ? `${fmtInt(leg.s)} км` : '—' }));
+    const heights = [...new Set(legs.map(leg => leg.h).filter(h => h > 0))];
+    return el('div', { class: 'nv-home' },
+      el('header', { class: 'ef-today-head nv-home-head' },
+        el('div', { class: 'nv-home-titles' },
+          el('h1', { text: 'Штурман' }),
+          subtitle ? el('span', { class: 'nv-home-sub', text: subtitle }) : el('span', { class: 'nv-home-sub', text: 'Розрахунок маршруту, ІШР, бортжурнал і ШПП' })),
+        el('button', { type: 'button', class: 'ef-round-btn ef-round-btn-light', 'aria-label': 'Новий розрахунок', onClick: fresh }, icon('vnesty', 18))),
+      snap.totalKm
+        ? el('section', { class: 'nv-home-hero', 'aria-label': 'Маршрут' },
+          routeSvg(flight),
+          el('div', { class: 'nv-home-total' },
+            el('span', { class: 'nv-home-km' }, el('strong', { text: fmtInt(snap.totalKm) }), el('span', { text: ' км' })),
+            el('span', { class: 'nv-home-stages', text: `${stages} ${stages === 1 ? 'етап' : stages < 5 ? 'етапи' : 'етапів'}${dateText ? ` · ${dateText}` : ''}` })))
+        : el('section', { class: 'nv-home-hero nv-home-empty' },
+          el('p', { text: 'Розрахунків ще немає. Натисніть «+» або «Змінити розрахунок», щоб заповнити маршрут.' })),
+      el('div', { class: 'nv-home-tiles' },
+        tile('Виліт', draft?.takeoff || '—'),
+        tile('Паливо, кг', snap.fuelKg == null ? '—' : fmtInt(snap.fuelKg)),
+        tile('Польотна вага, кг', snap.total == null ? '—' : fmtInt(snap.total))),
+      el('div', { class: 'nv-home-tabs', role: 'group', 'aria-label': 'Розділи штурмана' },
+        [['calc', 'Розрахунок'], ...DOC_ORDER.map(id => [id, DOC_KINDS[id].tab])].map(([id, label]) => el('button', {
+          type: 'button', class: id === 'calc' ? 'ef-chip ef-chip-on' : 'ef-chip', onClick: () => { if (id === 'calc') edit(); else { if (saved && !summarize(navSession.draft, unit).totalKm) navSession.draft = draft; switchTab(id); } },
+        }, label)),
+        el('button', { type: 'button', class: 'ef-chip', onClick: () => ctx.go('calculators') }, 'Калькулятори'),
+        el('button', { type: 'button', class: 'ef-chip', onClick: () => ctx.go('timing') }, 'Хронометраж')),
+      legs.length ? el('section', { class: 'ef-glow-card nv-home-route' },
+        el('div', { class: 'ef-glow-card-head' },
+          el('h2', { text: 'Маршрут' }),
+          heights.length ? el('span', { class: 'ef-fl-count', text: `висота ${heights.map(h => fmtInt(h)).join(' / ')} м` }) : null),
+        legs.map(legRow)) : null,
+      btn('Змінити розрахунок', { variant: 'primary', onClick: edit }),
+      saved && !navSession.editing ? el('p', { class: 'ef-glow-quiet nv-home-note', text: `Останній збережений: ${saved.title}` }) : null);
   }
 
   // ───────────────────────────── Розрахунок ─────────────────────────────

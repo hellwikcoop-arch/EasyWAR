@@ -18,7 +18,8 @@ import {
 
 // Шляхи лише через new URL(..., import.meta.url): так Vite кладе файли у dist/assets.
 // Рядок './brand-art/…' у src працює тільки в dev-сервері, у зібраному застосунку дає 404.
-const TRIDENT_SRC = new URL('./brand-art/easywar-trident.webp', import.meta.url).href;
+// Знак у центрі радара — монограма EW (обраний власником логотип: «E» світлим, «W» помаранчевим).
+const EW_MARK_SRC = new URL('./brand-art/easywar-ew.svg', import.meta.url).href;
 const EMBLEM_SRC = {
   pvk: new URL('./brand-art/emblems/pvk.webp', import.meta.url).href,
   air: new URL('./brand-art/emblems/air.webp', import.meta.url).href,
@@ -30,6 +31,24 @@ const EMBLEM_SRC = {
   sso: new URL('./brand-art/emblems/sso.webp', import.meta.url).href,
 };
 const emblemSrc = id => EMBLEM_SRC[id] || '';
+// Фото роду військ праворуч на картці (з макета лаунчера власника, 06.12.2026), згасає до тексту.
+const ART_SRC = {
+  pvk: new URL('./brand-art/branch-art/pvk.webp', import.meta.url).href,
+  air: new URL('./brand-art/branch-art/air.webp', import.meta.url).href,
+  army: new URL('./brand-art/branch-art/army.webp', import.meta.url).href,
+  artillery: new URL('./brand-art/branch-art/artillery.webp', import.meta.url).href,
+  dshv: new URL('./brand-art/branch-art/dshv.webp', import.meta.url).href,
+  rocket: new URL('./brand-art/branch-art/rocket.webp', import.meta.url).href,
+  custom: new URL('./brand-art/branch-art/custom.webp', import.meta.url).href,
+  sso: new URL('./brand-art/branch-art/sso.webp', import.meta.url).href,
+};
+function artLayer(id) {
+  const art = document.createElement('span');
+  art.className = 'hud-art';
+  art.setAttribute('aria-hidden', 'true');
+  if (ART_SRC[id]) art.style.backgroundImage = `url("${ART_SRC[id]}")`;
+  return art;
+}
 
 function emblemImg(id) {
   const img = document.createElement('img');
@@ -49,6 +68,27 @@ const reducedQuery = typeof matchMedia === 'function' ? matchMedia('(prefers-red
 
 function motionOff() {
   return document.documentElement.dataset.motion === 'off';
+}
+
+// Значки кнопок верхньої смуги (плитки власника, 96×96 webp, src/brand-art/tool-icons).
+const TOOL_ICONS = {
+  workspace: new URL('./brand-art/tool-icons/workspace.webp', import.meta.url).href,
+  easywiki: new URL('./brand-art/tool-icons/easywiki.webp', import.meta.url).href,
+  map3d: new URL('./brand-art/tool-icons/map3d.webp', import.meta.url).href,
+};
+
+function toolIcon(button, id) {
+  if (!button || button.querySelector('.hud-tool-ico')) return;
+  const img = document.createElement('img');
+  img.className = 'hud-tool-ico';
+  img.src = TOOL_ICONS[id];
+  img.alt = '';
+  img.width = 20;
+  img.height = 20;
+  img.draggable = false;
+  img.setAttribute('aria-hidden', 'true');
+  button.prepend(img);
+  button.classList.add('has-tool-ico');
 }
 
 function el(tag, className, text) {
@@ -111,12 +151,15 @@ if (view) {
   radar.innerHTML = '<div class="ring ring-outer"></div><div class="ring ring-ticks"></div><div class="ring ring-mid"></div><div class="ring ring-sweep"></div><div class="ring ring-cone" hidden></div><div class="ring ring-inner"></div>';
   const core = el('div', 'hud-core');
   const mark = document.createElement('img');
-  mark.className = 'hud-mark';
-  mark.src = TRIDENT_SRC;
+  mark.className = 'hud-mark hud-mark-ew';
+  mark.src = EW_MARK_SRC;
   mark.alt = '';
   mark.setAttribute('aria-hidden', 'true');
   mark.draggable = false;
-  core.append(mark, el('b', '', 'easyWAR'), el('span', '', 'Обери свій рід військ'));
+  // Напис easyWAR у стилі логотипа: жирний курсив, «WAR» помаранчевим. textContent лишається «easyWAR».
+  const wordmark = el('b', 'hud-wordmark');
+  wordmark.append(el('span', 'hud-wordmark-easy', 'easy'), el('strong', 'hud-wordmark-war', 'WAR'));
+  core.append(mark, wordmark, el('span', '', 'Обери свій рід військ'));
   radar.append(core);
   const radarScope = createRadarScope(radar, radar.querySelector('.ring-sweep'));
   const readout = el('p', 'hud-readout', readoutText(null, 0));
@@ -176,7 +219,7 @@ if (view) {
     button.style.setProperty('--accent', card.accent);
     const icon = el('span', 'hud-ico');
     icon.append(emblemImg(card.id));
-    button.prepend(icon);
+    button.prepend(artLayer(card.id), icon);
     const meta = el('span', 'hud-meta');
     meta.append(el('span', 'hud-code', card.code), el('span', 'hud-state'));
     const bar = el('span', 'hud-bar');
@@ -245,9 +288,14 @@ if (view) {
   mapBtn.title = 'Офлайн 3D-карта рельєфу України';
   mapBtn.addEventListener('click', () => window.EW_LAUNCHER?.openBranch('map'));
 
+  const workspaceBtn = [...(tools?.querySelectorAll('button') || [])].find(button => button.textContent.trim() === 'Робоче середовище');
+  const wikiBtn = tools?.querySelector('[data-ew-tour="wiki"]');
+  toolIcon(workspaceBtn, 'workspace');
+  toolIcon(wikiBtn, 'easywiki');
+  toolIcon(mapBtn, 'map3d');
   const order = [
-    [...(tools?.querySelectorAll('button') || [])].find(button => button.textContent.trim() === 'Робоче середовище'),
-    tools?.querySelector('[data-ew-tour="wiki"]'),
+    workspaceBtn,
+    wikiBtn,
     document.querySelector('.ew-profile-open'),
     document.querySelector('.ew-signal-open'),
     mapBtn,

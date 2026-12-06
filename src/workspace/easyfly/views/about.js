@@ -13,5 +13,7 @@ export function render() {
       el('h2', { text: 'Ліцензії та автори' }),
       el('p', {}, el('strong', { text: 'Шрифт Manrope' })),
       el('p', { class: 'ef-glow-quiet', text: 'Copyright 2018 The Manrope Project Authors. SIL Open Font License 1.1. Шрифт вбудовано в застосунок (латиниця й кирилиця, накреслення 300–600) і не завантажується з мережі. Повний текст ліцензії — у файлі fonts/OFL.txt поруч зі шрифтом.' }),
+      el('p', {}, el('strong', { text: 'Картинки' })),
+      el('p', { class: 'ef-glow-quiet', text: 'Силует вертольота на стартовому екрані, замку та в «Польотах» — за моделлю «Mi-8TB (War Thunder)», автор KojfDiscord, ліцензія CC BY 4.0 (sketchfab.com/3d-models/mi-8tb-war-thunder-war-thunder-9e8deeb240964b2eba81b462041e8967). Шолом у профілі пілота — власна графіка EasyFLY. Картинки вбудовано в застосунок; з мережі нічого не завантажується.' }),
       el('p', { class: 'ef-glow-quiet', text: 'Погоду з мережі цей модуль не запитує: вітер у калькулятор вводять вручну.' })));
 }

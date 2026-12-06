@@ -40,11 +40,11 @@ test('маршрути: розбір і побудова, невідоме — �
   assert.equal(navFor({ name: 'chrono' }), 'chrono');
 });
 
-test('навігація: «тепле світіння» зверху, телефон — чотири (ДАШБОРД · Календар · Польоти · Штурман)', () => {
+test('навігація: «тепле світіння» зверху, телефон — чотири (ДАШБОРД · МІЙ · Польоти · Штурман)', () => {
   assert.deepEqual(NAV_ITEMS.map(i => i.label), ['Дашборд', 'Календар', 'Колектив', 'Польоти', 'Штурман', 'Хронометраж', 'Сонце і Місяць', 'Імпорт з Excel', 'Нагадування', 'Відпустки', 'Калькулятори', 'Налаштування', 'Про застосунок', 'Ще']);
-  assert.deepEqual(PHONE_NAV, ['dashboard', 'calendar', 'flights', 'navigator']);
-  assert.deepEqual(PHONE_NAV.map(r => NAV_ITEMS.find(i => i.route === r).short), ['ДАШБОРД', 'Календар', 'Польоти', 'Штурман']);
-  assert.equal(NAV_ITEMS.find(i => i.route === 'pilots').short, undefined);
+  assert.deepEqual(PHONE_NAV, ['dashboard', 'pilots', 'flights', 'navigator']);
+  assert.deepEqual(PHONE_NAV.map(r => NAV_ITEMS.find(i => i.route === r).short), ['ДАШБОРД', 'МІЙ', 'Польоти', 'Штурман']);
+  assert.equal(NAV_ITEMS.find(i => i.route === 'calendar').short, undefined, 'Календар — у «Ще»');
   assert.equal(NAV_ITEMS[1].icon, 'kalendar');
   assert.equal(navFor(undefined), 'dashboard');
   assert.equal(NAV_ITEMS.some(i => i.route === 'summary'), false, '«Сьогодні» замінено ДАШБОРДОМ');
