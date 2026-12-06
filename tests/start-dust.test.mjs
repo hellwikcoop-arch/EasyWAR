@@ -111,3 +111,13 @@ test('напис easyWAR у центрі HUD: жирний курсив, «WAR»
   assert.match(css, /\.hud-core \.hud-wordmark-war \{ font-weight: 900; color: #ff6a13;/);
   assert.match(css, /\.hud-core \.hud-wordmark-easy \{ font-weight: 800; color: #e7eaee; \}/);
 });
+
+test('монограма EW у центрі HUD: локальний векторний файл без мережі й без растру', async () => {
+  const svg = await readFile(new URL('../src/brand-art/easywar-ew.svg', import.meta.url), 'utf8');
+  assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="[\d ]+"/);
+  assert.match(svg, /fill="#e7eaee"/, '«E» світлим');
+  assert.match(svg, /fill="#ff6a13"/, '«W» помаранчевим, як «WAR» у написі');
+  assert.doesNotMatch(svg, /<image|href=|<script|base64/);
+  const js = await read('launcher-hud.js');
+  assert.match(js, /mark\.className = 'hud-mark hud-mark-ew';\n  mark\.src = EW_MARK_SRC;/);
+});

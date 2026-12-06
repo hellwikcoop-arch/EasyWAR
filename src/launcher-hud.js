@@ -18,7 +18,8 @@ import {
 
 // Шляхи лише через new URL(..., import.meta.url): так Vite кладе файли у dist/assets.
 // Рядок './brand-art/…' у src працює тільки в dev-сервері, у зібраному застосунку дає 404.
-const TRIDENT_SRC = new URL('./brand-art/easywar-trident.webp', import.meta.url).href;
+// Знак у центрі радара — монограма EW (обраний власником логотип: «E» світлим, «W» помаранчевим).
+const EW_MARK_SRC = new URL('./brand-art/easywar-ew.svg', import.meta.url).href;
 const EMBLEM_SRC = {
   pvk: new URL('./brand-art/emblems/pvk.webp', import.meta.url).href,
   air: new URL('./brand-art/emblems/air.webp', import.meta.url).href,
@@ -111,8 +112,8 @@ if (view) {
   radar.innerHTML = '<div class="ring ring-outer"></div><div class="ring ring-ticks"></div><div class="ring ring-mid"></div><div class="ring ring-sweep"></div><div class="ring ring-cone" hidden></div><div class="ring ring-inner"></div>';
   const core = el('div', 'hud-core');
   const mark = document.createElement('img');
-  mark.className = 'hud-mark';
-  mark.src = TRIDENT_SRC;
+  mark.className = 'hud-mark hud-mark-ew';
+  mark.src = EW_MARK_SRC;
   mark.alt = '';
   mark.setAttribute('aria-hidden', 'true');
   mark.draggable = false;

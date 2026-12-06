@@ -170,7 +170,8 @@ module script before `</body>`. `script/import_unified_html.mjs` rewrites
 - `src/index.html` має лише два рядки: `<link>` на стилі після `startup-splash.css` і модуль після
   `launcher-tools.js`. Шар пилу додає рядок `<link>` на `start-dust.css` після `launcher-hud.css`; модуль
   `start-dust.js` імпортує `launcher-tools.js` одразу після `launcher-hud.js`. Після `script/import_unified_html.mjs` поверни їх; тест упаде, якщо рядків немає.
-- Центр HUD (`.hud-core`) несе напис `b.hud-wordmark` зі `span.hud-wordmark-easy` і `strong.hud-wordmark-war`;
+- Центр HUD (`.hud-core`) несе монограму EW (`img.hud-mark.hud-mark-ew`, векторний `src/brand-art/easywar-ew.svg`,
+  обведений із концепту логотипа власника; `easywar-trident.webp` більше не підключено) і напис `b.hud-wordmark` зі `span.hud-wordmark-easy` і `strong.hud-wordmark-war`;
   `textContent` лишається «easyWAR».
 - Canvas не малює нових кадрів, коли ввімкнено «зменшити рух» або перемикач «Анімації» вимкнено
   (`html[data-motion="off"]`), вкладка прихована або відкрито модуль (`body[data-active-branch]`).

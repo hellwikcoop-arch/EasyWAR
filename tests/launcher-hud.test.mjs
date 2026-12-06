@@ -78,7 +78,7 @@ test('лончер підключає HUD і лишає запасний пря�
   assert.match(html, /<script type="module" src="\.\/startup-splash\.js"><\/script>\s*<\/body>/);
   const js = await read('launcher-hud.js');
   assert.match(js, /EW_LAUNCHER\?\.openBranch/);
-  assert.match(js, /brand-art\/easywar-trident\.webp/);
+  assert.match(js, /brand-art\/easywar-ew\.svg/);
   assert.match(js, /Обери свій рід військ/);
   assert.doesNotMatch(js, /easywar-logo\.webp/);
   assert.match(js, /brand-art\/emblems\//);
@@ -101,7 +101,7 @@ test('зображення HUD і заставки йдуть через new URL
   for (const id of HUD_CARDS.map(card => card.id)) {
     assert.match(hud, new RegExp(`new URL\\('\\./brand-art/emblems/${id}\\.webp', import\\.meta\\.url\\)`));
   }
-  assert.match(hud, /new URL\('\.\/brand-art\/easywar-trident\.webp', import\.meta\.url\)/);
+  assert.match(hud, /new URL\('\.\/brand-art\/easywar-ew\.svg', import\.meta\.url\)/);
   assert.match(splash, /new URL\('\.\/brand-art\/easywar-logo\.webp', import\.meta\.url\)/);
 });
 
