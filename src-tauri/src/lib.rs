@@ -62,7 +62,8 @@ use database::{DatabaseStatus, DatabaseStatusStore};
 use excel_forms::commands::{
     doc_table_read, doc_table_snapshot, excel_form_copy_for_date, excel_form_history,
     excel_form_inspect, excel_form_preview, excel_form_read, excel_form_write,
-    table_repo_add_folder, table_repo_list_folders, table_repo_remove_folder, table_repo_scan,
+    table_repo_add_folder, table_repo_journal_append, table_repo_list_folders,
+    table_repo_remove_folder, table_repo_scan,
 };
 use local_model::{
     GenerationRequest, LocalModelRuntime, LocalModelSettings, LocalModelStatus, LocalModelStore,
@@ -2731,6 +2732,25 @@ async fn collective_share_push(
     let (profile_id, number) = active_profile_session(&session)?;
     collectives
         .easyfly_share_push(&profile_id, number, &changes, force, Utc::now().timestamp())
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Вхідні зміни EasyFLY для вкладки «Таблиці» (лише головне вікно): колективи, де цей профіль
+/// одержувач і згода цього сеансу чинна; `refresh` — спершу обмін через вбудований сервер.
+#[tauri::command]
+async fn collective_share_inbox(
+    window: tauri::WebviewWindow,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    refresh: bool,
+) -> Result<collective_sync::ShareInbox, String> {
+    if window.label() != desktop_shell::MAIN_WINDOW_LABEL {
+        return Err("оновлення EasyFLY для таблиць доступні лише в головному вікні".to_owned());
+    }
+    let (profile_id, number) = active_profile_session(&session)?;
+    collectives
+        .share_inbox(&profile_id, number, refresh, Utc::now().timestamp())
         .await
         .map_err(|error| error.to_string())
 }
@@ -5705,6 +5725,7 @@ pub fn run() {
             collective_share_recipients_set,
             collective_share_recipients_refresh,
             collective_share_push,
+            collective_share_inbox,
             collective_workspace_call,
             clear_profile_database,
             read_profile_database,
@@ -5777,6 +5798,7 @@ pub fn run() {
             table_repo_add_folder,
             table_repo_remove_folder,
             table_repo_scan,
+            table_repo_journal_append,
             excel_form_inspect,
             excel_form_read,
             excel_form_preview,
