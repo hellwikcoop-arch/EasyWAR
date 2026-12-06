@@ -482,6 +482,10 @@ editor hook and scripts) and saves the Air module for review. `src/air.html` is 
 by hand with narrow anchored patches (see `AGENTS.md`), then run
 `npm run test:unit`.
 
+## Стиль «Глибина» (`design-depth.css`)
+
+`src/design-depth.css` — спільні токени стилю «Глибина» з макета Figma «EasyWAR — 3D-макет» (сторінка «00 Основа стилю»): фон і поверхні `--dp-bg-*`/`--dp-surface-*`, лінії, текст, кольори родів військ і результатів, радіуси, тіні шарів глибини `--dp-depth-1…4`, перспектива. Файл містить лише змінні й сам нічого не перефарбовує. Перший модуль на токенах — «Робоче середовище»: `workspace/index.html` підключає `../design-depth.css` перед `workspace.css`, а шар `workspace/workspace-depth.css` після нього (колір кожного застосунку `--app` за `data-app`, нахил карток із перспективою, що вимикається «зменшити рух» і `html[data-motion="off"]`). Контрастна рамка кнопок `--interactive-line` лишається з `workspace.css`. Тест — `tests/design-depth.test.mjs`.
+
 ## Спільний шар оформлення дашбордів (`ui-kit`)
 
 `src/ui-kit.css` і `src/public/ui-kit.js` підключені в `air.html` та `rocket.html`
