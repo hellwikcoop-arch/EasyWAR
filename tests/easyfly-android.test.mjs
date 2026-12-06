@@ -41,3 +41,15 @@ test('android: WebView відкриває лише вбудований файл
   assert.match(src, /ACTION_CREATE_DOCUMENT/);
   assert.match(src, /ACTION_OPEN_DOCUMENT/);
 });
+
+test('android: CI збирає APK і проганяє емулятор, нічого не публікуючи', () => {
+  const wf = read('.github/workflows/easyfly-android.yml');
+  assert.match(wf, /branches: \[claude\/easyfly-ios\]/);
+  assert.match(wf, /permissions:\n  contents: read/);
+  assert.doesNotMatch(wf, /contents: write|releases|gh release|softprops/);
+  assert.match(wf, /npm run build:easyfly-ios[\s\S]*git diff --quiet -- ios\/EasyFLY\/Web/);
+  assert.match(wf, /\.\/gradlew --no-daemon lint assembleDebug/);
+  assert.match(wf, /android\/ci\/smoke\.sh/);
+  const smoke = read('android/ci/smoke.sh');
+  for (const s of ['Створити сховище', 'FATAL EXCEPTION', 'android.permission.INTERNET', 'report.md']) assert.ok(smoke.includes(s), s);
+});

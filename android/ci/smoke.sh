@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# Регресійний прогін EasyFLY на емуляторі Android (CI, .github/workflows/easyfly-android.yml).
+# Ставить APK начисто, відкриває застосунок, перевіряє екран сховища, створює сховище
+# синтетичною фразою і перевіряє, що застосунок відкрився. Збирає скриншоти, logcat,
+# дерево інтерфейсу і пише звіт report.md. Ненульовий код — якщо хоч одна перевірка впала.
+#
+# Використання: android/ci/smoke.sh <шлях до APK> <тека для звіту>
+# Потрібно: запущений емулятор або пристрій, видимий через adb.
+set -uo pipefail
+
+APK="$1"
+OUT="$2"
+PKG="ua.easywar.easyfly"
+# Синтетична фраза лише для тесту на чистому емуляторі: це не секрет.
+PHRASE="ci-synthetic-phrase-2026-easyfly"
+mkdir -p "$OUT"
+
+failures=0
+rows=()
+check() { # check <назва> <0|1> <деталі>
+  if [ "$2" = "0" ]; then rows+=("| ✅ | $1 | $3 |"); else rows+=("| ❌ | $1 | $3 |"); failures=$((failures + 1)); fi
+}
+dump_ui() { # dump_ui <ім'я>
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+  adb pull /sdcard/ui.xml "$OUT/$1.xml" >/dev/null 2>&1 || : > "$OUT/$1.xml"
+}
+shot() { adb exec-out screencap -p > "$OUT/$1.png" 2>/dev/null || true; }
+has() { grep -qF -- "$2" "$OUT/$1.xml"; }
+
+adb uninstall "$PKG" >/dev/null 2>&1 || true
+if adb install -r "$APK" > "$OUT/install.txt" 2>&1; then
+  check "Встановлення APK" 0 "$(tail -1 "$OUT/install.txt")"
+else
+  check "Встановлення APK" 1 "$(tail -1 "$OUT/install.txt")"
+fi
+
+perms=$(adb shell dumpsys package "$PKG" | grep -c "android.permission.INTERNET" || true)
+check "Немає дозволу INTERNET" "$([ "$perms" = "0" ] && echo 0 || echo 1)" "згадок у dumpsys: $perms"
+
+adb logcat -c
+start=$(adb shell am start -W -n "$PKG/.MainActivity" 2>&1)
+total=$(printf '%s\n' "$start" | sed -n 's/^TotalTime: *//p' | tr -d '\r')
+check "Запуск активності" "$(printf '%s' "$start" | grep -q 'Status: ok' && echo 0 || echo 1)" "холодний старт ${total:-?} мс"
+
+# Сторінка вантажиться з assets і розгортає Vite-бандл: даємо їй час.
+lock_ok=1
+for _ in $(seq 1 30); do
+  dump_ui lock
+  if has lock "Створити сховище"; then lock_ok=0; break; fi
+  sleep 2
+done
+shot 1-lock
+check "Екран сховища (кнопка «Створити сховище»)" "$lock_ok" "дерево: lock.xml, скриншот: 1-lock.png"
+if has lock "Сховище браузера недоступне"; then mem=1; else mem=0; fi
+check "Сховище WebView доступне (немає попередження про пам'ять)" "$mem" "IndexedDB/localStorage у WebView"
+
+# Створення сховища: поле фрази вже у фокусі; Tab переходить до повтору, Enter надсилає форму.
+adb shell input text "$PHRASE"
+adb shell input keyevent 61
+adb shell input text "$PHRASE"
+adb shell input keyevent 66
+app_ok=1
+for _ in $(seq 1 30); do
+  sleep 2
+  dump_ui app
+  if ! has app "Створити сховище" && ! has app "Створюю"; then app_ok=0; break; fi
+done
+shot 2-app
+detail="дерево: app.xml, скриншот: 2-app.png"
+if has app "Фрази не збігаються"; then detail="форма відповіла «Фрази не збігаються»"; fi
+check "Сховище створено, застосунок відкрився" "$app_ok" "$detail"
+
+pid=$(adb shell pidof "$PKG" | tr -d '\r')
+check "Процес живий після сценарію" "$([ -n "$pid" ] && echo 0 || echo 1)" "pid ${pid:-немає}"
+
+adb logcat -d > "$OUT/logcat.txt"
+fatal=$(grep -c "FATAL EXCEPTION" "$OUT/logcat.txt" || true)
+check "Без падінь Java (FATAL EXCEPTION)" "$([ "$fatal" = "0" ] && echo 0 || echo 1)" "знайдено: $fatal"
+grep -E "CONSOLE|chromium" "$OUT/logcat.txt" | grep -E "Uncaught|TypeError|ReferenceError|SyntaxError" > "$OUT/js-errors.txt" || true
+jserr=$(wc -l < "$OUT/js-errors.txt" | tr -d ' ')
+check "Без помилок JavaScript у консолі WebView" "$([ "$jserr" = "0" ] && echo 0 || echo 1)" "рядків: $jserr (js-errors.txt)"
+
+{
+  echo "## EasyFLY Android: регресійний прогін на емуляторі"
+  echo
+  echo "APK: \`$(basename "$APK")\` · пристрій: $(adb shell getprop ro.product.model | tr -d '\r'), Android $(adb shell getprop ro.build.version.release | tr -d '\r')"
+  echo
+  echo "| | Перевірка | Деталі |"
+  echo "|---|---|---|"
+  printf '%s\n' "${rows[@]}"
+  echo
+  if [ "$failures" = "0" ]; then echo "**Усі перевірки пройдено.**"; else echo "**Не пройдено перевірок: $failures.** Скриншоти, logcat і дерева інтерфейсу — в артефакті прогону."; fi
+} > "$OUT/report.md"
+cat "$OUT/report.md"
+[ "$failures" = "0" ]

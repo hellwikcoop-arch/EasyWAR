@@ -42,5 +42,28 @@ INTERNET**: Android не дасть йому вийти в мережу взаг
 | `app/src/main/AndroidManifest.xml` | без дозволів; резервні копії вимкнені |
 | `app/build.gradle` | ресурси сторінки беруться з `../../ios/EasyFLY/Web` (одна копія на обидва телефони) |
 
-Перевірка в репозиторії: `node --test tests/easyfly-android.test.mjs`. На справжньому телефоні в
-хмарі не перевіряється.
+Перевірка в репозиторії: `node --test tests/easyfly-android.test.mjs`.
+
+## Автоматична збірка (GitHub Actions)
+
+`.github/workflows/easyfly-android.yml` запускається на кожен пуш у гілку `claude/easyfly-ios`, що
+зачіпає `android/`, сторінку EasyFLY або її джерела. Він:
+
+1. проганяє текстові контракти iOS/Android;
+2. перезбирає `EasyFLY.html` і падає, якщо закомічена копія застаріла;
+3. запускає Android lint і збирає debug-APK;
+4. на емуляторі Android 14 (`android/ci/smoke.sh`) ставить APK начисто, перевіряє екран сховища,
+   створює сховище синтетичною фразою, перевіряє, що застосунок відкрився, і що в logcat немає
+   падінь і помилок JavaScript.
+
+APK, звіт `report.md`, скриншоти, logcat і звіт lint лежать в артефакті прогону `easyfly-android`
+(30 днів); короткий звіт — на сторінці прогону. Нічого не публікується: ні релізів, ні тегів.
+
+Щоб APK з CI ставився поверх попередньої версії без видалення (і без втрати даних), задайте секрет
+репозиторію `ANDROID_DEBUG_KEYSTORE_B64` — base64 того самого debug-ключа, яким підписано перший APK:
+
+```bash
+base64 -i debug.keystore | gh secret set ANDROID_DEBUG_KEYSTORE_B64 -R hellwikcoop-arch/EasyWAR
+```
+
+Без секрету CI підписує APK разовим ключем і пише про це попередження.

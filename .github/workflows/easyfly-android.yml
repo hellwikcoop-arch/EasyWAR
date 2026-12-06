@@ -1,0 +1,145 @@
+name: EasyFLY Android
+
+# Збирає Android-оболонку EasyFLY (android/) і проганяє її на емуляторі:
+# текстові контракти, перевірка, що вбудована сторінка ios/EasyFLY/Web/EasyFLY.html зібрана
+# з поточних джерел, Android lint, debug-APK, а потім сценарій на емуляторі
+# (android/ci/smoke.sh): встановлення, екран сховища, створення сховища синтетичною фразою,
+# logcat без падінь і помилок JavaScript. APK, звіт, скриншоти й logcat — в артефакті прогону.
+# Нічого не публікує: ні релізів, ні тегів.
+
+on:
+  push:
+    branches: [claude/easyfly-ios]
+    paths:
+      - "android/**"
+      - "ios/EasyFLY/Web/**"
+      - "src/mobile/easyfly/**"
+      - "src/workspace/easyfly/**"
+      - "script/build_easyfly_html.mjs"
+      - "tests/easyfly-android.test.mjs"
+      - "tests/easyfly-ios.test.mjs"
+      - ".github/workflows/easyfly-android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: easyfly-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Залежності
+        run: npm ci
+
+      - name: Текстові контракти iOS/Android
+        run: node --test tests/easyfly-android.test.mjs tests/easyfly-ios.test.mjs
+
+      - name: Вбудована сторінка зібрана з поточних джерел
+        run: |
+          npm run build:easyfly-ios
+          if ! git diff --quiet -- ios/EasyFLY/Web; then
+            echo "::error title=Застаріла EasyFLY.html::Виконайте npm run build:easyfly-ios і закомітьте ios/EasyFLY/Web/EasyFLY.html"
+            git diff --stat -- ios/EasyFLY/Web
+            exit 1
+          fi
+
+      - name: JDK 17
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          "$JAVA_HOME_17_X64/bin/java" -version
+
+      - name: Ключ підпису debug (спільний для оновлень)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
+        run: |
+          mkdir -p ~/.android
+          if [ -n "$KEYSTORE_B64" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+            echo "KEY_NOTE=спільний debug-ключ (секрет ANDROID_DEBUG_KEYSTORE_B64)" >> "$GITHUB_ENV"
+          else
+            echo "::warning title=Немає спільного ключа::Секрет ANDROID_DEBUG_KEYSTORE_B64 не задано: APK підписано разовим ключем, поверх попередньої версії не встановиться."
+            echo "KEY_NOTE=разовий debug-ключ (секрету немає)" >> "$GITHUB_ENV"
+          fi
+
+      - name: Lint і збірка APK
+        working-directory: android
+        run: ./gradlew --no-daemon lint assembleDebug
+
+      - name: Назва, контрольна сума, підпис
+        run: |
+          mkdir -p out
+          short=$(git rev-parse --short HEAD)
+          cp android/app/build/outputs/apk/debug/app-debug.apk "out/EasyFLY-android-$short.apk"
+          echo "APK=out/EasyFLY-android-$short.apk" >> "$GITHUB_ENV"
+          bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          cert=$("$bt/apksigner" verify --print-certs "out/EasyFLY-android-$short.apk" | sed -n 's/.*SHA-256 digest: //p' | head -1)
+          sum=$(sha256sum "out/EasyFLY-android-$short.apk" | cut -d' ' -f1)
+          size=$(du -h "out/EasyFLY-android-$short.apk" | cut -f1)
+          {
+            echo "## EasyFLY Android: збірка"
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| APK | \`EasyFLY-android-$short.apk\` ($size) |"
+            echo "| SHA-256 файлу | \`$sum\` |"
+            echo "| Сертифікат SHA-256 | \`$cert\` |"
+            echo "| Ключ | $KEY_NOTE |"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: KVM для емулятора
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Емулятор Android 14
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          yes | "$sdk/sdkmanager" --licenses > /dev/null || true
+          "$sdk/sdkmanager" --install "emulator" "platform-tools" "system-images;android-34;google_apis;x86_64" > /dev/null
+          echo no | "$sdk/avdmanager" create avd -n ci -k "system-images;android-34;google_apis;x86_64" -d pixel_6
+          nohup "$ANDROID_HOME/emulator/emulator" -avd ci -no-window -no-audio -no-boot-anim \
+            -no-snapshot -gpu swiftshader_indirect -camera-back none > emulator.log 2>&1 &
+          adb wait-for-device
+          for i in $(seq 1 90); do
+            [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ] && break
+            sleep 4
+          done
+          adb shell getprop sys.boot_completed
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell input keyevent 82
+
+      - name: Регресійний прогін
+        run: |
+          set +e
+          android/ci/smoke.sh "$APK" out/smoke
+          code=$?
+          cat out/smoke/report.md >> "$GITHUB_STEP_SUMMARY"
+          exit $code
+
+      - name: Артефакт (APK, звіт, скриншоти, logcat)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: easyfly-android
+          path: |
+            out/
+            android/app/build/reports/lint-results-debug.html
+            emulator.log
+          if-no-files-found: warn
+          retention-days: 30
