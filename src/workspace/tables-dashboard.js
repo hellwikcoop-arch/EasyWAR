@@ -32,6 +32,28 @@ const RECORD_LIMIT = 200;
 // Емблема easyBASE у рамці банера, коли знак підрозділу не вибрано.
 // Великий заголовок банера easyBASE; від чийого імені — дрібним підписом над ним.
 const CABINET_TITLE = 'Кабінет';
+// Значення `tables.emblems` для власного знака (картинка — окремо, `tables.emblemImages`).
+const CUSTOM_EMBLEM = 'custom';
+const EMBLEM_SIZE = 256;
+
+/** Зменшує картинку знака до EMBLEM_SIZE px (довша сторона) і повертає data:image/png. */
+function shrinkImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, EMBLEM_SIZE / Math.max(img.naturalWidth || EMBLEM_SIZE, img.naturalHeight || EMBLEM_SIZE));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round((img.naturalWidth || EMBLEM_SIZE) * scale));
+      canvas.height = Math.max(1, Math.round((img.naturalHeight || EMBLEM_SIZE) * scale));
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(url);
+      resolve(canvas.toDataURL('image/png'));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('image')); };
+    img.src = url;
+  });
+}
 const BASE_MARK = new URL('../brand-art/easybase-mark.webp', import.meta.url).href;
 // Знаки підрозділів для шапки дашборда теки (вибір на кожну теку зберігає tables.js у даних профілю).
 const EMBLEMS = [
@@ -188,10 +210,10 @@ function chartCard(chart, onPick) {
  * Монтує дашборд у `root`. `load()` → масив книг для dashboardModel (читає tables.js тими
  * самими командами); `onOpenRecord(record)` — відкрити запис у формі вкладки.
  */
-export function mountTablesDashboard(root, { emblem: emblemStore = null, title: titleStore = null, folderLabel = '', focus = '', view = 'stats', load, selfUpdates = null, onOpenRecord, onOpenFile, onAddRecord, onView } = {}) {
+export function mountTablesDashboard(root, { emblem: emblemStore = null, title: titleStore = null, emblemImage: imageStore = null, folderLabel = '', focus = '', view = 'stats', load, selfUpdates = null, onOpenRecord, onOpenFile, onAddRecord, onView } = {}) {
   // Картка, з якої прийшли з «Мого дашборда»: її дія виконується один раз після першого читання.
   let pendingFocus = focus;
-  const state = { model: null, aircraft: [], links: null, linkField: '', loading: false, error: '', query: '', vacantOnly: false, formId: '', facet: null, updated: '', emblem: '', title: '', editingTitle: false,
+  const state = { model: null, aircraft: [], links: null, linkField: '', loading: false, error: '', query: '', vacantOnly: false, formId: '', facet: null, updated: '', emblem: '', title: '', editingTitle: false, emblemImage: '', pickingEmblem: false,
     view: view === 'people' ? 'people' : 'stats', people: [],
     peopleView: { query: '', section: '', squadron: '', unit: '', letter: '', attention: false, linked: false, person: '' } };
   const host = el('div', { class: 'ws-dash' });
@@ -250,12 +272,13 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, title: 
       // заголовок «Основні показники» з підписом, гаслом і «Оновити».
       const banner = el('header', { class: `ws-dash-hero has-art is-banner${emblem ? ` is-unit is-${emblem.id}` : ''}`, style: emblem ? `--unit-art:url("${emblem.hero}")` : null },
         el('div', { class: 'ws-dash-hero-main' },
-          el('span', { class: 'ws-dash-frame' }, el('img', { class: 'ws-dash-emblem', src: emblem ? emblem.src : BASE_MARK, alt: emblem ? `Знак: ${emblem.label}` : '' })),
+          el('span', { class: 'ws-dash-frame' }, el('img', { class: 'ws-dash-emblem', src: BASE_MARK, alt: '' })),
           el('span', { class: 'ws-dash-slash', 'aria-hidden': 'true' }),
-          el('div', { class: 'ws-dash-hero-text' }, label ? el('span', { class: 'ws-dash-unit', text: label }) : null, bannerTitleNode())));
+          emblemStore ? unitBadge(emblem) : null,
+          el('div', { class: 'ws-dash-hero-text' }, bannerTitleNode(label))));
       const head = el('div', { class: 'ws-dash-head' },
         el('div', { class: 'ws-dash-head-text' }, el('h2', { text: title }), totals ? el('p', { text: line.replace(/^Тека «[^»]*» · /, '') }) : null),
-        el('div', { class: 'ws-dash-hero-side' }, emblemPick, el('span', { class: 'ws-dash-motto', text: 'Дані — з ваших таблиць' }), refreshButton));
+        el('div', { class: 'ws-dash-hero-side' }, el('span', { class: 'ws-dash-motto', text: 'Дані — з ваших таблиць' }), refreshButton));
       return [banner, head];
     }
     return [el('header', { class: `ws-dash-hero has-art${emblem ? ` is-unit is-${emblem.id}` : ''}`, style: emblem ? `--unit-art:url("${emblem.hero}")` : null },
@@ -268,10 +291,65 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, title: 
         refreshButton))];
   }
 
+  /** Знак бригади ліворуч від «Кабінету»: клік відкриває вибір — відомі знаки, свій з файла, без знака. */
+  function unitBadge(emblem) {
+    const custom = state.emblem === CUSTOM_EMBLEM && state.emblemImage;
+    const src = emblem ? emblem.src : custom ? state.emblemImage : '';
+    const badge = el('button', { type: 'button', class: `ws-dash-badge${src ? '' : ' is-empty'}`, 'aria-haspopup': 'true', 'aria-expanded': String(state.pickingEmblem),
+      title: 'Змінити знак бригади', 'aria-label': src ? 'Знак бригади: змінити' : 'Додати знак бригади',
+      onclick: () => { state.pickingEmblem = !state.pickingEmblem; render(); } },
+    src ? el('img', { src, alt: emblem ? `Знак: ${emblem.label}` : 'Знак бригади' }) : el('span', { text: '+', 'aria-hidden': 'true' }));
+    if (!state.pickingEmblem) return el('div', { class: 'ws-dash-badge-wrap' }, badge);
+    const choose = id => {
+      state.emblem = id;
+      state.pickingEmblem = false;
+      render();
+      Promise.resolve(emblemStore.save(id)).catch(() => {});
+    };
+    const file = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/svg+xml', hidden: true,
+      onchange: async event => {
+        const picked = event.target.files?.[0];
+        if (!picked) return;
+        try {
+          state.emblemImage = await shrinkImage(picked);
+          if (imageStore) Promise.resolve(imageStore.save(state.emblemImage)).catch(() => {});
+          choose(CUSTOM_EMBLEM);
+        } catch {
+          state.pickingEmblem = false;
+          state.error = 'Не вдалося прочитати картинку знака.';
+          render();
+        }
+      } });
+    const option = (text, img, onclick, current) => el('button', { type: 'button', class: `ws-dash-badge-option${current ? ' is-current' : ''}`, onclick },
+      img ? el('img', { src: img, alt: '' }) : el('span', { class: 'ws-dash-badge-none', 'aria-hidden': 'true' }), el('span', { text }));
+    const menu = el('div', { class: 'ws-dash-badge-menu', role: 'menu' },
+      EMBLEMS.map(item => option(item.label, item.src, () => choose(item.id), item.id === state.emblem)),
+      state.emblemImage ? option('Свій знак', state.emblemImage, () => choose(CUSTOM_EMBLEM), state.emblem === CUSTOM_EMBLEM) : null,
+      option('Завантажити свій…', '', () => file.click(), false),
+      option('Без знака', '', () => choose(''), !state.emblem),
+      file);
+    // Меню поза обрізанням банера: fixed під знаком; прокрутка чи клік поза меню його закривають.
+    requestAnimationFrame(() => {
+      const box = badge.getBoundingClientRect();
+      menu.style.top = `${Math.round(box.bottom + 8)}px`;
+      menu.style.left = `${Math.round(box.left)}px`;
+      const close = event => {
+        if (event.type === 'pointerdown' && (menu.contains(event.target) || badge.contains(event.target))) return;
+        window.removeEventListener('pointerdown', close, true);
+        window.removeEventListener('scroll', close, true);
+        if (state.pickingEmblem) { state.pickingEmblem = false; render(); }
+      };
+      window.addEventListener('pointerdown', close, true);
+      window.addEventListener('scroll', close, true);
+    });
+    return el('div', { class: 'ws-dash-badge-wrap' }, badge, menu);
+  }
+
   /** Банер: великий заголовок «Кабінет», над ним дрібно — від чийого імені працюєте (вільний текст,
    *  кнопка ✎; порожньо — назва теки). */
-  function bannerTitleNode() {
-    const role = bannerTitle(state.title);
+  function bannerTitleNode(unit = '') {
+    // Підпис над «Кабінетом»: від чийого імені, а якщо не задано — назва вибраного знака.
+    const role = bannerTitle(state.title) || unit || '';
     const heading = el('h2', { class: 'ws-dash-folder', text: CABINET_TITLE });
     if (!titleStore) return el('div', { class: 'ws-dash-title' }, role ? el('span', { class: 'ws-dash-role', text: role }) : null, heading);
     if (!state.editingTitle) {
@@ -663,6 +741,11 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, title: 
   if (titleStore) {
     Promise.resolve(titleStore.load()).then(text => {
       if (text && text !== state.title && !state.editingTitle) { state.title = text; render(); }
+    }).catch(() => {});
+  }
+  if (imageStore) {
+    Promise.resolve(imageStore.load()).then(data => {
+      if (typeof data === 'string' && data.startsWith('data:image/') && data !== state.emblemImage) { state.emblemImage = data; render(); }
     }).catch(() => {});
   }
   if (emblemStore) {

@@ -98,3 +98,16 @@
 
 /* Без службових написів: шлях до теки й гасло в easyBASE не показуємо. */
 .ws-easybase .ws-files-path,.ws-easybase .ws-dash-motto{display:none}
+
+/* Знак бригади ліворуч від «Кабінету»: клік — вибір знака (відомі, свій з файла, без знака). */
+.ws-dash-badge-wrap{position:relative;flex:none}
+.ws-dash-badge{display:grid;place-items:center;width:76px;height:76px;padding:4px;border:1px solid color-mix(in srgb,var(--accent) 35%,transparent);border-radius:14px;background:rgba(8,10,12,.45);cursor:pointer;transition:border-color .15s,background .15s}
+.ws-dash-badge:hover,.ws-dash-badge:focus-visible,.ws-dash-badge[aria-expanded="true"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,rgba(8,10,12,.6))}
+.ws-dash-badge img{width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 2px 6px rgba(0,0,0,.6))}
+.ws-dash-badge.is-empty{border-style:dashed;color:var(--accent);font:300 34px/1 var(--sans)}
+.ws-dash-badge-menu{position:fixed;z-index:50;display:grid;gap:4px;min-width:240px;padding:8px;border:1px solid var(--eb-line);border-radius:12px;background:#0d1113;box-shadow:0 18px 40px rgba(0,0,0,.6)}
+.ws-dash-badge-option{display:flex;align-items:center;gap:10px;padding:6px 10px;border:1px solid transparent;border-radius:8px;background:none;color:var(--text);font:600 13.5px/1.3 var(--sans);text-align:left}
+.ws-dash-badge-option:hover,.ws-dash-badge-option:focus-visible{background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.ws-dash-badge-option.is-current{border-color:color-mix(in srgb,var(--accent) 55%,transparent);color:var(--accent)}
+.ws-dash-badge-option img,.ws-dash-badge-none{flex:none;width:30px;height:30px;object-fit:contain}
+.ws-dash-badge-none{border:1px dashed var(--interactive-line);border-radius:7px}

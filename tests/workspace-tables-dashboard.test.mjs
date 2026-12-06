@@ -335,4 +335,10 @@ test('підпис над «Кабінетом»: вільний текст, п�
   const tables = await read('src/workspace/tables.js');
   assert.match(tables, /const TITLES_KEY = 'tables\.titles';/);
   assert.match(tables, /title: titleStore\(profile, folderId\)/);
+  // Знак бригади ліворуч від «Кабінету»: вибір з відомих, свій з файла (зменшений), без знака.
+  assert.match(view, /function unitBadge\(emblem\)/);
+  assert.match(view, /'Завантажити свій…'/);
+  assert.match(view, /const EMBLEM_SIZE = 256;/);
+  assert.match(tables, /const EMBLEM_IMAGES_KEY = 'tables\.emblemImages';/);
+  assert.match(tables, /emblemImage: emblemImageStore\(profile, folderId\)/);
 });

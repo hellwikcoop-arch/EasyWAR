@@ -172,6 +172,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
           const view = module.mountTablesDashboard(dashHost, {
             emblem: emblemStore(profile, folderId),
             title: titleStore(profile, folderId),
+            emblemImage: emblemImageStore(profile, folderId),
             folderLabel: folder.label,
             focus: pendingFocus,
             view: state.mode === 'people' ? 'people' : 'stats',
@@ -811,6 +812,9 @@ const EMBLEMS_KEY = 'tables.emblems';
 const TITLES_KEY = 'tables.titles';
 const emblemStore = (profile, folderId) => folderValueStore(profile, folderId, EMBLEMS_KEY);
 const titleStore = (profile, folderId) => folderValueStore(profile, folderId, TITLES_KEY);
+// Власний знак бригади (картинка, зменшена до 256 px, data:-рядок): { [id теки]: рядок } (`tables.emblemImages`).
+const EMBLEM_IMAGES_KEY = 'tables.emblemImages';
+const emblemImageStore = (profile, folderId) => folderValueStore(profile, folderId, EMBLEM_IMAGES_KEY);
 function folderValueStore(profile, folderId, key) {
   if (!profile.available) return null;
   const readAll = async () => {
