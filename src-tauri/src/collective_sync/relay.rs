@@ -794,6 +794,7 @@ impl CollectiveStore {
                 .iter()
                 .map(|key| EpochKey::from_bytes(*key.as_bytes()))
                 .collect();
+            let my_scope = member_scope(collective_id, &self.me(profile_id).await?.member_id);
             let mut tx = self.pool.begin().await?;
             let Accepted {
                 fresh,
@@ -809,6 +810,7 @@ impl CollectiveStore {
                     rules(&tables),
                     keys,
                     page.envelopes.clone(),
+                    my_scope,
                     *now,
                 )
                 .await?;

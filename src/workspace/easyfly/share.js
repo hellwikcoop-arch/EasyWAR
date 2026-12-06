@@ -9,6 +9,8 @@ import {
 } from './share-core.js';
 
 const MAX_CHANGES = 200;
+// «РРРР-ММ-ДД» за місцевим часом (toISOString — UTC: після місцевої півночі дав би вчорашній день).
+const localDay = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 
 // Дані профілю — текст (`profile_data_*`); тут JSON-об'єкт або null.
 function parseRecord(record) {
@@ -76,7 +78,7 @@ export function createShareSync({ host, getDoc, now = () => new Date(), setTimer
     const snapshot = shareSnapshot(doc.data, doc.today);
     const changes = snapshot ? shareChanges(sent?.snapshot, snapshot).slice(0, MAX_CHANGES) : [];
     const stamp = now();
-    const text = sharePayload(me, changes, formatDate(stamp.toISOString().slice(0, 10)));
+    const text = sharePayload(me, changes, formatDate(localDay(stamp)));
     if (!text) { onChange(); return null; }
     running = (async () => {
       try {
@@ -110,7 +112,7 @@ export function createShareSync({ host, getDoc, now = () => new Date(), setTimer
     const hasMe = Boolean(doc && shareSnapshot(doc.data, doc.today));
     const at = sent?.at ? new Date(sent.at) : null;
     const sentAt = at && !Number.isNaN(at.getTime())
-      ? `${formatDate(sent.at.slice(0, 10))} о ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`
+      ? `${formatDate(localDay(at))} о ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`
       : '';
     return shareStatus({
       desktop: Boolean(push), demo: Boolean(getDoc()?.demo), hasMe, hasName: Boolean(me.name), pending: pendingChanges().length > 0, result, sentAt, error,

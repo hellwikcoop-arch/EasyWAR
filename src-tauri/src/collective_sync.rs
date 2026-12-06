@@ -1282,21 +1282,24 @@ impl CollectiveStore {
             Ok(sealed) => sealed,
             Err(denied) => return Ok(denied),
         };
-        // Локальна історія: один конверт на операцію (решта — копії для інших адресатів).
-        let (envelope_id, first) = &envelopes[0];
-        sqlx::query(
-            "INSERT INTO collective_table_ops
-                 (profile_id, collective_id, table_id, envelope_id, envelope, recorded_at)
-             VALUES (?, ?, ?, ?, ?, ?)",
-        )
-        .bind(profile_id)
-        .bind(collective_id.as_slice())
-        .bind(table_id.as_slice())
-        .bind(envelope_id.as_slice())
-        .bind(first.as_slice())
-        .bind(unix_text(now_unix))
-        .execute(&self.pool)
-        .await?;
+        // Локальна історія: кожна копія для свого адресата (та сама операція — читання бачить її
+        // раз). Так «Пакет оновлення» несе кожному одержувачу саме його конверт: чужі копії
+        // таблиці EasyFLY одержувач не зберігає (`accept_envelopes`).
+        for (envelope_id, bytes) in &envelopes {
+            sqlx::query(
+                "INSERT INTO collective_table_ops
+                     (profile_id, collective_id, table_id, envelope_id, envelope, recorded_at)
+                 VALUES (?, ?, ?, ?, ?, ?)",
+            )
+            .bind(profile_id)
+            .bind(collective_id.as_slice())
+            .bind(table_id.as_slice())
+            .bind(envelope_id.as_slice())
+            .bind(bytes.as_slice())
+            .bind(unix_text(now_unix))
+            .execute(&self.pool)
+            .await?;
+        }
         let outbox = self.outbox_path(profile_id, &collective_id);
         tokio::task::spawn_blocking(move || {
             if let Some(dir) = outbox.parent() {

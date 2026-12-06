@@ -236,6 +236,11 @@ pub struct ShareInbox {
     pub forwarded: usize,
     /// Скільки змін клітинок прийнято (запечатано або нікуди слати): «Таблиці» оновлюють знімок.
     pub cells_taken: usize,
+    /// Рядків змін клітинок справді запечатано вгору цим заходом (для рядка стану).
+    pub cells_forwarded: usize,
+    /// Пересилання вгору цього разу не вдалося (помилка сховища, черги чи таблиці); вхідні
+    /// зміни все одно повертаються, спробуємо наступним заходом.
+    pub forward_failed: bool,
     /// Я засновник хоча б одного колективу зі згодою: «Таблицям» є сенс знімати зміни клітинок.
     pub founder: bool,
 }
@@ -273,10 +278,19 @@ impl CollectiveStore {
         let held = self.share_sessions.get(profile_id, session);
         let mut mine = Vec::new();
         let mut founded = Vec::new();
+        // Учасники колективів, які я заснував: колектив, чий засновник серед них, — «нижче» за
+        // мене, туди нічого не пересилаємо (лише вгору).
+        let mut under: Vec<String> = Vec::new();
         for collective_id in self.granted_collectives(profile_id).await? {
             let (membership, _) = self.load_journal(profile_id, &collective_id).await?;
             if founder_of(&membership) == Some(me) {
                 founded.push(fingerprint(&collective_id));
+                for member in active_members(&membership) {
+                    let fp = fingerprint(&member);
+                    if !under.contains(&fp) {
+                        under.push(fp);
+                    }
+                }
             }
             let mut recipients = self
                 .recipient_ids(profile_id, &collective_id, &membership)
@@ -308,6 +322,8 @@ impl CollectiveStore {
                 offline: Vec::new(),
                 forwarded: 0,
                 cells_taken: 0,
+                cells_forwarded: 0,
+                forward_failed: false,
                 founder: !founded.is_empty(),
             });
         }
@@ -318,6 +334,8 @@ impl CollectiveStore {
                 offline: Vec::new(),
                 forwarded: 0,
                 cells_taken: 0,
+                cells_forwarded: 0,
+                forward_failed: false,
                 founder: !founded.is_empty(),
             });
         };
@@ -347,33 +365,52 @@ impl CollectiveStore {
                 continue;
             }
             let (_, name) = self.find_collective(profile_id, &fp).await?;
+            let (membership, _) = self.load_journal(profile_id, &collective_id).await?;
+            let members: Vec<String> = active_members(&membership)
+                .iter()
+                .map(|member| fingerprint(member))
+                .collect();
             let data = self
                 .read_table(profile_id, password.clone(), &fp, &fingerprint(&table))
                 .await?;
-            updates.extend(inbox_updates(&data, &fp, &name));
+            updates.extend(inbox_updates(&data, &fp, &name, &members));
         }
         updates.sort_by(|a, b| a.at.cmp(&b.at).then_with(|| a.id.cmp(&b.id)));
+        // Пересилання вгору — найкраще, що вдасться: помилка тут не забирає вхідних змін.
+        let mut forward_failed = false;
         let forwarded = if refresh && !founded.is_empty() {
-            self.share_forward(
-                profile_id,
-                password.clone(),
-                &me,
-                &updates,
-                &founded,
-                now_unix,
-            )
-            .await?
+            let (count, failed) = self
+                .share_forward(
+                    profile_id,
+                    password.clone(),
+                    &me,
+                    &updates,
+                    &founded,
+                    &under,
+                    now_unix,
+                )
+                .await;
+            forward_failed |= failed;
+            count
         } else {
             0
         };
-        let cells_taken = if !refresh || cells.is_empty() {
-            0
+        let (cells_taken, cells_forwarded) = if !refresh || cells.is_empty() {
+            (0, 0)
         } else if founded.is_empty() {
             // Не засновник — нікуди слати; знімок «Таблиць» просто оновлюється.
-            cells.len()
+            (cells.len(), 0)
         } else {
-            self.share_cells(profile_id, password, &me, cells, &founded, now_unix)
-                .await?
+            match self
+                .share_cells(profile_id, password, &me, cells, &founded, &under, now_unix)
+                .await
+            {
+                Ok(done) => done,
+                Err(_) => {
+                    forward_failed = true;
+                    (0, 0)
+                }
+            }
         };
         Ok(ShareInbox {
             code: "ok",
@@ -381,14 +418,74 @@ impl CollectiveStore {
             offline,
             forwarded,
             cells_taken,
+            cells_forwarded,
+            forward_failed,
             founder: !founded.is_empty(),
         })
     }
 
-    /// Зміни клітинок теки засновника (2в) — у кожен колектив зі згодою, де я не засновник.
+    /// Колективи, куди можна пересилати вгору: зі згодою, з таблицею «Оновлення EasyFLY», і
+    /// чий засновник не учасник колективу, який заснував я (інакше ціль «нижче» — туди не шлемо;
+    /// сюди ж потрапляють і колективи, які заснував я сам). → (id, відбиток, назва).
+    async fn upward_targets(
+        &self,
+        profile_id: &str,
+        under: &[String],
+    ) -> Result<Vec<(CollectiveId, String, String)>> {
+        let mut out = Vec::new();
+        for target in self.granted_collectives(profile_id).await? {
+            let (membership, _) = self.load_journal(profile_id, &target).await?;
+            match founder_of(&membership) {
+                Some(founder) if !under.contains(&fingerprint(&founder)) => {}
+                _ => continue,
+            }
+            let table = easyfly_updates_table_id(&target);
+            if self
+                .stored_table(profile_id, &target, &table)
+                .await?
+                .is_none()
+            {
+                continue;
+            }
+            let target_fp = fingerprint(&target);
+            let (_, name) = self.find_collective(profile_id, &target_fp).await?;
+            out.push((target, target_fp, name));
+        }
+        Ok(out)
+    }
+
+    /// Рядки (не порожньо) для однієї цілі частинами, кожна в межах `MAX_OPERATION_BYTES`.
+    /// → (скільки запечатано, відповідь останньої частини: дозвіл, якщо прийнято все). Перша
+    /// відмова зупиняє решту частин.
+    async fn seal_rows_chunked(
+        &self,
+        profile_id: &str,
+        target: CollectiveId,
+        password: Zeroizing<String>,
+        rows: Vec<RowChange>,
+        now_unix: i64,
+    ) -> Result<(usize, ReportOutcome)> {
+        let mut sealed = 0;
+        let mut last = ReportOutcome::denied("share-nothing", "Немає рядків для передачі");
+        for chunk in chunk_rows(rows) {
+            let count = chunk.len();
+            last = self
+                .share_seal_rows(profile_id, target, password.clone(), chunk, now_unix)
+                .await?;
+            if !last.allowed {
+                break;
+            }
+            sealed += count;
+        }
+        Ok((sealed, last))
+    }
+
+    /// Зміни клітинок теки засновника (2в) — у кожен колектив вище (див. `upward_targets`).
     /// Кожна клітинка — рядок «Графа: <назва>» з ключем `<я>:<людина>:<що>`; уже надіслане не
-    /// повторюється. Повертає скільки змін прийнято: усі, якщо всі цілі їх запечатали чи цілей
-    /// немає; 0, якщо хоч одна ціль відмовила (спробуємо наступним заходом).
+    /// повторюється. → (скільки змін прийнято, скільки рядків справді запечатано): прийнято всі,
+    /// якщо всі цілі їх запечатали чи цілей немає; 0, якщо хоч одна ціль відмовила (спробуємо
+    /// наступним заходом; уже запечатане тоді не повториться).
+    #[allow(clippy::too_many_arguments)]
     async fn share_cells(
         &self,
         profile_id: &str,
@@ -396,8 +493,9 @@ impl CollectiveStore {
         me: &MemberId,
         cells: &[CellChange],
         founded: &[String],
+        under: &[String],
         now_unix: i64,
-    ) -> Result<usize> {
+    ) -> Result<(usize, usize)> {
         let mut names = Vec::new();
         for fp in founded {
             names.push(self.find_collective(profile_id, fp).await?.1);
@@ -409,20 +507,10 @@ impl CollectiveStore {
             .filter_map(|cell| cell_update(&me_fp, &source, cell, now_unix))
             .collect();
         let refs: Vec<&ShareUpdate> = candidates.iter().collect();
-        for target in self.granted_collectives(profile_id).await? {
-            let target_fp = fingerprint(&target);
-            if founded.contains(&target_fp) {
-                continue;
-            }
+        let mut forwarded = 0;
+        let mut complete = true;
+        for (target, target_fp, target_name) in self.upward_targets(profile_id, under).await? {
             let table = easyfly_updates_table_id(&target);
-            if self
-                .stored_table(profile_id, &target, &table)
-                .await?
-                .is_none()
-            {
-                continue;
-            }
-            let (_, target_name) = self.find_collective(profile_id, &target_fp).await?;
             let data = self
                 .read_table(
                     profile_id,
@@ -435,26 +523,27 @@ impl CollectiveStore {
             if rows.is_empty() {
                 continue;
             }
-            let sealed = self
-                .share_seal_rows(profile_id, target, password.clone(), rows, now_unix)
+            let (sealed, last) = self
+                .seal_rows_chunked(profile_id, target, password.clone(), rows, now_unix)
                 .await?;
-            if !sealed.allowed {
-                return Ok(0);
-            }
-            if self.load_relay(profile_id, &target).await?.is_some() {
+            forwarded += sealed;
+            complete &= last.allowed;
+            if sealed > 0 && self.load_relay(profile_id, &target).await?.is_some() {
                 let _ = self
                     .relay_sync(profile_id, password.clone(), &target_fp, now_unix)
                     .await;
             }
         }
-        Ok(cells.len())
+        Ok((if complete { cells.len() } else { 0 }, forwarded))
     }
 
-    /// Ланцюжок угору (2в): зміни пілотів із колективів, де я засновник, — у кожен інший
-    /// колектив, де в мене чинна згода. Уже переслане (той самий рядок із тими самими
-    /// значеннями серед моїх пакетів у цільовій таблиці) не повторюється; власні дані (пілот —
-    /// я), колектив-джерело і колектив, що вже є в ланцюжку, пропускаються, а ланцюжок не
-    /// довший за `MAX_FORWARD_HOPS`, тож пересилання по колу зупиняється.
+    /// Ланцюжок угору (2в): зміни пілотів із колективів, де я засновник, — у кожен колектив
+    /// вище (див. `upward_targets`). Уже переслане (той самий рядок із тими самими значеннями
+    /// серед моїх пакетів у цільовій таблиці) не повторюється; власні дані (пілот — я),
+    /// колектив-джерело і колектив, що вже є в ланцюжку, пропускаються, а ланцюжок не довший за
+    /// `MAX_FORWARD_HOPS`, тож пересилання по колу зупиняється. Помилка однієї цілі не зупиняє
+    /// інших. → (скільки рядків переслано, чи була помилка).
+    #[allow(clippy::too_many_arguments)]
     async fn share_forward(
         &self,
         profile_id: &str,
@@ -462,29 +551,29 @@ impl CollectiveStore {
         me: &MemberId,
         updates: &[ShareUpdate],
         founded: &[String],
+        under: &[String],
         now_unix: i64,
-    ) -> Result<usize> {
+    ) -> (usize, bool) {
         let me_fp = fingerprint(me);
+        let Ok(targets) = self.upward_targets(profile_id, under).await else {
+            return (0, true);
+        };
         let mut forwarded = 0;
-        for target in self.granted_collectives(profile_id).await? {
-            let target_fp = fingerprint(&target);
+        let mut failed = false;
+        for (target, target_fp, target_name) in targets {
             let table = easyfly_updates_table_id(&target);
-            if self
-                .stored_table(profile_id, &target, &table)
-                .await?
-                .is_none()
-            {
-                continue;
-            }
-            let (_, target_name) = self.find_collective(profile_id, &target_fp).await?;
-            let data = self
+            let Ok(data) = self
                 .read_table(
                     profile_id,
                     password.clone(),
                     &target_fp,
                     &fingerprint(&table),
                 )
-                .await?;
+                .await
+            else {
+                failed = true;
+                continue;
+            };
             let candidates: Vec<&ShareUpdate> = updates
                 .iter()
                 .filter(|u| {
@@ -497,22 +586,24 @@ impl CollectiveStore {
             if rows.is_empty() {
                 continue;
             }
-            let count = rows.len();
-            let sealed = self
-                .share_seal_rows(profile_id, target, password.clone(), rows, now_unix)
-                .await?;
-            if !sealed.allowed {
-                continue;
+            match self
+                .seal_rows_chunked(profile_id, target, password.clone(), rows, now_unix)
+                .await
+            {
+                Ok((sealed, _)) => forwarded += sealed,
+                Err(_) => {
+                    failed = true;
+                    continue;
+                }
             }
-            forwarded += count;
-            if self.load_relay(profile_id, &target).await?.is_some() {
+            if matches!(self.load_relay(profile_id, &target).await, Ok(Some(_))) {
                 // Без мережі переслане лишається в черзі й піде наступним заходом.
                 let _ = self
                     .relay_sync(profile_id, password.clone(), &target_fp, now_unix)
                     .await;
             }
         }
-        Ok(forwarded)
+        (forwarded, failed)
     }
 
     /// Автоматична відправка змін EasyFLY: для кожного колективу з чинною згодою — оновити
@@ -557,14 +648,28 @@ impl CollectiveStore {
             let _ = self
                 .share_recipients_refresh(profile_id, &fp, password.clone(), &now)
                 .await;
-            let sealed = self
-                .share_seal_rows(
-                    profile_id,
-                    collective_id,
-                    password.clone(),
-                    rows.clone(),
-                    now_unix,
-                )
+            // Уже надіслане в цей колектив з тими самими значеннями не повторюємо: інакше
+            // свіжіший час перезаписав би в таблицях командира його виправлення (буває, коли
+            // минулого разу інший колектив відмовив і знімок «надіслано» не просунувся).
+            let table = fingerprint(&easyfly_updates_table_id(&collective_id));
+            let fresh = match self
+                .read_table(profile_id, password.clone(), &fp, &table)
+                .await
+            {
+                Ok(data) => unsent_rows(&rows, &data),
+                Err(_) => rows.clone(),
+            };
+            if fresh.is_empty() {
+                out.push(SharePushOutcome {
+                    collective: fp.clone(),
+                    queued: true,
+                    sent: 0,
+                    code: "ok",
+                });
+                continue;
+            }
+            let (_, sealed) = self
+                .seal_rows_chunked(profile_id, collective_id, password.clone(), fresh, now_unix)
                 .await?;
             let mut outcome = SharePushOutcome {
                 collective: fp.clone(),
@@ -1140,7 +1245,12 @@ fn is_member_fingerprint(text: &str) -> bool {
 /// Зміни пілотів із таблиці «Оновлення EasyFLY»: лише чужі пакети, лише рядки з ключем
 /// автора (`<відбиток автора>:<що>`), тож учасник не може писати від імені іншого. Переслані
 /// рядки (непорожній «ланцюжок») мають ключ `<пересилач>:<пілот>:<що>`; пілота беруть із ключа.
-fn inbox_updates(data: &TableData, collective: &str, name: &str) -> Vec<ShareUpdate> {
+fn inbox_updates(
+    data: &TableData,
+    collective: &str,
+    name: &str,
+    members: &[String],
+) -> Vec<ShareUpdate> {
     let mut out = Vec::new();
     for change in data.changes.iter().filter(|c| !c.mine) {
         let prefix = format!("{}:", change.author);
@@ -1154,12 +1264,22 @@ fn inbox_updates(data: &TableData, collective: &str, name: &str) -> Vec<ShareUpd
                 continue;
             }
             let stored_chain = value("ланцюжок");
+            // Зміна клітинки приходить лише пересланою (з ланцюжком): прямий рядок «Графа: …»
+            // від учасника писав би в довільну графу чужої таблиці.
+            if stored_chain.is_empty() && what.starts_with(CELL_WHAT_PREFIX) {
+                continue;
+            }
             let (origin, chain) = if stored_chain.is_empty() {
                 (change.author.clone(), String::new())
             } else {
                 let rest = &row.key[prefix.len()..];
                 match rest.split_once(':') {
-                    Some((origin, _)) if is_member_fingerprint(origin) => {
+                    // Учасник цього колективу говорить сам за себе: «пересланий» рядок про нього
+                    // від іншого учасника — підробка, що підмінила б його справжні дані вище.
+                    Some((origin, _))
+                        if is_member_fingerprint(origin)
+                            && !members.iter().any(|member| member == origin) =>
+                    {
                         let via = change.author_name.as_deref().unwrap_or(&change.author);
                         (origin.to_owned(), format!("{stored_chain} ({via})"))
                     }
@@ -1246,8 +1366,12 @@ fn forward_rows(
         } else {
             update.chain.matches(CHAIN_SEPARATOR).count() + 1
         };
+        // Ланка може називати кілька колективів одного засновника: «Ескадрилья 1, Ескадрилья 2».
         let names_target = update.chain.split(CHAIN_SEPARATOR).any(|link| {
-            link.rsplit_once(" (").map_or(link, |(name, _)| name).trim() == target_name.trim()
+            link.rsplit_once(" (")
+                .map_or(link, |(name, _)| name)
+                .split(", ")
+                .any(|name| name.trim() == target_name.trim())
         });
         if hops >= MAX_FORWARD_HOPS || (!update.chain.is_empty() && names_target) {
             continue;
@@ -1260,10 +1384,7 @@ fn forward_rows(
                 update.chain, update.collective_name
             )
         };
-        let key: String = format!("{me_fp}:{}:{}", update.origin, update.what)
-            .chars()
-            .take(MAX_ROW_KEY_CHARS)
-            .collect();
+        let key = forward_key(me_fp, &update.origin, &update.what);
         let values: BTreeMap<String, String> = [
             ("хто", update.who.as_str()),
             ("звання", update.rank.as_str()),
@@ -1290,6 +1411,63 @@ fn forward_rows(
         rows.truncate(MAX_SHARE_CHANGES);
     }
     rows
+}
+
+/// Ключ пересланого рядка `<я>:<походження>:<що>`. Задовге «що» не обрізається наосліп (дві
+/// графи зі спільним початком злилися б в один ключ): хвіст замінюється відбитком повного «що».
+fn forward_key(me_fp: &str, origin: &str, what: &str) -> String {
+    let full = format!("{me_fp}:{origin}:{what}");
+    if full.chars().count() <= MAX_ROW_KEY_CHARS {
+        return full;
+    }
+    let tag = fingerprint(&sha256(&[b"EasyWAR easyfly-what v1", what.as_bytes()]));
+    let keep = MAX_ROW_KEY_CHARS - tag.chars().count() - 1;
+    let head: String = full.chars().take(keep).collect();
+    format!("{head}~{tag}")
+}
+
+/// Рядки частинами, кожна в межах `MAX_OPERATION_BYTES` як `TableChange` (з запасом).
+fn chunk_rows(rows: Vec<RowChange>) -> Vec<Vec<RowChange>> {
+    const ENVELOPE: usize = 64;
+    let limit = MAX_OPERATION_BYTES - ENVELOPE;
+    let mut out: Vec<Vec<RowChange>> = Vec::new();
+    let mut current: Vec<RowChange> = Vec::new();
+    let mut size = 0;
+    for row in rows {
+        let row_size = serde_json::to_vec(&row).map_or(limit, |bytes| bytes.len()) + 1;
+        if !current.is_empty() && size + row_size > limit {
+            out.push(std::mem::take(&mut current));
+            size = 0;
+        }
+        size += row_size;
+        current.push(row);
+    }
+    if !current.is_empty() {
+        out.push(current);
+    }
+    out
+}
+
+/// Рядки, яких ще немає серед моїх пакетів таблиці з тими самими значеннями (крім «коли»:
+/// дата передачі не робить зміну новою).
+fn unsent_rows(rows: &[RowChange], data: &TableData) -> Vec<RowChange> {
+    let strip = |values: &BTreeMap<String, String>| -> BTreeMap<String, String> {
+        values
+            .iter()
+            .filter(|(key, _)| key.as_str() != "коли")
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect()
+    };
+    let mut sent: HashMap<&str, BTreeMap<String, String>> = HashMap::new();
+    for change in data.changes.iter().filter(|c| c.mine) {
+        for row in &change.rows {
+            sent.insert(row.key.as_str(), strip(&row.values));
+        }
+    }
+    rows.iter()
+        .filter(|row| sent.get(row.key.as_str()) != Some(&strip(&row.values)))
+        .cloned()
+        .collect()
 }
 
 /// Чинні учасники за журналом складу.

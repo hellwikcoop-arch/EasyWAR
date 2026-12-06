@@ -3,8 +3,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  APPLIED_KEY, CELL_BASELINE_KEY, MAX_CELL_CHANGES, RESULT_AMBIGUOUS, RESULT_NO_COLUMN, RESULT_NO_PERSON, RESULT_READ_ONLY, RESULT_WRITTEN,
-  advanceCellBaseline, cellLabel, cellsForInbox, collectiveText, formatTotal, mergeApplied, patchMedicalCell, planEasyflyWrites, sameName, selfUpdateMark, statusText, tableCellChanges, updateTargets,
+  APPLIED_KEY, CELL_BASELINE_KEY, MAX_CELL_CHANGES, RESULT_AMBIGUOUS, RESULT_LOCKED, RESULT_NO_COLUMN, RESULT_NO_PERSON, RESULT_OTHER_SENDER, RESULT_READ_ONLY, RESULT_WRITTEN,
+  advanceCellBaseline, cellLabel, cellsForInbox, collectiveText, formatTotal, mergeApplied, patchMedicalCell, planEasyflyWrites, sameName, selfUpdateMark, spansApplied, statusText, tableCellChanges, updateTargets,
 } from '../src/workspace/tables-easyfly-core.js';
 
 const fields = [
@@ -97,7 +97,7 @@ test('немає людини, кілька збігів, файл лише дл
     book('В.xlsx', [{ key: 'Зразковий Андрій Андрійович', row: 2, values: { med: '01.01.2026' } }], { writable: false }),
   ];
   const plan = planEasyflyWrites([
-    update('Пробний Олег Олегович', 'ВЛК: пройдено', '03.12.2026', 10),
+    update('Пробний О.О.', 'ВЛК: пройдено', '03.12.2026', 10),
     update('Невідомий Петро Петрович', 'ВЛК: пройдено', '03.12.2026', 11),
     update('Зразковий Андрій Андрійович', 'ВЛК: пройдено', '03.12.2026', 12),
   ], books, {}, { now });
@@ -105,6 +105,70 @@ test('немає людини, кілька збігів, файл лише дл
   assert.deepEqual(plan.journal.map(row => row.result), [RESULT_AMBIGUOUS, RESULT_NO_PERSON, RESULT_READ_ONLY]);
   assert.equal(plan.journal[2].file, 'В.xlsx');
   assert.equal(Object.keys(plan.applied.pairs).length, 3);
+});
+
+test('рев\'ю: людина — за повним ПІБ, не лише за ключем (той самий ключ — інша людина)', () => {
+  const books = [
+    book('А.xlsx', [{ key: 'Пробний Олег Олегович', row: 3, values: { med: '01.01.2026' } }]),
+    book('Б.xlsx', [{ key: 'Пробний Остап Олексійович', row: 5, values: { med: '02.02.2026' } }]),
+  ];
+  const plan = planEasyflyWrites([update('Пробний Остап Олексійович', 'ВЛК: пройдено', '03.12.2026', 10)], books, {}, { now });
+  assert.deepEqual(plan.writes.map(write => [write.fileName, write.request.batch[0].row]), [['Б.xlsx', 5]]);
+  // Людина з тим самим ключем, але інше ім'я — «людини немає», не запис у чужий рядок.
+  const other = planEasyflyWrites([update('Пробний Олексій Остапович', 'ВЛК: пройдено', '03.12.2026', 11)], books, {}, { now });
+  assert.deepEqual(other.writes, []);
+  assert.equal(other.journal[0].result, RESULT_NO_PERSON);
+});
+
+test('рев\'ю: дані про людину — лише від першого відправника', () => {
+  const books = [book('Склад.xlsx', [{ key: 'Тестенко Іван Петрович', row: 7, values: { med: '06.01.2026' } }])];
+  const first = planEasyflyWrites([update('Тестенко Іван Петрович', 'ВЛК: пройдено', '01.12.2026', 50, { origin: 'PILOTPILOT' })], books, {}, { now });
+  const applied = mergeApplied({}, first.writes[0].applied);
+  assert.equal(applied.owners['тестенко і п'], 'PILOTPILOT');
+  const forged = planEasyflyWrites([update('Тестенко Іван Петрович', 'ВЛК: пройдено', '05.12.2026', 60, { origin: 'MALLORYMAL' })], books, applied, { now });
+  assert.deepEqual(forged.writes, []);
+  assert.equal(forged.journal[0].result, RESULT_OTHER_SENDER);
+  const genuine = planEasyflyWrites([update('Тестенко Іван Петрович', 'ВЛК: пройдено', '05.12.2026', 60, { origin: 'PILOTPILOT' })], books, applied, { now });
+  assert.equal(genuine.writes.length, 1);
+});
+
+test('рев\'ю: час із майбутнього не блокує наступних справжніх змін', () => {
+  const books = [book('Склад.xlsx', [{ key: 'Тестенко Іван Петрович', row: 7, values: { med: '06.01.2026' } }])];
+  const nowS = Math.floor(now.getTime() / 1000);
+  const future = planEasyflyWrites([update('Тестенко Іван Петрович', 'ВЛК: пройдено', '01.12.2026', nowS + 10 * 365 * 86400)], books, {}, { now });
+  const applied = mergeApplied({}, future.writes[0].applied);
+  assert.ok(applied.pairs['тестенко і п|влк: пройдено'] <= nowS + 300);
+  const later = new Date(now.getTime() + 3600_000);
+  const next = planEasyflyWrites([update('Тестенко Іван Петрович', 'ВЛК: пройдено', '03.12.2026', nowS + 3600)], books, applied, { now: later });
+  assert.equal(next.writes.length, 1);
+});
+
+test('рев\'ю: графа з формулою не потрапляє в батч; два аркуші одного файла — по черзі', () => {
+  const locked = fields.map(field => (field.id === 'med' ? { ...field, editable: false } : field));
+  const plan = planEasyflyWrites([update('Тестенко Іван Петрович', 'ВЛК: пройдено', '03.12.2026', 10)],
+    [book('Склад.xlsx', [{ key: 'Тестенко Іван Петрович', row: 7, values: { med: '06.01.2026' } }], { columns: locked })], {}, { now });
+  assert.deepEqual(plan.writes, []);
+  assert.equal(plan.journal[0].result, RESULT_LOCKED);
+  const twoSheets = {
+    file: { name: 'Книга.xlsx', writable: true, format: 'xlsx' },
+    views: ['Аркуш1', 'Аркуш2'].map((sheet, index) => ({
+      fileName: 'Книга.xlsx', writable: true, digest: 'digest-книга',
+      layout: { sheet, kind: 'roster', fingerprint: `fp-${sheet}`, fields, records: [{ key: 'Тестенко Іван Петрович', row: 3 + index, values: { med: '06.01.2026' } }] },
+    })),
+  };
+  const both = planEasyflyWrites([update('Тестенко Іван Петрович', 'ВЛК: пройдено', '03.12.2026', 10)], [twoSheets], {}, { now });
+  assert.equal(both.writes.length, 1, 'другий аркуш — наступного разу, з новим відбитком файла');
+  assert.deepEqual(both.writes[0].applied.pairs, {});
+  assert.equal(both.spans.length, 1);
+  assert.equal(both.spans[0].deferred, true);
+  assert.deepEqual(spansApplied(both.spans, [both.writes[0].id]).pairs, {}, 'відкладене не позначається внесеним');
+});
+
+test('рев\'ю: книга не прочитана — «людини немає» не запам\'ятовується', () => {
+  const books = [book('Склад.xlsx', []), { file: { name: 'Зіпсований.xlsx', writable: true }, views: [], error: 'Помилка читання' }];
+  const plan = planEasyflyWrites([update('Тестенко Іван Петрович', 'ВЛК: пройдено', '03.12.2026', 10)], books, {}, { now });
+  assert.deepEqual(plan.journal, []);
+  assert.deepEqual(plan.applied.pairs, {});
 });
 
 test('пізніший рядок перемагає, повтор і старіший не пишуться', () => {
@@ -116,7 +180,7 @@ test('пізніший рядок перемагає, повтор і старі
   const first = planEasyflyWrites(updates, books, {}, { now });
   assert.equal(first.writes[0].request.batch[0].changes[0].value, '03.12.2026');
   const applied = mergeApplied({}, first.writes[0].applied);
-  assert.deepEqual(planEasyflyWrites(updates, books, applied, { now }), { writes: [], journal: [], applied: { pairs: {}, people: {} } });
+  assert.deepEqual(planEasyflyWrites(updates, books, applied, { now }), { writes: [], journal: [], applied: { pairs: {}, people: {}, owners: {} }, spans: [] });
   assert.equal(APPLIED_KEY, 'tables.easyfly.applied');
 });
 
@@ -172,11 +236,11 @@ test('2в, зміни клітинок: перший раз лише знімо�
   ], { columns })];
   const first = tableCellChanges(books({ pos: 'льотчик' }), undefined);
   assert.deepEqual(first.changes, []);
-  assert.equal(first.next['тестенко і п|посада'], 'льотчик');
+  assert.equal(first.next['Склад.xlsx|Склад|тестенко і п|посада'], 'льотчик');
   assert.ok(!Object.keys(first.next).some(key => key.endsWith('|піб')), 'ключова графа не знімається');
   const second = tableCellChanges(books({ pos: 'командир екіпажу' }), first.next);
   assert.deepEqual(second.changes, [{
-    key: 'тестенко і п|посада', person: 'тестенко і п', who: 'Тестенко Іван Петрович', rank: 'капітан',
+    key: 'Склад.xlsx|Склад|тестенко і п|посада', person: 'тестенко і п', who: 'Тестенко Іван Петрович', rank: 'капітан',
     label: 'Посада', before: 'льотчик', after: 'командир екіпажу',
   }]);
   assert.deepEqual(cellsForInbox(second.changes), [{
@@ -185,8 +249,8 @@ test('2в, зміни клітинок: перший раз лише знімо�
   // Очищена клітинка не шлеться; нова графа лише запам'ятовується.
   assert.deepEqual(tableCellChanges(books({ pos: '' }), first.next).changes, []);
   // Не прийнято (taken 0) — стара клітинка лишається в знімку й піде наступного разу.
-  assert.equal(advanceCellBaseline(first.next, second.next, second.changes, 0)['тестенко і п|посада'], 'льотчик');
-  assert.equal(advanceCellBaseline(first.next, second.next, second.changes, 1)['тестенко і п|посада'], 'командир екіпажу');
+  assert.equal(advanceCellBaseline(first.next, second.next, second.changes, 0)['Склад.xlsx|Склад|тестенко і п|посада'], 'льотчик');
+  assert.equal(advanceCellBaseline(first.next, second.next, second.changes, 1)['Склад.xlsx|Склад|тестенко і п|посада'], 'командир екіпажу');
   assert.equal(MAX_CELL_CHANGES, 200);
   assert.equal(CELL_BASELINE_KEY, 'tables.easyfly.cell-baseline');
 });
@@ -203,7 +267,25 @@ test('2в, зміни клітинок у бригаді: графа з тією
   assert.equal(plan.writes.length, 1);
   assert.deepEqual(plan.writes[0].request.batch, [{ row: 5, recordKey: 'ТЕСТЕНКО І.П.', changes: [{ fieldId: 'pos', value: 'командир екіпажу' }] }]);
   assert.equal(plan.writes[0].journal[0].collective, 'Бригада — через Ланка (Комеск)');
-  assert.deepEqual(plan.writes[0].cells, { 'тестенко і п|посада': 'командир екіпажу' });
+  assert.deepEqual(plan.writes[0].cells, { 'Бригада.xlsx|Склад|тестенко і п|посада': 'командир екіпажу' });
   assert.deepEqual(plan.writes[0].applied.people, {}, 'зміна клітинки не робить позначки «оновлює дані сама»');
   assert.equal(plan.journal[0].result, RESULT_NO_COLUMN);
+  // Прямий рядок «Графа: …» без ланцюжка (будь-який учасник) у графу не пишеться.
+  const direct = planEasyflyWrites([update('Тестенко Іван Петрович', 'Графа: Посада', 'хтось', 92)], books, {}, { now });
+  assert.deepEqual(direct.writes, []);
+  assert.equal(direct.journal[0].result, RESULT_NO_COLUMN);
+});
+
+test('рев\'ю: знімок клітинок — по файлах; новий файл з тією ж людиною не дає «змін»', () => {
+  const columns = [...fields, { id: 'pos', label: 'Посада' }];
+  const b = book('Б.xlsx', [{ key: 'Тестенко Іван Петрович', row: 7, values: { pos: 'пілот' } }], { columns });
+  const a = book('А.xlsx', [{ key: 'Тестенко Іван Петрович', row: 2, values: { pos: 'штурман' } }], { columns });
+  const base = tableCellChanges([b], undefined).next;
+  assert.deepEqual(tableCellChanges([a, b], base).changes, []);
+  // Те, що внесено в другий файл, у знімку саме цього файла; перший файл не «повертає» старе.
+  const plan = planEasyflyWrites([update('Тестенко Іван Петрович', 'Графа: Посада', 'командир', 10, { chain: 'Ескадрилья' })],
+    [book('А.xlsx', [{ key: 'Тестенко Іван Петрович', row: 2, values: { pos: 'штурман' } }], { columns, writable: false }), b], {}, { now });
+  const after = { ...tableCellChanges([a, b], base).next, ...plan.writes[0].cells };
+  const bAfter = book('Б.xlsx', [{ key: 'Тестенко Іван Петрович', row: 7, values: { pos: 'командир' } }], { columns });
+  assert.deepEqual(tableCellChanges([a, bAfter], after).changes, []);
 });
