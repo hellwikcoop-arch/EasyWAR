@@ -10,7 +10,9 @@
 import { findInvoke } from './workspace-host.js';
 import { createProfileStore } from './profile-store.js';
 import { loadDashboardBooks } from './tables-dashboard-core.js';
-import { APPLIED_KEY, POLL_MS, mergeApplied, normalizeApplied, planEasyflyWrites, selfUpdateMark, statusText } from './tables-easyfly-core.js';
+import {
+  APPLIED_KEY, CELL_BASELINE_KEY, POLL_MS, advanceCellBaseline, cellsForInbox, mergeApplied, normalizeApplied, planEasyflyWrites, selfUpdateMark, statusText, tableCellChanges,
+} from './tables-easyfly-core.js';
 import {
   buildChanges, buildWriteRequest, canOpen, editorFor, errorText, openedInEditorText, fieldBlocks, fileChip, filterRecords, formFields, formatLabel, markFieldIds, recordSummary,
   buildBatchRequest, buildRestoreRequest, copyLabel, bulkFields, bulkRows, draftKey, groupRecords, isDateText, newRecordDraft, recordActions, sectionTemplates, isPermissionError, journalLine, previewLines, sortRepoFiles, tablesApi, todayText,
@@ -677,7 +679,8 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
   // Лише поки вкладка відкрита й вікно видиме: при відкритті й далі кожні POLL_MS. Порядок:
   // запис файлів батчами з expectedDigest (копія в історії робить Rust) → рядки журналу →
   // позначка «внесено» в профіль. Збій одного файла не зупиняє інші й повториться наступного разу.
-  const easyfly = { timer: 0, running: false };
+  // founder: остання відповідь казала, що я засновник колективу (null — ще не знаємо): лише тоді знімаємо клітинки.
+  const easyfly = { timer: 0, running: false, founder: null };
 
   async function readJson(key) {
     try { return JSON.parse((await profile.read(key))?.value || '{}') || {}; } catch { return {}; }
@@ -704,11 +707,27 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
     if (easyfly.running || !folderId || state.blocked || !profile.available || !tabVisible()) return;
     easyfly.running = true;
     try {
-      const inbox = await api.shareInbox(true);
+      // Зміни клітинок таблиць засновника (2в): знімок теки порівнюється з попереднім.
+      let books = null;
+      let cellChanges = { changes: [], next: null };
+      const baselines = await readJson(CELL_BASELINE_KEY);
+      if (easyfly.founder !== false) {
+        try {
+          books = await loadDashboardBooks(api, folderId, sortRepoFiles(await api.scan(folderId)));
+          cellChanges = tableCellChanges(books, baselines[folderId]);
+        } catch {
+          books = null; // Теку не прочитано: цього разу без змін клітинок.
+        }
+      }
+      const inbox = await api.shareInbox(true, cellsForInbox(cellChanges.changes));
+      easyfly.founder = inbox?.code === 'ok' ? inbox.founder === true : inbox?.code === 'none' ? false : easyfly.founder;
       if (inbox?.code !== 'ok') {
         showEasyfly({ code: inbox?.code ?? 'none' });
         return;
       }
+      let baseline = cellChanges.next
+        ? advanceCellBaseline(baselines[folderId], cellChanges.next, cellChanges.changes, inbox.cellsTaken ?? 0)
+        : baselines[folderId];
       const offline = (inbox.offline ?? []).length > 0;
       const all = await readJson(APPLIED_KEY);
       let applied = normalizeApplied(all[folderId]);
@@ -718,7 +737,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
       let skipped = 0;
       let failed = 0;
       if (inbox.updates?.length) {
-        const books = await loadDashboardBooks(api, folderId, sortRepoFiles(await api.scan(folderId)));
+        books ??= await loadDashboardBooks(api, folderId, sortRepoFiles(await api.scan(folderId)));
         const plan = planEasyflyWrites(inbox.updates, books, applied);
         journal = journal.concat(plan.journal);
         skipped = plan.journal.length;
@@ -729,6 +748,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
             journal = journal.concat(write.journal);
             written += write.journal.length;
             applied = mergeApplied(applied, write.applied);
+            if (baseline) baseline = { ...baseline, ...write.cells };
           } catch {
             failed += 1;
           }
@@ -747,7 +767,12 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
       await profile.write(QUEUE_KEY, JSON.stringify(queue));
       all[folderId] = applied;
       await profile.write(APPLIED_KEY, JSON.stringify(all));
-      showEasyfly({ code: 'ok', written, skipped, failed, offline, forwarded: inbox.forwarded ?? 0, at: new Date() });
+      if (baseline) {
+        baselines[folderId] = baseline;
+        await profile.write(CELL_BASELINE_KEY, JSON.stringify(baselines));
+      }
+      const cells = cellChanges.changes.length ? Math.min(inbox.cellsTaken ?? 0, cellChanges.changes.length) : 0;
+      showEasyfly({ code: 'ok', written, skipped, failed, offline, forwarded: (inbox.forwarded ?? 0) + (inbox.founder ? cells : 0), at: new Date() });
       if (written) dashboard?.view?.then(view => view?.refresh());
     } catch (error) {
       showEasyfly(null);

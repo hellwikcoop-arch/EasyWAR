@@ -80,7 +80,9 @@ type Result<T> = std::result::Result<T, CollectiveStoreError>;
 mod easyfly;
 mod relay;
 mod share;
-pub use easyfly::{ShareInbox, SharePushResult, ShareSessions, ShareState, ShareUpdate};
+pub use easyfly::{
+    CellChange, ShareInbox, SharePushResult, ShareSessions, ShareState, ShareUpdate,
+};
 pub use relay::{
     RelayAutoOutcome, RelayProbe, RelayStatus, RelaySyncOutcome, BUILTIN_RELAY_FINGERPRINT,
     BUILTIN_RELAY_URL,

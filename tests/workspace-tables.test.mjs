@@ -52,7 +52,13 @@ test('tablesApi викликає команди з точними назвами
   assert.deepEqual(calls[12][1], { folderId: 'folder-1', rows: [{ who: 'Тестенко І.П.' }] });
   await api.shareInbox(true);
   await api.shareInbox('так');
-  assert.deepEqual(calls.slice(13), [['collective_share_inbox', { refresh: true }], ['collective_share_inbox', { refresh: false }]]);
+  await api.shareInbox(true, [{ person: 'тестенко і п', who: 'Тестенко Іван', rank: '', label: 'Посада', before: 'а', after: 'б' }]);
+  await api.shareInbox(true, []);
+  assert.deepEqual(calls.slice(13), [
+    ['collective_share_inbox', { refresh: true }], ['collective_share_inbox', { refresh: false }],
+    ['collective_share_inbox', { refresh: true, cells: [{ person: 'тестенко і п', who: 'Тестенко Іван', rank: '', label: 'Посада', before: 'а', after: 'б' }] }],
+    ['collective_share_inbox', { refresh: true }],
+  ]);
   assert.deepEqual(calls[2][1], { folderId: 'folder-1' });
   assert.deepEqual(calls[5][1], { folderId: 'folder-1', fileName: 'Форма.xlsx', sheet: 'БР' });
   assert.deepEqual(calls[8][1], { folderId: 'folder-1', fileName: 'Форма.xlsx', date: '04.12.2026' });

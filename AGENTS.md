@@ -61,8 +61,11 @@ See also `docs/PROJECT_CONTEXT.md` (project brief, glossary), `docs/WORKFLOW.md`
   copy and a journal. Part 2в (brigade chain): a collective founder (squadron commander) who has
   consent in another collective (brigade) forwards the pilot rows of the collectives he founded
   there by himself, as his own signed rows marked with the chain, while his «Таблиці» poll; the
-  same one-time consent in the brigade covers it (the consent screen says so). Still end-to-end
-  ciphertext only. Owner's words: «таблиці самі мають
+  same one-time consent in the brigade covers it (the consent screen says so). Owner decision
+  (2026-12-06, «Зміни клітинок»): the same founder also forwards the changed cells of the person
+  tables in his «Таблиці» folder (rows «Графа: <column>»), written in the brigade into the column
+  with the same name with a journal line; no whole files, nothing on the first snapshot, same
+  consent. Still end-to-end ciphertext only. Owner's words: «таблиці самі мають
   розуміти і самі оновлюються… ніхто нікому не доповідає»; «пілот поки не доданий в колектив —
   нікому нічого не передає… додається в колектив, і в нього питають: ділитися з цим колективом
   даними».

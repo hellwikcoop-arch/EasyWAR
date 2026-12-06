@@ -2738,19 +2738,27 @@ async fn collective_share_push(
 
 /// Вхідні зміни EasyFLY для вкладки «Таблиці» (лише головне вікно): колективи, де цей профіль
 /// одержувач і згода цього сеансу чинна; `refresh` — спершу обмін через вбудований сервер.
+/// `cells` — змінені клітинки теки засновника (2в): ідуть у колективи вище, де в нього згода.
 #[tauri::command]
 async fn collective_share_inbox(
     window: tauri::WebviewWindow,
     session: tauri::State<'_, ProfileSession>,
     collectives: tauri::State<'_, CollectiveStore>,
     refresh: bool,
+    cells: Option<Vec<collective_sync::CellChange>>,
 ) -> Result<collective_sync::ShareInbox, String> {
     if window.label() != desktop_shell::MAIN_WINDOW_LABEL {
         return Err("оновлення EasyFLY для таблиць доступні лише в головному вікні".to_owned());
     }
     let (profile_id, number) = active_profile_session(&session)?;
     collectives
-        .share_inbox(&profile_id, number, refresh, Utc::now().timestamp())
+        .share_inbox_with_cells(
+            &profile_id,
+            number,
+            refresh,
+            cells.as_deref().unwrap_or_default(),
+            Utc::now().timestamp(),
+        )
         .await
         .map_err(|error| error.to_string())
 }

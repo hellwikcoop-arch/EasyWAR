@@ -203,6 +203,27 @@ pub struct ShareUpdate {
     pub chain: String,
 }
 
+/// Змінена клітинка таблиці теки засновника (2в): людина, графа, було → стало. «Таблиці»
+/// засновника знаходять її самі, порівнюючи теку зі знімком у профілі.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct CellChange {
+    /// Ключ людини (прізвище + ініціали), як його рахують «Таблиці».
+    pub person: String,
+    pub who: String,
+    #[serde(default)]
+    pub rank: String,
+    /// Назва графи.
+    pub label: String,
+    #[serde(default)]
+    pub before: String,
+    #[serde(default)]
+    pub after: String,
+}
+
+/// Позначка «що» для зміни клітинки: «Графа: Посада».
+pub const CELL_WHAT_PREFIX: &str = "Графа: ";
+
 /// Відповідь «Таблицям»: `code` — `ok` | `none` (я ніде не одержувач) | `needs-password`.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -213,6 +234,10 @@ pub struct ShareInbox {
     pub offline: Vec<String>,
     /// Рядків переслано вгору цим заходом (2в).
     pub forwarded: usize,
+    /// Скільки змін клітинок прийнято (запечатано або нікуди слати): «Таблиці» оновлюють знімок.
+    pub cells_taken: usize,
+    /// Я засновник хоча б одного колективу зі згодою: «Таблицям» є сенс знімати зміни клітинок.
+    pub founder: bool,
 }
 
 impl CollectiveStore {
@@ -227,6 +252,23 @@ impl CollectiveStore {
         refresh: bool,
         now_unix: i64,
     ) -> Result<ShareInbox> {
+        self.share_inbox_with_cells(profile_id, session, refresh, &[], now_unix)
+            .await
+    }
+
+    /// Те саме, плюс зміни клітинок теки засновника (2в): з `refresh` вони йдуть у колективи
+    /// вище (зі згодою, де я не засновник) рядками «Графа: …».
+    pub async fn share_inbox_with_cells(
+        &self,
+        profile_id: &str,
+        session: u64,
+        refresh: bool,
+        cells: &[CellChange],
+        now_unix: i64,
+    ) -> Result<ShareInbox> {
+        if cells.len() > MAX_SHARE_CHANGES {
+            return Err(CollectiveStoreError::Rejected("забагато змін клітинок"));
+        }
         let me = self.me(profile_id).await?.member_id;
         let held = self.share_sessions.get(profile_id, session);
         let mut mine = Vec::new();
@@ -265,6 +307,8 @@ impl CollectiveStore {
                 updates: Vec::new(),
                 offline: Vec::new(),
                 forwarded: 0,
+                cells_taken: 0,
+                founder: !founded.is_empty(),
             });
         }
         let Some(password) = held else {
@@ -273,6 +317,8 @@ impl CollectiveStore {
                 updates: Vec::new(),
                 offline: Vec::new(),
                 forwarded: 0,
+                cells_taken: 0,
+                founder: !founded.is_empty(),
             });
         };
         let mut updates = Vec::new();
@@ -308,17 +354,100 @@ impl CollectiveStore {
         }
         updates.sort_by(|a, b| a.at.cmp(&b.at).then_with(|| a.id.cmp(&b.id)));
         let forwarded = if refresh && !founded.is_empty() {
-            self.share_forward(profile_id, password, &me, &updates, &founded, now_unix)
-                .await?
+            self.share_forward(
+                profile_id,
+                password.clone(),
+                &me,
+                &updates,
+                &founded,
+                now_unix,
+            )
+            .await?
         } else {
             0
+        };
+        let cells_taken = if !refresh || cells.is_empty() {
+            0
+        } else if founded.is_empty() {
+            // Не засновник — нікуди слати; знімок «Таблиць» просто оновлюється.
+            cells.len()
+        } else {
+            self.share_cells(profile_id, password, &me, cells, &founded, now_unix)
+                .await?
         };
         Ok(ShareInbox {
             code: "ok",
             updates,
             offline,
             forwarded,
+            cells_taken,
+            founder: !founded.is_empty(),
         })
+    }
+
+    /// Зміни клітинок теки засновника (2в) — у кожен колектив зі згодою, де я не засновник.
+    /// Кожна клітинка — рядок «Графа: <назва>» з ключем `<я>:<людина>:<що>`; уже надіслане не
+    /// повторюється. Повертає скільки змін прийнято: усі, якщо всі цілі їх запечатали чи цілей
+    /// немає; 0, якщо хоч одна ціль відмовила (спробуємо наступним заходом).
+    async fn share_cells(
+        &self,
+        profile_id: &str,
+        password: Zeroizing<String>,
+        me: &MemberId,
+        cells: &[CellChange],
+        founded: &[String],
+        now_unix: i64,
+    ) -> Result<usize> {
+        let mut names = Vec::new();
+        for fp in founded {
+            names.push(self.find_collective(profile_id, fp).await?.1);
+        }
+        let source = names.join(", ");
+        let me_fp = fingerprint(me);
+        let candidates: Vec<ShareUpdate> = cells
+            .iter()
+            .filter_map(|cell| cell_update(&me_fp, &source, cell, now_unix))
+            .collect();
+        let refs: Vec<&ShareUpdate> = candidates.iter().collect();
+        for target in self.granted_collectives(profile_id).await? {
+            let target_fp = fingerprint(&target);
+            if founded.contains(&target_fp) {
+                continue;
+            }
+            let table = easyfly_updates_table_id(&target);
+            if self
+                .stored_table(profile_id, &target, &table)
+                .await?
+                .is_none()
+            {
+                continue;
+            }
+            let (_, target_name) = self.find_collective(profile_id, &target_fp).await?;
+            let data = self
+                .read_table(
+                    profile_id,
+                    password.clone(),
+                    &target_fp,
+                    &fingerprint(&table),
+                )
+                .await?;
+            let rows = forward_rows(&me_fp, &refs, &target_name, &data);
+            if rows.is_empty() {
+                continue;
+            }
+            let sealed = self
+                .share_seal_rows(profile_id, target, password.clone(), rows, now_unix)
+                .await?;
+            if !sealed.allowed {
+                return Ok(0);
+            }
+            if self.load_relay(profile_id, &target).await?.is_some() {
+                let _ = self
+                    .relay_sync(profile_id, password.clone(), &target_fp, now_unix)
+                    .await;
+            }
+        }
+        Ok(cells.len())
     }
 
     /// Ланцюжок угору (2в): зміни пілотів із колективів, де я засновник, — у кожен інший
@@ -1055,6 +1184,42 @@ fn inbox_updates(data: &TableData, collective: &str, name: &str) -> Vec<ShareUpd
         }
     }
     out
+}
+
+/// Зміна клітинки як рядок для `forward_rows`: людина — відбиток від її ключа, «що» — «Графа: …»,
+/// джерело — назви моїх колективів. Порожня людина чи графа — пропуск; задовгі значення
+/// обрізаються, керівні символи стають пробілами.
+fn cell_update(me_fp: &str, source: &str, cell: &CellChange, now_unix: i64) -> Option<ShareUpdate> {
+    let clean = |text: &str| -> String {
+        text.chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect::<String>()
+            .trim()
+            .chars()
+            .take(MAX_SHARE_CELL_CHARS)
+            .collect()
+    };
+    let person = clean(&cell.person);
+    let who = clean(&cell.who);
+    let label = clean(&cell.label);
+    if person.is_empty() || who.is_empty() || label.is_empty() {
+        return None;
+    }
+    Some(ShareUpdate {
+        id: String::new(),
+        collective: String::new(),
+        collective_name: source.to_owned(),
+        author: me_fp.to_owned(),
+        who,
+        rank: clean(&cell.rank),
+        what: clean(&format!("{CELL_WHAT_PREFIX}{label}")),
+        before: clean(&cell.before),
+        after: clean(&cell.after),
+        when: String::new(),
+        at: now_unix,
+        origin: fingerprint(&sha256(&[b"EasyWAR easyfly-person v1", person.as_bytes()])),
+        chain: String::new(),
+    })
 }
 
 /// Рядки пересилання в цільовий колектив `target_name`: найсвіжіший рядок на пару «пілот +
