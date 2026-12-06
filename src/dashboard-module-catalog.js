@@ -1,4 +1,5 @@
 import { createGradientBackground } from './dashboard-gradient-bg.js';
+import { plasmaForBranch } from './dashboard-gradient-bg-core.js';
 import {
   BRANCH_LABELS,
   MAX_CREW,
@@ -161,9 +162,13 @@ function initialize() {
   toolbar.prepend(openButton);
 
   const host = el('section', { class: 'ewmc-host', 'aria-labelledby': 'ewmc-host-title' });
-  // Живий фон (src/dashboard-gradient-bg.js): полотно одне, перемальовування лише повертає його першим у панель.
-  const background = createGradientBackground();
-  host.classList.add('has-bg');
+  // Живий фон «Плазма» (src/dashboard-gradient-bg.js) у кольорах роду військ — на весь екран за дашбордом
+  // (#view-dash / #view-udshv): полотно одне, ховається разом із дашбордом і повертається, якщо стару розмітку перебудували.
+  const background = createGradientBackground({ config: plasmaForBranch(branch), maxRatio: 0.5 });
+  background.canvas.classList.add('ewmc-bg-page');
+  dashboard.classList.add('ewmc-has-bg');
+  const placeBackground = () => { if (dashboard.firstElementChild !== background.canvas) dashboard.prepend(background.canvas); };
+  placeBackground();
   // Смуга «Таблиці Excel» (src/workspace/tables-mine.js): плитки з форм тек репозиторію таблиць. Окремий чанк,
   // вузол один на весь час роботи: перемальовування «Мого дашборда» лише переставляє його, файли не читаються знову.
   const tablesNode = el('section', { class: 'ewmc-tables', 'aria-label': 'Таблиці Excel', hidden: true });
@@ -229,7 +234,7 @@ function initialize() {
     if (target) { if (host.parentElement !== target) target.append(host); }
     else if (host.isConnected) host.remove();
   }
-  const observer = new MutationObserver(() => { placeHost(); markLegacyNav(); });
+  const observer = new MutationObserver(() => { placeBackground(); placeHost(); markLegacyNav(); });
   observer.observe(dashboard, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
   placeHost();
 
@@ -551,7 +556,6 @@ function initialize() {
         el('div', { class: 'ewmc-host-actions' }, signedIn ? widgetsButton() : null,
           el('button', { type: 'button', class: 'btn primary ewmc-add', text: '+ Додати модуль', onclick: openButton.click.bind(openButton) }))),
     );
-    host.prepend(background.canvas);
     if (!state.profileMissing) host.append(tablesStrip());
     const widgets = widgetBoard.render(signedIn ? state.layout : null);
     if (widgets) host.append(widgets);

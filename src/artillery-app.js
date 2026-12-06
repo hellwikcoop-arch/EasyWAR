@@ -6,6 +6,8 @@ import {
 import { mount as mountRef } from './ref-wiki.js';
 import * as ART_REF from './artillery-ref-data.js';
 import { emblemOf } from './unit-emblems.js';
+import { createGradientBackground } from './dashboard-gradient-bg.js';
+import { plasmaForBranch } from './dashboard-gradient-bg-core.js';
 import { ammoFile, chargeIconFile } from './artillery-icons-core.js';
 
 // Емблеми підрозділів: спільний модуль unit-emblems.js (файли в unit-art), його ж використовує дашборд УДШВ.
@@ -786,12 +788,17 @@ function viewWelcome() {
       h('div', { class: 'es-list' }, ...[88, 70, 54].map((w) => h('i', null, h('em', { style: `width:${w}%` }))))));
 }
 
+let plasma = null;
 function renderAll() {
   renderHeader(); renderTabs();
   const view = $('view'); view.textContent = '';
   if (!S.model) { view.append(viewWelcome()); renderSaveBar(); return; }
   const views = { summary: viewSummary, entry: viewEntry, units: viewUnits, ammo: viewAmmo, charges: viewCharges, losses: viewLosses, ref: viewRef, check: viewCheck };
   view.append((views[S.tab] || viewSummary)());
+  // Живий фон «Плазма» в бурштиновому кольорі артилерії — лише за «Дашбордом АртВ»; полотно одне на весь час роботи.
+  const summary = (S.tab || 'summary') === 'summary' || !views[S.tab];
+  view.classList.toggle('has-bg', summary);
+  if (summary) { plasma ||= createGradientBackground({ config: plasmaForBranch('artillery'), maxRatio: 0.5 }); plasma.canvas.classList.add('ewmc-bg-page'); view.prepend(plasma.canvas); }
   renderSaveBar();
 }
 

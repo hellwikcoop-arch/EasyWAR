@@ -61,11 +61,30 @@ test('фон не звертається до мережі чи сховища �
   assert.match(view, /aria-hidden/u);
 });
 
-test('полотно фону повертається в панель після кожного перемальовування і не заважає тексту', () => {
+test('фон на весь екран за дашбордом роду військ: один шар, кліки проходять крізь, у світлій темі вимкнений', () => {
   const catalog = read('src/dashboard-module-catalog.js');
-  assert.match(catalog, /const background = createGradientBackground\(\);/u);
-  assert.match(catalog, /host\.replaceChildren\([\s\S]+?\);\n\s+host\.prepend\(background\.canvas\);/u);
+  assert.match(catalog, /const background = createGradientBackground\(\{ config: plasmaForBranch\(branch\), maxRatio: 0\.5 \}\);/u);
+  assert.match(catalog, /dashboard\.prepend\(background\.canvas\)/u);
+  assert.match(catalog, /new MutationObserver\(\(\) => \{ placeBackground\(\);/u);
+  assert.doesNotMatch(catalog, /host\.prepend\(background\.canvas\)/u);
   const css = read('src/dashboard-module-catalog.css');
-  assert.match(css, /\.ewmc-bg\{[^}]*z-index:-1[^}]*pointer-events:none/u);
-  assert.match(css, /html\[data-theme=light\] \.ewmc-bg\{display:none\}/u);
+  assert.match(css, /\.ewmc-bg-page\{position:fixed;[^}]*mix-blend-mode:screen;pointer-events:none\}/u);
+  assert.match(css, /html\[data-theme=light\] \.ewmc-bg-page\{display:none\}/u);
+  assert.match(read('src/dashboard-gradient-bg.js'), /Math\.min\(window\.devicePixelRatio \|\| 1, maxRatio\)/u);
+});
+
+test('«Плазма» має кольори кожного роду військ, решта налаштувань — з експорту', async () => {
+  const { BRANCH_PLASMA_COLORS, plasmaForBranch } = await import('../src/dashboard-gradient-bg-core.js');
+  for (const branch of ['air', 'pvk', 'rocket', 'dshv', 'army', 'artillery', 'custom']) {
+    const config = plasmaForBranch(branch);
+    assert.deepEqual(config.cols, [...BRANCH_PLASMA_COLORS[branch], '#000000', '#000000']);
+    assert.deepEqual(config.p, PLASMA_BACKGROUND.p);
+    assert.equal(config.style, PLASMA_BACKGROUND.style);
+    assert.ok(Object.isFrozen(config));
+  }
+  assert.equal(new Set(Object.values(BRANCH_PLASMA_COLORS).map(colors => colors[1])).size, 7);
+  assert.equal(plasmaForBranch('невідомий'), PLASMA_BACKGROUND);
+    const app = read('src/artillery-app.js');
+  assert.match(app, /plasmaForBranch\('artillery'\)/);
+  assert.match(read('src/artillery.css'), /html\[data-theme=light\] #view > \.ewmc-bg-page \{ display: none; \}/);
 });

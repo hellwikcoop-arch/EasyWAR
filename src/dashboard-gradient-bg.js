@@ -41,8 +41,8 @@ function compile(gl, config) {
   return { resolution: at('u_res'), time: at('u_time') };
 }
 
-/** Створює полотно фону. `canvas` ставиться першим у контейнер; без WebGL лишається нерухомий градієнт. */
-export function createGradientBackground({ config = PLASMA_BACKGROUND } = {}) {
+/** Створює полотно фону. `canvas` ставиться першим у контейнер; `maxRatio` — найбільша щільність пікселів полотна; без WebGL лишається нерухомий градієнт. */
+export function createGradientBackground({ config = PLASMA_BACKGROUND, maxRatio = 2 } = {}) {
   const canvas = document.createElement('canvas');
   canvas.className = 'ewmc-bg';
   canvas.setAttribute('aria-hidden', 'true');
@@ -64,7 +64,8 @@ export function createGradientBackground({ config = PLASMA_BACKGROUND } = {}) {
   let onScreen = false;
 
   function draw() {
-    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    // Фон на весь екран малюється в зниженій роздільності (maxRatio < 1): плазма розмита, а відеокарта вільніша.
+    const ratio = Math.min(window.devicePixelRatio || 1, maxRatio);
     const width = Math.round(canvas.clientWidth * ratio);
     const height = Math.round(canvas.clientHeight * ratio);
     if (!width || !height) return;
