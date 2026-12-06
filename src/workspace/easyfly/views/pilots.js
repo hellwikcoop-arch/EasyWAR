@@ -1,17 +1,52 @@
-// Колектив: таблиця з фільтрами ланка / роль / пошук за позивним і статусами строків.
-import { CLASS_LABELS, ROLES, formatDate, hasSubordinates } from '../fly-core.js';
+// «Пілоти» (макет «світіння», плата 20): «N з M готові до польотів», чипи Усі · Заборона · Скоро,
+// рядок на пілота — позивний, стан (заборона польотів / роль · останній політ) і сім капсул
+// строків ВЛК · 205 · ОВП · Пер · Прил · ГМВ · Пар. Без підлеглих маршрут веде в мій профіль.
+import { CLASS_LABELS, STATUS, formatDate, hasSubordinates } from '../fly-core.js';
 import { filterPilots, pilotOverview } from '../fly-state.js';
-import {
-  button, dash, dateText, el, emptyState, pageHeader, select, stat, statusDot, textInput,
-} from '../ui.js';
+import { icon } from '../icons.js';
+import { button, el, emptyState, pageHeader } from '../ui.js';
 import { openPilotForm } from './card.js';
 
-const filter = { link: '', role: '', query: '' };
+/** Стан екрана між перемальовуваннями: чип фільтра й пошук. */
+const filter = { mode: 'all', query: '' };
 
 const COLUMNS = [
-  ['medical', 'ВЛК/ПМО'], ['article205', '205'], ['ovp', 'ОВП'], ['technique', 'ТП'],
-  ['instruments', 'Прил.'], ['gmv', 'ГМВ'], ['jumps', 'Параш.'],
+  ['medical', 'ВЛК'], ['article205', '205'], ['ovp', 'ОВП'], ['technique', 'Пер'],
+  ['instruments', 'Прил'], ['gmv', 'ГМВ'], ['jumps', 'Пар'],
 ];
+const CAP_CLASS = { valid: 'cap-ok', soon: 'cap-soon', overdue: 'cap-bad' };
+const CAP_WORD = { valid: 'чинний', soon: 'скоро', overdue: 'прострочено' };
+
+/** «20.10» з ISO-дати. */
+function shortDay(iso) {
+  const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(String(iso || ''));
+  return m ? `${m[2]}.${m[1]}` : '';
+}
+
+/**
+ * Модель списку: лічильники чипів (усі / заборона / скоро), готових до польотів, рядки за фільтром.
+ * «Скоро» — є хоч один строк у стані soon без заборони.
+ */
+export function pilotsListModel(rows, { mode = 'all', query = '' } = {}, settings = {}) {
+  const withLine = rows.map(row => {
+    const soon = Object.values(row.cells).some(v => v === STATUS.SOON);
+    const last = shortDay(row.lastFlight);
+    const line = row.blocked ? 'заборона польотів' : `${row.person.role || '—'}${last ? ` · політ ${last}` : ''}`;
+    return { ...row, soon, line };
+  });
+  const blocked = withLine.filter(r => r.blocked);
+  const soonRows = withLine.filter(r => r.soon && !r.blocked);
+  const chips = [
+    { id: 'all', label: 'Усі', count: withLine.length },
+    { id: 'blocked', label: 'Заборона', count: blocked.length },
+    { id: 'soon', label: 'Скоро', count: soonRows.length },
+  ];
+  let list = mode === 'blocked' ? blocked : mode === 'soon' ? soonRows : withLine;
+  list = filterPilots(list, { query });
+  // Заборонені зверху, далі за позивним.
+  list = list.slice().sort((a, b) => Number(b.blocked) - Number(a.blocked) || a.person.callsign.localeCompare(b.person.callsign, 'uk'));
+  return { chips, rows: list, ready: withLine.length - blocked.length, soonDays: settings.soonDays };
+}
 
 const FULL_NAMES = {
   medical: 'ВЛК/ПМО', article205: 'Стаття 205', ovp: 'ОВП', technique: 'Техніка пілотування',
@@ -40,13 +75,21 @@ export function render(ctx) {
     ctx.go('pilot', { id: self.id, tab: 'komis' });
     return root;
   }
-  const root = el('div', { class: 'ef-view' });
-  root.append(pageHeader({
-    crumbs: [{ label: 'EasyFLY' }, { label: 'Колектив' }],
-    title: 'Колектив',
-    subtitle: 'Особовий склад частини · самооблік строків і допусків',
-    actions: [button('Додати пілота', { variant: 'primary', iconName: 'vnesty', onClick: () => openPilotForm(ctx) })],
-  }));
+  const allRows = data.persons.map(p => pilotOverview(p, data, today));
+  const model = pilotsListModel(allRows, filter, ctx.settings);
+  const root = el('div', { class: 'ef-view ef-pilots' });
+  const searchBox = el('input', {
+    class: 'ef-pilots-search', type: 'search', placeholder: 'Пошук за позивним', maxlength: '40', 'aria-label': 'Пошук за позивним', value: filter.query, hidden: !filter.query,
+  });
+  searchBox.addEventListener('input', () => { filter.query = searchBox.value; ctx.rerender(); });
+  root.append(el('header', { class: 'ef-today-head ef-pilots-head' },
+    el('div', { class: 'ef-pilots-titles' },
+      el('h1', { text: 'Пілоти' }),
+      el('span', { class: 'ef-pilots-sub', text: data.persons.length ? `${model.ready} з ${data.persons.length} готові до польотів` : 'Особовий склад частини' })),
+    el('div', { class: 'ef-pilots-actions' },
+      el('button', { type: 'button', class: 'ef-round-btn', 'aria-label': 'Пошук за позивним', 'aria-expanded': String(!searchBox.hidden), onClick: () => { searchBox.hidden = !searchBox.hidden; if (!searchBox.hidden) searchBox.focus(); else { filter.query = ''; ctx.rerender(); } } }, icon('poshuk', 18)),
+      el('button', { type: 'button', class: 'ef-round-btn ef-round-btn-light', 'aria-label': 'Додати пілота', onClick: () => openPilotForm(ctx) }, icon('vnesty', 18)))),
+  searchBox);
 
   if (!data.persons.length) {
     root.append(emptyState('Немає даних', 'У файлі ще немає пілотів. Додайте пілота вручну або імпортуйте польоти.',
@@ -54,66 +97,28 @@ export function render(ctx) {
     return root;
   }
 
-  const allRows = data.persons.map(p => pilotOverview(p, data, today));
-  const links = [...new Set(data.persons.map(p => p.link).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'uk'));
+  // Фільтри-чипи (макет): Усі N · Заборона N · Скоро N.
+  root.append(el('div', { class: 'ef-pilots-chips', role: 'group', 'aria-label': 'Фільтр' }, model.chips.map(chip => el('button', {
+    type: 'button', class: 'ef-chip', 'aria-pressed': String(filter.mode === chip.id),
+    onClick: () => { filter.mode = chip.id; ctx.rerender(); },
+  }, el('span', { text: chip.label }), el('span', { class: 'ef-chip-count', text: String(chip.count) })))));
 
-  const linkSel = select([{ value: '', label: 'Усі ланки' }, ...links.map(l => ({ value: l, label: l }))], filter.link, { onChange: () => { filter.link = linkSel.value; ctx.rerender(); } });
-  const roleSel = select([{ value: '', label: 'Усі ролі' }, ...ROLES.map(r => ({ value: r, label: r }))], filter.role, { onChange: () => { filter.role = roleSel.value; ctx.rerender(); } });
-  const search = textInput(filter.query, { placeholder: 'Пошук за позивним', maxLength: 40 });
-  search.type = 'search';
-  search.addEventListener('input', () => { filter.query = search.value; fill(); });
-  linkSel.setAttribute('aria-label', 'Фільтр за ланкою');
-  roleSel.setAttribute('aria-label', 'Фільтр за роллю');
-  search.setAttribute('aria-label', 'Пошук за позивним');
-
-  root.append(el('div', { class: 'ef-card ef-filters' },
-    el('span', { class: 'ef-eyebrow', text: 'Перелік пілотів' }),
-    el('div', { class: 'ef-filter-row' }, linkSel, roleSel, search)));
-
-  const attention = allRows.filter(r => r.hasOverdue).length;
-  root.append(el('div', { class: 'ef-stats' },
-    stat('Пілотів', allRows.length),
-    stat('Потребують уваги', attention, { tone: attention ? 'red' : 'green' }),
-    stat('Ланок', links.length || '—'),
-    stat('Дані', formatDate(today), { tone: 'blue' })));
-
-  const tableHost = el('div');
-  const fill = () => {
-    const rows = filterPilots(allRows, filter);
-    const head = el('thead', {}, el('tr', {},
-      el('th', { scope: 'col', text: 'Позивний' }), el('th', { scope: 'col', text: 'Роль' }), el('th', { scope: 'col', text: 'Клас' }),
-      el('th', { scope: 'col', text: 'Тип ПС' }),
-      COLUMNS.map(([key, label]) => el('th', { scope: 'col', class: 'ef-col-status', title: FULL_NAMES[key], text: label })),
-      el('th', { scope: 'col', text: 'Останній політ' }), el('th', { scope: 'col', text: 'Рік' }), el('th', { scope: 'col' }, el('span', { class: 'ef-sr', text: 'Відкрити профіль' }))));
-    const body = el('tbody', {}, rows.map(row => {
+  const list = el('section', { class: 'ef-glow-card ef-pilots-card', 'aria-label': 'Перелік пілотів і стан строків' },
+    el('div', { class: 'ef-pilots-cols', 'aria-hidden': 'true' }, el('span'), COLUMNS.map(([key, label]) => el('span', { title: FULL_NAMES[key], text: label }))),
+    model.rows.length ? model.rows.map(row => {
       const p = row.person;
-      const open = () => ctx.go('pilot', { id: p.id, tab: 'komis' });
-      const tr = el('tr', { class: 'ef-row-click' },
-        el('th', { scope: 'row', class: 'ef-callsign' },
-          el('button', { type: 'button', class: 'ef-link', onClick: open, 'aria-label': `Відкрити профіль ${p.callsign}` }, p.callsign),
-          row.blocked ? el('span', { class: 'ef-flag', title: 'Польоти заборонені' }, 'Заборона') : null),
-        el('td', { class: 'ef-muted', text: p.role }),
-        el('td', { text: classText(p) }),
-        el('td', { text: dash(p.aircraftType) }),
-        COLUMNS.map(([key]) => el('td', { class: 'ef-col-status' }, statusDot(row.cells[key], FULL_NAMES[key]))),
-        el('td', { class: 'ef-muted', text: dateText(row.lastFlight) }),
-        el('td', { class: 'ef-muted', text: dash(row.yearAirtime) }),
-        el('td', { class: 'ef-col-go' }, el('span', { 'aria-hidden': 'true', text: '›' })));
-      tr.addEventListener('click', event => { if (!event.target.closest('button')) open(); });
-      return tr;
-    }));
-    const built = [el('div', { class: 'ef-table-wrap ef-pilots-table' },
-      el('table', { class: 'ef-table' }, el('caption', { class: 'ef-sr', text: 'Перелік пілотів і стан строків' }), head, body))];
-    if (!rows.length) built.push(el('p', { class: 'ef-muted ef-pad', text: 'За вибраними фільтрами пілотів немає.' }));
-    tableHost.replaceChildren(...built);
-  };
-  fill();
-  root.append(tableHost);
-  root.append(el('ul', { class: 'ef-legend', 'aria-label': 'Умовні позначення' },
-    el('li', {}, statusDot('valid', 'Дійсно'), 'Дійсно'),
-    el('li', {}, statusDot('soon', 'Скоро'), `Скоро (≤ ${ctx.settings.soonDays} днів)`),
-    el('li', {}, statusDot('overdue', 'Прострочено'), 'Прострочено'),
-    el('li', {}, statusDot(null, 'Немає даних'), 'Немає даних')));
-  root.append(el('div', { class: 'ef-alert ef-alert-blue' }, 'Виберіть рядок пілота, щоб відкрити профіль і переглянути перевірки, допуски та льотну книжку.'));
+      const caps = COLUMNS.map(([key]) => `${FULL_NAMES[key]} — ${CAP_WORD[row.cells[key]] || 'немає даних'}`).join('; ');
+      return el('button', {
+        type: 'button', class: 'ef-pilots-row', 'aria-label': `${p.callsign}, ${row.line}. ${caps}. Відкрити профіль`,
+        onClick: () => ctx.go('pilot', { id: p.id, tab: 'komis' }),
+      },
+      el('span', { class: 'ef-pilots-who', 'aria-hidden': 'true' },
+        el('strong', { text: p.callsign }),
+        el('span', { class: row.blocked ? 'ef-pilots-line ef-pilots-line-bad' : 'ef-pilots-line', text: row.line })),
+      el('span', { class: 'ef-pilots-caps', 'aria-hidden': 'true' }, COLUMNS.map(([key]) => el('span', { class: `ef-cap ${CAP_CLASS[row.cells[key]] || 'cap-none'}` }))));
+    }) : el('p', { class: 'ef-glow-quiet ef-pad', text: 'За вибраним фільтром пілотів немає.' }));
+  root.append(list);
+  root.append(el('div', { class: 'ef-dash-legend' },
+    [['cap-ok', 'чинний'], ['cap-soon', 'скоро'], ['cap-bad', 'прострочено'], ['cap-none', 'немає']].map(([cls, text]) => el('span', {}, el('span', { class: `ef-cap ef-cap-mini ${cls}`, 'aria-hidden': 'true' }), text))));
   return root;
 }

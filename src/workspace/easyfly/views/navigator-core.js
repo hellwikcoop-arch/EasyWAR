@@ -878,6 +878,8 @@ export const navSession = {
   sunIndex: 0,
   airfield: null,
   extraPoints: [],
+  /** true, поки користувач редагує розрахунок (інакше «Штурман» відкривається оглядом). */
+  editing: false,
 };
 
 /** Скидання стану (для тестів і кнопки «Очистити»). */
@@ -889,6 +891,7 @@ export function resetNavSession() {
   navSession.sunIndex = 0;
   navSession.airfield = null;
   navSession.extraPoints = [];
+  navSession.editing = false;
 }
 
 export { AIRCRAFT_TYPES, aircraftType };

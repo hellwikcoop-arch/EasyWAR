@@ -14,6 +14,7 @@ import { createEmpty, parse, serialize } from './fly-store.js';
 import { createProfileSaveQueue } from './fly-save.js';
 import { createShareSync } from './share.js';
 import { icon } from './icons.js';
+import heroStart from './art/heli-start.webp';
 import {
   button, confirmDialog, el, notice, setOverlayRoot, toast, underDevelopment,
 } from './ui.js';
@@ -50,6 +51,7 @@ export async function mount(container, host) {
   let saveTimer = null;
   let saveFailed = false;
   let route = parseRoute('');
+  let wasDeeper = false; // попередній екран був вкладеним (мав «Назад») — для напрямку руху
   let renderToken = 0;
   let parts = null; // { content, main, nav, bottom, bar }
   let destroyed = false;
@@ -102,6 +104,11 @@ export async function mount(container, host) {
       return outcome;
     },
     rerender() { renderView({ resetScroll: false, keepFocus: true }); },
+    /** Стан документа й дії з даними для екрана «Ще» (на телефоні верхньої панелі немає). */
+    get doc() {
+      return doc ? { name: doc.name, demo: doc.demo, stored: doc.stored, saving: dirty(), saveFailed } : null;
+    },
+    actions: { exportFile: () => exportFile(), importFromDisk: () => importFromDisk(), newFile: () => newFile(), leaveDemo: () => leaveDemo() },
   };
 
   // Демо-набір ніколи не зберігається, тож «незбережених змін» у ньому немає.
@@ -284,17 +291,23 @@ export async function mount(container, host) {
   function showStart(unavailable = null) {
     const errorHost = el('div', { class: 'ef-start-errors', role: 'alert' });
     root.className = 'ef-root ef-root-start';
+    const choice = (label, sub, handler, { primary = false, iconName = null } = {}) => el('button', {
+      type: 'button', class: primary ? 'ef-btn ef-btn-primary ef-start-primary' : 'ef-start-choice', onClick: handler,
+    }, iconName ? icon(iconName, 20) : null, primary ? label : el('span', { class: 'ef-start-choice-text' }, el('strong', { text: label }), el('span', { text: sub })));
     root.replaceChildren(el('main', { class: 'ef-start' },
       el('div', { class: 'ef-start-card' },
-        el('div', { class: 'ef-start-logo', 'aria-hidden': 'true' }, icon('shturman', 28)),
-        el('h1', { class: 'ef-start-title' }, el('span', { text: 'easy' }), el('span', { class: 'ef-brand-fly', text: 'FLY' })),
+        el('img', { class: 'ef-start-hero', src: heroStart, alt: '', width: '350', height: '153' }),
+        el('h1', { class: 'ef-start-title', text: 'EasyFLY' }),
         el('p', { class: 'ef-start-lead', text: 'Облік допусків, перевірок і нальоту льотного складу. Дані належать вашому профілю: зберігаються самі, зашифровані на цьому пристрої, інтернет не потрібен.' }),
         errorHost,
         el('div', { class: 'ef-start-actions' },
-          unavailable ? null : button('Створити базу', { variant: 'primary', iconName: 'vnesty', onClick: newFile }),
-          unavailable ? null : button('Імпорт із файлу', { variant: 'secondary', iconName: 'vidkryty', onClick: importFromDisk }),
-          button('Демо-дані (синтетичні)', { variant: unavailable ? 'primary' : 'secondary', iconName: 'moi-piloty', onClick: openDemo })),
-        el('p', { class: 'ef-hint ef-hint-block', text: 'Дані зберігаються в профілі автоматично; файл .easyfly — лише імпорт і копія для перенесення (звичайний JSON, тримайте його лише на власному пристрої). Затвердження й підпису в застосунку немає: паперові документи лишаються юридичним оригіналом.' }))));
+          unavailable ? null : choice('Створити базу', null, newFile, { primary: true }),
+          unavailable ? null : choice('Імпорт із файлу', 'з копії .easyfly', importFromDisk, { iconName: 'vidkryty' }),
+          unavailable
+            ? choice('Демо-дані (синтетичні)', null, openDemo, { primary: true })
+            : choice('Демо-дані (синтетичні)', 'подивитися застосунок без власних даних', openDemo, { iconName: 'moi-piloty' })),
+        el('p', { class: 'ef-hint ef-hint-block', text: 'Дані зберігаються в профілі автоматично; файл .easyfly — лише імпорт і копія для перенесення (звичайний JSON, тримайте його лише на власному пристрої).' }),
+        el('p', { class: 'ef-hint ef-hint-block', text: 'Затвердження й підпису в застосунку немає: паперові документи лишаються юридичним оригіналом.' }))));
     root.__errorHost = errorHost;
     if (unavailable) {
       errorHost.replaceChildren(notice('Дані профілю недоступні', null, { tone: 'red' }), el('p', { class: 'ef-hint', text: `${String(unavailable).replace(/[.\s]+$/, '')}. Створити чи імпортувати базу не можна, поки дані профілю недоступні. Демо-дані відкриваються і працюють без збереження.` }));
@@ -397,7 +410,10 @@ export async function mount(container, host) {
     const labels = new Map(navItemsFor(doc?.data).map(item => [item.route, item.label]));
     for (const node of root.querySelectorAll('[data-route]')) {
       const text = node.querySelector('.ef-nav-text');
-      if (text && labels.has(node.dataset.route) && text.textContent !== labels.get(node.dataset.route)) text.textContent = labels.get(node.dataset.route);
+      // У бічному меню — повна назва («Профіль»/«Колектив»), у нижній панелі — коротка з макета («МІЙ»).
+      const compact = node.classList.contains('ef-bnav-item');
+      const wanted = compact ? (NAV_ITEMS.find(i => i.route === node.dataset.route)?.short || labels.get(node.dataset.route)) : labels.get(node.dataset.route);
+      if (text && wanted && text.textContent !== wanted) text.textContent = wanted;
       if (node.dataset.route === active) node.setAttribute('aria-current', 'page');
       else node.removeAttribute('aria-current');
     }
@@ -436,12 +452,19 @@ export async function mount(container, host) {
     const node = await loadView(route.name);
     if (token !== renderToken || !doc || !parts) return;
     const target = backTarget(route, doc.data);
-    if (target && node?.prepend) {
+    // Профіль пілота має власну круглу кнопку «До списку» в шапці (плата 13).
+    if (target && node?.prepend && route.name !== 'pilot') {
       node.prepend(el('button', {
         type: 'button', class: 'ef-back',
         onClick: () => ctx.go(target.name, target.params || {}),
       }, '‹ Назад'));
     }
+    // Рух (макет, плати 61–65): вкладка — на місці; глибше — зсув справа; «Назад» — зліва.
+    if (node?.classList && resetScroll) {
+      if (target) node.classList.add('ef-motion-deeper');
+      else if (wasDeeper) node.classList.add('ef-motion-back');
+    }
+    wasDeeper = Boolean(target);
     parts.content.replaceChildren(node);
     parts.main.scrollTop = resetScroll ? 0 : scroll;
     markActive();

@@ -16,6 +16,7 @@ import {
   confirmDeletePerson, openAdmissionForm, openPilotForm, openTrainingForm, removeAdmission, setAdmissionLost,
 } from './card.js';
 import { openEntry } from './entry.js';
+import helmetArt from '../art/helmet.webp';
 import { nearestDeadline } from '../glow-core.js';
 import { daysHero } from './unit-today.js';
 import { openLeaveForm } from './leaves-form.js';
@@ -27,6 +28,21 @@ const lowerFirst = label => (/^[А-ЯІЇЄҐ]{2}/.test(label) ? label : label.c
 const logbookFilter = { month: '', dayNight: '', exercise: '' };
 let logbookPerson = null;
 
+/** Шолом + днів до ВЛК (плата 13): над вкладками профілю, коли відкрита «Комісація». */
+function komisHero(ctx, person) {
+  const settings = effectiveSettings(ctx.data);
+  const med = medicalState(person, ctx.today, settings.soonDays);
+  const vlkLeft = med ? daysLeft(med.vlkDue, ctx.today) : null;
+  return el('section', { class: 'ef-komis-hero', 'aria-label': 'Днів до ВЛК' },
+    el('img', { class: 'ef-komis-art', src: helmetArt, alt: '', width: '390', height: '416' }),
+    el('div', { class: 'ef-komis-side' },
+      el('div', { class: 'ef-komis-num' },
+        el('strong', { text: vlkLeft === null ? '—' : String(Math.abs(vlkLeft)) }),
+        el('span', { text: vlkLeft === null ? 'немає дати ВЛК' : `${pluralDays(vlkLeft)} ${vlkLeft < 0 ? 'ВЛК прострочено' : 'до ВЛК'}` })),
+      med?.vlkDue ? el('p', { class: 'ef-komis-due', text: `строк ${formatDate(med.vlkDue)}` }) : null,
+      button('Внести ВЛК', { variant: 'primary', onClick: () => openEntry(ctx, { mode: 'check', personId: person.id, kind: 'medical:ВЛК', lockPilot: true }) })));
+}
+
 function komisTab(ctx, person) {
   const settings = effectiveSettings(ctx.data);
   const med = medicalState(person, ctx.today, settings.soonDays);
@@ -34,12 +50,6 @@ function komisTab(ctx, person) {
   const vlkLeft = med ? daysLeft(med.vlkDue, ctx.today) : null;
   const nextLeave = leaveRows(person, ctx.data, ctx.today).find(row => row.timing !== 'past' && row.medical?.near);
   return el('div', { class: 'ef-stack ef-komis' },
-    el('section', { class: 'ef-glow-card ef-komis-hero' },
-      el('div', { class: 'ef-komis-num' },
-        el('strong', { text: vlkLeft === null ? '—' : String(Math.abs(vlkLeft)) }),
-        el('span', { text: vlkLeft === null ? 'немає дати ВЛК' : `${pluralDays(vlkLeft)} ${vlkLeft < 0 ? 'ВЛК прострочено' : 'до ВЛК'}` })),
-      med?.vlkDue ? el('p', { class: 'ef-glow-quiet', text: `строк ${formatDate(med.vlkDue)}` }) : null,
-      button('Внести ВЛК', { variant: 'primary', onClick: () => openEntry(ctx, { mode: 'check', personId: person.id, kind: 'medical:ВЛК', lockPilot: true }) })),
     el('section', { class: 'ef-glow-card' },
       el('div', { class: 'ef-glow-card-head' }, el('h2', { text: 'ВЛК · ПМО' })),
       cards.map(card => el('div', { class: 'ef-ban-row ef-flight-row' },
@@ -317,18 +327,21 @@ export function render(ctx) {
   }
   const tab = params.tab || 'komis';
   const personal = !hasSubordinates(data);
-  root.append(pageHeader({
-    crumbs: personal
-      ? [{ label: 'EasyFLY' }, { label: person.callsign }]
-      : [{ label: 'EasyFLY' }, { label: 'Колектив', onClick: () => ctx.go('pilots') }, { label: person.callsign }],
-    title: person.callsign,
-    actions: [
-      personal ? null : button('До списку', { variant: 'secondary', iconName: 'nazad', onClick: () => ctx.go('pilots') }),
-      button('Змінити', { variant: 'ghost', onClick: () => openPilotForm(ctx, person.id) }),
-      button('Видалити', { variant: 'ghost-danger', onClick: () => confirmDeletePerson(ctx, person) }),
-    ],
-  }));
-  root.append(identity(ctx, person));
+  const subtitle = [person.role, CLASS_LABELS[person.classQual], person.aircraftType, person.link].filter(Boolean).join(' · ');
+  const menu = el('div', { class: 'ef-profile-menu', hidden: true, role: 'menu' },
+    el('button', { type: 'button', role: 'menuitem', class: 'ef-profile-menu-item', text: 'Змінити', onClick: () => openPilotForm(ctx, person.id) }),
+    el('button', { type: 'button', role: 'menuitem', class: 'ef-profile-menu-item ef-profile-menu-danger', text: 'Видалити', onClick: () => confirmDeletePerson(ctx, person) }));
+  root.append(el('header', { class: 'ef-today-head ef-profile-head' },
+    personal ? el('span', { class: 'ef-profile-spacer' }) : el('button', { type: 'button', class: 'ef-round-btn', 'aria-label': 'До списку', onClick: () => ctx.go('pilots') }, icon('nazad', 18)),
+    el('div', { class: 'ef-profile-titles' },
+      el('h1', { class: 'ef-title', text: person.callsign }),
+      el('span', { class: 'ef-profile-sub', text: subtitle || ctx.data.unit?.name || '' })),
+    el('div', { class: 'ef-profile-more' },
+      el('button', { type: 'button', class: 'ef-round-btn', 'aria-label': 'Дії з профілем', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onClick: e => { menu.hidden = !menu.hidden; e.currentTarget.setAttribute('aria-expanded', String(!menu.hidden)); } }, icon('more', 18)),
+      menu)));
+  root.append(el('details', { class: 'ef-profile-details' },
+    el('summary', { text: 'Дані пілота' }),
+    identity(ctx, person)));
 
   const banner = blockerBanner(person, data, today);
   if (banner) {
@@ -363,6 +376,7 @@ export function render(ctx) {
     else if (event.key === 'End') next = ids[ids.length - 1];
     if (next) { event.preventDefault(); ctx.go('pilot', { id: person.id, tab: next }, { focus: `#ef-tab-${next}` }); }
   });
+  if (tab === 'komis') root.append(komisHero(ctx, person));
   root.append(tabs);
   const builders = { komis: komisTab, checks: checksTab, logbook: logbookTab, navdocs: navDocsTab, leaves: leavesTab };
   root.append(el('div', { id: 'ef-tabpanel', class: 'ef-tabpanel', role: 'tabpanel', 'aria-labelledby': `ef-tab-${tab}`, tabindex: '0' }, builders[tab](ctx, person)));
