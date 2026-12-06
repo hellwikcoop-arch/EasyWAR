@@ -319,3 +319,18 @@ test('вигляд дашборда за макетом: щільна сітка
   assert.match(css, /\.ws-dash-types\{grid-template-columns:repeat\(6,/);
   assert.match(depth, /\.ws-dash-kpi \{[^}]*var\(--dp-panel\)/);
 });
+
+test('назва банера easyBASE: вільний текст, порожньо — назва теки', async () => {
+  const { bannerTitle, BANNER_TITLE_MAX, BANNER_TITLE_SUGGESTIONS } = await import('../src/workspace/tables-dashboard-core.js');
+  assert.equal(bannerTitle('  Заступник   командира з льотної роботи ', 'Синтетичні таблиці'), 'Заступник командира з льотної роботи');
+  assert.equal(bannerTitle('', 'Синтетичні таблиці'), 'Синтетичні таблиці');
+  assert.equal(bannerTitle('   ', ''), 'Тека');
+  assert.equal(bannerTitle('х'.repeat(200), 'Т').length, BANNER_TITLE_MAX);
+  assert.ok(BANNER_TITLE_SUGGESTIONS.includes('Заступник командира з льотної роботи'));
+  const view = await read('src/workspace/tables-dashboard.js');
+  assert.match(view, /title: titleStore = null/);
+  assert.match(view, /el\('datalist', \{ id: listId \}/);
+  const tables = await read('src/workspace/tables.js');
+  assert.match(tables, /const TITLES_KEY = 'tables\.titles';/);
+  assert.match(tables, /title: titleStore\(profile, folderId\)/);
+});

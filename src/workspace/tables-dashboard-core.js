@@ -670,3 +670,21 @@ export function formCellText(column, record, keyColumns = 1) {
   const text = column.ids.map(id => cellText(record?.values?.[id])).filter(Boolean).join('\n');
   return text || (column.key && keyColumns === 1 ? cellText(record?.key) : '');
 }
+
+/** Підказки для назви банера easyBASE (поле вільне: можна написати будь-що). */
+export const BANNER_TITLE_SUGGESTIONS = Object.freeze([
+  'Заступник командира з льотної роботи',
+  'Командир ескадрильї',
+  'Начальник штабу',
+  'Старший штурман',
+  'Інспектор-льотчик',
+  'Дашборд ескадрильї',
+  'Дашборд бригади',
+]);
+export const BANNER_TITLE_MAX = 80;
+
+/** Назва банера: власний текст (обрізаний, без зайвих пробілів) або назва теки. */
+export function bannerTitle(custom, folderLabel) {
+  const text = String(custom ?? '').replace(/\s+/g, ' ').trim().slice(0, BANNER_TITLE_MAX);
+  return text || String(folderLabel ?? '').trim() || 'Тека';
+}

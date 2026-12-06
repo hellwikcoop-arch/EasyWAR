@@ -171,6 +171,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
         view: import('./tables-dashboard.js').then(module => {
           const view = module.mountTablesDashboard(dashHost, {
             emblem: emblemStore(profile, folderId),
+            title: titleStore(profile, folderId),
             folderLabel: folder.label,
             focus: pendingFocus,
             view: state.mode === 'people' ? 'people' : 'stats',
@@ -805,17 +806,22 @@ const QUEUE_LIMIT = 500;
 
 // Знак підрозділу в шапці дашборда: { [id теки]: id знака } у даних профілю (`tables.emblems`).
 const EMBLEMS_KEY = 'tables.emblems';
-function emblemStore(profile, folderId) {
+// Назва банера easyBASE — від чийого імені працюєте («Заступник командира з льотної роботи»…):
+// { [id теки]: текст } у даних профілю (`tables.titles`).
+const TITLES_KEY = 'tables.titles';
+const emblemStore = (profile, folderId) => folderValueStore(profile, folderId, EMBLEMS_KEY);
+const titleStore = (profile, folderId) => folderValueStore(profile, folderId, TITLES_KEY);
+function folderValueStore(profile, folderId, key) {
   if (!profile.available) return null;
   const readAll = async () => {
-    try { return JSON.parse((await profile.read(EMBLEMS_KEY))?.value || '{}') || {}; } catch { return {}; }
+    try { return JSON.parse((await profile.read(key))?.value || '{}') || {}; } catch { return {}; }
   };
   return {
     load: async () => (await readAll())[folderId] || '',
     save: async id => {
       const all = await readAll();
       if (id) all[folderId] = id; else delete all[folderId];
-      await profile.write(EMBLEMS_KEY, JSON.stringify(all));
+      await profile.write(key, JSON.stringify(all));
     },
   };
 }

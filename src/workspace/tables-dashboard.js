@@ -10,7 +10,7 @@ import { aircraftModel } from './tables-aircraft-core.js';
 import { filterConflicts, LINK_CONFLICT_LIMIT, linksCard, linksModel } from './tables-links-core.js';
 import { peopleView, personHeading, unitLabel } from './tables-people.js';
 import { peopleModel, personTitle } from './tables-people-core.js';
-import { aircraftFacet, aircraftSummary, chartFacet, sectionShare, dashboardModel, personKey, facetCountText, filterDashboardRecords, formCellText, formTableModel, updatedText } from './tables-dashboard-core.js';
+import { BANNER_TITLE_MAX, BANNER_TITLE_SUGGESTIONS, bannerTitle, aircraftFacet, aircraftSummary, chartFacet, sectionShare, dashboardModel, personKey, facetCountText, filterDashboardRecords, formCellText, formTableModel, updatedText } from './tables-dashboard-core.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -186,10 +186,10 @@ function chartCard(chart, onPick) {
  * Монтує дашборд у `root`. `load()` → масив книг для dashboardModel (читає tables.js тими
  * самими командами); `onOpenRecord(record)` — відкрити запис у формі вкладки.
  */
-export function mountTablesDashboard(root, { emblem: emblemStore = null, folderLabel = '', focus = '', view = 'stats', load, selfUpdates = null, onOpenRecord, onOpenFile, onAddRecord, onView } = {}) {
+export function mountTablesDashboard(root, { emblem: emblemStore = null, title: titleStore = null, folderLabel = '', focus = '', view = 'stats', load, selfUpdates = null, onOpenRecord, onOpenFile, onAddRecord, onView } = {}) {
   // Картка, з якої прийшли з «Мого дашборда»: її дія виконується один раз після першого читання.
   let pendingFocus = focus;
-  const state = { model: null, aircraft: [], links: null, linkField: '', loading: false, error: '', query: '', vacantOnly: false, formId: '', facet: null, updated: '', emblem: '',
+  const state = { model: null, aircraft: [], links: null, linkField: '', loading: false, error: '', query: '', vacantOnly: false, formId: '', facet: null, updated: '', emblem: '', title: '', editingTitle: false,
     view: view === 'people' ? 'people' : 'stats', people: [],
     peopleView: { query: '', section: '', squadron: '', unit: '', letter: '', attention: false, linked: false, person: '' } };
   const host = el('div', { class: 'ws-dash' });
@@ -250,7 +250,7 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, folderL
         el('div', { class: 'ws-dash-hero-main' },
           el('span', { class: 'ws-dash-frame' }, el('img', { class: 'ws-dash-emblem', src: emblem ? emblem.src : BASE_MARK, alt: emblem ? `Знак: ${emblem.label}` : '' })),
           el('span', { class: 'ws-dash-slash', 'aria-hidden': 'true' }),
-          el('div', { class: 'ws-dash-hero-text' }, label ? el('span', { class: 'ws-dash-unit', text: label }) : null, el('h2', { class: 'ws-dash-folder', text: folderLabel || 'Тека' }))));
+          el('div', { class: 'ws-dash-hero-text' }, label ? el('span', { class: 'ws-dash-unit', text: label }) : null, bannerTitleNode())));
       const head = el('div', { class: 'ws-dash-head' },
         el('div', { class: 'ws-dash-head-text' }, el('h2', { text: title }), el('p', { text: line })),
         el('div', { class: 'ws-dash-hero-side' }, emblemPick, el('span', { class: 'ws-dash-motto', text: 'Дані — з ваших таблиць' }), refreshButton));
@@ -264,6 +264,39 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, folderL
         emblemPick,
         el('span', { class: 'ws-dash-motto', text: 'Дані — з ваших таблиць' }),
         refreshButton))];
+  }
+
+  /** Назва банера: від чийого імені працюєте. Вільний текст з підказками; порожньо — назва теки. */
+  function bannerTitleNode() {
+    const shown = bannerTitle(state.title, folderLabel);
+    if (!titleStore) return el('h2', { class: 'ws-dash-folder', text: shown });
+    if (!state.editingTitle) {
+      return el('div', { class: 'ws-dash-title-row' },
+        el('h2', { class: 'ws-dash-folder', text: shown }),
+        el('button', { type: 'button', class: 'ws-dash-title-edit', text: '✎', title: 'Змінити назву: від чийого імені працюєте', 'aria-label': 'Змінити назву банера',
+          onclick: () => { state.editingTitle = true; render(); host.querySelector('.ws-dash-title-input')?.focus(); } }));
+    }
+    const listId = 'ws-dash-title-options';
+    const input = el('input', { class: 'ws-input ws-dash-title-input', type: 'text', value: state.title, maxlength: String(BANNER_TITLE_MAX), list: listId,
+      placeholder: `Напр.: ${BANNER_TITLE_SUGGESTIONS[0]}`, 'aria-label': 'Назва банера: від чийого імені працюєте',
+      onkeydown: event => {
+        if (event.key === 'Enter') { event.preventDefault(); save(); }
+        if (event.key === 'Escape') { event.preventDefault(); cancel(); }
+      } });
+    const save = () => {
+      const raw = input.value.replace(/\s+/g, ' ').trim();
+      state.title = raw === String(folderLabel).trim() ? '' : raw.slice(0, BANNER_TITLE_MAX);
+      state.editingTitle = false;
+      render();
+      Promise.resolve(titleStore.save(state.title)).catch(() => {});
+    };
+    const cancel = () => { state.editingTitle = false; render(); };
+    return el('div', { class: 'ws-dash-title-form' },
+      input,
+      el('datalist', { id: listId }, [...BANNER_TITLE_SUGGESTIONS, folderLabel].filter(Boolean).map(text => el('option', { value: text }))),
+      el('button', { type: 'button', class: 'ws-btn ws-primary', text: 'Зберегти', onclick: save }),
+      el('button', { type: 'button', class: 'ws-btn', text: 'Скасувати', onclick: cancel }),
+      el('small', { class: 'ws-dash-title-hint', text: 'Будь-який текст. Порожньо — назва теки.' }));
   }
 
   function filesBlock(model) {
@@ -621,6 +654,11 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, folderL
   }
 
   render();
+  if (titleStore) {
+    Promise.resolve(titleStore.load()).then(text => {
+      if (text && text !== state.title && !state.editingTitle) { state.title = text; render(); }
+    }).catch(() => {});
+  }
   if (emblemStore) {
     Promise.resolve(emblemStore.load()).then(id => {
       if (id && id !== state.emblem) { state.emblem = id; render(); }
