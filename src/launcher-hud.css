@@ -1,0 +1,487 @@
+/* Радіально-орбітальний HUD стартового екрана. Шрифти системні, без мережі.
+   Рух вимикається і data-motion="off", і prefers-reduced-motion. */
+
+#view-start {
+  --hud-bg: #040811;
+  --hud-panel: rgba(9, 17, 30, .74);
+  --hud-panel-on: rgba(11, 22, 39, .94);
+  --hud-line: rgba(148, 163, 184, .16);
+  --hud-text: #f1f5f9;
+  --hud-muted: #94a3b8;
+  --hud-dim: #8b97a8;
+  --hud-cyan: #38bdf8;
+  --hud-gold: #fbbf24;
+  --hud-ease: cubic-bezier(.16, 1, .3, 1);
+  --hud-snap: cubic-bezier(.34, 1.56, .64, 1);
+  --hud-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --hud-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+#view-start.hud-ready {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  align-content: stretch;
+  justify-items: center;
+  gap: 12px;
+  min-height: 100vh;
+  padding: 14px 18px 12px;
+  background:
+    radial-gradient(42% 36% at 50% 46%, rgba(56, 189, 248, .14), transparent 70%),
+    radial-gradient(28% 24% at 58% 52%, rgba(251, 191, 36, .08), transparent 70%),
+    linear-gradient(rgba(56, 189, 248, .032) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(56, 189, 248, .032) 1px, transparent 1px),
+    var(--hud-bg) !important;
+  background-size: auto, auto, 44px 44px, 44px 44px, auto !important;
+  color: var(--hud-text);
+  font-family: var(--hud-sans);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#view-start.hud-ready > .start-box { visibility: visible; }
+#view-start:not(.hud-ready):not(.hud-failed) > .start-box { visibility: hidden; }
+
+#view-start.hud-ready > .ew-tech-field,
+#view-start.hud-ready > .ew-hud,
+#view-start.hud-ready .start-brand.start-brand-reference,
+#view-start.hud-ready .start-brand-art,
+#view-start.hud-ready .dev-banner,
+#view-start.hud-ready .branch-cards { display: none !important; }
+
+.hud-space, .hud-corners, .hud-scan, #beam-canvas {
+  position: fixed; inset: 0; pointer-events: none;
+}
+.hud-space { z-index: 0; }
+.hud-space svg { width: min(920px, 78vw); height: auto; position: absolute; left: 50%; top: 46%; transform: translate(-50%, -52%); opacity: .55; }
+#beam-canvas { z-index: 4; }
+.hud-corners { z-index: 6; }
+.hud-corners span { position: absolute; width: 20px; height: 20px; border: 0 solid rgba(56, 189, 248, .35); }
+.hud-corners .tl { top: 10px; left: 10px; border-top-width: 2px; border-left-width: 2px; }
+.hud-corners .tr { top: 10px; right: 10px; border-top-width: 2px; border-right-width: 2px; }
+.hud-corners .bl { bottom: 10px; left: 10px; border-bottom-width: 2px; border-left-width: 2px; }
+.hud-corners .br { bottom: 10px; right: 10px; border-bottom-width: 2px; border-right-width: 2px; }
+
+.hud-scan {
+  z-index: 7; height: 2px; top: -2px; bottom: auto;
+  background: linear-gradient(90deg, transparent, #38bdf8, #fff, #fbbf24, transparent);
+  opacity: 0;
+}
+body.is-booting .hud-scan { animation: hud-boot 1.05s linear; }
+@keyframes hud-boot { from { top: 0; opacity: .9; } to { top: 100%; opacity: 0; } }
+
+.hud-top, .hud-dock {
+  position: relative; z-index: 8;
+  width: min(1520px, 100%);
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--hud-line);
+  border-radius: 12px;
+  background: rgba(8, 14, 26, .72);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+.hud-top-left, .hud-top-right, .hud-dock-side { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.hud-top .ew-start-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; position: static !important; }
+.hud-top .ew-tools-overflow:not(:has(.ew-tools-overflow-mount button)) { display: none; }
+
+.hud-chip, #view-start.hud-ready .ew-start-tools .btn {
+  appearance: none; cursor: pointer;
+  border: 1px solid rgba(148, 163, 184, .28);
+  background: rgba(8, 16, 30, .72);
+  color: var(--hud-text);
+  border-radius: 999px;
+  padding: 7px 12px;
+  font: 600 12px/1.2 var(--hud-sans);
+  letter-spacing: .02em;
+}
+.hud-chip:hover, #view-start.hud-ready .ew-start-tools .btn:hover,
+.hud-chip:focus-visible, #view-start.hud-ready .ew-start-tools .btn:focus-visible {
+  border-color: var(--hud-cyan); outline: none;
+}
+.hud-status { display: inline-flex; align-items: center; gap: 8px; color: #86efac; font: 600 11px/1 var(--hud-mono); letter-spacing: .12em; }
+.hud-status i {
+  width: 8px; height: 8px; border-radius: 50%; background: #22c55e;
+  box-shadow: 0 0 10px #22c55e; animation: hud-pulse 1.8s ease-in-out infinite;
+}
+@keyframes hud-pulse { 50% { opacity: .35; } }
+
+#view-start.hud-ready > .start-box {
+  position: relative; z-index: 5;
+  width: min(1520px, 100%) !important;
+  max-width: 1520px;
+  margin: 0;
+  display: flex !important;
+  align-items: stretch;
+  justify-content: center;
+  animation: none;
+}
+
+.orbital {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(250px, 1fr) minmax(300px, 410px) minmax(250px, 1fr);
+  gap: 18px;
+  align-items: center;
+}
+.orb-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.orb-center { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; }
+.orb-col.left .orb-card.orb-arc { margin-right: -26px; }
+.orb-col.right .orb-card.orb-arc { margin-left: -26px; }
+
+.hud-radar {
+  position: relative;
+  width: min(360px, 78vw);
+  aspect-ratio: 1;
+  display: grid; place-items: center;
+}
+body.is-booting .hud-radar { animation: hud-radar-in 1.05s var(--hud-ease) both; }
+@keyframes hud-radar-in { from { transform: scale(.76) rotate(-18deg); opacity: .4; } to { transform: none; opacity: 1; } }
+.hud-radar .ring { position: absolute; inset: 0; border-radius: 50%; pointer-events: none; }
+.ring-outer { border: 1px solid rgba(56, 189, 248, .25); }
+.ring-ticks { inset: 7%; border: 1px dashed rgba(251, 191, 36, .45); animation: hud-spin 42s linear infinite; }
+.ring-mid {
+  inset: 18%;
+  border-top: 2px solid rgba(56, 189, 248, .75);
+  border-bottom: 2px solid rgba(251, 191, 36, .75);
+  animation: hud-spin-rev 16s linear infinite;
+}
+.ring-sweep {
+  inset: 12%;
+  background: conic-gradient(from 0deg, transparent 0 74%, rgba(56, 189, 248, .05) 88%, rgba(56, 189, 248, .5) 100%);
+  -webkit-mask: radial-gradient(circle, transparent 42%, #000 43%);
+  mask: radial-gradient(circle, transparent 42%, #000 43%);
+  animation: hud-spin 5.5s linear infinite;
+}
+.hud-radar.is-aimed .ring-sweep { opacity: .22; }
+.hud-radar .ring-phosphor { inset: 0; width: 100%; height: 100%; mix-blend-mode: screen; }
+/* Коли промінь веде JS (фосфорний радар), CSS-обертання вимикаємо, щоб не було двох променів. */
+.hud-radar.is-driven .ring-sweep { animation: none !important; }
+.ring-cone {
+  inset: 16%;
+  background: conic-gradient(from -14deg, transparent 0 332deg, var(--accent, #38bdf8) 348deg, transparent 360deg);
+  -webkit-mask: radial-gradient(circle, transparent 28%, #000 30%);
+  mask: radial-gradient(circle, transparent 28%, #000 30%);
+  opacity: .8;
+  transform: rotate(var(--az, 0deg));
+}
+.ring-inner {
+  inset: 30%;
+  background: radial-gradient(circle, rgba(251, 191, 36, .22), transparent 68%);
+  border: 1px solid rgba(251, 191, 36, .35);
+}
+@keyframes hud-spin { to { transform: rotate(1turn); } }
+@keyframes hud-spin-rev { to { transform: rotate(-1turn); } }
+
+.hud-core { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; pointer-events: none; }
+.hud-core .hud-mark { width: auto; height: 92px; display: block; filter: drop-shadow(0 0 12px rgba(251, 191, 36, .75)); }
+.hud-core b { font: 700 28px/1 var(--hud-sans); letter-spacing: .04em; }
+.hud-core span { color: var(--hud-muted); font: 500 12px/1.3 var(--hud-sans); letter-spacing: .08em; text-transform: uppercase; }
+/* Чекліст «З чого почати» стоїть над нижньою панеллю і не накриває картки: висоту задає лаунчер. */
+body:has(#view-start.hud-ready) #ew-checklist {
+  bottom: 96px;
+  display: flex;
+  flex-direction: column;
+  max-height: var(--hud-check-max, 140px);
+}
+body:has(#view-start.hud-ready) #ew-checklist .ew-check-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+#view-start.hud-check-docked .hud-scope { visibility: hidden; }
+body:has(#view-start.hud-ready) #ew-checklist ol {
+  overflow: auto;
+  min-height: 0;
+}
+.hud-readout {
+  margin: 0; padding: 6px 12px; border-radius: 999px;
+  border: 1px solid var(--hud-line); background: rgba(6, 12, 22, .72);
+  color: var(--hud-muted); font: 600 11px/1 var(--hud-mono); letter-spacing: .14em;
+}
+.hud-readout.is-aimed { color: var(--accent, var(--hud-cyan)); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+
+#view-start.hud-ready .orb-col .orb-card {
+  position: relative;
+  display: grid !important;
+  grid-template-columns: 48px minmax(0, 1fr);
+  grid-template-rows: auto auto auto auto !important;
+  grid-template-areas: "ico title" "ico meta" "bar bar" "file file";
+  justify-items: stretch !important;
+  align-items: center !important;
+  width: 100% !important;
+  height: auto !important;
+  min-height: 0 !important;
+  padding: 10px 14px 10px 12px !important;
+  gap: 2px 10px !important;
+  border-radius: 14px !important;
+  border: 1px solid color-mix(in srgb, var(--accent) 48%, transparent) !important;
+  /* --ping (0…1) ставить фосфорний радар, коли промінь проходить напрямок картки. */
+  background:
+    radial-gradient(120% 140% at var(--ping-x, 50%) 50%, color-mix(in srgb, var(--accent) calc(var(--ping, 0) * 26%), transparent), transparent 62%),
+    linear-gradient(180deg, rgba(12, 22, 38, .82), rgba(7, 13, 24, .9)) !important;
+  box-shadow: inset 0 0 22px color-mix(in srgb, var(--accent) 14%, transparent), 0 12px 28px rgba(0, 0, 0, .28) !important;
+  color: var(--hud-text) !important;
+  text-align: left !important;
+  cursor: pointer;
+  overflow: hidden;
+  transition: transform .35s var(--hud-ease), box-shadow .35s, border-color .35s, opacity .35s, filter .35s !important;
+}
+#view-start.hud-ready .orb-col .orb-card::before { display: none !important; }
+#view-start.hud-ready .orb-col .orb-card::after {
+  content: ""; position: absolute; top: 12px; bottom: 12px; width: 3px; border-radius: 3px;
+  background: var(--accent); box-shadow: 0 0 calc(12px + var(--ping, 0) * 22px) var(--accent);
+  animation: none !important; opacity: 1 !important; padding: 0 !important;
+  -webkit-mask: none !important; mask: none !important;
+  /* box-shadow без переходу: його щокадру змінює --ping, перехід лише змазував би спалах. */
+  transition: width .3s var(--hud-ease);
+}
+#view-start.hud-ready .orb-col.left .orb-card { --ping-x: 100%; }
+#view-start.hud-ready .orb-col.right .orb-card { --ping-x: 0%; }
+#view-start.hud-ready .orb-col.left .orb-card::after { right: 0; left: auto; }
+#view-start.hud-ready .orb-col.right .orb-card::after { left: 0; right: auto; }
+#view-start.hud-ready .orb-col .orb-card:hover::after,
+#view-start.hud-ready .orb-col .orb-card.is-locked::after { width: 6px; }
+#view-start.hud-ready .orb-col.left .orb-card { --hud-nudge: 10px; --hud-lock: 18px; }
+#view-start.hud-ready .orb-col.right .orb-card { --hud-nudge: -10px; --hud-lock: -18px; }
+#view-start.hud-ready .orb-col .orb-card:hover:not(.is-locked) {
+  transform: perspective(900px) translateX(var(--hud-nudge)) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) scale(1.025) !important;
+  border-color: var(--accent) !important;
+}
+/* Поки курсор рухається по картці, нахил іде за ним коротким переходом, а не «пливе» 0,35 с. */
+#view-start.hud-ready .orb-col .orb-card.is-tilting:not(.is-locked) {
+  transition: transform .14s ease-out, box-shadow .35s, border-color .35s, opacity .35s, filter .35s !important;
+}
+#view-start.hud-ready .orb-card .hud-ico {
+  transform: translate(calc(var(--px, 0) * -3px), calc(var(--py, 0) * -3px));
+  transition: transform .2s ease-out;
+}
+/* Світіння біля курсора: ::before — м'який відсвіт по картці, ::after — кільце завтовшки з рамку.
+   Маска кільця стоїть лише на ::after, інакше вона обрізала б і відсвіт. */
+#view-start.hud-ready .orb-card .hud-edge {
+  position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  border-radius: inherit;
+  opacity: 0;
+  transition: opacity .3s var(--hud-ease);
+}
+#view-start.hud-ready .orb-card .hud-edge::before,
+#view-start.hud-ready .orb-card .hud-edge::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit;
+}
+#view-start.hud-ready .orb-card .hud-edge::before {
+  background: radial-gradient(220px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--accent) 14%, transparent), transparent 65%);
+}
+#view-start.hud-ready .orb-card .hud-edge::after {
+  padding: 1.5px;
+  background: radial-gradient(180px circle at var(--mx, 50%) var(--my, 50%), var(--accent), color-mix(in srgb, var(--accent) 30%, transparent) 45%, transparent 70%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+#view-start.hud-ready .orb-card.is-tilting .hud-edge { opacity: 1; }
+/* Захоплення: м'який «доводчик» (легкий перелив) і одноразовий спалах краю. */
+#view-start.hud-ready .orb-col .orb-card.is-locked {
+  transition: transform .5s cubic-bezier(.22, 1.2, .36, 1), box-shadow .5s, border-color .35s, opacity .35s, filter .35s !important;
+}
+#view-start.hud-ready .orb-card.is-locked .hud-edge {
+  --mx: 50%; --my: 50%;
+  animation: hud-lock-edge .7s var(--hud-ease) both;
+}
+@keyframes hud-lock-edge {
+  0%, 45% { opacity: 1; }
+  100% { opacity: 0; }
+}
+#view-start.hud-ready .orb-col .orb-card.is-locked {
+  transform: translateX(var(--hud-lock)) scale(1.04) !important;
+  background: var(--hud-panel-on) !important;
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 28px color-mix(in srgb, var(--accent) 35%, transparent), inset 0 0 24px color-mix(in srgb, var(--accent) 18%, transparent) !important;
+}
+#view-start.hud-ready.hud-locked .orb-col .orb-card:not(.is-locked) {
+  opacity: .36 !important;
+  filter: blur(2.2px);
+}
+#view-start.hud-ready .orb-card .bc-icon,
+#view-start.hud-ready .orb-card .bc-soon { display: none !important; }
+#view-start.hud-ready .orb-card h3 {
+  grid-area: title; margin: 0 !important; text-align: left !important;
+  font: 700 13px/1.15 var(--hud-sans) !important; letter-spacing: .06em; text-transform: uppercase;
+  text-shadow: none !important;
+}
+.hud-ico {
+  grid-area: ico; width: 48px; height: 48px; display: grid; place-items: center;
+  border-radius: 50%; overflow: hidden; padding: 0;
+  background: #06101c;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.hud-ico img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.hud-lock .hud-ico { width: 52px; height: 52px; }
+.hud-meta { grid-area: meta; display: flex; gap: 8px; align-items: center; min-width: 0; }
+.hud-code {
+  flex: none; padding: 2px 6px; border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  color: var(--accent); font: 700 9px/1.3 var(--hud-mono); letter-spacing: .08em;
+}
+.hud-state { color: var(--hud-muted); font: 600 11px/1.2 var(--hud-mono); letter-spacing: .08em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hud-state[data-tone="bound"] { color: #86efac; }
+.hud-state[data-tone="wait"] { color: #fbbf24; }
+.hud-state[data-tone="locked"] { color: var(--hud-dim); }
+.hud-bar { grid-area: bar; height: 3px; margin-top: 6px; border-radius: 99px; background: rgba(148, 163, 184, .16); overflow: hidden; }
+.hud-bar i { display: block; height: 100%; width: 0; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+.hud-bar[data-fill="full"] i { width: 100%; }
+.hud-bar[data-fill="na"] { opacity: .35; }
+.hud-bar[data-fill="na"] i { width: 100%; box-shadow: none; opacity: .35; }
+.hud-file {
+  grid-area: file; margin-top: 4px; color: var(--hud-dim);
+  font: 500 11px/1.3 var(--hud-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  user-select: text; -webkit-user-select: text;
+}
+.hud-file[data-tone="bound"] { color: #dbeafe; }
+#view-start.hud-ready .orb-card[data-hud="sso"] { opacity: .56 !important; filter: none !important; pointer-events: auto !important; cursor: pointer; }
+/* Коли захоплено іншу картку, ССО гасне разом з рештою (правило вище інакше скасовує розмиття). */
+#view-start.hud-ready.hud-locked .orb-card[data-hud="sso"] { filter: blur(2.2px) !important; }
+
+.orb-col.left .orb-card { animation: hud-in-left .7s var(--hud-ease) backwards; }
+.orb-col.right .orb-card { animation: hud-in-right .7s var(--hud-ease) backwards; }
+.orb-col .orb-card:nth-child(1) { animation-delay: .05s; }
+.orb-col .orb-card:nth-child(2) { animation-delay: .125s; }
+.orb-col .orb-card:nth-child(3) { animation-delay: .2s; }
+.orb-col .orb-card:nth-child(4) { animation-delay: .275s; }
+@keyframes hud-in-left { from { opacity: 0; filter: blur(8px); transform: translateX(-28px); } }
+@keyframes hud-in-right { from { opacity: 0; filter: blur(8px); transform: translateX(28px); } }
+
+@keyframes hud-fade-in { from { opacity: 0; } }
+@keyframes hud-lock-in { from { opacity: 0; transform: translate(-50%, calc(-50% + 10px)) scale(.97); } }
+.hud-lock-back:not([hidden]) { animation: hud-fade-in .25s ease-out; }
+.hud-lock:not([hidden]) { animation: hud-lock-in .32s var(--hud-ease); }
+.hud-lock-back {
+  position: fixed; inset: 0; z-index: 39; background: rgba(2, 6, 14, .45);
+}
+.hud-lock[hidden],
+.hud-lock-back[hidden],
+.hud-toast[hidden] { display: none !important; }
+.hud-lock {
+  position: fixed; z-index: 40; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(410px, calc(100vw - 32px));
+  padding: 16px 16px 14px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--accent, #38bdf8) 70%, transparent);
+  background: rgba(8, 14, 26, .92);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .45), 0 0 32px color-mix(in srgb, var(--accent, #38bdf8) 25%, transparent);
+  display: grid; gap: 10px;
+}
+.hud-lock-head { display: flex; align-items: center; gap: 10px; }
+.hud-lock-head h3 { margin: 0; font: 700 16px/1.2 var(--hud-sans); letter-spacing: .04em; text-transform: uppercase; }
+.hud-lock-x {
+  margin-left: auto; appearance: none; cursor: pointer; width: 32px; height: 32px;
+  border-radius: 8px; border: 1px solid var(--hud-line); background: transparent; color: var(--hud-text); font-size: 18px;
+}
+.hud-lock-desc { margin: 0; color: var(--hud-muted); font-size: 13px; line-height: 1.45; }
+.hud-lock-status { display: grid; gap: 4px; padding: 8px 10px; border-radius: 10px; background: rgba(4, 8, 17, .55); border: 1px solid var(--hud-line); }
+.hud-lock-status p { margin: 0; font: 600 12px/1.35 var(--hud-mono); color: #fbbf24; }
+.hud-lock-status p[data-tone="ok"] { color: #86efac; }
+.hud-lock-actions { display: grid; gap: 8px; }
+.hud-lock-actions button, .hud-lock .ct-phone, .hud-lock .ct-bind {
+  appearance: none; cursor: pointer; width: 100%; min-height: 38px; border-radius: 10px;
+  font: 700 13px/1.2 var(--hud-sans); letter-spacing: .03em;
+}
+.hud-open {
+  border: 0; color: #041018;
+  background: linear-gradient(90deg, var(--accent, #38bdf8), color-mix(in srgb, var(--accent, #38bdf8) 65%, white));
+}
+.hud-bind, .hud-lock .ct-phone, .hud-lock .ct-bind {
+  border: 1px solid var(--hud-line); background: rgba(255, 255, 255, .04); color: var(--hud-text);
+}
+.hud-lock .ct-embed { display: flex; gap: 8px; align-items: center; color: var(--hud-muted); font-size: 12px; }
+.hud-lock .ct-note { margin: 0; font-size: 12px; line-height: 1.4; color: var(--hud-muted); }
+.hud-lock .ct-note[data-kind="error"] { color: #fda4af; }
+.hud-lock .ct-note[data-kind="ok"] { color: #86efac; }
+
+.hud-dock { justify-content: space-between; }
+.hud-scope { width: 110px; height: 26px; display: block; }
+.hud-clock { text-align: center; min-width: 180px; }
+.hud-clock b { display: block; font: 600 28px/1 var(--hud-mono); letter-spacing: .08em; font-variant-numeric: tabular-nums; }
+.hud-clock span { color: var(--hud-muted); font: 500 12px/1.4 var(--hud-mono); letter-spacing: .16em; }
+.hud-kombat {
+  appearance: none; cursor: pointer; border: 0; border-radius: 999px; padding: 8px 14px;
+  color: #041018; font: 800 12px/1 var(--hud-sans); letter-spacing: .08em;
+  background: linear-gradient(90deg, #fbbf24, #f97316);
+}
+
+.hud-toast {
+  position: fixed; z-index: 30; left: 50%; bottom: 28px; transform: translateX(-50%);
+  padding: 10px 14px; border-radius: 10px; background: rgba(8, 14, 26, .94);
+  border: 1px solid var(--hud-line); color: var(--hud-text); font-size: 13px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .35);
+}
+
+/* 3D-нахил: колонки карток злегка розвернуті до радара, як панелі кабіни.
+   Лише у широкому розкладі; вимикається разом з анімацією. */
+@media (min-width: 1041px) {
+  #view-start.hud-ready .orbital { perspective: 1600px; perspective-origin: 50% 45%; padding-inline: clamp(18px, 3vw, 56px); box-sizing: border-box; }
+  #view-start.hud-ready .orb-col { transition: transform .5s var(--hud-ease); }
+  #view-start.hud-ready .orb-col.left { transform: rotateY(8deg); transform-origin: 100% 50%; }
+  #view-start.hud-ready .orb-col.right { transform: rotateY(-8deg); transform-origin: 0% 50%; }
+}
+@media (min-width: 1041px) and (prefers-reduced-motion: reduce) {
+  html:not([data-motion="full"]) #view-start.hud-ready .orb-col { transform: none; }
+}
+html[data-motion="off"] #view-start.hud-ready .orb-col { transform: none; }
+
+@media (max-width: 1040px) {
+  .orbital { grid-template-columns: 1fr 1fr; }
+  .orb-center { grid-column: 1 / -1; order: -1; }
+  .hud-radar { width: 240px; }
+  .orb-col.left .orb-card.orb-arc, .orb-col.right .orb-card.orb-arc { margin: 0; }
+}
+@media (max-width: 640px) {
+  .orbital { grid-template-columns: 1fr; }
+  .orb-center { grid-column: auto; }
+  .hud-top, .hud-dock { align-items: stretch; flex-direction: column; }
+  .hud-clock b { font-size: 22px; }
+  #view-start.hud-ready .orb-col .orb-card:hover:not(.is-locked),
+  #view-start.hud-ready .orb-col .orb-card.is-locked { transform: none !important; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-motion="full"]) .hud-scan,
+  html:not([data-motion="full"]) .ring-ticks,
+  html:not([data-motion="full"]) .ring-mid,
+  html:not([data-motion="full"]) .ring-sweep,
+  html:not([data-motion="full"]) .hud-status i,
+  html:not([data-motion="full"]) .hud-rotor,
+  html:not([data-motion="full"]) .orb-col .orb-card,
+  html:not([data-motion="full"]) body.is-booting .hud-radar { animation: none !important; }
+  html:not([data-motion="full"]) #view-start.hud-ready .orb-card,
+  html:not([data-motion="full"]) .hud-lock,
+  html:not([data-motion="full"]) .hud-chip { transition: none !important; }
+  html:not([data-motion="full"]) .hud-lock,
+  html:not([data-motion="full"]) .hud-lock-back,
+  html:not([data-motion="full"]) .orb-card .hud-edge { animation: none !important; }
+  html:not([data-motion="full"]) .orb-card .hud-edge { opacity: 0 !important; }
+  html:not([data-motion="full"]) .orb-card { --rx: 0deg !important; --ry: 0deg !important; }
+  html:not([data-motion="full"]) #view-start.hud-ready .orb-col .orb-card.is-locked,
+  html:not([data-motion="full"]) #view-start.hud-ready .orb-col .orb-card.is-tilting { transition: none !important; }
+}
+html[data-motion="off"] .hud-scan,
+html[data-motion="off"] .ring-ticks,
+html[data-motion="off"] .ring-mid,
+html[data-motion="off"] .ring-sweep,
+html[data-motion="off"] .hud-status i,
+html[data-motion="off"] .hud-rotor,
+html[data-motion="off"] .orb-col .orb-card,
+html[data-motion="off"] body.is-booting .hud-radar { animation: none !important; }
+html[data-motion="off"] #view-start.hud-ready .orb-card,
+html[data-motion="off"] .hud-lock,
+html[data-motion="off"] .hud-chip { transition: none !important; }
+html[data-motion="off"] .hud-lock,
+html[data-motion="off"] .hud-lock-back,
+html[data-motion="off"] .orb-card .hud-edge { animation: none !important; }
+html[data-motion="off"] .orb-card .hud-edge { opacity: 0 !important; }
+/* !important у таблиці стилів сильніший за вбудований стиль: застиглий нахил зникає одразу. */
+html[data-motion="off"] .orb-card { --rx: 0deg !important; --ry: 0deg !important; }
+html[data-motion="off"] #view-start.hud-ready .orb-card .hud-ico { transform: none; transition: none; }
+html[data-motion="off"] #view-start.hud-ready .orb-col .orb-card.is-locked,
+html[data-motion="off"] #view-start.hud-ready .orb-col .orb-card.is-tilting { transition: none !important; }

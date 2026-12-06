@@ -11,3 +11,4 @@ import './phone-export.js';
 import './guides-launcher.js';
 import './workspace-launcher.js';
 import './onboarding.js';
+import './launcher-hud.js';
