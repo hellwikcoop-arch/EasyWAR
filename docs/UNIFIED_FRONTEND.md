@@ -162,6 +162,9 @@ module script before `</body>`. `script/import_unified_html.mjs` rewrites
 | `src/start-tech-core.js` | чиста логіка: кількість і рух вузлів, лінії між ними, позиція курсора, коли анімувати, текст годинника (тести — `tests/start-tech.test.mjs`) |
 | `src/start-tech.js` | DOM: додає `canvas.ew-tech-field`, `.ew-hud`, `.ew-radar` (усі `aria-hidden`) і обробник `pointermove` на `.branch-cards` |
 | `src/start-tech.css` | стилі шару; бірюзовий акцент `#60dde8` узято із заставки |
+| `src/launcher-hud.js`, `src/launcher-hud-core.js`, `src/launcher-hud.css` | радіально-орбітальний HUD: картки модулів обабіч радара, панель захоплення, годинник (тести — `tests/launcher-hud.test.mjs`) |
+| `src/launcher-radar-core.js` | чиста логіка фосфорного радара: кут променя, азимут картки, сила спалаху, детермінований рельєф і ізолінії (marching squares); тести — `tests/launcher-radar-core.test.mjs` |
+| `src/launcher-radar.js` | `canvas.ring-phosphor` усередині `.hud-radar`: промінь домальовує рельєф з післясвіченням і ставить картці `--ping` (0…1); без руху — статичний тьмяний рельєф, без `--ping` |
 
 - `src/index.html` має лише два рядки: `<link>` на стилі після `startup-splash.css` і модуль після
   `launcher-tools.js`. Після `script/import_unified_html.mjs` поверни їх; тест упаде, якщо рядків немає.
