@@ -1,3 +1,5 @@
+import { createGradientBackground } from './dashboard-gradient-bg.js';
+import { plasmaForBranch } from './dashboard-gradient-bg-core.js';
 import {
   BRANCH_LABELS,
   MAX_CREW,
@@ -160,6 +162,13 @@ function initialize() {
   toolbar.prepend(openButton);
 
   const host = el('section', { class: 'ewmc-host', 'aria-labelledby': 'ewmc-host-title' });
+  // Живий фон «Плазма» (src/dashboard-gradient-bg.js) у кольорах роду військ замість плаката сторінки: одне полотно
+  // першим у <body> позаду всього вмісту; клас ew-plasma на <html> прибирає плакат (air-/rocket-background.css).
+  const background = createGradientBackground({ config: plasmaForBranch(branch), maxRatio: 0.5 });
+  background.canvas.classList.add('ewmc-bg-page');
+  document.documentElement.classList.add('ew-plasma');
+  const placeBackground = () => { if (document.body.firstElementChild !== background.canvas) document.body.prepend(background.canvas); };
+  placeBackground();
   // Смуга «Таблиці Excel» (src/workspace/tables-mine.js): плитки з форм тек репозиторію таблиць. Окремий чанк,
   // вузол один на весь час роботи: перемальовування «Мого дашборда» лише переставляє його, файли не читаються знову.
   const tablesNode = el('section', { class: 'ewmc-tables', 'aria-label': 'Таблиці Excel', hidden: true });

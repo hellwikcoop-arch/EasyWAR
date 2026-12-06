@@ -304,3 +304,10 @@ html[data-theme=light] .ewmq-rows.warn{color:#7a4a00}html[data-theme=light] .ewm
 .ewmw-placed{color:var(--muted,#9fb0c4);font-size:11px}
 html[data-theme=light] .ewmw-cal-cell.is-today{color:#fff}
 @media(max-width:640px){.ewmw-tile.is-wide{grid-column:span 1}.ewmc-host-actions{justify-content:flex-start}}
+/* Живий фон «Плазма» (dashboard-gradient-bg.js) замість плаката роду військ: полотно на весь екран позаду всього вмісту,
+   плакат на <html> вимикається класом ew-plasma (подвоєний клас і !important перебивають плакати air.html/rocket.html). */
+.ewmc-bg-page{position:fixed;inset:0;z-index:-1;display:block;width:100vw;height:100vh;opacity:.75;pointer-events:none}
+html.ew-plasma.ew-plasma.ew-plasma:not([data-theme="light"]){background:#020305 !important}
+html.ew-plasma.ew-plasma.ew-plasma:not([data-theme="light"]) body{background:transparent !important}
+html[data-theme=light] .ewmc-bg-page{display:none}
+@media print{.ewmc-bg-page{display:none}}
