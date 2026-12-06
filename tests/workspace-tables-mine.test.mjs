@@ -49,7 +49,8 @@ test('плитки «Мого дашборда» беруться з карто�
   assert.deepEqual(ids, MINE_KPIS.filter(id => ids.includes(id)));
   assert.ok(!ids.includes('files'), 'картка «Таблиці» лишається у вкладці');
   const vacant = tiles.find(tile => tile.id === 'vacant');
-  assert.equal(vacant.value, '1');
+  assert.equal(vacant.value, '50%');
+  assert.equal(vacant.label, 'Укомплектованість');
   assert.match(folderSummary(model), /таблиць 1 · форм 1/);
   assert.deepEqual(mineTiles({ empty: true, kpis: [{ id: 'records' }] }), []);
   assert.deepEqual(mineTiles(null), []);
