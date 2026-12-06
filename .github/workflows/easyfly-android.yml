@@ -5,7 +5,10 @@ name: EasyFLY Android
 # з поточних джерел, Android lint, debug-APK, а потім сценарій на емуляторі
 # (android/ci/smoke.sh): встановлення, екран сховища, створення сховища синтетичною фразою,
 # logcat без падінь і помилок JavaScript. APK, звіт, скриншоти й logcat — в артефакті прогону.
-# Нічого не публікує: ні релізів, ні тегів.
+# Після зеленого прогону на пуш у claude/easyfly-ios оновлює тестовий пре-реліз
+# easyfly-android-test (рішення власника 2026-12-06): не Latest, стабільне пряме посилання на APK
+# https://github.com/hellwikcoop-arch/EasyWAR/releases/download/easyfly-android-test/EasyFLY-android.apk
+# (для ApkRunner і телефона). Інших релізів і тегів не чіпає; оновлення десктопа не зачіпає.
 
 on:
   push:
@@ -32,6 +35,8 @@ jobs:
   build-and-smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    permissions:
+      contents: write # лише для тестового пре-релізу easyfly-android-test (останній крок)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -75,13 +80,15 @@ jobs:
 
       - name: Lint і збірка APK
         working-directory: android
-        run: ./gradlew --no-daemon lint assembleDebug
+        run: ./gradlew --no-daemon -PeasyflyVersionCode=${{ github.run_number }} lint assembleDebug
 
       - name: Назва, контрольна сума, підпис
         run: |
           mkdir -p out
           short=$(git rev-parse --short HEAD)
           cp android/app/build/outputs/apk/debug/app-debug.apk "out/EasyFLY-android-$short.apk"
+          cp android/app/build/outputs/apk/debug/app-debug.apk out/EasyFLY-android.apk
+          echo "SHORT=$short" >> "$GITHUB_ENV"
           echo "APK=out/EasyFLY-android-$short.apk" >> "$GITHUB_ENV"
           bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           cert=$("$bt/apksigner" verify --print-certs "out/EasyFLY-android-$short.apk" | sed -n 's/.*SHA-256 digest: //p' | head -1)
@@ -96,6 +103,7 @@ jobs:
             echo "| SHA-256 файлу | \`$sum\` |"
             echo "| Сертифікат SHA-256 | \`$cert\` |"
             echo "| Ключ | $KEY_NOTE |"
+            echo "| versionCode | ${{ github.run_number }} |"
             echo
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -108,10 +116,15 @@ jobs:
       - name: Емулятор Android 14
         run: |
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          [ -x "$sdk/sdkmanager" ] || sdk=$(dirname "$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)")
+          echo "sdkmanager: $sdk"
           yes | "$sdk/sdkmanager" --licenses > /dev/null || true
           "$sdk/sdkmanager" --install "emulator" "platform-tools" "system-images;android-34;google_apis;x86_64" > /dev/null
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          { echo "$ANDROID_HOME/platform-tools"; echo "$ANDROID_HOME/emulator"; } >> "$GITHUB_PATH"
+          command -v adb emulator
           echo no | "$sdk/avdmanager" create avd -n ci -k "system-images;android-34;google_apis;x86_64" -d pixel_6
-          nohup "$ANDROID_HOME/emulator/emulator" -avd ci -no-window -no-audio -no-boot-anim \
+          nohup emulator -avd ci -no-window -no-audio -no-boot-anim \
             -no-snapshot -gpu swiftshader_indirect -camera-back none > emulator.log 2>&1 &
           adb wait-for-device
           for i in $(seq 1 90); do
@@ -143,3 +156,26 @@ jobs:
             emulator.log
           if-no-files-found: warn
           retention-days: 30
+
+      - name: Тестовий пре-реліз easyfly-android-test
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/claude/easyfly-ios'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: easyfly-android-test
+        run: |
+          {
+            echo "Тестова збірка EasyFLY для Android, НЕ випуск EasyWAR. Оновлюється автоматично після"
+            echo "кожного зеленого прогону гілки claude/easyfly-ios; попередня збірка замінюється."
+            echo
+            echo "Пряме посилання: https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/EasyFLY-android.apk"
+            echo
+            echo "Коміт: ${GITHUB_SHA} · прогін: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo "Ключ: ${KEY_NOTE}. Лише синтетичні демо-дані; застосунок без дозволу INTERNET."
+            echo
+            cat out/smoke/report.md
+          } > out/release-notes.md
+          gh release delete "$TAG" --cleanup-tag --yes 2>/dev/null || true
+          gh release create "$TAG" --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "EasyFLY Android — тестова збірка ${SHORT}" --notes-file out/release-notes.md \
+            out/EasyFLY-android.apk "out/EasyFLY-android-${SHORT}.apk"
+          echo "Пряме посилання: https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/EasyFLY-android.apk" >> "$GITHUB_STEP_SUMMARY"

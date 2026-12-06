@@ -12,7 +12,8 @@ android {
         applicationId "ua.easywar.easyfly"
         minSdk 24
         targetSdk 35
-        versionCode 1
+        // CI передає номер прогону (-PeasyflyVersionCode), щоб кожна тестова збірка була новішою.
+        versionCode((project.findProperty("easyflyVersionCode") ?: "1") as Integer)
         versionName "1.0"
     }
 

@@ -42,13 +42,18 @@ test('android: WebView відкриває лише вбудований файл
   assert.match(src, /ACTION_OPEN_DOCUMENT/);
 });
 
-test('android: CI збирає APK і проганяє емулятор, нічого не публікуючи', () => {
+test('android: CI збирає APK, проганяє емулятор і оновлює лише тестовий пре-реліз', () => {
   const wf = read('.github/workflows/easyfly-android.yml');
   assert.match(wf, /branches: \[claude\/easyfly-ios\]/);
   assert.match(wf, /permissions:\n  contents: read/);
-  assert.doesNotMatch(wf, /contents: write|releases|gh release|softprops/);
+  // Публікує лише пре-реліз easyfly-android-test, не Latest, тільки після зеленого прогону.
+  const releases = wf.match(/gh release (create|delete|upload|edit) "?\$?\w+"?/g) || [];
+  assert.deepEqual(releases, ['gh release delete "$TAG"', 'gh release create "$TAG"']);
+  assert.match(wf, /TAG: easyfly-android-test/);
+  assert.match(wf, /--prerelease --latest=false/);
+  assert.match(wf, /if: success\(\) && github\.event_name == 'push' && github\.ref == 'refs\/heads\/claude\/easyfly-ios'/);
   assert.match(wf, /npm run build:easyfly-ios[\s\S]*git diff --quiet -- ios\/EasyFLY\/Web/);
-  assert.match(wf, /\.\/gradlew --no-daemon lint assembleDebug/);
+  assert.match(wf, /\.\/gradlew --no-daemon -PeasyflyVersionCode=\$\{\{ github\.run_number \}\} lint assembleDebug/);
   assert.match(wf, /android\/ci\/smoke\.sh/);
   const smoke = read('android/ci/smoke.sh');
   for (const s of ['Створити сховище', 'FATAL EXCEPTION', 'android.permission.INTERNET', 'report.md']) assert.ok(smoke.includes(s), s);
