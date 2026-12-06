@@ -607,7 +607,7 @@ test('офіс: кольорові емблеми EasyGreen, EasyDoc, EasySlide 
   assert.match(depth, /\.ws-card-name-brand \{ color: var\(--app\); text-transform: uppercase;/);
 });
 
-test('EasyFLY і easyPay: плитки-зображення, візерунок фону', async () => {
+test('EasyFLY і easyPay: плитки-зображення, фон «Середовища»', async () => {
   const dom = await read('src/workspace/workspace-dom.js');
   for (const id of ['easyfly', 'easypay']) {
     assert.ok(dom.includes(`${id}: { src: new URL('../brand-art/${id}-mark.webp', import.meta.url).href, art: true }`), id);
@@ -622,8 +622,8 @@ test('EasyFLY і easyPay: плитки-зображення, візерунок 
   const shell = await read('src/workspace/workspace.js');
   assert.match(shell, /art \? 'ws-icon-tile has-art'/);
   const base = await read('src/workspace/workspace.css');
-  assert.match(base, /\.ws-home-main\{[^}]*url\("\.\.\/brand-art\/workspace-pattern\.webp"\)/);
-  const pattern = await readFile(new URL('../src/brand-art/workspace-pattern.webp', import.meta.url));
+  assert.match(base, /#ws-home\.ws-screen\{background:[^}]*url\("\.\.\/brand-art\/workspace-bg\.webp"\) center\/cover fixed no-repeat/);
+  const pattern = await readFile(new URL('../src/brand-art/workspace-bg.webp', import.meta.url));
   assert.equal(pattern.subarray(8, 12).toString(), 'WEBP');
 });
 
