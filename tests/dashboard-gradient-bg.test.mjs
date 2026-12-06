@@ -61,15 +61,19 @@ test('фон не звертається до мережі чи сховища �
   assert.match(view, /aria-hidden/u);
 });
 
-test('фон на весь екран за дашбордом роду військ: один шар, кліки проходять крізь, у світлій темі вимкнений', () => {
+test('«Плазма» замість плаката: одне полотно позаду вмісту сторінки, плакат вимкнений класом ew-plasma', () => {
   const catalog = read('src/dashboard-module-catalog.js');
   assert.match(catalog, /const background = createGradientBackground\(\{ config: plasmaForBranch\(branch\), maxRatio: 0\.5 \}\);/u);
-  assert.match(catalog, /dashboard\.prepend\(background\.canvas\)/u);
-  assert.match(catalog, /new MutationObserver\(\(\) => \{ placeBackground\(\);/u);
-  assert.doesNotMatch(catalog, /host\.prepend\(background\.canvas\)/u);
+  assert.match(catalog, /document\.body\.prepend\(background\.canvas\)/u);
+  assert.match(catalog, /document\.documentElement\.classList\.add\('ew-plasma'\)/u);
   const css = read('src/dashboard-module-catalog.css');
-  assert.match(css, /\.ewmc-bg-page\{position:fixed;[^}]*mix-blend-mode:screen;pointer-events:none\}/u);
+  assert.match(css, /\.ewmc-bg-page\{position:fixed;inset:0;z-index:-1;[^}]*pointer-events:none\}/u);
+  assert.doesNotMatch(css, /\.ewmc-bg-page\{[^}]*mix-blend-mode/u);
+  assert.match(css, /html\.ew-plasma\.ew-plasma\.ew-plasma:not\(\[data-theme="light"\]\)\{background:#020305 !important\}/u);
   assert.match(css, /html\[data-theme=light\] \.ewmc-bg-page\{display:none\}/u);
+  const art = read('src/artillery-app.js');
+  assert.match(art, /document\.body\.prepend\(plasma\.canvas\);\ndocument\.documentElement\.classList\.add\('ew-plasma'\);/u);
+  assert.match(read('src/artillery.css'), /html\.ew-plasma:not\(\[data-theme="light"\]\) \{ background: #020305; \}/u);
   assert.match(read('src/dashboard-gradient-bg.js'), /Math\.min\(window\.devicePixelRatio \|\| 1, maxRatio\)/u);
 });
 
@@ -86,5 +90,5 @@ test('«Плазма» має кольори кожного роду війсь�
   assert.equal(plasmaForBranch('невідомий'), PLASMA_BACKGROUND);
     const app = read('src/artillery-app.js');
   assert.match(app, /plasmaForBranch\('artillery'\)/);
-  assert.match(read('src/artillery.css'), /html\[data-theme=light\] #view > \.ewmc-bg-page \{ display: none; \}/);
+  assert.match(read('src/artillery.css'), /html\[data-theme=light\] \.ewmc-bg-page \{ display: none; \}/);
 });

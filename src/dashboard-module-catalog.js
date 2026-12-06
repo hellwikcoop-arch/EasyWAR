@@ -162,12 +162,12 @@ function initialize() {
   toolbar.prepend(openButton);
 
   const host = el('section', { class: 'ewmc-host', 'aria-labelledby': 'ewmc-host-title' });
-  // Живий фон «Плазма» (src/dashboard-gradient-bg.js) у кольорах роду військ — на весь екран за дашбордом
-  // (#view-dash / #view-udshv): полотно одне, ховається разом із дашбордом і повертається, якщо стару розмітку перебудували.
+  // Живий фон «Плазма» (src/dashboard-gradient-bg.js) у кольорах роду військ замість плаката сторінки: одне полотно
+  // першим у <body> позаду всього вмісту; клас ew-plasma на <html> прибирає плакат (air-/rocket-background.css).
   const background = createGradientBackground({ config: plasmaForBranch(branch), maxRatio: 0.5 });
   background.canvas.classList.add('ewmc-bg-page');
-  dashboard.classList.add('ewmc-has-bg');
-  const placeBackground = () => { if (dashboard.firstElementChild !== background.canvas) dashboard.prepend(background.canvas); };
+  document.documentElement.classList.add('ew-plasma');
+  const placeBackground = () => { if (document.body.firstElementChild !== background.canvas) document.body.prepend(background.canvas); };
   placeBackground();
   // Смуга «Таблиці Excel» (src/workspace/tables-mine.js): плитки з форм тек репозиторію таблиць. Окремий чанк,
   // вузол один на весь час роботи: перемальовування «Мого дашборда» лише переставляє його, файли не читаються знову.
@@ -234,7 +234,7 @@ function initialize() {
     if (target) { if (host.parentElement !== target) target.append(host); }
     else if (host.isConnected) host.remove();
   }
-  const observer = new MutationObserver(() => { placeBackground(); placeHost(); markLegacyNav(); });
+  const observer = new MutationObserver(() => { placeHost(); markLegacyNav(); });
   observer.observe(dashboard, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
   placeHost();
 

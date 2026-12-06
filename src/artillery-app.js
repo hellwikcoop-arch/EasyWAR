@@ -788,17 +788,12 @@ function viewWelcome() {
       h('div', { class: 'es-list' }, ...[88, 70, 54].map((w) => h('i', null, h('em', { style: `width:${w}%` }))))));
 }
 
-let plasma = null;
 function renderAll() {
   renderHeader(); renderTabs();
   const view = $('view'); view.textContent = '';
   if (!S.model) { view.append(viewWelcome()); renderSaveBar(); return; }
   const views = { summary: viewSummary, entry: viewEntry, units: viewUnits, ammo: viewAmmo, charges: viewCharges, losses: viewLosses, ref: viewRef, check: viewCheck };
   view.append((views[S.tab] || viewSummary)());
-  // Живий фон «Плазма» в бурштиновому кольорі артилерії — лише за «Дашбордом АртВ»; полотно одне на весь час роботи.
-  const summary = (S.tab || 'summary') === 'summary' || !views[S.tab];
-  view.classList.toggle('has-bg', summary);
-  if (summary) { plasma ||= createGradientBackground({ config: plasmaForBranch('artillery'), maxRatio: 0.5 }); plasma.canvas.classList.add('ewmc-bg-page'); view.prepend(plasma.canvas); }
   renderSaveBar();
 }
 
@@ -811,5 +806,10 @@ window.addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.
 window.addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('drag'); const f = e.dataTransfer?.files?.[0]; if (f) fromFile(f); });
 window.addEventListener('beforeunload', e => { const p = pendingEdits(); if (p && p.edits.length) { e.preventDefault(); e.returnValue = ''; } });
 if (window.showOpenFilePicker && window.indexedDB) idbGet(HANDLE_KEY).then(fh => { if (fh && fh.kind === 'file') { S.storedHandle = fh; if (!S.model) renderAll(); } }).catch(() => {});
+// Живий фон «Плазма» в бурштиновому кольорі артилерії замість плаката сторінки: одне полотно позаду всього вмісту.
+const plasma = createGradientBackground({ config: plasmaForBranch('artillery'), maxRatio: 0.5 });
+plasma.canvas.classList.add('ewmc-bg-page');
+document.body.prepend(plasma.canvas);
+document.documentElement.classList.add('ew-plasma');
 window.__artillery = { S, load };          // для перевірок у браузері
 renderAll();
