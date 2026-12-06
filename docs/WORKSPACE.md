@@ -433,7 +433,7 @@ iframe головного вікна (`MAIN_WINDOW_APPS`, не у вікні р�
 показує, що працює лише в застосунку EasyWAR. Посилання `?tab=tables&mode=…&folder=…&focus=…` на
 адресі оболонки (плитки «Мого дашборда», `workspaceTablesUrl`) відкриває easyBASE і передає ці
 параметри в `app.html?app=easybase…` (`easybaseQuery`, лише на перше відкриття). Код:
-`src/workspace/tables.js` (той самий модуль, що був вкладкою «Таблиці»; оформлення від власника: обкладинка `covers/easybase.webp`, плитка `brand-art/easybase-mark.webp`, фон сторінки `brand-art/easybase-bg.webp` через клас `ws-easybase-page`; тема за макетом власника — `easybase/easybase.css`: шапка Easy/BASE, лаймовий акцент, банер теки `is-banner` з рамкою `ws-dash-frame`, заголовок `ws-dash-head`, картки 6 у ряд з кільцем `ring()`) і чиста логіка
+`src/workspace/tables.js` (той самий модуль, що був вкладкою «Таблиці»; оформлення від власника: обкладинка `covers/easybase.webp`, плитка `brand-art/easybase-mark.webp`, фон сторінки `brand-art/easybase-bg.webp` через клас `ws-easybase-page`; тема за макетом власника — `easybase/easybase.css`: чорна шапка («← Розділи», вибір теки через параметр `toolbar` у `mountTables`, праворуч Easy/BASE), лаймовий акцент, вкладки Дашборд → Льотний склад → Файли (типово дашборд), дашборд без банера — одразу заголовок `ws-dash-head`, картки 6 у ряд з кільцем `ring()`) і чиста логіка
 `tables-core.js` (тест `tests/workspace-tables.test.mjs`). Rust — `src-tauri/src/excel_forms/`:
 
 - `xlsx_patch.rs` — точкова правка `sheetN.xml` у zip без перебудови книги: зберігається стиль
@@ -529,7 +529,7 @@ iframe головного вікна (`MAIN_WINDOW_APPS`, не у вікні р�
 `aircraftFacet`. Блок `#ws-dash-aircraft`; силуети `src/brand-art/aircraft/*.png` фарбуються акцентом через CSS mask,
 для типів без силуету — іконка (Мі-9 бере силует Мі-8). Плакат шапки — `src/brand-art/tables-hero.webp` (від власника).
 Знаки підрозділів у шапці: `EMBLEMS` у `tables-dashboard.js`, файли `src/brand-art/emblems/*.webp`; вибір на теку —
-у даних профілю, ключ `tables.emblems`; назва банера easyBASE (вільний текст «від чийого імені», `bannerTitle` у `tables-dashboard-core.js`, кнопка ✎) — ключ `tables.titles` (`{ id теки: текст }`, `titleStore`); знак бригади в рамці банера замість емблеми easyBASE (`unitBadge`): `tables.emblems` = id відомого знака або `custom`, власна картинка (≤256 px, `data:image/png`) — ключ `tables.emblemImages` (`emblemImageStore`) (`{ id теки: id знака }`, `emblemStore` у `tables.js`). Коли знак вибрано, шапка отримує клас `is-unit is-<id>` і змінну `--unit-art` з фоном `emblems/<id>-hero.webp`.
+у даних профілю, ключ `tables.emblems`; знак бригади в кутиковій рамці перед «Основними показниками» (`unitBadge`): `tables.emblems` = id відомого знака або `custom`, власна картинка (≤256 px, `data:image/png`) — ключ `tables.emblemImages` (`emblemImageStore`) (`{ id теки: id знака }`, `emblemStore` у `tables.js`). Коли знак вибрано, шапка отримує клас `is-unit is-<id>` і змінну `--unit-art` з фоном `emblems/<id>-hero.webp`.
 Нових команд, дозволів і міграцій дашборд не потребує.
 Плитки на «Мій дашборд»: `src/workspace/tables-mine.js` (окремий чанк, підвантажує
 `dashboard-module-catalog.js` у `renderHost`, якщо профіль відкрито) читає теки тими самими

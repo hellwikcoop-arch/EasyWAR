@@ -89,7 +89,7 @@ test('текстові контракти: каталог, головний ек
   assert.match(workspace, /tablesDeepLink\(location\.search\)/);
   assert.match(workspace, /if \(tablesLink && shell\.mode === 'desktop'\) openApp\('easybase', null\);/);
   assert.match(workspace, /appPageUrl\(id, branch\) \+ query/);
-  assert.match(read('src/workspace/easybase/app.js'), /mountTables\(root, \{ invoke, initial: tablesDeepLink\(location\.search\) \}\)/);
+  assert.match(read('src/workspace/easybase/app.js'), /mountTables\(root, \{ invoke, initial: tablesDeepLink\(location\.search\), toolbar \}\)/);
   assert.match(read('src/workspace/tables.js'), /initial = null/);
   assert.match(read('src/workspace/tables-dashboard.js'), /focus = ''/);
   assert.match(read('src/dashboard-module-catalog.css'), /\.ewmc-tables-tile/);

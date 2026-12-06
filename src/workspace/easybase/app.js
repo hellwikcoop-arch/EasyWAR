@@ -10,12 +10,23 @@ import './easybase.css';
 
 const MARK = new URL('../../brand-art/easybase-mark.webp', import.meta.url).href;
 
-/** Шапка easyBASE (макет власника 06.12.2026): емблема, «Easy» + «BASE» і підпис. */
+/** Чорна шапка easyBASE: «← Розділи», вибір теки (заповнює tables.js через `toolbar`), праворуч емблема й Easy/BASE. */
 function brandBar() {
   const bar = document.createElement('header');
   bar.className = 'eb-bar';
   const inner = document.createElement('div');
   inner.className = 'eb-bar-inner';
+  const back = document.createElement('button');
+  back.type = 'button';
+  back.className = 'ws-btn eb-back';
+  back.textContent = '← Розділи';
+  back.addEventListener('click', () => {
+    try { window.parent?.EW_WORKSPACE?.requestClose?.(); } catch (error) { console.error(error); }
+  });
+  const toolbar = document.createElement('div');
+  toolbar.className = 'eb-toolbar';
+  const brand = document.createElement('div');
+  brand.className = 'eb-brand';
   const mark = document.createElement('img');
   mark.className = 'eb-mark';
   mark.src = MARK;
@@ -27,9 +38,10 @@ function brandBar() {
   const base = document.createElement('b');
   base.textContent = 'BASE';
   name.append('Easy', base);
-  inner.append(mark, name);
+  brand.append(name, mark);
+  inner.append(back, toolbar, brand);
   bar.append(inner);
-  return bar;
+  return { bar, toolbar };
 }
 
 export const contract = 1;
@@ -38,7 +50,8 @@ export async function mount(container) {
   document.body.classList.add('ws-easybase-page');
   const root = document.createElement('section');
   root.className = 'ws-home-main ws-library ws-tables-panel ws-easybase';
-  container.replaceChildren(brandBar(), root);
+  const { bar, toolbar } = brandBar();
+  container.replaceChildren(bar, root);
   const invoke = findInvoke(window);
   if (!invoke) {
     const note = document.createElement('p');
@@ -47,7 +60,7 @@ export async function mount(container) {
     root.append(note);
     return {};
   }
-  const mounted = mountTables(root, { invoke, initial: tablesDeepLink(location.search) });
+  const mounted = mountTables(root, { invoke, initial: tablesDeepLink(location.search), toolbar });
   await mounted.activate();
   return { unmount: () => container.replaceChildren() };
 }
