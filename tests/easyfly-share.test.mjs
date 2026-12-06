@@ -154,7 +154,7 @@ test('«Колективи»: питання згоди, пароль після
   const ask = shareView({ asked: false, granted: false, unlocked: false, founder: false, tableReady: false, recipients: [] }, members, 'Ескадрилья');
   assert.equal(ask.mode, 'ask');
   assert.match(ask.status, /Ділитися з колективом «Ескадрилья» даними EasyFLY/);
-  assert.ok(ask.notes.some(note => /засновник іншого колективу, зміни його пілотів теж підуть сюди/.test(note)), '2в видно до згоди');
+  assert.ok(ask.notes.some(note => /засновник іншого колективу, зміни його пілотів і змінені клітинки таблиць вашої теки теж підуть сюди/.test(note)), '2в видно до згоди');
   const locked = shareView({ asked: true, granted: true, unlocked: false, founder: false, tableReady: false, recipients: ['F1'] }, members);
   assert.equal(locked.mode, 'locked');
   assert.ok(locked.notes.some(note => /ще не підключив EasyFLY/.test(note)));

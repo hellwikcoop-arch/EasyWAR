@@ -21,7 +21,9 @@ export function tablesApi(invoke) {
     documentSnapshot: (folderId, fileName, date, edits) => invoke('doc_table_snapshot', { folderId, fileName, date, edits }),
     openInEditor: (folderId, fileName) => invoke('table_repo_open_in_editor', { folderId, fileName }),
     // EasyFLY → колектив (2б): свіжі рядки пілотів і журнал внесеного в теці.
-    shareInbox: refresh => invoke('collective_share_inbox', { refresh: refresh === true }),
+    shareInbox: (refresh, cells) => invoke('collective_share_inbox', Array.isArray(cells) && cells.length
+      ? { refresh: refresh === true, cells }
+      : { refresh: refresh === true }),
     journalAppend: (folderId, rows) => invoke('table_repo_journal_append', { folderId, rows }),
   });
 }

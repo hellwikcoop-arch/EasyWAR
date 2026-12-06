@@ -836,6 +836,67 @@ async fn squadron_founder_forwards_pilot_rows_to_the_brigade_only_with_consent()
     assert_eq!(update.chain, "Навчальна група (Синтетик Комеск)");
     assert_eq!(update.collective, brig);
 
+    // Зміна клітинки в теці комеска йде в бригаду рядком «Графа: …», повтор — ні.
+    let cell = CellChange {
+        person: "тестенко і п".into(),
+        who: "Тестенко Іван Петрович".into(),
+        rank: "капітан".into(),
+        label: "Посада".into(),
+        before: "льотчик".into(),
+        after: "командир екіпажу".into(),
+    };
+    let taken = owner
+        .share_inbox_with_cells(
+            OWNER,
+            SESSION,
+            true,
+            std::slice::from_ref(&cell),
+            UNIX + 175,
+        )
+        .await
+        .unwrap();
+    assert_eq!(taken.cells_taken, 1);
+    assert!(taken.founder, "комеск — засновник групи");
+    let repeat = owner
+        .share_inbox_with_cells(
+            OWNER,
+            SESSION,
+            true,
+            std::slice::from_ref(&cell),
+            UNIX + 176,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        repeat.cells_taken, 1,
+        "уже надіслане приймається без повтору"
+    );
+    carry(&owner, OWNER, &brig, &brigade, BRIGADE, UNIX + 177).await;
+    let cells = brigade
+        .share_inbox(BRIGADE, SESSION, false, UNIX + 178)
+        .await
+        .unwrap();
+    let posted: Vec<_> = cells
+        .updates
+        .iter()
+        .filter(|u| u.what == "Графа: Посада")
+        .collect();
+    assert_eq!(posted.len(), 1, "{:?}", cells.updates);
+    assert_eq!(posted[0].who, "Тестенко Іван Петрович");
+    assert_eq!(posted[0].before, "льотчик");
+    assert_eq!(posted[0].after, "командир екіпажу");
+    assert_eq!(posted[0].chain, "Навчальна група (Синтетик Комеск)");
+    assert_ne!(posted[0].origin, pilot_fp);
+    // Не засновник: слати нікуди, клітинки просто приймаються.
+    assert_eq!(
+        _zam.share_inbox_with_cells(ZAM, SESSION, true, std::slice::from_ref(&cell), UNIX + 179)
+            .await
+            .unwrap()
+            .cells_taken,
+        0,
+        "без згоди зам взагалі не одержувач — відповідь none"
+    );
+
     // Нове значення пілота пересилається знову.
     pilot
         .easyfly_share_push(

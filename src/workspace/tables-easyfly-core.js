@@ -1,5 +1,5 @@
 // EasyFLY → колектив, частини 2б і 2в (рішення власника 05.12.2026, AGENTS.md): що з оновлень пілотів
-// і куди вносять «Таблиці» одержувача. Чиста логіка без DOM і без мережі: вхід — рядки
+// і куди вносять «Таблиці» одержувача; які клітинки таблиць засновника змінилися (шлються вгору). Чиста логіка без DOM і без мережі: вхід — рядки
 // `collective_share_inbox` і книги теки (loadDashboardBooks), вихід — батчі `excel_form_write`
 // з expectedDigest, рядки `Журнал оновлень.xlsx` і нова позначка «вже внесено» для профілю.
 // Нових граф не додаємо: немає графи — рядок журналу «не внесено». Перевірка —
@@ -30,6 +30,87 @@ export function updateTargets(what) {
   if (label === 'влк: пройдено') return 'medical';
   if (label === 'наліт загальний') return 'total';
   return null;
+}
+
+/** Префікс «що» для зміни клітинки з таблиць ескадрильї (2в): «Графа: Посада». */
+export const CELL_PREFIX = 'Графа: ';
+/** Ключ профілю: знімок клітинок теки { [id теки]: { [людина|графа]: значення } }. */
+export const CELL_BASELINE_KEY = 'tables.easyfly.cell-baseline';
+/** Не більше змін клітинок за одне опитування (як MAX_SHARE_CHANGES у Rust); решта — наступного разу. */
+export const MAX_CELL_CHANGES = 200;
+const MAX_CELL_CHARS = 200;
+const labelKey = label => text(label).toLocaleLowerCase('uk');
+const cellKey = (person, label) => `${person}|${labelKey(label)}`;
+
+/** Назва графи зі «що» зміни клітинки (у нижньому регістрі) або '' для показників EasyFLY. */
+export function cellLabel(what) {
+  const value = text(what);
+  return value.startsWith(CELL_PREFIX) ? labelKey(value.slice(CELL_PREFIX.length)) : '';
+}
+
+/**
+ * Знімок клітинок теки: кожна графа кожної людини (крім ключової й вакантних рядків).
+ * → { [людина|графа]: { person, who, rank, label, value } }; перший запис людини перемагає.
+ */
+export function tableCellSnapshot(books) {
+  const out = {};
+  for (const book of books ?? []) {
+    for (const view of book?.views ?? []) {
+      const layout = view?.layout;
+      if (!layout?.records?.length || layout.kind === 'fuel') continue;
+      const fields = (layout.fields ?? []).filter(field => !field.key && labelKey(field.label));
+      const rankId = roleColumns(layout.fields ?? []).rank;
+      for (const record of layout.records) {
+        if (record.vacant) continue;
+        const person = personKey(record.key);
+        if (!person) continue;
+        const rank = rankId ? text(record.values?.[rankId]) : '';
+        for (const field of fields) {
+          const key = cellKey(person, field.label);
+          if (key in out) continue;
+          out[key] = {
+            person, who: text(record.key), rank, label: text(field.label),
+            value: text(record.values?.[field.id]).slice(0, MAX_CELL_CHARS),
+          };
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Змінені клітинки відносно знімка baseline ({ [людина|графа]: значення }). Без знімка (перший раз)
+ * — лише запам'ятовуємо, нічого не шлемо, щоб не засипати бригаду всією таблицею. Нові люди й графи
+ * теж лише запам'ятовуються; очищена клітинка не шлеться.
+ * → { changes: [{ key, person, who, rank, label, before, after }], next: { [ключ]: значення } }.
+ */
+export function tableCellChanges(books, baseline) {
+  const snapshot = tableCellSnapshot(books);
+  const next = Object.fromEntries(Object.entries(snapshot).map(([key, cell]) => [key, cell.value]));
+  const known = baseline && typeof baseline === 'object' && !Array.isArray(baseline) ? baseline : null;
+  if (!known) return { changes: [], next };
+  const changes = [];
+  for (const [key, cell] of Object.entries(snapshot)) {
+    if (!(key in known) || !cell.value || String(known[key]) === cell.value) continue;
+    changes.push({ key, person: cell.person, who: cell.who, rank: cell.rank, label: cell.label, before: String(known[key]), after: cell.value });
+  }
+  return { changes, next };
+}
+
+/** Аргумент `cells` для collective_share_inbox: перші MAX_CELL_CHANGES змін без службового ключа. */
+export function cellsForInbox(changes) {
+  return (changes ?? []).slice(0, MAX_CELL_CHANGES).map(({ person, who, rank, label, before, after }) => ({ person, who, rank, label, before, after }));
+}
+
+/** Новий знімок: прийняті (перші taken) зміни запам'ятовуються, решта лишається старою — підуть наступного разу. */
+export function advanceCellBaseline(baseline, next, changes, taken) {
+  const out = { ...next };
+  const accepted = Math.max(0, Math.min(Number(taken) || 0, MAX_CELL_CHANGES));
+  (changes ?? []).forEach((change, index) => {
+    if (index >= accepted) out[change.key] = baseline?.[change.key];
+  });
+  return out;
 }
 
 /** Клітинка медогляду з новою датою: міняється лише дата, решта тексту («амбул.») лишається. */
@@ -129,8 +210,10 @@ function personIndex(books) {
  * Для кожної пари «людина + що» береться найпізніший рядок; той, що вже внесено (той самий чи
  * старіший час), пропускається. Свіже від пілота пишеться, навіть якщо клітинка ≠ «було»: старе
  * значення лягає в журнал і в копію файла.
- * → { writes: [{ fileName, sheet, request, journal, applied }], journal, applied }:
- *   writes[*].journal/applied — лише після успішного запису цього файла; journal/applied — одразу.
+ * Зміна клітинки (2в, «Графа: X») пишеться як є в графу з назвою X.
+ * → { writes: [{ fileName, sheet, request, journal, applied, cells }], journal, applied }:
+ *   writes[*].journal/applied/cells — лише після успішного запису цього файла; journal/applied — одразу;
+ *   cells — нові значення для знімка клітинок теки.
  */
 export function planEasyflyWrites(updates, books, applied, { now = new Date() } = {}) {
   const done = normalizeApplied(applied);
@@ -164,19 +247,25 @@ export function planEasyflyWrites(updates, books, applied, { now = new Date() } 
     const matches = index.get(person) ?? [];
     if (!matches.length) { skip(item, RESULT_NO_PERSON); continue; }
     if (matches.some(match => !sameName(match.record.key, matches[0].record.key))) { skip(item, RESULT_AMBIGUOUS); continue; }
-    const role = updateTargets(update.what);
-    const targets = role ? matches.filter(match => match.role[role]) : [];
+    // Графа: для показника EasyFLY — за роллю; для зміни клітинки (2в) — графа з тією ж назвою.
+    const column = cellLabel(update.what);
+    const role = column ? '' : updateTargets(update.what);
+    const fieldOf = match => (column
+      ? (match.view.layout.fields ?? []).find(field => !field.key && labelKey(field.label) === column)?.id
+      : role && match.role[role]);
+    const targets = matches.filter(match => fieldOf(match));
     if (!targets.length) { skip(item, RESULT_NO_COLUMN); continue; }
     if (!text(update.after)) { skip(item, RESULT_EMPTY); continue; }
     let pending = false;
     for (const target of targets) {
-      const fieldId = target.role[role];
+      const fieldId = fieldOf(target);
       const old = text(target.record.values?.[fieldId]);
       if (!target.writable) {
         journal.push(line(update, { before: old, file: target.fileName, result: RESULT_READ_ONLY }));
         continue;
       }
-      const value = role === 'medical' ? patchMedicalCell(old, update.after) : formatTotal(old, update.after);
+      const value = column ? text(update.after)
+        : role === 'medical' ? patchMedicalCell(old, update.after) : formatTotal(old, update.after);
       if (value === old) continue;
       const id = `${target.fileName}|${target.sheet}`;
       if (!writes.has(id)) {
@@ -190,6 +279,7 @@ export function planEasyflyWrites(updates, books, applied, { now = new Date() } 
           },
           journal: [],
           applied: { pairs: {}, people: {} },
+          cells: {},
         });
       }
       const write = writes.get(id);
@@ -201,7 +291,10 @@ export function planEasyflyWrites(updates, books, applied, { now = new Date() } 
       entry.changes = entry.changes.filter(change => change.fieldId !== fieldId).concat({ fieldId, value });
       write.journal.push(line(update, { before: old, after: value, file: target.fileName, result: RESULT_WRITTEN }));
       write.applied.pairs[item.key] = update.at;
-      write.applied.people[person] = update.at;
+      if (!column) write.applied.people[person] = update.at;
+      // Те, що внесли самі, не має повернутися як «зміна клітинки» в знімку цієї теки.
+      const label = (target.view.layout.fields ?? []).find(field => field.id === fieldId)?.label;
+      if (labelKey(label)) write.cells[cellKey(personKey(target.record.key), label)] = value;
       pending = true;
     }
     // Уже в таблиці (або лише файли для перегляду) — повторно не перевіряємо.
