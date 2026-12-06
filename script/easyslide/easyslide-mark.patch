@@ -1,0 +1,26 @@
+diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
+index cb997241..b273e48b 100644
+--- a/crates/ui-egui/src/lib.rs
++++ b/crates/ui-egui/src/lib.rs
+@@ -11,6 +11,7 @@ const DEFAULT_SAVE_FORMAT: &str = if cfg!(target_arch = "wasm32") { "pptx" } els
+ 
+ pub mod animtimeline;
+ pub mod backstage;
++mod easywar_mark;
+ pub mod canvas;
+ pub mod control;
+ pub mod credits;
+diff --git a/crates/ui-egui/src/ribbon.rs b/crates/ui-egui/src/ribbon.rs
+index 5629b4e6..5e618a75 100644
+--- a/crates/ui-egui/src/ribbon.rs
++++ b/crates/ui-egui/src/ribbon.rs
+@@ -74,6 +74,9 @@ pub fn title_bar(app: &mut SlideApp, ui: &mut Ui) {
+         child.spacing_mut().item_spacing.x = 2.0;
+         let has_doc = app.session.active().is_some();
+         let dirty = app.session.active().is_some_and(|d| d.is_dirty());
++        // EasyWAR: емблема EasySlide перед панеллю швидкого доступу.
++        crate::easywar_mark::show(&mut child, 20.0);
++        child.add_space(6.0);
+         crate::qat::show(app, &mut child);
+         let title =
+             app.session.active().map(|d| format!("{}{}", d.title(), if dirty { " — Edited" } else { "" })).unwrap_or_else(|| "DeckCraft".into());

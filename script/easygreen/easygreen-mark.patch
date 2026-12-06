@@ -1,0 +1,26 @@
+diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
+index f96cdac..3d0c491 100644
+--- a/crates/ui-egui/src/lib.rs
++++ b/crates/ui-egui/src/lib.rs
+@@ -7,6 +7,7 @@
+ #![forbid(unsafe_code)]
+ 
+ pub mod backstage;
++mod easywar_mark;
+ mod border_preview;
+ mod cell_pictures;
+ pub mod chartview;
+diff --git a/crates/ui-egui/src/ribbon.rs b/crates/ui-egui/src/ribbon.rs
+index 9c6d89e..35a96a7 100644
+--- a/crates/ui-egui/src/ribbon.rs
++++ b/crates/ui-egui/src/ribbon.rs
+@@ -51,6 +51,9 @@ pub fn title_bar(app: &mut SheetApp, ui: &mut Ui) {
+         }
+         ui.horizontal_centered(|ui| {
+             ui.add_space(TITLE_LEFT_PAD);
++            // EasyWAR: емблема EasyGreen перед перемикачем AutoSave.
++            crate::easywar_mark::show(ui, 20.0);
++            ui.add_space(8.0);
+             // AutoSave toggle (saves after each change when the workbook has a file).
+             ui.label(egui::RichText::new("AutoSave").font(theme::ui_font(12.5)).color(t.text_dim));
+             let on = app.grid.autosave();

@@ -16,6 +16,10 @@ trap 'rm -rf "${work:?}"' EXIT
 unzip -q "$zip" -d "$work"
 src="$work/gridcraft-main"
 patch -d "$src" -p1 < "$patch_file"
+# Емблема EasyGreen у шапці (script/office-marks: модуль egui і пікселі емблеми).
+patch -d "$src" -p1 < "$repo/script/easygreen/easygreen-mark.patch"
+cp "$repo/script/office-marks/easywar_mark.rs" "$src/crates/ui-egui/src/"
+cp "$repo/script/office-marks/easygreen-mark.rgba" "$src/crates/ui-egui/src/easywar_mark.rgba"
 
 (cd "$src/apps/gridcraft-web" && trunk build --release --offline)
 

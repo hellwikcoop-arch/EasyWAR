@@ -25,6 +25,10 @@ trap 'rm -rf "$work"' EXIT
 cp -R "$src" "$work/wordcraft"
 patch -d "$work/wordcraft" -p1 < "$repo/script/easydoc/wordcraft-web.patch"
 patch -d "$work/wordcraft" -p1 < "$repo/script/easydoc/easydoc-branding.patch"
+# Емблема EasyDoc у шапці (script/office-marks: модуль egui і пікселі емблеми).
+patch -d "$work/wordcraft" -p1 < "$repo/script/easydoc/easydoc-mark.patch"
+cp "$repo/script/office-marks/easywar_mark.rs" "$work/wordcraft/crates/ui-egui/src/"
+cp "$repo/script/office-marks/easydoc-mark.rgba" "$work/wordcraft/crates/ui-egui/src/easywar_mark.rgba"
 # Лише переклад (третя колонка), ключі англійською лишаються як є.
 uk="$work/wordcraft/crates/ui-egui/src/i18n/uk.tsv"
 awk -F'\t' 'BEGIN{OFS="\t"} /^#/ {print; next} NF>=3 {gsub(/WordCraft/, "EasyDoc", $3)} {print}' "$uk" > "$uk.new" && mv "$uk.new" "$uk"
