@@ -272,6 +272,29 @@ export function createHost({
       relayEnableBuiltin: (password, collective) => invoke('collective_relay_enable_builtin', {
         password: String(password ?? ''), collective: String(collective ?? ''),
       }),
+      // Дані EasyFLY (2а): згода учасника в цьому колективі. «Так» — з паролем профілю: Rust
+      // тримає його лише в пам'яті до виходу з профілю, щоб зміни EasyFLY йшли самі.
+      shareState: collective => invoke('collective_share_state', { collective: String(collective ?? '') }),
+      shareConsentSet: (collective, granted, password = null) => invoke('collective_share_consent_set', {
+        collective: String(collective ?? ''), granted: granted === true,
+        password: password == null ? null : String(password),
+      }),
+      // Засновник: учасники з позначкою «Отримує дані колективу» (повний список, засновник — завжди).
+      shareRecipientsSet: (password, collective, members) => invoke('collective_share_recipients_set', {
+        collective: String(collective ?? ''), members: Array.isArray(members) ? members.map(String) : [],
+        password: String(password ?? ''),
+      }),
+      shareRecipientsRefresh: (password, collective) => invoke('collective_share_recipients_refresh', {
+        collective: String(collective ?? ''), password: String(password ?? ''),
+      }),
+    })
+    : null;
+
+  // EasyFLY → колектив (2а): вікно EasyFLY лише передає зміни даних «я»; кому — вирішує Rust за
+  // згодою учасника й одержувачами засновника. Пароль тут не передається ніколи.
+  const easyflyShare = invoke && appEntry.id === 'easyfly'
+    ? Object.freeze({
+      push: (changes, force = false) => invoke('collective_share_push', { changes: String(changes ?? ''), force: force === true }),
     })
     : null;
 
@@ -302,6 +325,7 @@ export function createHost({
     saveFileAs,
     closeFile,
     collectives,
+    easyflyShare,
     workspaceSync,
     profile,
     setTitle(title) {

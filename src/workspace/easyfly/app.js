@@ -12,6 +12,7 @@ import {
 } from './fly-state.js';
 import { createEmpty, parse, serialize } from './fly-store.js';
 import { createProfileSaveQueue } from './fly-save.js';
+import { createShareSync } from './share.js';
 import { icon } from './icons.js';
 import {
   button, confirmDialog, el, notice, setOverlayRoot, toast, underDevelopment,
@@ -67,6 +68,9 @@ export async function mount(container, host) {
     },
   });
 
+  // Передача змін «я» в колективи зі згодою (2а): лише дані профілю, ніколи демо.
+  const share = createShareSync({ host, getDoc: () => (destroyed ? null : doc) });
+
   // ───────────── стан і контекст для екранів ─────────────
 
   const ctx = {
@@ -75,6 +79,7 @@ export async function mount(container, host) {
     get today() { return doc.today; },
     get route() { return route; },
     get settings() { return effectiveSettings(doc.data); },
+    share,
     go(name, params = {}, options = {}) {
       route = typeof name === 'string' && name.startsWith('#') ? parseRoute(name) : parseRoute(buildRoute(name, params));
       closeMore();
@@ -91,6 +96,7 @@ export async function mount(container, host) {
         doc.data = outcome.data;
         syncDirty();
         scheduleSave();
+        share.changed();
         renderView({ resetScroll: false, keepFocus: true });
       }
       return outcome;
@@ -116,6 +122,8 @@ export async function mount(container, host) {
     host.setDirty?.(false);
     buildShell();
     renderView({ resetScroll: true });
+    // Зміни, внесені після минулої передачі (або до першої), підуть самі за хвилину.
+    if (stored && !demo) share.changed();
   }
 
   /** Відкладений запис у профіль після останньої зміни. */
@@ -232,7 +240,8 @@ export async function mount(container, host) {
 
   /** З демо — назад до даних профілю (або на початковий екран, якщо їх ще немає). */
   async function leaveDemo() {
-    await bootstrap();
+    await share.load();
+  await bootstrap();
   }
 
   /** Перед першим записом оновлених даних — незмінна копія старої версії в профілі (один раз). */
@@ -458,10 +467,13 @@ export async function mount(container, host) {
 
   // Запис до закриття вікна: зміни, що чекають паузи, пишуться одразу.
   const flush = () => { if (saveTimer) persist(); };
-  const onHide = () => { if (document.visibilityState === 'hidden') flush(); };
+  // Зміни для колективу, що чекають таймера, при закритті йдуть одразу (без мережі — у черзі Rust).
+  const flushAll = () => { flush(); share.flush(); };
+  const onHide = () => { if (document.visibilityState === 'hidden') flushAll(); };
   document.addEventListener('visibilitychange', onHide);
-  window.addEventListener('pagehide', flush);
+  window.addEventListener('pagehide', flushAll);
 
+  await share.load();
   await bootstrap();
 
   return {
@@ -469,10 +481,11 @@ export async function mount(container, host) {
     // The phone host must finish queued writes before discarding its vault key.
     flush: persist,
     unmount() {
-      flush();
+      flushAll();
+      share.stop();
       destroyed = true;
       document.removeEventListener('visibilitychange', onHide);
-      window.removeEventListener('pagehide', flush);
+      window.removeEventListener('pagehide', flushAll);
       document.removeEventListener('click', onDocClick);
       document.removeEventListener('keydown', onDocKey);
       doc = null;

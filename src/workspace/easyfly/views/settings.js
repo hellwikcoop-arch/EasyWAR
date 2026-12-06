@@ -16,6 +16,41 @@ function signerBlock(title, slot, full, surnameFallback) {
   return { root, read: () => ({ rank: rank.value, name: name.value, surname: surname.value }), slot };
 }
 
+// «Дані для колективу» (2а): ПІБ і звання «я» лише в профілі; стан передачі й «Оновити зараз».
+// Згоду дає учасник у «Колективах»; без неї нічого нікуди не йде.
+function shareCard(ctx) {
+  const { share } = ctx;
+  const me = share.me;
+  const name = textInput(me.name, { maxLength: 120, placeholder: 'Прізвище Ім’я По батькові' });
+  const rank = textInput(me.rank, { maxLength: 60, placeholder: 'Наприклад, капітан' });
+  const state = el('p', { class: 'ef-share-state', role: 'status' });
+  const paint = () => {
+    const now = share.status();
+    state.textContent = now.text;
+    state.dataset.kind = now.kind;
+  };
+  // Екран перемальовано — відписуємось, щойно поле стану зникло з документа.
+  let seen = false;
+  const off = share.subscribe(() => {
+    if (state.isConnected) seen = true;
+    else if (seen) { off(); return; }
+    paint();
+  });
+  paint();
+  const saveMe = button('Зберегти ПІБ', {
+    onClick: async () => {
+      try { await share.setMe({ name: name.value, rank: rank.value }); toast('ПІБ і звання збережено в профілі.'); paint(); }
+      catch (error) { toast(`Не вдалося зберегти: ${error?.message || error}`, 'error'); }
+    },
+  });
+  const now = button('Оновити зараз', { disabled: !share.available, onClick: async () => { await share.pushNow(); paint(); } });
+  return card('Дані для колективу',
+    el('div', { class: 'ef-form-grid' }, field('ПІБ', name).root, field('Звання', rank).root),
+    el('p', { class: 'ef-hint ef-hint-block', text: 'Ваші строки ВЛК/ПМО, чергові перевірки й наліт ідуть самі лише в колективи, яким ви дали згоду в «Колективах», і лише командиру та позначеним ним одержувачам — зашифровано. Відпустки, позначки календаря й окремі польоти не йдуть ніколи. ПІБ і звання зберігаються лише в профілі, щоб командир знайшов вас у своїх таблицях.' }),
+    state,
+    el('div', { class: 'ef-actions' }, saveMe, now));
+}
+
 export function render(ctx) {
   const { data } = ctx;
   const unit = data.unit;
@@ -47,6 +82,7 @@ export function render(ctx) {
   root.append(el('div', { class: 'ef-settings-grid' },
     card('Мій позивний',
       field('Хто я у списку пілотів', me, { hint: '«ДАШБОРД» показує строки й наліт цієї особи.' }).root),
+    ...(ctx.share ? [shareCard(ctx)] : []),
     card('Підписанти друкованих форм', first.root, second.root),
     card('Базування і місцевий час',
       el('div', { class: 'ef-form-grid' },

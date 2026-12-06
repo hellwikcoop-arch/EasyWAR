@@ -292,6 +292,44 @@ export function isRelayShareText(text) {
 export function relayTransport(status) {
   return status?.url ? 'relay' : 'lan';
 }
+// --- Дані EasyFLY (2а): згода учасника й одержувачі засновника ------------------------------
+
+/**
+ * Модель розділу «Дані EasyFLY» за станом із Rust (`collective_share_state`) і складом.
+ * mode: 'ask' (питання ще не ставили) | 'on' (згода чинна, пароль цього входу в пам'яті Rust) |
+ * 'locked' (згода є, після входу треба пароль) | 'off' (учасник відмовився).
+ */
+export function shareView(state, members, collectiveName = '') {
+  if (!state) return null;
+  const list = Array.isArray(members) ? members : [];
+  const name = fp => list.find(member => member.fingerprint === fp)?.name || fp;
+  let mode = 'off';
+  if (!state.asked) mode = 'ask';
+  else if (state.granted) mode = state.unlocked ? 'on' : 'locked';
+  const status = {
+    ask: `Ділитися з колективом «${collectiveName}» даними EasyFLY (ВЛК/ПМО, перевірки, наліт)?`,
+    on: 'Ви ділитеся: зміни EasyFLY ідуть самі командиру й позначеним ним одержувачам.',
+    locked: 'Згода є, але після входу в профіль потрібен пароль — інакше зміни чекатимуть.',
+    off: 'Ви не ділитеся даними EasyFLY з цим колективом.',
+  }[mode];
+  const mine = new Set(list.filter(member => member.me).map(member => member.fingerprint));
+  const recipients = (state.recipients || []).filter(fp => !mine.has(fp)).map(name);
+  const notes = [];
+  if (state.granted && !state.founder && !state.tableReady) {
+    notes.push('Командир ще не підключив EasyFLY у цьому колективі — зміни підуть, щойно підключить.');
+  }
+  if (state.granted && recipients.length) notes.push(`Отримують: ${recipients.join(', ')}.`);
+  // Засновник позначає одержувачів серед інших учасників; сам отримує завжди.
+  const candidates = state.founder
+    ? list.filter(member => !member.me).map(member => ({
+      fingerprint: member.fingerprint,
+      name: member.name || 'Учасник без імені',
+      checked: (state.recipients || []).includes(member.fingerprint),
+    }))
+    : [];
+  return { mode, status, notes, founder: Boolean(state.founder), candidates };
+}
+
 // --- Ролі колективу, 6-значний код запрошення та колективне файлове середовище -------------
 
 export {

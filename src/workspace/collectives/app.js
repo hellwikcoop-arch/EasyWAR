@@ -16,7 +16,7 @@ import {
   checkPassword, createCollectiveWorkspace, deleteWorkspaceFile, detailLine, expectText,
   formatAuditLine, formatInviteCode, isRelayShareText, issueInviteCode, keyStoreText, memberInitials,
   memberLine, memberRoleLabel, membersWord, mergeWorkspaceStates, parseInviteCode,
-  pickCollective, preparedText, redeemInviteCode, relayEnableResult, relaySwitch, relaySyncText,
+  pickCollective, preparedText, redeemInviteCode, relayEnableResult, relaySwitch, relaySyncText, shareView,
   relayTransport, removeWorkspaceMember, reportText,
   roleLabel, rolePermissions, saveWorkspaceFile, syncExportText, syncImportText, tableLine,
 } from './secure-core.js';
@@ -955,6 +955,8 @@ export async function mount(container, host) {
   // Підсумок ввімкнення перемикача (`ok` / `pending`) і прапорець «показати форму пароля».
   let relayNotice = null;
   let relayAsk = false;
+  // Дані EasyFLY (2а): стан згоди з Rust для вибраного колективу.
+  let shareInfo = null;
   // Відкрита таблиця колективу: перевірені Rust пакети змін, стан із них (`base`) і робоча
   // копія, яку людина редагує (`edit`). `message` — відповідь «Оновити таблицю» чи «Доповісти».
   let openTable = null;
@@ -989,6 +991,8 @@ export async function mount(container, host) {
       exchangeFp = pickCollective(secureState.collectives, exchangeFp);
       detail = exchangeFp ? await host.collectives.detail(exchangeFp).catch(() => null) : null;
       relay = exchangeFp ? await host.collectives.relayStatus(exchangeFp).catch(() => null) : null;
+      shareInfo = exchangeFp && host.collectives.shareState
+        ? await host.collectives.shareState(exchangeFp).catch(() => null) : null;
     }
     catch (error) { secureError = String(error?.message || error || 'Не вдалося виконати дію.'); secureErrorAt = at; }
     finally { secureBusy = false; renderSecure(); }
@@ -1294,6 +1298,13 @@ export async function mount(container, host) {
 
     const current = openTable && detail.tables.find(table => table.fingerprint === openTable.fp);
     if (current) actions.append(section('data', `Дані: ${current.title}`, tableDataBody(current), { open: true }));
+    const easyfly = shareView(shareInfo, detail.members, detail.name);
+    if (easyfly) {
+      actions.append(section('share', 'Дані EasyFLY', shareBody(easyfly), {
+        open: easyfly.mode === 'ask' || easyfly.mode === 'locked' || secureErrorAt.startsWith('share'),
+        count: easyfly.mode === 'on' ? 'ділитеся' : null,
+      }));
+    }
     actions.append(section('relay', 'Сервер', relayBody(), { open: secureErrorAt.startsWith('relay') || relayAsk, count: relaySwitch(relay, false).on ? 'увімкнено' : null }));
     actions.append(section('sync', 'Пакет оновлення', syncBody()));
     actions.append(section('tech', 'Технічні дані', [$('p', 'ec-caption', detailLine(detail))]));
@@ -1337,6 +1348,59 @@ export async function mount(container, host) {
       await loadTable(password, fp, !withPack);
       if (imported) openTable.message = `${imported} ${openTable.message}`;
     }, 'data');
+  }
+  // Дані EasyFLY (рішення власника 05.12.2026): згода в цьому колективі — один раз; «Так» з
+  // паролем профілю (Rust тримає його лише в пам'яті до виходу). Засновник позначає учасників
+  // «Отримує дані колективу»; інші учасники даних пілотів не бачать.
+  function shareBody(view) {
+    const out = [$('p', 'ec-status', view.status)];
+    out[0].dataset.state = view.mode;
+    const consent = (granted, password = null) => host.collectives.shareConsentSet(exchangeFp, granted, password);
+    const refuse = (label, question) => {
+      const no = button(label);
+      no.disabled = secureBusy;
+      no.addEventListener('click', () => {
+        if (question && !window.confirm(question)) return;
+        secureAction(() => consent(false), 'share');
+      });
+      return no;
+    };
+    if (view.mode === 'ask') {
+      out.push(withError(passwordForm('Так, ділитися', [], password => consent(true, password), 'share'), 'share'));
+      out.push(refuse('Ні, не ділитися'));
+    } else if (view.mode === 'locked') {
+      out.push(withError(passwordForm('Підтвердити пароль', [], password => consent(true, password), 'share'), 'share'));
+      out.push(refuse('Відкликати згоду', 'Відкликати згоду? Нові зміни EasyFLY більше не йтимуть у цей колектив.'));
+    } else if (view.mode === 'on') {
+      out.push(refuse('Відкликати згоду', 'Відкликати згоду? Нові зміни EasyFLY більше не йтимуть у цей колектив.'), ...errorAt('share'));
+    } else {
+      out.push(withError(passwordForm('Ділитися', [], password => consent(true, password), 'share'), 'share'));
+    }
+    view.notes.forEach(note => out.push($('p', 'ec-caption', note)));
+    out.push($('p', 'ec-caption', 'Йдуть лише ваші строки ВЛК/ПМО, чергові перевірки й наліт — зашифровано, без кнопок. Відпустки, позначки календаря й окремі польоти не йдуть ніколи.'));
+    if (view.founder) {
+      out.push($('p', 'ec-label', 'ОТРИМУЄ ДАНІ КОЛЕКТИВУ'));
+      if (!view.candidates.length) {
+        out.push($('p', 'ec-caption', 'Інших учасників ще немає. Ви як засновник отримуєте дані завжди.'));
+      } else {
+        const boxes = view.candidates.map(candidate => {
+          const box = $('input', '');
+          box.type = 'checkbox';
+          box.checked = candidate.checked;
+          box.value = candidate.fingerprint;
+          const label = $('label', 'ec-check');
+          label.append(box, $('span', '', candidate.name));
+          return { box, label };
+        });
+        const list = $('div', 'ec-check-list');
+        boxes.forEach(item => list.append(item.label));
+        out.push(list, $('p', 'ec-caption', 'Ви отримуєте дані завжди; позначте, наприклад, заступника. Пілоти даних одне одного не бачать.'));
+        out.push(withError(passwordForm('Зберегти одержувачів', [], password => host.collectives.shareRecipientsSet(
+          password, exchangeFp, boxes.filter(item => item.box.checked).map(item => item.box.value),
+        ), 'share-recipients'), 'share-recipients'));
+      }
+    }
+    return out;
   }
   // Обмін через сервер EasyWAR: один перемикач. Сервер бачить лише шифротекст і службові відбитки.
   // Вимкнене → «Увімкнути» питає пароль профілю (як «Синхронізувати», у JS не зберігається).

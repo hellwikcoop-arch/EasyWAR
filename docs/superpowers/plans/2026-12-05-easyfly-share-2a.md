@@ -120,12 +120,14 @@
   перевірки, наліт); `shareChanges(prev, next)` → список змін `{що, було, стало}`; позначки
   календаря не входять ніколи.
 - Останній надісланий знімок — у профілі (`easyfly.share.sent`), не у файлі `.easyfly`.
-- [ ] Тести логіки й текстових контрактів; скриншоти станів (стаб `host`, як у попередньому
-  проєкті).
-- [ ] `docs/USER_GUIDE.md`, `docs/WORKSPACE.md`.
-- [ ] Commit `EasyFLY: дані самі йдуть у колектив після згоди`, push.
+- [x] Тести логіки й текстових контрактів (`tests/easyfly-share.test.mjs`); скриншоти станів
+  (vite preview + Playwright, підставний invoke; `/mnt/project-files/easyfly-share-2a/`).
+  ПІБ і звання «я» — не в `fly-state`/`.easyfly`, а в ключі профілю `easyfly.share.me` (картка
+  «Дані для колективу» в налаштуваннях). Логіка «Колективів» — `secure-core.shareView`.
+- [x] `docs/USER_GUIDE.md`, `docs/WORKSPACE.md`.
+- [x] Commit разом із задачею 5, push.
 
 ### Task 5: Підсумкові перевірки й документація
 
-- [ ] `docs/COLLECTIVES_PLAN.md`, ADR, `docs/BACKLOG.md` (2б чекає злиття «Льотного складу»),
-  `node script/assistant_index.mjs`; повний прогін; commit `EasyFLY: документація частини 2а`, push.
+- [x] `docs/COLLECTIVES_PLAN.md`, ADR, `docs/BACKLOG.md` (P2-27 закрито, P2-28 — 2б),
+  `node script/assistant_index.mjs`; повний прогін; commit, push.

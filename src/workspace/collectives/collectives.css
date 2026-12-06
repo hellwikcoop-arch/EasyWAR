@@ -116,3 +116,4 @@
 .ec-audit-actor{color:var(--accent)}
 .ec-audit-text{color:var(--text);flex:1;min-width:200px}
 
+.ec-check-list{display:flex;flex-direction:column;gap:6px;margin:6px 0}
