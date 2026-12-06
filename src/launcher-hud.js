@@ -116,7 +116,7 @@ if (view) {
   mark.alt = '';
   mark.setAttribute('aria-hidden', 'true');
   mark.draggable = false;
-  // Напис easyWAR як на емблемі: «easy» тонким, «WAR» жирним. textContent лишається «easyWAR».
+  // Напис easyWAR у стилі логотипа: жирний курсив, «WAR» помаранчевим. textContent лишається «easyWAR».
   const wordmark = el('b', 'hud-wordmark');
   wordmark.append(el('span', 'hud-wordmark-easy', 'easy'), el('strong', 'hud-wordmark-war', 'WAR'));
   core.append(mark, wordmark, el('span', '', 'Обери свій рід військ'));

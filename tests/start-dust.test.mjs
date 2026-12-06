@@ -28,8 +28,9 @@ function seeded(seed = 1) {
 
 test('пил: кількість порошинок іде за площею вікна в межах', () => {
   assert.equal(moteCount(0, 0), MIN_MOTES);
-  assert.equal(moteCount(390, 844), MIN_MOTES);
-  assert.equal(moteCount(1440, 900), 144);
+  assert.equal(moteCount(390, 844), 51);
+  assert.equal(moteCount(200, 300), MIN_MOTES);
+  assert.equal(moteCount(1440, 900), 199);
   assert.equal(moteCount(5120, 2880), MAX_MOTES);
 });
 
@@ -54,11 +55,12 @@ test('промені: найяскравіше на осі біля входу, 
   const a = beamAxis(BEAMS[0], w, h);
   const near = beamGlow(a.x + a.dx * 120, a.y + a.dy * 120, w, h);
   const far = beamGlow(a.x + a.dx * 900, a.y + a.dy * 900, w, h);
-  const side = beamGlow(a.x + a.dx * 120 + a.dy * 300, a.y + a.dy * 120 - a.dx * 300, w, h);
+  const side = beamGlow(a.x + a.dx * 400 - a.dy * 600, a.y + a.dy * 400 + a.dx * 600, w, h);
   assert.ok(near > 0.8 && near <= 1, `near ${near}`);
   assert.ok(far < near, 'донизу тьмяніше');
   assert.ok(side < 0.05, `убік від променя темно: ${side}`);
-  assert.equal(beamGlow(w - 5, 5, w, h), 0, 'правий верхній кут поза променями');
+  assert.ok(beamGlow(w - 5, 5, w, h) < 0.01, 'правий верхній кут поза променем');
+  assert.ok(beamGlow(5, h - 5, w, h) < 0.05, 'лівий нижній кут поза променем');
   assert.equal(beamGlow(10, 10, 0, 0), 0);
 });
 
@@ -101,10 +103,11 @@ test('шар пилу: локально, без мережі, aria-hidden, не�
   assert.match(await read('launcher-tools.js'), /import '\.\/launcher-hud\.js';\nimport '\.\/start-dust\.js';/);
 });
 
-test('напис easyWAR у центрі HUD: «easy» тонким, «WAR» жирним', async () => {
+test('напис easyWAR у центрі HUD: жирний курсив, «WAR» помаранчевим', async () => {
   const js = await read('launcher-hud.js');
   const css = await read('launcher-hud.css');
   assert.match(js, /el\('span', 'hud-wordmark-easy', 'easy'\), el\('strong', 'hud-wordmark-war', 'WAR'\)/);
-  assert.match(css, /\.hud-core \.hud-wordmark-war \{ font-weight: 800;/);
-  assert.match(css, /\.hud-core \.hud-wordmark-easy \{ font-weight: 300; \}/);
+  assert.match(css, /\.hud-core \.hud-wordmark \{[^}]*font: italic 900/);
+  assert.match(css, /\.hud-core \.hud-wordmark-war \{ font-weight: 900; color: #ff6a13;/);
+  assert.match(css, /\.hud-core \.hud-wordmark-easy \{ font-weight: 800; color: #e7eaee; \}/);
 });

@@ -164,7 +164,7 @@ module script before `</body>`. `script/import_unified_html.mjs` rewrites
 | `src/start-tech.css` | стилі шару; бірюзовий акцент `#60dde8` узято із заставки |
 | `src/launcher-hud.js`, `src/launcher-hud-core.js`, `src/launcher-hud.css` | радіально-орбітальний HUD: картки модулів обабіч радара, панель захоплення, годинник (тести — `tests/launcher-hud.test.mjs`) |
 | `src/launcher-radar-core.js` | чиста логіка фосфорного радара: кут променя, азимут картки, сила спалаху, детермінований рельєф і ізолінії (marching squares); тести — `tests/launcher-radar-core.test.mjs` |
-| `src/start-dust-core.js`, `src/start-dust.js`, `src/start-dust.css` | шар «Пил у світлі»: `canvas.ew-dust` (z-index 1, промені й порошинки, ≈30 кадрів/с) і `.ew-dust-scrim` (z-index 2, затемнення під написом easyWAR і віньєтка); обидва `aria-hidden`, без мережі; настрій узято з фону «Dust in Light» каталогу AnimatedWebs, але відео не використовується (тести — `tests/start-dust.test.mjs`) |
+| `src/start-dust-core.js`, `src/start-dust.js`, `src/start-dust.css` | шар «Пил у світлі»: `canvas.ew-dust` (z-index 1, помаранчевий промінь, серпанок та іскри, ≈30 кадрів/с) і `.ew-dust-scrim` (z-index 2, затемнення під написом easyWAR і віньєтка); обидва `aria-hidden`, без мережі; настрій узято з фону «Dust in Light» каталогу AnimatedWebs, але відео не використовується (тести — `tests/start-dust.test.mjs`) |
 | `src/launcher-radar.js` | `canvas.ring-phosphor` усередині `.hud-radar`: промінь домальовує рельєф з післясвіченням і ставить картці `--ping` (0…1); без руху — статичний тьмяний рельєф, без `--ping` |
 
 - `src/index.html` має лише два рядки: `<link>` на стилі після `startup-splash.css` і модуль після

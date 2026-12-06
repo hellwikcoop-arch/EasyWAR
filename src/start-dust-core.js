@@ -4,16 +4,17 @@
    Без DOM, щоб тестувати окремо від UI. */
 
 export const MIN_MOTES = 40;
-export const MAX_MOTES = 150;
-const AREA_PER_MOTE = 9000;
+export const MAX_MOTES = 220;
+const AREA_PER_MOTE = 6500;
 export const FRAME_MS = 33; // ≈30 кадрів за секунду: пил повільний, більше не потрібно
 
-/** Промені: x0 — точка входу вгорі (частка ширини), angle — нахил від вертикалі в градусах,
+/** Промені за зразком «Dust in Light»: один широкий помаранчевий промінь із верхнього лівого кута
+    навскіс донизу праворуч і слабший усередині нього. x0 — точка входу вгорі (частка ширини),
+    angle — нахил від вертикалі в градусах,
     spread — ширина променя внизу екрана (частка діагоналі), power — яскравість 0..1. */
 export const BEAMS = Object.freeze([
-  Object.freeze({ x0: 0.18, angle: 24, spread: 0.2, power: 1 }),
-  Object.freeze({ x0: 0.34, angle: 20, spread: 0.12, power: 0.62 }),
-  Object.freeze({ x0: 0.06, angle: 30, spread: 0.1, power: 0.45 }),
+  Object.freeze({ x0: -0.02, angle: 54, spread: 0.5, power: 1 }),
+  Object.freeze({ x0: 0.02, angle: 50, spread: 0.2, power: 0.55 }),
 ]);
 
 /** Кількість порошинок пропорційна площі вікна, у межах [MIN_MOTES, MAX_MOTES]. */
@@ -29,7 +30,7 @@ export function createMotes(count, width, height, rand = Math.random) {
     return {
       x: rand() * width,
       y: rand() * height,
-      r: 0.5 + depth * 1.7,
+      r: 0.4 + depth * 1.3,
       depth,
       vy: -(0.004 + 0.01 * depth), // px за мс, догори; ближчі (більші) рухаються швидше
       sway: 0.004 + 0.008 * rand(),
