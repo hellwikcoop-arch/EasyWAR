@@ -164,10 +164,14 @@ module script before `</body>`. `script/import_unified_html.mjs` rewrites
 | `src/start-tech.css` | стилі шару; бірюзовий акцент `#60dde8` узято із заставки |
 | `src/launcher-hud.js`, `src/launcher-hud-core.js`, `src/launcher-hud.css` | радіально-орбітальний HUD: картки модулів обабіч радара, панель захоплення, годинник (тести — `tests/launcher-hud.test.mjs`) |
 | `src/launcher-radar-core.js` | чиста логіка фосфорного радара: кут променя, азимут картки, сила спалаху, детермінований рельєф і ізолінії (marching squares); тести — `tests/launcher-radar-core.test.mjs` |
+| `src/start-dust-core.js`, `src/start-dust.js`, `src/start-dust.css` | шар «Пил у світлі»: `canvas.ew-dust` (z-index 1, промені й порошинки, ≈30 кадрів/с) і `.ew-dust-scrim` (z-index 2, затемнення під написом easyWAR і віньєтка); обидва `aria-hidden`, без мережі; настрій узято з фону «Dust in Light» каталогу AnimatedWebs, але відео не використовується (тести — `tests/start-dust.test.mjs`) |
 | `src/launcher-radar.js` | `canvas.ring-phosphor` усередині `.hud-radar`: промінь домальовує рельєф з післясвіченням і ставить картці `--ping` (0…1); без руху — статичний тьмяний рельєф, без `--ping` |
 
 - `src/index.html` має лише два рядки: `<link>` на стилі після `startup-splash.css` і модуль після
-  `launcher-tools.js`. Після `script/import_unified_html.mjs` поверни їх; тест упаде, якщо рядків немає.
+  `launcher-tools.js`. Шар пилу додає рядок `<link>` на `start-dust.css` після `launcher-hud.css`; модуль
+  `start-dust.js` імпортує `launcher-tools.js` одразу після `launcher-hud.js`. Після `script/import_unified_html.mjs` поверни їх; тест упаде, якщо рядків немає.
+- Центр HUD (`.hud-core`) несе напис `b.hud-wordmark` зі `span.hud-wordmark-easy` і `strong.hud-wordmark-war`;
+  `textContent` лишається «easyWAR».
 - Canvas не малює нових кадрів, коли ввімкнено «зменшити рух» або перемикач «Анімації» вимкнено
   (`html[data-motion="off"]`), вкладка прихована або відкрито модуль (`body[data-active-branch]`).
 - Положення радара (центр 50% / 44%, ширина 86% емблеми) підігнано під `start-brand-art`; якщо

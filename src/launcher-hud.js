@@ -116,7 +116,10 @@ if (view) {
   mark.alt = '';
   mark.setAttribute('aria-hidden', 'true');
   mark.draggable = false;
-  core.append(mark, el('b', '', 'easyWAR'), el('span', '', 'Обери свій рід військ'));
+  // Напис easyWAR як на емблемі: «easy» тонким, «WAR» жирним. textContent лишається «easyWAR».
+  const wordmark = el('b', 'hud-wordmark');
+  wordmark.append(el('span', 'hud-wordmark-easy', 'easy'), el('strong', 'hud-wordmark-war', 'WAR'));
+  core.append(mark, wordmark, el('span', '', 'Обери свій рід військ'));
   radar.append(core);
   const radarScope = createRadarScope(radar, radar.querySelector('.ring-sweep'));
   const readout = el('p', 'hud-readout', readoutText(null, 0));
