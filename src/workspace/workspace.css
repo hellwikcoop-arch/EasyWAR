@@ -576,3 +576,43 @@ strong.ws-people-crumb{color:var(--text);cursor:default}
 .ws-dash-hero-text{min-width:0}
 .ws-dash-hero h2.is-person{font-size:30px}
 .ws-people-unit{display:block;font:600 11px/1.3 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+
+/* Дашборд таблиць за макетом «Глибина» (Figma, екран 07): щільна сітка показників, типи ПС 6 у ряд,
+   розділи зі смугою «без розділу» і укомплектованість з вакансіями за розділами. */
+.ws-dash-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
+.ws-dash-bar{display:block;height:6px;border-radius:999px;background:color-mix(in srgb,var(--tone) 16%,transparent);overflow:hidden}
+.ws-dash-bar i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,color-mix(in srgb,var(--tone) 70%,transparent),var(--tone))}
+.ws-dash-types{grid-template-columns:repeat(6,minmax(0,1fr))}
+.ws-dash-type.is-summary{border-color:color-mix(in srgb,var(--accent) 45%,var(--line-2));background:color-mix(in srgb,var(--accent) 12%,var(--panel))}
+.ws-dash-split{display:grid;grid-template-columns:minmax(0,2fr) minmax(300px,1fr);gap:12px;align-items:start}
+.ws-dash-strip{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;border:1px solid color-mix(in srgb,#ffb84d 40%,var(--line-2));border-radius:10px;background:color-mix(in srgb,#ffb84d 9%,transparent);color:#ffb84d;font-size:13px;font-weight:600}
+.ws-dash-strip .ws-btn{min-height:30px;padding:3px 12px;font-size:12.5px}
+.ws-dash-srows{list-style:none;margin:0;padding:0;display:grid;gap:4px;max-height:460px;overflow:auto}
+.ws-dash-srows li{display:grid;grid-template-columns:minmax(7rem,12rem) minmax(0,1fr) 4.5rem 6rem;gap:10px;align-items:center;padding:5px 8px;border-radius:8px}
+.ws-dash-srows li:hover{background:color-mix(in srgb,var(--accent) 8%,transparent)}
+.ws-dash-srows b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.ws-dash-strack{display:flex;height:10px;border-radius:999px;background:color-mix(in srgb,var(--muted) 10%,transparent);overflow:hidden}
+.ws-dash-strack i.is-ok{background:var(--accent)}
+.ws-dash-strack i.is-vacant{background:color-mix(in srgb,#ffb84d 55%,transparent)}
+.ws-dash-scount,.ws-dash-shours{font-size:12.5px;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.ws-dash-shours{color:var(--muted)}
+.ws-dash-staffing-body{display:flex;align-items:center;gap:18px}
+.ws-dash-donut{position:relative;flex:none;width:132px;height:132px}
+.ws-dash-donut svg{width:100%;height:100%}
+.ws-dash-donut circle{fill:none;stroke-width:12}
+.ws-dash-donut-track{stroke:color-mix(in srgb,var(--muted) 14%,transparent)}
+.ws-dash-donut-ok{stroke:#4fd18b}
+.ws-dash-donut-vacant{stroke:#ffb84d}
+.ws-dash-donut-center{position:absolute;inset:0;display:grid;place-content:center;text-align:center}
+.ws-dash-donut-center strong{font:800 28px/1 var(--sans);font-variant-numeric:tabular-nums}
+.ws-dash-donut-center small{color:var(--muted);font-size:11.5px}
+.ws-dash-legend{list-style:none;margin:0;padding:0;display:grid;gap:6px;flex:1}
+.ws-dash-legend li{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;padding:6px 10px;border-radius:8px;background:color-mix(in srgb,var(--muted) 7%,transparent);font-size:13px}
+.ws-dash-legend i{width:10px;height:10px;border-radius:3px}
+.ws-dash-legend i.is-ok{background:#4fd18b}.ws-dash-legend i.is-vacant{background:#ffb84d}
+.ws-dash-legend b{font-variant-numeric:tabular-nums}
+.ws-dash-vacancies{max-height:300px;overflow:auto}
+@media (max-width:1280px){.ws-dash-types{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (max-width:1100px){.ws-dash-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.ws-dash-kpis>*{grid-column:auto!important}.ws-dash-split{grid-template-columns:1fr}}
+@media (max-width:720px){.ws-dash-types{grid-template-columns:repeat(2,minmax(0,1fr))}.ws-dash-kpis{grid-template-columns:1fr}.ws-dash-srows li{grid-template-columns:minmax(6rem,1fr) 1fr auto}.ws-dash-shours{display:none}}
+.ws-dash-grid>:only-child{grid-column:1/-1}

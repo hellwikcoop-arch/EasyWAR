@@ -1,0 +1,183 @@
+diff -ruN a/crates/engine/src/session.rs b/crates/engine/src/session.rs
+--- a/crates/engine/src/session.rs	2026-12-06 00:21:38.522956213 +0000
++++ b/crates/engine/src/session.rs	2026-12-06 00:21:38.552946447 +0000
+@@ -646,7 +646,7 @@
+             goal_x: None,
+             page_hint: 0,
+             registry: Arc::new(crate::cmd::registry()),
+-            author: "WordCraft User".into(),
++            author: "Користувач EasyDoc".into(),
+             initials: String::new(),
+             painter: None,
+             status: String::new(),
+diff -ruN a/crates/ui-egui/src/backstage.rs b/crates/ui-egui/src/backstage.rs
+--- a/crates/ui-egui/src/backstage.rs	2026-12-06 00:21:38.469896192 +0000
++++ b/crates/ui-egui/src/backstage.rs	2026-12-06 00:21:38.547174087 +0000
+@@ -129,7 +129,7 @@
+                 }
+             }
+             ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+-                for (label, id) in [("About", "about"), ("Discord community", "discord")] {
++                for (label, id) in [] as [(&str, &str); 0] {
+                     let (r, resp) = ui.allocate_exact_size(vec2(200.0, 32.0), Sense::click());
+                     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), tl!(label)));
+                     if resp.hovered() {
+diff -ruN a/crates/ui-egui/src/chrome.rs b/crates/ui-egui/src/chrome.rs
+--- a/crates/ui-egui/src/chrome.rs	2026-12-06 00:21:38.476798324 +0000
++++ b/crates/ui-egui/src/chrome.rs	2026-12-06 00:29:01.652259611 +0000
+@@ -326,7 +326,7 @@
+                         let _ = app.run("ui.backstage", json!({"value": true, "page": "options", "pane": "general"}));
+                     }
+                     ui.add_space(8.0);
+-                    if app.ui.show_discord {
++                    if false && app.ui.show_discord {
+                         let (r, resp) = ui.allocate_exact_size(vec2(84.0, 22.0), Sense::click());
+                         ui.painter().rect_filled(r, 11.0, if resp.hovered() { t.accent_text } else { t.accent });
+                         icons::paint(
+@@ -379,8 +379,8 @@
+             });
+             // Centred title.
+             let title = if !app.has_document() {
+-                // No document open (#1129): the app's name alone.
+-                "WordCraft".to_string()
++                // No document open (#1129): the app's name alone (EasyDoc in EasyWAR).
++                "EasyDoc".to_string()
+             } else {
+                 format!(
+                     "{} — {}",
+diff -ruN a/crates/ui-egui/src/dialogs.rs b/crates/ui-egui/src/dialogs.rs
+--- a/crates/ui-egui/src/dialogs.rs	2026-12-06 00:21:38.420775038 +0000
++++ b/crates/ui-egui/src/dialogs.rs	2026-12-06 00:21:38.546062448 +0000
+@@ -2668,40 +2668,19 @@
+             }
+             ok || cancel
+         }
+-        Dialog::About { tab } => {
+-            ui.set_width(660.0);
+-            ui.horizontal(|ui| {
+-                for (i, l) in ["About", "Contributors", "Models"].into_iter().enumerate() {
+-                    let i = i as u8;
+-                    if ui.selectable_label(*tab == i, tl!(l)).clicked() {
+-                        *tab = i;
+-                    }
+-                }
+-            });
+-            ui.separator();
+-            match *tab {
+-                1 => crate::credits::contributors_ui(ui),
+-                2 => crate::credits::models_ui(ui),
+-                _ => {
+-                    ui.label(egui::RichText::new(tl!("WordCraft")).font(semibold(22.0)));
+-                    let build = option_env!("WORDCRAFT_BUILD_SHA").map(|s| s.get(..8).unwrap_or(s)).unwrap_or(tl!("development build"));
+-                    ui.label(crate::i18n::fmt(tl!("Version {version} ({build})"), &[("version", env!("CARGO_PKG_VERSION")), ("build", build)]));
+-                    ui.label(tl!(
+-                        "A free, open-source word processor written from scratch in Rust.\nPart of the Crafting Apps from the ArtCraft team."
+-                    ));
+-                    ui.add_space(6.0);
+-                    ui.hyperlink_to(tl!("getartcraft.com/apps/wordcraft"), "https://getartcraft.com/apps/wordcraft");
+-                    ui.hyperlink_to(tl!("Join us on Discord: discord.gg/artcraft"), "https://discord.gg/artcraft");
+-                    ui.hyperlink_to(tl!("Source code: github.com/storytold/wordcraft"), "https://github.com/storytold/wordcraft");
+-                    ui.add_space(6.0);
+-                    ui.label(
+-                        egui::RichText::new(tl!("MIT OR Apache-2.0. Copyright (c) 2026 ArtCraft Team and the WordCraft contributors."))
+-                            .small()
+-                            .weak(),
+-                    );
+-                }
+-            }
+-            let (ok, cancel) = buttons(ui, tl!("Close"));
++        Dialog::About { .. } => {
++            // EasyDoc (EasyWAR): no third-party branding, credits tabs or outside links here; the
++            // WordCraft licence and copyright stay in EasyWAR's «Ліцензії» and the bundled licenses/.
++            ui.set_width(520.0);
++            ui.label(egui::RichText::new("EasyDoc").font(semibold(22.0)));
++            ui.label("Текстовий редактор робочого середовища EasyWAR. Працює без інтернету.");
++            ui.add_space(6.0);
++            ui.label(
++                egui::RichText::new("Створено на основі WordCraft (MIT або Apache-2.0). Ліцензії — у пункті «Ліцензії» меню EasyWAR.")
++                    .small()
++                    .weak(),
++            );
++            let (ok, cancel) = buttons(ui, "Закрити");
+             ok || cancel
+         }
+         Dialog::DiscardRecovery { name, .. } => {
+diff -ruN a/crates/ui-egui/src/keytips.rs b/crates/ui-egui/src/keytips.rs
+--- a/crates/ui-egui/src/keytips.rs	2026-12-06 00:21:38.462196084 +0000
++++ b/crates/ui-egui/src/keytips.rs	2026-12-06 00:21:38.547022116 +0000
+@@ -339,7 +339,7 @@
+             c("Full Screen", "view.fullScreen"),
+             c("Macros", "tools.macros"),
+         ],
+-        "Help" => vec![d("Help", "about"), c("Community Discord", "ui.discord"), d("Commands", "commands")],
++        "Help" => vec![d("Commands", "commands")],
+         "Table Design" => {
+             vec![m("Shading", "table.shading"), m("Borders", "table.borders"), c("Border Painter", "table.borderPainter")]
+         }
+diff -ruN a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
+--- a/crates/ui-egui/src/lib.rs	2026-12-06 00:21:38.485383293 +0000
++++ b/crates/ui-egui/src/lib.rs	2026-12-06 00:29:01.657517261 +0000
+@@ -373,7 +373,7 @@
+             legacy_dark: None,
+             nav_tab: "headings".into(),
+             nav_pane: false,
+-            show_discord: true,
++            show_discord: false,
+             author: String::new(),
+             window: None,
+             language: i18n::AUTO.into(),
+@@ -788,7 +788,7 @@
+             self.ui.legacy_interface_size.take().filter(|_| self.ui.interface_size.is_auto()).and_then(|old| theme::legacy_interface_percent(&old));
+         // The session owns the name from here on; `prefs` copies it back when saving.
+         let author = std::mem::take(&mut self.ui.author);
+-        if !author.trim().is_empty() {
++        if !author.trim().is_empty() && author.trim() != "WordCraft User" {
+             self.session.author = author;
+         }
+         self.session.initials = std::mem::take(&mut self.ui.initials).chars().take(wordcraft_engine::cmd::options::MAX_INITIALS_CHARS).collect();
+@@ -1681,7 +1681,7 @@
+                 ));
+             }
+             "ui.discord" => {
+-                self.canvas.open_url = Some("https://discord.gg/artcraft".into());
++                // EasyDoc: no outside community link.
+                 json!({})
+             }
+             "ui.caretAnimation" => {
+@@ -2245,9 +2245,9 @@
+             ctx.open_url(egui::OpenUrl::new_tab(url));
+         }
+         let title = if self.has_document() {
+-            format!("{}{} - WordCraft", self.title_stem(), if self.session.dirty { " •" } else { "" })
++            format!("{}{} - EasyDoc", self.title_stem(), if self.session.dirty { " •" } else { "" })
+         } else {
+-            "WordCraft".to_string()
++            "EasyDoc".to_string()
+         };
+         if title != self.sent_title {
+             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+diff -ruN a/crates/ui-egui/src/options.rs b/crates/ui-egui/src/options.rs
+--- a/crates/ui-egui/src/options.rs	2026-12-06 00:21:38.502738325 +0000
++++ b/crates/ui-egui/src/options.rs	2026-12-06 00:21:38.547564226 +0000
+@@ -190,7 +190,6 @@
+     {
+         let _ = app.run("view.darkMode", json!({"value": dark_page}));
+     }
+-    ui.checkbox(&mut app.ui.show_discord, tl!("Show the community button in the title bar"));
+     default_app_button(app, ui);
+     ui.add_space(8.0);
+     section(ui, "Start-up");
+diff -ruN a/crates/ui-egui/src/ribbon.rs b/crates/ui-egui/src/ribbon.rs
+--- a/crates/ui-egui/src/ribbon.rs	2026-12-06 00:21:38.430762675 +0000
++++ b/crates/ui-egui/src/ribbon.rs	2026-12-06 00:21:38.546814764 +0000
+@@ -2230,10 +2230,6 @@
+ }
+ 
+ fn help(app: &mut WordApp, ui: &mut Ui) {
+-    group(ui, "Help", None, app, |ui, app| {
+-        big(ui, app, "help", "Help", "ui.dialog", json!({"name": "about"}), false);
+-        big(ui, app, "discord", "Community\nDiscord", "ui.discord", json!({}), false);
+-    });
+     group(ui, "Agents", None, app, |ui, app| {
+         big(ui, app, "macros", "Commands", "ui.dialog", json!({"name": "commands"}), false);
+     });
