@@ -37,8 +37,8 @@ CSP головного вікна = `null`. Перед будь-яким про�
 | `collective_base44` (майбутнє, C4) | немає | проєкт Base44 власника | — | зашифровані конверти класів A–C | **відхилено завжди** до G01–G05 | — |
 | `collective_peer_wan` (ціль, C8) | `pair_relay.rs` і `pair_session.rs` (етапи 2а–3а, 30.10.2026; другий лише проганяє сеанс вступу, `tokio::net` у ньому тільки в тестах на localhost): клієнти `PairServer` (сервер зустрічі для вступу за кодом) і `RelayClient` (EasyWAR Relay для зашифрованих пакетів); HTTP-сервер — лише в окремому режимі `easywar --relay-server`, Relay — лише з `--data` і списком колективів оператора | прямий Інтернет-канал або погоджений проміжний EasyWAR | ручний вибір WAN після «Доповісти»; вступ за кодом | лише зашифровані конверти (будь-який клас за явним вибором, рішення JE 30.10.2026 00:21Z і 09:47Z); для вступу — номер скриньки, повідомлення PAKE і зашифровані кадри; relay не читає дані | **відхилено завжди**: клієнт не створюється без `GatePolicy.wan_transport_accepted` (`CURRENT` = false) до незалежного огляду й правки `AGENTS.md` | таймаут клієнта 20 с, тіло сервера ≤ 1 MiB і 20 с; черга Relay ≤ 100 МБ, пакет ≤ 24 год |
 
-Виклики з webview (не через Rust): плитки карт і dimap у legacy `air.html`/`rocket.html`
-(розділ 5), решта `fetch` у `src/*.js` — лише власні ресурси застосунку (`asset`/`tauri`
+Виклики з webview (не через Rust): плитки карт у legacy `air.html`/`rocket.html`
+(розділ 5). Шар DIMAP webview не викликає — запит робить `dimap_poll`. Решта `fetch` у `src/*.js` — лише власні ресурси застосунку (`asset`/`tauri`
 походження: `.glb`, відео заставки, map-assets, довідники, шаблони телефону). Тест
 `tests/network-boundary.test.mjs` закріплює цей перелік як регресійний тест (межі тесту — розділ 6):
 новий `fetch`/`XMLHttpRequest`/`WebSocket`/`EventSource`/`sendBeacon` поза ним ламає тест.
@@ -159,8 +159,8 @@ network_policy(&NetworkContext, Purpose) -> Verdict::Allowed | Verdict::Denied(r
 | `script-src 'self' 'unsafe-inline'` (або хеші/nonce Tauri) | 22 + 19 + 4 inline-скрипти в `air.html`, `rocket.html`, `index.html` (legacy, «Legacy HTML editing»); модулі Vite | legacy HTML |
 | `script-src 'wasm-unsafe-eval'` | WASM «Офісу»: `workspace/easygreen/app/*`, `easydoc/wordcraft-web_bg.wasm`, `easyslide/deckcraft-web_bg.wasm` | `src/workspace/*/app.js` |
 | `worker-src 'self' blob:` | web worker карти з `Blob` (`src/map-app.js`), worker-и редакторів | `map-app.js`, `src/public/workspace/*` |
-| `img-src 'self' data: blob: https://tile.openstreetmap.org https://server.arcgisonline.com https://clarity.maptiles.arcgis.com https://tiles.planet.com` | плитки карт через `img.src` (`air.html`/`rocket.html`), вбудовані зображення (`data:`), експорт у `blob:` | legacy HTML, `tilesStatus` |
-| `frame-src https://dimap.live` | вбудований dimap («Підключення до dimap.live», `dm-gate`) | `air.html`/`rocket.html` |
+| `img-src 'self' data: blob: https://tile.openstreetmap.org https://server.arcgisonline.com https://clarity.maptiles.arcgis.com https://tiles.planet.com https://elevation-tiles-prod.s3.amazonaws.com` | плитки карт через `img.src` (`air.html`/`rocket.html`), вбудовані зображення (`data:`), експорт у `blob:`; висоти Mapzen Terrain Tiles для онлайн-рельєфу 3D-карти (лише з увімкненим «Онлайн HD», рішення власника 2026-12-05); HD-знімки Esri 3D-карти теж ідуть картинкою (`corsImage`), не `fetch`, бо `connect-src` хостів тайлів не має | legacy HTML, `tilesStatus`, `src/map-app.js` (`DemOnline`, `HdTiles`) |
+| `frame-src https://dimap.live` | директиву не змінювали; інтерфейс сайту прибрано, дані шару йдуть через `dimap_poll` | `tauri.conf.json` (CSP без змін) |
 | `media-src 'self'` | відео заставки `splash/easywar-intro.mp4` | `startup-splash.js` |
 | `connect-src 'self' ipc: http://ipc.localhost` | `fetch` власних ресурсів (`.glb`, `map-assets`, довідники, шаблони), IPC Tauri | `guide-kit.js`, `map-app.js`, `phone-export.js`, `presentation-art.js`, `dashboard-module-weather-3d.js`, `workspace/easyfly/views/route-board.js` (`map-assets/regions.json`) |
 | `style-src 'self' 'unsafe-inline'` | inline-стилі legacy і Vite | legacy HTML |

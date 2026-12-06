@@ -130,6 +130,19 @@
     "allow-profile-data-remove",
     "allow-profile-data-list",
     "allow-profile-data-backup-create",
-    "allow-profile-data-backup-restore"
+    "allow-profile-data-backup-restore",
+    "allow-table-repo-list-folders",
+    "allow-table-repo-add-folder",
+    "allow-table-repo-remove-folder",
+    "allow-table-repo-scan",
+    "allow-excel-form-inspect",
+    "allow-excel-form-read",
+    "allow-excel-form-preview",
+    "allow-excel-form-write",
+    "allow-excel-form-copy-for-date",
+    "allow-excel-form-history",
+    "allow-doc-table-read",
+    "allow-doc-table-snapshot",
+    "allow-table-repo-open-in-editor"
   ]
 }

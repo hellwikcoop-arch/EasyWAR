@@ -294,3 +294,17 @@ test('sign-out keeps the profile open and shows why when Rust refuses (editor wi
   assert.match(signOut, /try \{\s*await lockLocalProfile\(\);\s*\} catch \(error\) \{\s*status\.textContent = `Не вдалося вийти з профілю: \$\{String\(error\)\}`;\s*return;\s*\}/);
   assert.ok(signOut.indexOf('assistant.disable()') > signOut.indexOf('await lockLocalProfile()'), 'the assistant stays on until the lock succeeded');
 });
+
+test('profileTableOpenFailure: зниклий файл під час автоматичного відкриття — тихо, вручну — червоно', async () => {
+  const { profileTableOpenFailure } = await import('../src/local-profiles-core.js');
+  const missing = profileTableOpenFailure('АВІАЦІЯ.xlsx', new Error('Не вдалося відкрити XLSX: No such file or directory (os error 2)'), false);
+  assert.equal(missing.missing, true);
+  assert.equal(missing.quiet, true);
+  assert.match(missing.message, /не знайдено за збереженим шляхом/);
+  assert.match(missing.short, /не знайдено/);
+  assert.equal(profileTableOpenFailure('АВІАЦІЯ.xlsx', 'os error 2', true).quiet, false);
+  const other = profileTableOpenFailure('РВ.xlsx', new Error('Пошкоджений архів'), false);
+  assert.equal(other.missing, false);
+  assert.equal(other.quiet, false);
+  assert.equal(other.message, 'Не вдалося відкрити таблицю профілю «РВ.xlsx»: Пошкоджений архів');
+});

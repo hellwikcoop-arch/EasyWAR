@@ -24,6 +24,7 @@ import {
   profileDatabaseHandle,
   profileTablePath,
   purgeConfirmationMatches,
+  profileTableOpenFailure,
   readProfileDatabase,
   renameLocalProfile,
   setLocalProfileModules,
@@ -895,9 +896,11 @@ function initializeLocalProfiles() {
       loadedDatabaseFor[branch] = profile.id;
       dashboard.toast?.(`Відкрито таблицю профілю: ${name}`, 'ok');
     } catch (error) {
-      const message = `Не вдалося відкрити таблицю профілю «${name}»: ${String(error)}`;
-      status.textContent = message;
-      dashboard.showError?.(message);
+      const failure = profileTableOpenFailure(name, error, manual);
+      status.textContent = failure.message;
+      // Зниклий файл під час автоматичного відкриття: дашборд лишається порожнім, без червоного банера.
+      if (failure.quiet) dashboard.toast?.(failure.short, 'warn');
+      else dashboard.showError?.(failure.message);
     } finally {
       loadingDatabaseFor[branch] = null;
     }

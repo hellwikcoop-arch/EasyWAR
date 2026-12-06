@@ -120,6 +120,7 @@ html[data-module="army"] .mn-bar i { background: linear-gradient(90deg, #4f8a24,
 <title>easyWAR — дашборд і внесення доповідей</title>
 <script src="./map-3d-bridge.js"></script>
 <script src="./map-hexbin.js"></script>
+<script src="./map-borders.js"></script>
 <script src="./dimap-layer-core.js"></script>
 <script src="./dimap-layer.js"></script>
 <script>try { document.documentElement.dataset.theme = localStorage.getItem('aviahub.theme') === 'light' ? 'light' : 'dark'; } catch (e) { document.documentElement.dataset.theme = 'dark'; }
@@ -1049,35 +1050,7 @@ html[data-motion="off"] .front img { transform: none; }
 .carrier.light { background: #f1f4f8; } .carrier.light img { mix-blend-mode: multiply; }
 .carrier:has(.carrier-none) { background: #f1f4f8; }
 
-/* --- вікно «Карта тривог · DIMAP.LIVE» --- */
 .ph-r { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
-dialog.dimap { width: min(1560px, calc(100vw - 24px)); height: min(960px, calc(100vh - 24px)); max-width: none; max-height: none; padding: 0; margin: auto; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface); color: var(--ink); box-shadow: 0 24px 80px rgba(0, 0, 0, .55); overflow: hidden; }
-dialog.dimap[open] { display: flex; flex-direction: column; animation: dlgIn .7s var(--spring) both; }
-dialog.dimap[open]::backdrop { background: rgba(3, 8, 16, .7); backdrop-filter: blur(4px); animation: bdIn .5s var(--ease-out) both; }
-dialog.dimap.closing { animation: dlgOut .28s var(--ease-io) both !important; } dialog.dimap.closing::backdrop { animation: bdOut .28s var(--ease-io) both !important; }
-dialog.dimap:focus, dialog.dimap:focus-visible { outline: none; }
-.dm-head { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--surface-2); }
-.dm-t { font-size: 15px; margin-right: auto; }
-.dm-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.dm-x { width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; font: inherit; transition: background-color .25s, transform .45s var(--spring); }
-.dm-x:hover { background: var(--surface); transform: rotate(90deg); }
-.dm-body { position: relative; flex: 1; min-height: 0; background: #06101f; }
-.dm-body iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #06101f; }
-.dm-load { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; color: #9fb2cc; pointer-events: none; transition: opacity .5s var(--ease-out); }
-.dm-load.done { opacity: 0; } .dm-load.slow span:last-child::after { content: " — довго; можливо, сайт не дозволяє вбудовування (див. «Нова вкладка»)"; }
-.dm-spin { width: 34px; height: 34px; border-radius: 50%; border: 3px solid rgba(159, 178, 204, .25); border-top-color: var(--accent); animation: dmSpin 1s linear infinite; }
-@keyframes dmSpin { to { transform: rotate(360deg); } }
-.dm-gate { position: absolute; inset: 0; display: grid; place-items: center; padding: 18px; overflow: auto; }
-.dm-card { max-width: 560px; display: grid; gap: 12px; padding: 22px 24px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); animation: rowIn .7s var(--ease-out) both; }
-.dm-card h3 { margin: 0; font-size: 18px; } .dm-card p { margin: 0; line-height: 1.5; }
-.dm-warn { color: var(--part); }
-.dm-act { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
-.dm-act a.btn { text-decoration: none; display: inline-flex; align-items: center; }
-.dm-foot { padding: 7px 14px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); background: var(--surface-2); }
-@media (max-width: 760px) { dialog.dimap { width: 100vw; height: 100dvh; border-radius: 0; border-width: 0; } .dm-t { flex-basis: 100%; } }
-@media print { dialog.dimap { display: none !important; } }
-.dm-tools select { font: inherit; font-size: 13.5px; color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 8px; padding: 5px 8px; min-height: 36px; }
-.dm-tools select:disabled { opacity: .5; }
 
 /* --- 3D-голова на картці --- */
 .front img { transform: none; will-change: auto; }
@@ -1648,7 +1621,7 @@ body.lay-sizing, body.lay-sizing * { -webkit-user-select: none !important; user-
     <button type="button" class="tab" role="tab" id="tab-dash" aria-controls="view-dash" aria-selected="true">Дашборд</button>
     <button type="button" class="tab" role="tab" id="tab-base" aria-controls="view-base" aria-selected="false" tabindex="-1">База даних</button>
     <button type="button" class="tab" role="tab" id="tab-entry" aria-controls="view-entry" aria-selected="false" tabindex="-1">Внесення доповідей</button>
-    <button type="button" class="tab" role="tab" id="tab-ref" aria-controls="view-ref" aria-selected="false" tabindex="-1">Довідник</button>
+    <button type="button" class="tab" role="tab" id="tab-ref" aria-haspopup="dialog" aria-selected="false" tabindex="-1" title="easyWIKI: ангар, гараж, ворог, БпАК, бригади">easyWIKI</button>
   </nav>
   <div class="appbar-right">
     <span id="fileChip"></span>
@@ -3959,9 +3932,16 @@ function flipCard() {
 }
 function buildSide() {
   el.navBtns = NAV.map(([id, label, ic]) => h('button', { type: 'button', class: 'snav-b', 'data-t': id, onclick: () => openView(VIEW_BY_ID[id]) }, icon(ic), h('span', { text: label }), h('span', { class: 'nb', hidden: true })));
+  // Бічне меню можна згорнути до смужки з піктограмами (власник: «зроби щоб це меню ховалось»); стан запам'ятовуємо.
+  let sideCollapsed = false; try { sideCollapsed = localStorage.getItem('side.collapsed') === '1'; } catch (e) {}
+  const applySide = () => { document.documentElement.dataset.sideCollapsed = sideCollapsed ? '1' : '0'; el.sideToggle.setAttribute('aria-expanded', sideCollapsed ? 'false' : 'true'); el.sideToggle.title = sideCollapsed ? 'Розгорнути меню' : 'Згорнути меню'; el.sideToggle.querySelector('span').textContent = sideCollapsed ? 'Розгорнути' : 'Згорнути'; navInd(); };
+  el.sideToggle = h('button', { type: 'button', class: 'side-toggle', onclick: () => { sideCollapsed = !sideCollapsed; try { localStorage.setItem('side.collapsed', sideCollapsed ? '1' : '0'); } catch (e) {} applySide(); } },
+    h('i', { class: 'side-toggle-ic', 'aria-hidden': 'true' }), h('span', { text: 'Згорнути' }));
   el.side = h('aside', { class: 'side', 'aria-label': 'Розділи дашборда', hidden: true },
+    el.sideToggle,
     h('nav', { class: 'snav' }, el.navBtns),
     h('div', { class: 'side-foot' }, CARD ? flipCard() : null));
+  applySide();
   let raf = 0;
   window.addEventListener('scroll', () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; markNav(); }); }, { passive: true });
 }
@@ -4268,7 +4248,7 @@ function buildMapPanel() {
     points: () => M.pts.map((p, i) => ({ id: i, lon: ORG.lon + p.x / ORG.kx, lat: ORG.lat - p.y / ORG.ky, k: p.row.kind })),
     onPick: i => { const p = M.pts[i]; if (!p) return; M.sel = i; showSel(); openPassport(p.row); },
     onMode: on => { for (const n of [el.tileBar, el.baseBtn, el.geoBtn, el.mapLayers]) if (n) n.hidden = on; if (window.EWDimap) EWDimap.onMode(on); if (!on && el.mapWrap.isConnected) { sizeMap(); fitMap(); drawMap(); } } });
-  el.mapPanel = h('section', { class: 'dpanel' }, h('div', { class: 'ph' }, h('h2', { text: 'Карта операцій' }), h('div', { class: 'ph-r' }, el.m3.toggle, h('button', { class: 'btn', type: 'button', title: 'Карта повітряних тривог dimap.live у вікні (за вашою згодою)', onclick: openDimap }, 'Тривоги · DIMAP'), el.mapSelect)), el.mapWrap,
+  el.mapPanel = h('section', { class: 'dpanel' }, h('div', { class: 'ph' }, h('h2', { text: 'Карта операцій' }), h('div', { class: 'ph-r' }, el.m3.toggle, el.mapSelect)), el.mapWrap,
     h('div', { class: 'map-foot' }, el.mapInfo, h('div', { class: 'layers' }, el.mapLayers, el.baseBtn, el.geoBtn)), el.tileBar, el.tileAsk, el.planetBox, el.baseForm, el.lbzForm, el.zrForm);
   el.m3.init();
   if (window.EWDimap) EWDimap.mount({ wrap: el.mapWrap, head: el.mapPanel && el.mapPanel.querySelector('.ph-r'), visible: () => { const v = document.getElementById('view-dash'); return !!(v && !v.hidden && document.visibilityState !== 'hidden'); }, post: m => { if (el.m3 && el.m3.post) el.m3.post(m); }, redraw: () => { try { if (AV.S && AV.S.wb && AV.S.wb.kind !== 'pvk') drawMap(); } catch (err) {} } });
@@ -4801,14 +4781,11 @@ function pick(px, py) {
 }
 function schedule() { if (!M.raf) M.raf = requestAnimationFrame(() => { M.raf = 0; drawMap(); }); }
 function fitMap() {
-  const P = M.pts; M.outside = 0;
-  if (!P.length) { M.cx = 0; M.cy = 0; M.ppk = 8; return; }
-  const q = (arr, f) => arr[Math.min(arr.length - 1, Math.max(0, Math.round(f * (arr.length - 1))))];
-  const xs = P.map(p => p.x).sort((a, b) => a - b), ys = P.map(p => p.y).sort((a, b) => a - b);
-  const lo = P.length >= 30 ? 0.02 : 0, hi = 1 - lo;
-  const x0 = q(xs, lo), x1 = q(xs, hi), y0 = q(ys, lo), y1 = q(ys, hi);
-  const bw = Math.max(x1 - x0, 3), bh = Math.max(y1 - y0, 3);
-  M.ppk = Math.min(MW / (bw * 1.2), MH / (bh * 1.2)); M.cx = (x0 + x1) / 2; M.cy = (y0 + y1) / 2;
+  // Базове положення карти — уся Україна з Кримом у кадрі (рішення власника 05.12.2026), а не лише точки таблиці.
+  try { camStop(); } catch (e) { /* анімацію камери ще не оголошено */ } // незавершений політ камери не перебиває базове положення
+  const P = M.pts, UA = { w: 21.9, e: 40.4, s: 44.1, n: 52.5 };
+  const x0 = (UA.w - ORG.lon) * ORG.kx, x1 = (UA.e - ORG.lon) * ORG.kx, y0 = -(UA.n - ORG.lat) * ORG.ky, y1 = -(UA.s - ORG.lat) * ORG.ky;
+  M.ppk = Math.min(MW / ((x1 - x0) * 1.08), MH / ((y1 - y0) * 1.08)); M.cx = (x0 + x1) / 2; M.cy = (y0 + y1) / 2;
   M.outside = P.filter(p => { const x = (p.x - M.cx) * M.ppk + MW / 2, y = (p.y - M.cy) * M.ppk + MH / 2; return x < 0 || x > MW || y < 0 || y > MH; }).length;
 }
 function showSel() {
@@ -4861,6 +4838,8 @@ function drawMap() {
   for (let la = Math.ceil(latAt(MH) / stepDeg) * stepDeg; la <= latAt(0); la += stepDeg) { const y = sy(-(la - ORG.lat) * ORG.ky); g.append(h('svg:line', { x1: 0, x2: MW, y1: y, y2: y, style: gl }), h('svg:text', { x: 6, y: y - 4, style: gt }, la.toFixed(dec) + '°N')); }
   for (let lo = Math.ceil(lonAt(0) / stepDeg) * stepDeg; lo <= lonAt(MW); lo += stepDeg) { const x = sx((lo - ORG.lon) * ORG.kx); g.append(h('svg:line', { x1: x, x2: x, y1: 0, y2: MH, style: gl }), h('svg:text', { x: x + 4, y: MH - 8, style: gt }, lo.toFixed(dec) + '°E')); }
   svg.append(g);
+  // державний кордон і межі областей (public/map-borders.js, локальний файл map-assets/oblast-borders.json)
+  if (window.EWBorders) EWBorders.paint(svg, (lon, lat) => ({ x: sx((lon - ORG.lon) * ORG.kx), y: sy(-(lat - ORG.lat) * ORG.ky) }), { onImagery: T.on || !!BASE, redraw: () => { if (el.mapSvg && el.mapSvg.isConnected) drawMap(); } });
   // зони відповідальності
   if (ZR.items.length) {
     const vx0 = M.cx - MW / 2 / M.ppk, vx1 = M.cx + MW / 2 / M.ppk, vy0 = M.cy - MH / 2 / M.ppk, vy1 = M.cy + MH / 2 / M.ppk, labs = [];
@@ -4875,11 +4854,13 @@ function drawMap() {
     for (const it of labs) { const x = sx((it.center[0] - ORG.lon) * ORG.kx), y = sy(-(it.center[1] - ORG.lat) * ORG.ky); if (x > 20 && x < MW - 20 && y > 14 && y < MH - 14) svg.append(h('svg:text', { x: x.toFixed(1), y: y.toFixed(1), style: 'font: 700 13px var(--sans); fill: #fff; paint-order: stroke; stroke: rgba(0,0,0,.8); stroke-width: 3.5px; text-anchor: middle; dominant-baseline: middle; pointer-events: none' }, it.name)); }
     { const al = Math.max(0, ...labs.map(i => i._a || 0)); if (al < 0.999) for (let q = nLb; q < svg.childNodes.length; q++) svg.childNodes[q].setAttribute('opacity', al.toFixed(3)); }
   }
-  // зони ураження
+  // зони ураження (підписи ліній розводяться по вертикалі, щоб не накладались)
+  const zlab = [];
   for (const [on, k, col, name, lk] of [[ZONE.on62, ZONE.k62, '#3aa9f0', 'GBU-62'], [ZONE.on39, ZONE.k39, '#f5a524', 'GBU-39'], [ZONE.onN && ZONE.kN > 0, ZONE.kN, '#a78bfa', 'Безпольотна', 'nf']]) {
     const ls = ZONE.lines[lk || k], aZ = lfx('zl' + name + k, !!(on && ls && ls.length)); if (!ls || !ls.length || aZ <= 0.002) continue; const nZ = svg.childNodes.length; let d = '', best = null, bd = Infinity;
     for (const l of ls) l.forEach((c, i) => { const x = sx((c[0] - ORG.lon) * ORG.kx), y = sy(-(c[1] - ORG.lat) * ORG.ky); d += (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1); if (x > 70 && x < MW - 70 && y > 30 && y < MH - 30) { const q = (x - MW * 0.72) ** 2 + (y - MH * 0.4) ** 2; if (q < bd) { bd = q; best = [x, y]; } } });
     svg.append(h('svg:path', { d, style: 'fill: none; stroke: rgba(0,0,0,.55); stroke-width: 4.4; stroke-linejoin: round; stroke-linecap: round; pointer-events: none' }), h('svg:path', { d, style: 'fill: none; stroke: ' + col + '; stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round; pointer-events: none' }));
+    if (best) { let ly = best[1] - 8; for (let guard = 0; guard < 6 && zlab.some(([ax, ay]) => Math.abs(ax - best[0]) < 130 && Math.abs(ay - ly) < 15); guard++) ly -= 16; zlab.push([best[0], ly]); best = [best[0], ly + 8]; }
     if (best) svg.append(h('svg:text', { x: best[0].toFixed(1), y: (best[1] - 8).toFixed(1), style: 'font: 700 12.5px var(--sans); fill: ' + col + '; paint-order: stroke; stroke: rgba(0,0,0,.85); stroke-width: 3.5px; text-anchor: middle; pointer-events: none' }, name + ' · ' + k + ' км'));
     fxApply(nZ, aZ);
   }
@@ -5081,9 +5062,11 @@ function renderMunPanel(A) {
   const rows = ent.slice(0, 2).map(([k, v]) => ({ name: k, v })), rest = ent.slice(2);
   if (rest.length) rows.push({ name: 'Інші', v: rest.reduce((a, e) => a + e[1], 0), other: true, title: rest.map(e => e[0] + ' — ' + N0(e[1])).join(', ') });
   rows.forEach((r, i) => {
-    const k = munKey(r.name), img = r.other ? IMG2.moth : k === '39' ? IMG2.m39 : k === '62' ? IMG2.m62 : null, th = !img ? munThumb(r.name) : null, pct = total ? r.v / total * 100 : 0;
+    // Контур із src/ref-art у тому самому стилі, що й «Тип ЛА» (власник: «і озброєння так само»); фото — лише коли контуру немає.
+    const k = munKey(r.name), ART = window.__EW_REF_ART || {}, ak = r.other ? 'mun-other' : k ? ({ '39': 'gbu39', '62': 'gbu62', '53': 'gbu53' }[k] || k) : '', art = ak && ART['./ref-art/' + ak + '-lin.webp'] || null;
+    const img = art || (r.other ? IMG2.moth : k === '39' ? IMG2.m39 : k === '62' ? IMG2.m62 : null), th = !img ? munThumb(r.name) : null, pct = total ? r.v / total * 100 : 0;
     box.append(h('div', Object.assign({ class: 'mn-row', title: r.title || (N0(r.v) + ' шт. · ' + N1(pct) + '% від використаних БП. Натисніть, щоб відкрити подробиці') }, rowKey(() => openView('mun', null, r.other ? null : r.name))),
-      h('div', { class: 'mn-id' }, h('b', { class: 'mn-name', text: r.name }), img ? h('img', { class: 'mn-img', src: img, alt: '', draggable: 'false' }) : (th ? h('span', { class: 'mn-img th' }, th) : null)),
+      h('div', { class: 'mn-id' }, h('b', { class: 'mn-name', text: r.name }), img ? h('img', { class: 'mn-img' + (art ? ' art' : ''), src: img, alt: '', draggable: 'false' }) : (th ? h('span', { class: 'mn-img th' }, th) : null)),
       h('b', { class: 'mn-v', text: N0(r.v) }), h('div', { class: 'mn-bar' }, h('i', { style: 'width:' + (pct > 0 ? Math.max(1.5, pct) : 0).toFixed(1) + '%;opacity:' + (1 - i * 0.18).toFixed(2) })), h('span', { class: 'mn-p', text: pctTxt(r.v, total) })));
   });
 }
@@ -5094,13 +5077,18 @@ function renderPlatPanel(A) {
   box.append(h('header', { class: 'pl-h' }, h('h3', {}, 'Тип ЛА', h('i', { class: 'ah-i', title: 'Скільки вильотів виконано на кожному типі літака за вибраний період', text: 'i' }))));
   if (!ent.length) { box.append(h('p', { class: 'empty-note', text: 'Немає даних про літаки.' })); return; }
   ent.slice(0, 5).forEach(([k, v]) => {
-    const key = carrierKey(k), photo = key && IMG2.acp[key], sil = key && IMG2.acs[key];
+    // Усі типи в одному стилі: контур і силует із src/ref-art (власник: «зроби всі такі як Mirage та Су-25»); вбудоване фото — лише коли ref-art немає.
+    // Типи без вбудованого фото (Mirage, Су-25, Су-24, Мі-8, Мі-24 армійської авіації) також мають контур у src/ref-art.
+    const key = carrierKey(k), ART = window.__EW_REF_ART || {}, ak = key || (/MIRAGE|М[ІИ]РАЖ/i.test(k) ? 'mirage' : /^\s*[SСC][UУ]\s*-?\s*25/i.test(k) ? 'su25' : /^\s*[SСC][UУ]\s*-?\s*24/i.test(k) ? 'su24' : /^\s*M[IІ]\s*-?\s*8|^\s*М[ІИ]\s*-?\s*8/i.test(k) ? 'mi8' : /^\s*M[IІ]\s*-?\s*24|^\s*М[ІИ]\s*-?\s*24/i.test(k) ? 'mi24' : '');
+    const art = ak && ART['./ref-art/' + ak + '-lin.webp'] || null, artSil = ak && ART['./ref-art/' + ak + '-sil.webp'] || null;
+    const photo = art || key && IMG2.acp[key] || null, sil = artSil || key && IMG2.acs[key] || null;
     box.append(h('div', Object.assign({ class: 'pl-row', title: N0(v) + ' ' + plural(v, ['виліт', 'вильоти', 'вильотів']) + ' · ' + pctTxt(v, total) + '. Натисніть, щоб відкрити подробиці' }, rowKey(() => { D.acSel = k; openView('eff', 'aircraft', k); })),
-      svgIc(CHEV_IC, 'pl-chev'), photo ? h('img', { class: 'pl-photo', src: photo, alt: '', draggable: 'false' }) : h('span', { class: 'pl-photo none' }, acIcon(k)),
+      svgIc(CHEV_IC, 'pl-chev'), photo ? h('img', { class: 'pl-photo' + (art ? ' art' : ''), src: photo, alt: '', draggable: 'false' }) : h('span', { class: 'pl-photo none' }, acIcon(k)),
       h('div', { class: 'pl-name' }, h('b', { text: k }), h('small', { text: N0(v) + ' · ' + pctTxt(v, total) })),
-      sil ? h('img', { class: 'pl-sil', src: sil, alt: '', draggable: 'false' }) : h('span', { class: 'pl-sil none' })));
+      sil ? h('img', { class: 'pl-sil' + (artSil ? ' art' : ''), src: sil, alt: '', draggable: 'false' }) : h('span', { class: 'pl-sil none' })));
   });
 }
+document.addEventListener('ew:ref-art', () => { if (el.plat && el.plat.childElementCount && ROWS.length) renderAll(); });
 /* --- «Тип цілі» --- */
 function renderTypesPanel(A) {
   const box = el.types; box.textContent = ''; box.className = 'tt2';
@@ -5988,7 +5976,14 @@ function refOpen() {
   REF.pending = '';
 }
 const VORDER = ['dash', 'base', 'entry', 'ref'];
+/* Вкладка easyWIKI замість «Довідника» (власник, 2026-12-05): відкриває хаб easyWIKI в накладці лаунчера, вигляд не перемикається. */
+function wikiOpen() {
+  let guides = null;
+  try { guides = window.parent && window.parent !== window ? window.parent.EW_GUIDES : null; } catch (e) { guides = null; }
+  if (guides && guides.open) guides.open(); else window.location.assign('guides/index.html');
+}
 function showView(v) {
+  if (v === 'ref') { wikiOpen(); return; }
   if (!VORDER.includes(v)) v = 'dash';
   const prev = VORDER.find(k => !$('#view-' + k).hidden);
   for (const k of VORDER) { $('#view-' + k).hidden = k !== v; const t = $('#tab-' + k); t.setAttribute('aria-selected', String(k === v)); t.tabIndex = k === v ? 0 : -1; }
@@ -6163,56 +6158,7 @@ function flipAfter(host, sel, before) {
 
 function tiltCard(btn) { /* 3D-модель прибрано; на картці лого Air Force */ }
 
-/* ---- карта тривог DIMAP.LIVE: вбудований перегляд у вікні; підключення лише після явної згоди ---- */
-const DM = {
-  regions: [['', 'Уся Україна'], ['dnipro', 'Дніпропетровська'], ['zaporizka', 'Запорізька'], ['donetska', 'Донецька'], ['kharkivska', 'Харківська'], ['khersonska', 'Херсонська'], ['mykolaivska', 'Миколаївська'], ['luhanska', 'Луганська'], ['sumska', 'Сумська'], ['poltavska', 'Полтавська'], ['kyiv', 'Київ'], ['kyivska', 'Київська'], ['odeska', 'Одеська'], ['lvivska', 'Львівська']],
-  modes: [['/', 'Карта тривог'], ['/shahed', 'Карта шахедів'], ['/now', 'Тривога зараз']],
-  st: Object.assign({ ok: false, r: '', m: '/' }, (() => { try { return JSON.parse(store('aviahub.dimap') || '{}'); } catch (e) { return {}; } })())
-};
-const dmSave = () => store('aviahub.dimap', JSON.stringify(DM.st));
-const dmUrl = () => 'https://dimap.live' + (DM.modes.some(m => m[0] === DM.st.m) ? DM.st.m : '/') + (DM.st.m === '/' && DM.st.r && DM.regions.some(r => r[0] === DM.st.r) ? '?r=' + encodeURIComponent(DM.st.r) : '');
-function dmClose() {
-  const d = el.dmDlg; if (!d || !d.open) return;
-  const done = () => { d.classList.remove('closing'); d.close(); };
-  if (!MOTION.on) done(); else { d.classList.add('closing'); setTimeout(done, 270); }
-}
-function dmRender() {
-  const body = el.dmBody; body.textContent = ''; el.dmLoad = null; if (el.dmOpenA) el.dmOpenA.href = dmUrl();
-  const on = DM.st.ok; el.dmTools.hidden = !on; el.dmReg.disabled = DM.st.m !== '/';
-  if (!on) {
-    body.append(h('div', { class: 'dm-gate' }, h('div', { class: 'dm-card' }, h('h3', { text: 'Підключення до dimap.live' }),
-      h('p', { text: 'Карта тривог — стороння вебслужба. Після дозволу ваш браузер підключиться до dimap.live: сайт побачить вашу IP-адресу і зможе зберігати свої дані у вашому браузері. Дашборд їм нічого не передає.' }),
-      h('p', { class: 'dm-warn', text: 'Геолокацію у цьому вікні вимкнено. Не вмикайте на сайті GPS-режим поблизу ЛБЗ — це може розкрити ваші координати.' }),
-      h('div', { class: 'dm-act' }, h('button', { class: 'btn primary', type: 'button', onclick: () => { DM.st.ok = true; dmSave(); dmRender(); } }, 'Дозволити й завантажити'),
-        h('a', { class: 'btn', href: dmUrl(), target: '_blank', rel: 'noopener noreferrer' }, 'Відкрити на сайті'), h('button', { class: 'btn quiet', type: 'button', onclick: dmClose }, 'Скасувати')))));
-    return;
-  }
-  const fr = h('iframe', { src: dmUrl(), title: 'Карта тривог DIMAP.LIVE', referrerpolicy: 'no-referrer', allow: 'fullscreen', allowfullscreen: 'true', sandbox: 'allow-scripts allow-same-origin allow-popups allow-forms' });
-  const ld = h('div', { class: 'dm-load', role: 'status' }, h('span', { class: 'dm-spin', 'aria-hidden': 'true' }), h('span', { text: 'Завантаження карти…' }));
-  el.dmLoad = ld; el.dmFrame = fr; let tm = setTimeout(() => { if (el.dmLoad === ld) ld.classList.add('slow'); }, 12000);
-  fr.addEventListener('load', () => { clearTimeout(tm); ld.classList.add('done'); setTimeout(() => ld.remove(), 500); });
-  body.append(fr, ld);
-}
-function openDimap() {
-  if (!el.dmDlg) {
-    const mode = h('select', { 'aria-label': 'Розділ DIMAP', onchange: e => { DM.st.m = e.target.value; dmSave(); dmRender(); } }, DM.modes.map(m => h('option', { value: m[0] }, m[1])));
-    el.dmReg = h('select', { 'aria-label': 'Область або місто', onchange: e => { DM.st.r = e.target.value; dmSave(); dmRender(); } }, DM.regions.map(r => h('option', { value: r[0] }, r[1])));
-    el.dmMode = mode; el.dmBody = h('div', { class: 'dm-body' });
-    el.dmOpenA = h('a', { class: 'btn', target: '_blank', rel: 'noopener noreferrer', title: 'Відкрити dimap.live в новій вкладці' }, 'Нова вкладка ↗');
-    el.dmTools = h('div', { class: 'dm-tools' }, mode, el.dmReg,
-      h('button', { class: 'btn', type: 'button', title: 'Перезавантажити карту', onclick: () => dmRender() }, 'Оновити'), el.dmOpenA,
-      h('button', { class: 'btn quiet', type: 'button', title: 'Розірвати зв’язок із сайтом: карта вивантажується, згоду буде скасовано', onclick: () => { DM.st.ok = false; dmSave(); dmRender(); } }, 'Відключити'));
-    const dlg = h('dialog', { class: 'dimap', 'aria-label': 'Карта тривог DIMAP.LIVE' },
-      h('div', { class: 'dm-head' }, h('strong', { class: 'dm-t', text: 'Карта тривог · DIMAP.LIVE' }), el.dmTools, h('button', { class: 'dm-x', type: 'button', 'aria-label': 'Закрити', onclick: dmClose }, '✕')),
-      el.dmBody, h('div', { class: 'dm-foot', text: 'Сторонній сайт відкрито у вікні. Якщо всередині порожньо або помилка — сайт не дозволяє вбудовування: скористайтеся «Нова вкладка».' }));
-    dlg.addEventListener('cancel', e => { e.preventDefault(); dmClose(); });
-    dlg.addEventListener('close', () => { el.dmBody.textContent = ''; });
-    dlg.addEventListener('click', e => { if (e.target === dlg) dmClose(); });
-    document.body.append(dlg); el.dmDlg = dlg;
-  }
-  el.dmMode.value = DM.st.m; el.dmReg.value = DM.st.r; el.dmOpenA.href = dmUrl();
-  if (!el.dmDlg.open) el.dmDlg.showModal(); dmRender();
-}
+/* Шар DIMAP живе на цій самій карті (public/dimap-layer.js): перемикач «Шар DIMAP» пише dimap.state і малює знімок команди dimap_poll. Окремого вікна й сайту немає. */
 
 function init() {
   skeleton(); applyMotion();
@@ -6238,7 +6184,7 @@ function init() {
   });
   setTheme(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
   const refHash = /^#ref(?:\/([\w-]+))?$/.exec(location.hash); if (refHash) REF.pending = refHash[1] || '';
-  showView(refHash ? 'ref' : ['#entry', '#base'].includes(location.hash) ? location.hash.slice(1) : 'dash');
+  showView(['#entry', '#base'].includes(location.hash) ? location.hash.slice(1) : 'dash');
   let rt = 0; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { motionLayout(); if (AV.S.wb && AV.S.wb.kind !== 'pvk' && !$('#view-dash').hidden && sizeMap()) { fitMap(); drawMap(); } }, 120); });
   const ts = store('aviahub.tiles'); if (ts && TSRC[ts]) { T.on = true; T.src = ts; }
   { const ab = document.querySelector('.appbar'), setAb = () => document.documentElement.style.setProperty('--ab', Math.ceil(ab.getBoundingClientRect().height) + 'px'); setAb(); if (window.ResizeObserver) new ResizeObserver(setAb).observe(ab); else window.addEventListener('resize', setAb); }
@@ -6277,10 +6223,12 @@ document.addEventListener('DOMContentLoaded', init);
 <script type="module" src="./group-presentation.js"></script>
 <script type="module" src="./xlsx-inspection.js"></script>
 <script type="module" src="./ps-kpi.js"></script>
+<script type="module" src="./ref-art-expose.js"></script>
 <script type="module" src="./sqlite-dashboard-source.js"></script>
 <script type="module" src="./dashboard-module-catalog.js"></script>
 <script type="module" src="./munition-3d-loader.js"></script>
 <script type="module" src="./ref-wiki.js"></script>
+<script type="module" src="./dashboard-tiles.js"></script>
 <script type="module" src="./manual-entry.js"></script>
 <script type="module" src="./onboarding.js"></script>
 <script src="./module-editor-access.js"></script>

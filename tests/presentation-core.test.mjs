@@ -222,7 +222,7 @@ test('equipment changes never include objects', () => {
     return { 'destroyed|танк': 2, 'destroyed|Склади БК, ПММ': n > LAST - 7 ? 10 : 2 };
   }, { units: ['Підрозділ А'] });
   const week = buildDeck(wb).slides.find(s => s.id === 'week');
-  assert.ok(!week.changes.some(c => c.text.startsWith('Противник: ОВТ знищено')), JSON.stringify(week.changes));
+  assert.ok(!week.changes.some(c => c.text.startsWith('Противник: знищено об’єктів противника')), JSON.stringify(week.changes));
   assert.ok(week.changes.some(c => c.text === 'Противник: об’єкти знищено: 70 проти 14 (+400 %).'), JSON.stringify(week.changes));
 });
 

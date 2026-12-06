@@ -12,6 +12,7 @@ pub mod dashboard_modules;
 mod database;
 mod desktop_shell;
 pub mod dimap;
+pub mod excel_forms;
 pub mod local_model;
 pub mod local_profiles;
 mod migration_startup;
@@ -58,6 +59,11 @@ use dashboard_modules::{
     NewImportCorrection,
 };
 use database::{DatabaseStatus, DatabaseStatusStore};
+use excel_forms::commands::{
+    doc_table_read, doc_table_snapshot, excel_form_copy_for_date, excel_form_history,
+    excel_form_inspect, excel_form_preview, excel_form_read, excel_form_write,
+    table_repo_add_folder, table_repo_list_folders, table_repo_remove_folder, table_repo_scan,
+};
 use local_model::{
     GenerationRequest, LocalModelRuntime, LocalModelSettings, LocalModelStatus, LocalModelStore,
     ModelEvent,
@@ -1606,6 +1612,24 @@ async fn office_open_file(
     if let Some(pending) = pending {
         let version_id = match pending.source {
             office_files::PendingSource::Library { version_id } => version_id,
+            office_files::PendingSource::Disk { path } => {
+                let read_path = path.clone();
+                let bytes = tauri::async_runtime::spawn_blocking(move || {
+                    office_files::read_regular_file(
+                        &read_path,
+                        office_files::MAX_FILE_BYTES,
+                        &office_files::OfficeFileError::TooLarge.to_string(),
+                    )
+                })
+                .await
+                .map_err(|error| error.to_string())??;
+                let handle = handles.remember(&profile_id, webview.label(), path);
+                return Ok(Some(OfficeOpenedFile {
+                    handle,
+                    name: pending.name,
+                    bytes,
+                }));
+            }
             office_files::PendingSource::Store { dir, id } => {
                 // Зашифрований файл сховища «Робочого середовища»: ключ бібліотеки без
                 // продовження часу до автоблокування; номер запечатує «Зберегти» назад у блоб.
@@ -3899,6 +3923,85 @@ async fn workspace_files_open(
     })
 }
 
+/// Редактор «Офісу» для файла теки вкладки «Таблиці»: таблиці — EasyGreen, документи — EasyDoc.
+fn table_repo_editor_app(file_name: &str) -> Option<&'static str> {
+    let ext = std::path::Path::new(file_name)
+        .extension()?
+        .to_string_lossy()
+        .to_lowercase();
+    match ext.as_str() {
+        "xlsx" | "xlsm" | "xls" => Some("easygreen"),
+        "docx" | "doc" => Some("easydoc"),
+        _ => None,
+    }
+}
+
+/// Відкриває файл теки вкладки «Таблиці» у вікні EasyGreen чи EasyDoc (як
+/// `workspace_files_open`): файл чекає на перший `office_open_file` редактора й
+/// відкривається на місці. Перед цим його поточні байти лягають у теку історії
+/// (`<назва>.easywar-history/`), якщо там ще немає такої самої копії: «Зберегти» в
+/// редакторі можна відкотити кнопкою «Повернути». .xls і .doc редактор зберігає лише
+/// «Зберегти як…» новим файлом, сам файл не переписується.
+#[tauri::command]
+async fn table_repo_open_in_editor(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    session: tauri::State<'_, ProfileSession>,
+    store: tauri::State<'_, excel_forms::store::TableRepositoryStore>,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    folder_id: String,
+    file_name: String,
+) -> Result<(), String> {
+    if window.label() != desktop_shell::MAIN_WINDOW_LABEL {
+        return Err("редактор відкривається лише з головного вікна".to_owned());
+    }
+    let profile_id = active_profile_id(&session)?;
+    let folder = store
+        .folder(&profile_id, &folder_id)
+        .await
+        .map_err(|error| error.to_string())?;
+    let path = excel_forms::resolve_file(std::path::Path::new(&folder.path), &file_name)
+        .map_err(|error| error.to_string())?;
+    let app_id = table_repo_editor_app(&file_name)
+        .ok_or_else(|| format!("«{file_name}» не відкривається в редакторі «Офісу»"))?;
+    let app_id = office_files::editor_app(app_id).map_err(|error| error.to_string())?;
+    if editor_open(&app, &handles) {
+        return Err(EDITOR_OPEN_MESSAGE.to_owned());
+    }
+    let copy_path = path.clone();
+    let note_name = file_name.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = office_files::read_regular_file(
+            &copy_path,
+            office_files::MAX_FILE_BYTES,
+            &office_files::OfficeFileError::TooLarge.to_string(),
+        )?;
+        excel_forms::files::save_history_copy_if_changed(
+            &copy_path,
+            &bytes,
+            &serde_json::json!({ "action": "editor", "file": note_name }),
+        )
+        .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    let ext = path
+        .extension()
+        .map(|ext| ext.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    handles.set_pending(office_files::PendingFile {
+        profile_id,
+        app: app_id,
+        source: office_files::PendingSource::Disk { path },
+        ext,
+        name: file_name.clone(),
+    });
+    desktop_shell::open_office_editor(&app, &window, app_id, Some(&file_name)).map_err(|error| {
+        handles.clear_pending();
+        error.to_string()
+    })
+}
+
 /// Зберігає порожню базову таблицю в новий файл і прив'язує її до профілю
 /// для того роду військ, чий модуль її відкриває.
 #[tauri::command]
@@ -5111,6 +5214,7 @@ pub fn run() {
             app.manage(DashboardLayoutStore::new(pool.clone()));
             app.manage(module_source_selection::SourceSelections::default());
             app.manage(office_files::OfficeFileHandles::default());
+            app.manage(excel_forms::store::TableRepositoryStore::new(pool.clone()));
             let collective_keys_dir = startup_recovery::or_exit(
                 &dialogs,
                 app.path().app_local_data_dir(),
@@ -5307,10 +5411,23 @@ pub fn run() {
             profile_data_list,
             profile_data_backup_create,
             profile_data_backup_restore,
+            table_repo_list_folders,
+            table_repo_add_folder,
+            table_repo_remove_folder,
+            table_repo_scan,
+            excel_form_inspect,
+            excel_form_read,
+            excel_form_preview,
+            excel_form_write,
+            excel_form_copy_for_date,
+            excel_form_history,
+            doc_table_read,
+            doc_table_snapshot,
             workspace_files_add,
             workspace_files_delete,
             workspace_files_export,
             workspace_files_open,
+            table_repo_open_in_editor,
             workspace_files_list_tables,
             workspace_files_export_table,
             workspace_files_delete_table,
@@ -5332,6 +5449,16 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn table_repo_files_open_in_their_editor() {
+        assert_eq!(table_repo_editor_app("ПММ.xlsx"), Some("easygreen"));
+        assert_eq!(table_repo_editor_app("БР.XLS"), Some("easygreen"));
+        assert_eq!(table_repo_editor_app("Д_1.doc"), Some("easydoc"));
+        assert_eq!(table_repo_editor_app("Звіт.docx"), Some("easydoc"));
+        assert_eq!(table_repo_editor_app("план.pdf"), None);
+        assert_eq!(table_repo_editor_app("без розширення"), None);
+    }
 
     #[test]
     fn profile_data_windows_see_only_what_they_are_allowed() {

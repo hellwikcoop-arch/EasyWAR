@@ -230,3 +230,14 @@ test('splash leaves the launcher inert while the gate is locked', async () => {
   assert.match(code, /consumeSplashSkip\(\)/);
   assert.match(code, /ew-locked/);
 });
+
+test('вхід і відновлення показують очікування, а «Додати користувача» не спрацьовує під час входу', async () => {
+  const code = await read('profile-gate.js');
+  assert.match(code, /function waitState\(form, submit, inputs, status, label\)/);
+  assert.match(code, /Перевіряємо пароль і відкриваємо дані профілю…/);
+  assert.equal((code.match(/waitState\(form, submit, \[/g) || []).length, 2, 'і форма входу, і форма відновлення');
+  assert.match(code, /setAttribute\('aria-busy', 'true'\)/);
+  assert.match(code, /input\.readOnly = true/);
+  assert.match(code, /onclick: \(\) => \{ if \(busy\) return; resolve\('add'\); \}/);
+  assert.doesNotMatch(code, /onclick: \(\) => resolve\('add'\)/);
+});

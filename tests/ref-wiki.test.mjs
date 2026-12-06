@@ -250,8 +250,12 @@ test('aircraft camera distance grows when the stage gets narrower', () => {
   assert.ok(aircraftDistance(fp, 1.5, 26, 2) > 0);
 });
 
-test('the Довідник tab is wired into the module', () => {
-  assert.match(html, /id="tab-ref"[^>]*>Довідник<\/button>/);
+test('the easyWIKI tab replaces Довідник: it opens the hub overlay and never switches the view', () => {
+  assert.match(html, /id="tab-ref"[^>]*>easyWIKI<\/button>/);
+  assert.doesNotMatch(html, /id="tab-ref"[^>]*>Довідник</);
+  assert.match(html, /function wikiOpen\(\) \{[\s\S]{0,260}EW_GUIDES[\s\S]{0,120}guides\/index\.html/);
+  assert.match(html, /function showView\(v\) \{\n  if \(v === 'ref'\) \{ wikiOpen\(\); return; \}/);
+  assert.doesNotMatch(html, /refHash \? 'ref'/);
   assert.match(html, /<main id="view-ref"[^>]*hidden><\/main>/);
   assert.match(html, /const VORDER = \['dash', 'base', 'entry', 'ref'\];/);
   assert.match(html, /<script type="module" src="\.\/ref-wiki\.js"><\/script>/);
@@ -418,7 +422,9 @@ test('support vehicles live in their own group with generated models and no air-
 // Довідник у модулі РВ: та сама вікі, але лише наземні засоби й ракети, без підсумку по таблиці вильотів ПС.
 test('the РВ module has its own reference tab limited to ground systems and rockets', async () => {
   const rocket = await readFile(new URL('../src/rocket.html', import.meta.url), 'utf8');
-  assert.match(rocket, /id="tab-ref"[^>]*>Довідник<\/button>/);
+  assert.match(rocket, /id="tab-ref"[^>]*>easyWIKI<\/button>/);
+  assert.match(rocket, /if \(v === 'ref' && !document\.documentElement\.dataset\.command\) \{ wikiOpen\(\); return; \}/);
+  assert.doesNotMatch(rocket, /m \? 'ref' : 'dash'/);
   assert.match(rocket, /<main id="view-ref"[^>]*hidden><\/main>/);
   assert.match(rocket, /<link rel="stylesheet" href="\.\/ref-wiki\.css">/);
   assert.match(rocket, /<script type="module" src="\.\/ref-wiki\.js"><\/script>/);
@@ -601,9 +607,15 @@ test('every ref-art file belongs to an article and comes as a silhouette + outli
   const files = (await readdir(new URL('../src/ref-art/', import.meta.url))).filter(f => f.endsWith('.webp'));
   assert.ok(files.length >= 10, 'ref-art is not empty');
   const ids = new Set(files.map(f => f.replace(/-(sil|lin)\.webp$/, '')));
+  // Контури боєприпасів для блока «Боєприпаси» дашборда ПС (air.html, renderMunPanel): статей у довіднику не мають.
+  const MUNITION_ART = new Set(['gbu39', 'gbu53', 'gbu62', 'aasm', 'agm88', 'blu140', 'c13', 'mun-other']);
+  // Лише контур (-lin), без силуету: РСЗВ і ракети РВ (rocket.html, renderPlatPanel/renderMunPanel) та типи ПС/АА без фото
+  // (air.html, renderPlatPanel). Контури техніки й вертольотів — рендери CC BY-моделей ангара, ракети — схематичні.
+  const LINE_ONLY = new Set(['m142', 'm270', 'm30', 'm31', 'm26', 'atacms', 'mi8', 'mi24', 'su24']);
   for (const id of ids) {
-    assert.ok(entryById(id), `${id}: ref-art file has no article`);
-    assert.ok(files.includes(`${id}-sil.webp`) && files.includes(`${id}-lin.webp`), `${id}: needs both -sil and -lin`);
+    assert.ok(entryById(id) || MUNITION_ART.has(id) || LINE_ONLY.has(id), `${id}: ref-art file has no article`);
+    assert.ok(files.includes(`${id}-lin.webp`), `${id}: needs -lin`);
+    if (!LINE_ONLY.has(id)) assert.ok(files.includes(`${id}-sil.webp`), `${id}: needs both -sil and -lin`);
   }
   const wiki = await readFile(new URL('../src/ref-wiki.js', import.meta.url), 'utf8');
   assert.match(wiki, /import\('\.\/ref-art-urls\.js'\)/, 'ref-wiki loads art lazily, not through a static import.meta.glob');

@@ -46,9 +46,12 @@ import { chartModel, takeoffHoursModel, tickerItems } from './dashboard-module-c
 import { MINE_LABEL, MINE_SLOT } from './personal-dashboard.js';
 import { mountChart } from './dashboard-module-charts.js';
 import { columnPicker } from './dashboard-module-picker.js';
-import { forgetProfileSchemaModule, loadProfileSchema, syncProfileSchemaModules, updateProfileSchema } from './profile-schema-client.js';
+import { quickModule } from './dashboard-module-quick.js';
+import { confirmNewModuleDates, forgetProfileSchemaModule, loadProfileSchema, syncProfileSchemaModules, updateProfileSchema } from './profile-schema-client.js';
 import { loadDashboardLayout, updateDashboardLayout } from './dashboard-layout-client.js';
 import { duplicateInstance, moveInstance, removeInstance, resizeInstance, setSharedPeriod, updateInstance } from './module-instance-core.js';
+import { addWidget, setNoteText } from './dashboard-widgets-core.js';
+import { createWidgetBoard, widgetCatalogPanel } from './dashboard-widgets.js';
 import { ensureModuleInstances, forgetModuleInstances } from './module-instance-modules-core.js';
 import { cardModel, cardStyle, orderedCards } from './dashboard-layout-view-core.js';
 import { instanceBar, sharedPeriodBar } from './dashboard-layout-panel.js';
@@ -146,6 +149,7 @@ function initialize() {
   // `cancelEdit` — скасування рядка, що редагується: Escape скасовує правку, а не закриває вікно разом із набраним рядком.
   // `tableViews` — пошук і група колонок сторінки кожного модуля: після збереження рядка сторінка перебудовується, а вибір лишається.
   const state = { branch, catalog: [], modules: [], data: new Map(), busy: false, profileMissing: false, cancelEdit: null, tableViews: new Map(), leaveReview: null, layout: null, schema: null, registry: null, syncing: null };
+  let detailedCustomView = false;
   const openButton = el('button', {
     type: 'button',
     class: 'btn quiet ewmc-open',
@@ -156,6 +160,19 @@ function initialize() {
   toolbar.prepend(openButton);
 
   const host = el('section', { class: 'ewmc-host', 'aria-labelledby': 'ewmc-host-title' });
+  // Смуга «Таблиці Excel» (src/workspace/tables-mine.js): плитки з форм тек репозиторію таблиць. Окремий чанк,
+  // вузол один на весь час роботи: перемальовування «Мого дашборда» лише переставляє його, файли не читаються знову.
+  const tablesNode = el('section', { class: 'ewmc-tables', 'aria-label': 'Таблиці Excel', hidden: true });
+  let tablesMounted = false;
+  function tablesStrip() {
+    if (!tablesMounted) {
+      tablesMounted = true;
+      import('./workspace/tables-mine.js')
+        .then(module => module.mountTablesStrip(tablesNode, { invoke }))
+        .catch(error => console.warn('Плитки таблиць не відкрито:', error));
+    }
+    return tablesNode;
+  }
   // «Мій дашборд» — окрема вкладка лівого меню, а не блок під дашбордом. ПВК і УДШВ самі малюють вкладку
   // й порожню сторінку з позначкою MINE_SLOT; у ПС і РВ вкладку в бічне меню додає цей скрипт (legacy-сторінку
   // не змінюємо). Секція живе лише там, де відкрита вкладка, тож дашборди її не бачать.
@@ -308,6 +325,7 @@ function initialize() {
     try {
       const created = normalizeModules([await invoke('create_dashboard_module', request)])[0];
       await loadModules();
+      await confirmDates([created]);
       showToast(`Модуль «${request.title}» створено: ${rowCountLabel(request.rows.length)}.`);
       // Знімок запам'ятовується окремо: збій його запису не псує створений модуль, а лише забирає «Оновити з вихідних».
       if (created && origin?.relationId) {
@@ -475,21 +493,87 @@ function initialize() {
     }).catch(error => console.warn('Схема профілю не оновлена:', error));
   }
 
+  // Віджети (годинник, календар, плеєр, таймер, нотатка) — картки розкладки з джерелом `widget`; таблиць не читають.
+  const widgetBoard = createWidgetBoard({
+    el, toast: showToast,
+    onRemove: (instanceId, widget) => changeLayout(layout => removeInstance(layout, instanceId), `Віджет «${widget.title}» прибрано.`),
+    onNote: (instanceId, text) => changeLayout(layout => setNoteText(layout, instanceId, text)),
+  });
+  const widgetsButton = () => el('button', {
+    type: 'button', class: 'btn quiet ewmc-widgets-open', 'data-action': 'show-widgets', text: 'Віджети',
+    title: 'Годинник, календар, музичний плеєр, таймер і нотатка для «Мого дашборда»', onclick: showWidgets,
+  });
+
+  function showWidgets() {
+    const panel = widgetCatalogPanel({
+      el, layout: () => state.layout,
+      onAdd: widget => changeLayout(layout => addWidget(layout, widget.kind), `Віджет «${widget.title}» додано на «Мій дашборд».`),
+    });
+    dialog.replaceChildren(
+      el('form', { method: 'dialog', class: 'ewmc-dialog-head' },
+        el('div', {}, el('p', { class: 'ewmc-eyebrow', text: 'Мій дашборд' }), el('h2', { id: 'ewmc-dialog-title', text: 'Віджети' }),
+          el('p', { text: 'Службові плитки для дашборда. Вони не читають ваших таблиць і нічого не надсилають у мережу; набір віджетів зберігається у вашому профілі.' })),
+        el('button', { value: 'cancel', class: 'ewmc-close', 'aria-label': 'Закрити', text: '×' })),
+      ...panel.nodes,
+    );
+    dialog.dataset.view = 'widgets';
+    if (!dialog.open) dialog.showModal();
+    panel.focus();
+  }
+
   function renderHost() {
+    const custom = state.branch === 'custom';
+    const signedIn = !state.profileMissing;
+    const viewButton = custom && state.modules.length && !state.profileMissing
+      ? el('button', {
+        type: 'button', class: 'btn quiet', 'data-action': 'toggle-custom-view',
+        text: detailedCustomView ? 'Компактні плитки' : 'Детальний вигляд',
+        onclick: () => {
+          detailedCustomView = !detailedCustomView;
+          renderHost();
+          host.querySelector('[data-action="toggle-custom-view"]')?.focus();
+        },
+      }) : null;
     host.replaceChildren(
+      custom ? el('header', { class: 'ewmc-host-head' },
+        el('h2', { id: 'ewmc-host-title', text: 'Мій дашборд' }),
+        el('div', { class: 'ewmc-host-actions' }, signedIn ? widgetsButton() : null, viewButton))
+        :
       el('header', { class: 'ewmc-host-head' },
         el('div', {},
           el('p', { class: 'ewmc-eyebrow', text: 'Користувацькі модулі' }),
           el('h2', { id: 'ewmc-host-title', text: 'Мій дашборд' }),
           el('p', { class: 'ewmc-sub', text: 'Кожен модуль має власну локальну таблицю SQLite з перевіреними колонками.' })),
-        el('button', { type: 'button', class: 'btn primary ewmc-add', text: '+ Додати модуль', onclick: openButton.click.bind(openButton) })),
+        el('div', { class: 'ewmc-host-actions' }, signedIn ? widgetsButton() : null,
+          el('button', { type: 'button', class: 'btn primary ewmc-add', text: '+ Додати модуль', onclick: openButton.click.bind(openButton) }))),
     );
+    if (!state.profileMissing) host.append(tablesStrip());
+    const widgets = widgetBoard.render(signedIn ? state.layout : null);
+    if (widgets) host.append(widgets);
     if (state.profileMissing) {
       host.append(el('p', { class: 'ewmc-empty', text: 'Увійдіть у локальний профіль, щоб створювати й бачити власні модулі.' }));
       return;
     }
     if (!state.modules.length) {
       host.append(el('p', { class: 'ewmc-empty', text: 'Модулів ще немає. Відкрийте каталог і виберіть потрібну візуалізацію.' }));
+      return;
+    }
+    // «Власний модуль»: швидкий огляд рахує записи за весь час; фільтри й розкладка лишаються в детальному вигляді.
+    if (custom && !detailedCustomView) {
+      const tiles = el('div', { class: 'cm-tiles' });
+      for (const module of state.modules) {
+        const payload = state.data.get(module.id);
+        const { state: readState, rows } = cardReadState(payload);
+        const count = payload?.truncated ? Math.max(module.rowCount, rows.length) : rows.length;
+        const value = readState === 'failed' ? 'Не прочитано' : rowCountLabel(count);
+        tiles.append(el('button', {
+          type: 'button', class: 'btn cm-tile', title: module.title,
+          'data-action': 'open-page', 'data-module-id': module.id, 'data-read-state': readState,
+          onclick: () => showModulePage(module),
+        }, el('span', { class: 'cm-tile-title', text: module.title }),
+        el('span', { class: 'cm-tile-value', text: readState === 'failed' ? value : `${value} · усі дати` })));
+      }
+      host.append(tiles);
       return;
     }
     const grid = el('div', { class: 'ewmc-dashboard-grid' });
@@ -735,6 +819,58 @@ function initialize() {
     }
   }
 
+  // Новий модуль з однією колонкою дати одразу отримує роль «Дата події», щоб період на його картці діяв без зайвого кроку.
+  // Збій лише лишає роль непідтвердженою (як було раніше): модуль уже створено.
+  async function confirmDates(created) {
+    const ids = (Array.isArray(created) ? created : []).filter(module => module?.id).map(module => module.id);
+    if (!ids.length) return;
+    try {
+      await state.syncing;
+      const result = await confirmNewModuleDates(invoke, state.modules, ids, new Date().toISOString());
+      if (result.ok) {
+        state.schema = result.schema;
+        if (state.layout) renderHost();
+      } else if (result.code !== 'profile_required') console.warn('Роль «Дата події» не підтверджено:', result.message);
+    } catch (error) {
+      console.warn('Роль «Дата події» не підтверджено:', error);
+    }
+  }
+
+  // «Створити з моєї таблиці»: таблиця → позначені стовпці → готові картки → «Створити» одним натисканням.
+  function showQuick() {
+    const quick = quickModule({
+      el, invoke, branch: state.branch, templates: state.catalog, visual,
+      create: async request => {
+        if (state.busy) return { ok: false, message: 'Зачекайте: інша дія ще триває.' };
+        state.busy = true;
+        try {
+          const created = normalizeModules([await invoke('create_dashboard_module', request)])[0];
+          quick.dispose();
+          dialog.close();
+          await loadModules();
+          await confirmDates([created]);
+          showToast(`Модуль «${request.title}» створено, підтягнуто: ${rowCountLabel(request.rows.length)}.`);
+          return { ok: true };
+        } catch (error) {
+          return { ok: false, message: String(error || 'Не вдалося створити модуль.') };
+        } finally {
+          state.busy = false;
+        }
+      },
+      customize: (template, preset) => showCreate(template, preset),
+      back: close => {
+        quick.dispose();
+        if (close) dialog.close();
+        else showCatalog();
+      },
+    });
+    dialog.replaceChildren(quick.node);
+    dialog.dataset.view = 'quick';
+    dialog.addEventListener('close', quick.dispose, { once: true });
+    if (!dialog.open) dialog.showModal();
+    quick.start();
+  }
+
   function showCatalog() {
     const search = el('input', { type: 'search', class: 'ewmc-search', placeholder: 'Пошук за типом, полем або призначенням…', 'aria-label': 'Пошук у каталозі модулів' });
     const list = el('div', { class: 'ewmc-catalog-grid' });
@@ -747,9 +883,14 @@ function initialize() {
     search.addEventListener('input', paint);
     dialog.replaceChildren(
       el('form', { method: 'dialog', class: 'ewmc-dialog-head' },
-        el('div', {}, el('p', { class: 'ewmc-eyebrow', text: 'Аналітика' }), el('h2', { id: 'ewmc-dialog-title', text: 'Каталог модулів' }), el('p', { text: 'Оберіть вигляд. EasyWAR створить картку та окрему таблицю з відповідними колонками.' })),
+        el('div', {}, el('p', { class: 'ewmc-eyebrow', text: 'Аналітика' }), el('h2', { id: 'ewmc-dialog-title', text: 'Каталог модулів' }), el('p', { text: 'Найпростіше — «Створити з моєї таблиці»: тип модуля обирати не треба. Або оберіть вигляд нижче, і EasyWAR створить картку та окрему таблицю з відповідними колонками.' })),
         el('button', { value: 'cancel', class: 'ewmc-close', 'aria-label': 'Закрити', text: '×' })),
-      el('div', { class: 'ewmc-catalog-tools' }, search,
+      el('div', { class: 'ewmc-catalog-tools' },
+        el('button', {
+          type: 'button', class: 'btn primary ewmc-quick-open', 'data-action': 'show-quick', text: 'Створити з моєї таблиці',
+          title: 'Без вибору типу: EasyWAR сам позначить стовпці вашої таблиці й покаже готові картки', onclick: showQuick,
+        }),
+        search,
         el('button', { type: 'button', class: 'btn quiet', text: 'Усі визначення', 'data-action': 'show-registry', title: 'Усі блоки дашбордів і шаблони з описом потрібних даних', onclick: showRegistry })),
       presetPanel({
         el, presets: presetsFor(state.branch), definitions: registryDefinitions, schema: () => state.schema, layout: () => state.layout, apply: assemblePreset,
@@ -792,8 +933,9 @@ function initialize() {
         if (!request || state.busy) return;
         state.busy = true;
         try {
-          await invoke('create_dashboard_module', request);
+          const created = normalizeModules([await invoke('create_dashboard_module', request)])[0];
           await loadModules();
+          await confirmDates([created]);
           showToast(`Модуль «${request.title}» додано на «Мій дашборд».`);
         } catch (error) {
           showToast(String(error || 'Не вдалося додати модуль.'), true);
@@ -895,7 +1037,7 @@ function initialize() {
       status.classList.remove('error');
       status.textContent = rows ? `Створення локальної таблиці й запис: ${rowCountLabel(rows.length)}…` : 'Створення локальної таблиці…';
       try {
-        await invoke('create_dashboard_module', {
+        const created = await invoke('create_dashboard_module', {
           branch: state.branch,
           templateId: item.id,
           title: name,
@@ -905,6 +1047,7 @@ function initialize() {
         });
         dialog.close();
         await loadModules();
+        await confirmDates(normalizeModules([created]));
         const fixed = corrections.length ? `, виправлених значень: ${corrections.length}` : '';
         showToast(rows ? `Модуль «${name}» створено, підтягнуто: ${rowCountLabel(rows.length)}${fixed}.` : `Модуль «${name}» створено.`);
       } catch (error) {

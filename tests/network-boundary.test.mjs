@@ -90,7 +90,8 @@ const LEGACY_HOST_ALLOWLIST = new Set([
   'server.arcgisonline.com',    // плитки Esri (img-src)
   'clarity.maptiles.arcgis.com',
   'tiles.planet.com',           // плитки Planet (ключ користувача, беклог P2-2)
-  'dimap.live',                 // вбудований dimap (frame-src)
+  // dimap.live більше не завантажується зі сторінок: шар іде через dimap_poll.
+  // Поява хоста в legacy HTML має впасти цим тестом. frame-src у CSP лишається як був.
   'signal.me',                  // зовнішнє посилання, відкривається в системному браузері
 ]);
 
@@ -191,7 +192,7 @@ test('вікно редактора без мережі, webview без HTTP/she
 });
 
 // Хости, яким CSP дозволяє віддавати зображення (плитки карт) і фрейми — рівно перелік ADR, розділ 5.
-const CSP_IMG_HOSTS = ['https://tile.openstreetmap.org', 'https://server.arcgisonline.com', 'https://clarity.maptiles.arcgis.com', 'https://tiles.planet.com'];
+const CSP_IMG_HOSTS = ['https://tile.openstreetmap.org', 'https://server.arcgisonline.com', 'https://clarity.maptiles.arcgis.com', 'https://tiles.planet.com', 'https://elevation-tiles-prod.s3.amazonaws.com'];   // останній — висоти онлайн-рельєфу 3D-карти (за «Онлайн HD»)
 const CSP_FRAME_HOSTS = ['https://dimap.live'];
 
 function cspDirectives(text) {

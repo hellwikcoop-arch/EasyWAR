@@ -59,7 +59,7 @@ $('#hkL').onclick=()=>goRel(-1);$('#hkR').onclick=()=>goRel(1);
 // габарити видимого літака в осях world (без факелів, променів, частинок)
 function aircraftBox(){const B=hud.bb.makeEmpty();hud.inv.copy(world.matrixWorld).invert();
   liftG.updateMatrixWorld(true);
-  (function walk(o){if(!o.visible)return;if(o.isMesh&&o.geometry&&!o.isInstancedMesh){const m=o.material,mm=Array.isArray(m)?m[0]:m;
+  (function walk(o){if(!o.visible||o.userData.nobox)return;if(o.isMesh&&o.geometry&&!o.isInstancedMesh){const m=o.material,mm=Array.isArray(m)?m[0]:m;
       if(mm&&!mm.isShaderMaterial&&mm.blending!==T.AdditiveBlending&&!(mm.isMeshBasicMaterial&&mm.transparent)){
         if(!o.geometry.boundingBox){o.geometry.computeBoundingBox();const pa=o.geometry.attributes.position;if(pa&&pa.normalized){const a=pa.array,dv=a instanceof Int16Array?32767:a instanceof Uint16Array?65535:a instanceof Int8Array?127:a instanceof Uint8Array?255:1;o.geometry.boundingBox.min.divideScalar(dv);o.geometry.boundingBox.max.divideScalar(dv);}}hud.m4.multiplyMatrices(hud.inv,o.matrixWorld);hud.tmp.copy(o.geometry.boundingBox).applyMatrix4(hud.m4);if(isFinite(hud.tmp.min.x))B.union(hud.tmp);}}
     for(const c of o.children)walk(c);})(liftG);
@@ -86,7 +86,8 @@ function hudFrame(dt){
   const B=hud.box,mn=B.min,mx=B.max;camW.copy(camera.position);world.worldToLocal(camW);const sz=camW.z>=(mn.z+mx.z)/2?1:-1,si=sz>0?0:1;
   const pj=v=>proj(v,{});const c0=pj(new T.Vector3((mn.x+mx.x)/2,(mn.y+mx.y)/2,(mn.z+mx.z)/2));const P0=SPEC[AIR.cur]||{};
   const num=v=>{const m=v==null?null:String(v).match(/^[≈~]?\s*[\d.,–-]+/);return m?m[0].replace(/\s/g,''):'';};
-  const dm=coDims(hud.dimG,pj,B,sz,-1,[num(P0.L),num(P0.S||P0.R),num(P0.H)],c0.x,c0.y,true);
+  hud.mt=(hud.mt||0)-dt;if(hud.mt<=0){hud.mt=.12;try{hud.mk=coMask(renderer,liftG,camera,W,H,B,pj);}catch(e){hud.mk=null;}}
+  const dm=coDims(hud.dimG,pj,B,sz,-1,[num(P0.L),num(P0.S||P0.R),num(P0.H)],c0.x,c0.y,true,hud.mk);
   hud.ot=(hud.ot||0)-dt;const doOcc=hud.ot<=0;if(doOcc)hud.ot=.2;hud.occ=hud.occ||{};
   const cd=$('#card');let CR=null;if(!cd.hidden){const a=cd.getBoundingClientRect(),b=stg.getBoundingClientRect();CR={x:a.left-b.left,y:a.top-b.top,w:a.width,h:a.height};}
   const items=[];const rc=new T.Raycaster();rc.camera=camera;
@@ -96,7 +97,7 @@ function hudFrame(dt){
       if(st.i>=cs.length)st.i=0;const w=coW(cs[st.i]);vis=!st.h;hv.copy(w).project(camera);P={x:(hv.x*.5+.5)*W,y:(-hv.y*.5+.5)*H,z:hv.z};}
     vis=vis&&P.z<1&&P.x>0&&P.x<W&&P.y>0&&P.y<H;items.push({k,o,P,vis,fix:k==='dim'?'L':null});}
   let rx=72;const tl=stg.querySelector('.ui-tools');if(tl&&tl.offsetParent){const a=tl.getBoundingClientRect(),b=stg.getBoundingClientRect();if(a.width)rx=Math.max(rx,b.right-a.left+14);}
-  coLayout(items,{W,H,cx:c0.x,top:150,bot:H*.64,lx:22,rx,dt});
+  coLayout(items,{W,H,cx:c0.x,top:150,bot:H*.64,lx:22,rx,dt});coClear(items,hud.mk,W);
   if(CR)for(const it of items){const o=it.o;if(o.x==null)continue;const bw=o.d.offsetWidth,bh=o.d.offsetHeight;if(o.x<CR.x+CR.w+8&&o.x+bw>CR.x-8&&o.y<CR.y+CR.h+8&&o.y+bh>CR.y-8){o.d.style.opacity=0;o.pl.style.opacity=o.c.style.opacity=0;}}
 }
 
