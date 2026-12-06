@@ -112,6 +112,13 @@
   ортографічною камерою в Cycles точно по плитці `tileW × tileH` з `facades.json`, тому текстура
   повторюється без швів, а низ знімка — рівень землі. Розміри плиток у `facades.json` не змінюються.
   Потрібен Blender 4.2+ (перевірено на 5.3); результат — CC0-1.0, власна генерація проєкту.
+- Новий міський пакет: `python3 script/map_city.py SLUG "Назва" LON0 LON1 LAT0 LAT1` пише `<slug>_buildings.png`
+  (DNB2 з контурів будівель OSM через Overpass: категорія за тегом `building` і площею, висота з `height` /
+  `building:levels` або типова; обхід контуру з від'ємною знаковою площею, дах — ear clipping) і `<slug>_sat.jpg`
+  (Esri World Imagery, рівень 14, перерахований у лінійну сітку довготи й широти; тайли, що не прийшли, добираються
+  кількома проходами) та запис у `cities3d.json`. Сторона bbox — до 32 км. Далі — `map_roads.py <slug>` (для Києва
+  з `--skip-paths`, щоб пакет укладався в 1,5 МБ) і `map_landcover.py --fetch --only cities [--fields] <slug>`.
+  Так додано Київ (≈138 тис. будівель).
 - Дороги міст 3D: `src/public/map-assets/<slug>_roads.png` — пакет DNR1 (`'DNR1'`, u32 кількість, для
   кожної дороги u8 клас, u16 n, n × (u16 x, u16 y) у метрах від північно-західного кута bbox) у PNG-контейнері,
   як і забудова; поле `roads` у `cities3d.json`. Генерує `python3 script/map_roads.py [slug …]` з Overpass API

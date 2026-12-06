@@ -318,5 +318,25 @@
   "roads": "alchevsk_roads.png",
   "cover": "alchevsk_cover.png",
   "fields": "alchevsk_fields.png"
+ },
+ {
+  "slug": "kyiv",
+  "name": "Київ",
+  "bbox": [
+   30.31,
+   30.74,
+   50.33,
+   50.56
+  ],
+  "centre": [
+   30.52,
+   50.45
+  ],
+  "count": 138212,
+  "bld": "kyiv_buildings.png",
+  "sat": "kyiv_sat.jpg",
+  "roads": "kyiv_roads.png",
+  "cover": "kyiv_cover.png",
+  "fields": "kyiv_fields.png"
  }
 ]
