@@ -1,0 +1,102 @@
+/*
+ * «Робоче середовище» у стилі «Глибина» (src/design-depth.css).
+ * Підключається ПІСЛЯ workspace.css і змінює лише вигляд: розмітка, логіка й тексти ті самі.
+ * Акцент роду військ (кнопки, вкладки) лишається з workspace.css; кожна картка має власний
+ * колір застосунку (--app) для значка і світіння, як у макеті.
+ * Нахил карток вимикається системним «зменшити рух» і перемикачем html[data-motion="off"].
+ */
+:root {
+  --bg: var(--dp-bg-0);
+  --panel: var(--dp-surface-1);
+  --raised: var(--dp-surface-2);
+  --editor: var(--dp-surface-3);
+  --line: var(--dp-line-quiet);
+  --line-2: var(--dp-line-quiet);
+  --text: var(--dp-text);
+  --muted: var(--dp-text-2);
+  --radius-card: var(--dp-r-xl);
+  --radius-icon: 16px;
+}
+
+/* фон: темна глибина з легким світінням угорі */
+.ws-screen {
+  background:
+    radial-gradient(55% 40% at 50% -6%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 72%),
+    radial-gradient(80% 60% at 50% 40%, var(--dp-bg-1), var(--dp-bg-0) 78%);
+}
+.ws-topbar {
+  background: color-mix(in srgb, var(--dp-bg-0) 85%, transparent);
+  border-bottom-color: var(--dp-line-quiet);
+  box-shadow: var(--dp-depth-1);
+}
+
+/* колір застосунку */
+.ws-card { --app: var(--accent); }
+.ws-card[data-app="easygreen"] { --app: #2fa36b; }
+.ws-card[data-app="easydoc"] { --app: var(--dp-ps); }
+.ws-card[data-app="easyslide"] { --app: var(--dp-artillery); }
+.ws-card[data-app="weather"] { --app: var(--dp-glow); }
+.ws-card[data-app="sun"] { --app: var(--dp-damaged); }
+.ws-card[data-app="easypay"] { --app: var(--dp-army-aviation); }
+.ws-card[data-app="easyfly"] { --app: var(--dp-damaged); }
+.ws-card[data-app="collectives"] { --app: var(--dp-ps); }
+.ws-card[data-app="collective-demo"] { --app: var(--dp-sso); }
+
+/* сітка карток — спільний простір з перспективою */
+.ws-cards { perspective: var(--dp-perspective); }
+
+.ws-card {
+  border: 1px solid color-mix(in srgb, var(--app) 40%, var(--dp-line-quiet));
+  background:
+    radial-gradient(90% 60% at 50% 38%, color-mix(in srgb, var(--app) 22%, transparent), transparent 75%),
+    linear-gradient(180deg, color-mix(in srgb, var(--app) 14%, var(--dp-bg-1)), var(--dp-bg-1));
+  box-shadow: var(--dp-depth-3);
+  transform-style: preserve-3d;
+  transform-origin: 50% 100%;
+  transition: border-color 160ms ease, box-shadow 260ms var(--dp-ease), transform 260ms var(--dp-ease);
+}
+.ws-card:hover {
+  border-color: color-mix(in srgb, var(--app) 70%, transparent);
+  background:
+    radial-gradient(90% 60% at 50% 38%, color-mix(in srgb, var(--app) 28%, transparent), transparent 75%),
+    linear-gradient(180deg, color-mix(in srgb, var(--app) 18%, var(--dp-bg-1)), var(--dp-bg-1));
+  box-shadow: var(--dp-depth-4), 0 0 32px color-mix(in srgb, var(--app) 18%, transparent);
+  transform: translateY(-6px) rotateX(6deg);
+}
+.ws-card:active { background: var(--dp-bg-1); transform: none; box-shadow: var(--dp-depth-2); }
+.ws-card:focus-visible { outline-color: var(--app); }
+.ws-card-spine { background: var(--app); box-shadow: 0 0 14px color-mix(in srgb, var(--app) 55%, transparent); }
+.ws-card-action { color: var(--app); border-top-color: color-mix(in srgb, var(--app) 18%, var(--dp-line-quiet)); }
+
+/* значок застосунку — «скляна» плитка зі світінням */
+.ws-icon-tile {
+  color: var(--dp-text);
+  border: 1px solid rgba(255, 255, 255, .18);
+  background: linear-gradient(160deg, var(--app), color-mix(in srgb, var(--app) 30%, var(--dp-bg-0)));
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .22) inset, 0 10px 26px color-mix(in srgb, var(--app) 45%, transparent);
+}
+
+/* недоступний застосунок — без світіння */
+.ws-card.is-unavailable,
+.ws-card.is-unavailable:hover,
+.ws-card.is-unavailable:active {
+  --app: var(--dp-unknown);
+  background: var(--dp-bg-1);
+  border-color: var(--dp-line-quiet);
+  box-shadow: var(--dp-depth-2);
+  transform: none;
+}
+.ws-card.is-unavailable .ws-icon-tile { background: var(--dp-surface-2); box-shadow: none; color: var(--dp-text-3); }
+
+/* відступ між розділами, щоб заголовок не прилипав до карток */
+.ws-section + .ws-section { margin-top: 72px; }
+
+/* вкладки й стани */
+.ws-tabs { border-bottom-color: var(--dp-line-quiet); }
+.ws-state-panel { background: var(--dp-panel); border-color: var(--dp-line); box-shadow: var(--dp-depth-3); border-radius: var(--dp-r-lg); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ws-card, .ws-card:hover { transition: none; transform: none; }
+}
+:root[data-motion="off"] .ws-card,
+:root[data-motion="off"] .ws-card:hover { transition: none; transform: none; }
