@@ -31,6 +31,24 @@ const EMBLEM_SRC = {
   sso: new URL('./brand-art/emblems/sso.webp', import.meta.url).href,
 };
 const emblemSrc = id => EMBLEM_SRC[id] || '';
+// Фото роду військ праворуч на картці (з макета лаунчера власника, 06.12.2026), згасає до тексту.
+const ART_SRC = {
+  pvk: new URL('./brand-art/branch-art/pvk.webp', import.meta.url).href,
+  air: new URL('./brand-art/branch-art/air.webp', import.meta.url).href,
+  army: new URL('./brand-art/branch-art/army.webp', import.meta.url).href,
+  artillery: new URL('./brand-art/branch-art/artillery.webp', import.meta.url).href,
+  dshv: new URL('./brand-art/branch-art/dshv.webp', import.meta.url).href,
+  rocket: new URL('./brand-art/branch-art/rocket.webp', import.meta.url).href,
+  custom: new URL('./brand-art/branch-art/custom.webp', import.meta.url).href,
+  sso: new URL('./brand-art/branch-art/sso.webp', import.meta.url).href,
+};
+function artLayer(id) {
+  const art = document.createElement('span');
+  art.className = 'hud-art';
+  art.setAttribute('aria-hidden', 'true');
+  if (ART_SRC[id]) art.style.backgroundImage = `url("${ART_SRC[id]}")`;
+  return art;
+}
 
 function emblemImg(id) {
   const img = document.createElement('img');
@@ -180,7 +198,7 @@ if (view) {
     button.style.setProperty('--accent', card.accent);
     const icon = el('span', 'hud-ico');
     icon.append(emblemImg(card.id));
-    button.prepend(icon);
+    button.prepend(artLayer(card.id), icon);
     const meta = el('span', 'hud-meta');
     meta.append(el('span', 'hud-code', card.code), el('span', 'hud-state'));
     const bar = el('span', 'hud-bar');

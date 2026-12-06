@@ -328,6 +328,17 @@ body:has(#view-start.hud-ready) #ew-checklist ol {
   border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
 }
 .hud-ico img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* фото роду військ праворуч на картці; згасає до тексту, під вмістом картки */
+#view-start.hud-ready .orb-col .orb-card { isolation: isolate; overflow: hidden; }
+.hud-art {
+  position: absolute; top: 0; right: 0; bottom: 0; width: 46%; z-index: -1; pointer-events: none;
+  background: center / cover no-repeat; opacity: .5;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 60%); mask-image: linear-gradient(90deg, transparent, #000 60%);
+  transition: opacity .35s;
+}
+#view-start.hud-ready .orb-col .orb-card:hover .hud-art,
+#view-start.hud-ready .orb-col .orb-card.is-locked .hud-art { opacity: .75; }
+.orb-card[aria-disabled="true"] .hud-art, .orb-card:disabled .hud-art { filter: grayscale(1); opacity: .3; }
 .hud-lock .hud-ico { width: 52px; height: 52px; }
 .hud-meta { grid-area: meta; display: flex; gap: 8px; align-items: center; min-width: 0; }
 .hud-code {
