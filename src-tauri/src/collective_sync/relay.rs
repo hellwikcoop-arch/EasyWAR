@@ -697,6 +697,8 @@ impl CollectiveStore {
                 _ => None,
             }
         }));
+        // Відкликання згоди EasyFLY не прибере з черги те, що ця відправка вже взяла.
+        let _outbox = self.outbox_lock.lock().await;
         let queued = {
             let path = outbox.clone();
             let now = *now;
@@ -730,6 +732,7 @@ impl CollectiveStore {
                 .map_err(join_error)??;
             tally.sent += 1;
         }
+        drop(_outbox);
 
         // Отримання: свій адресат (з підтвердженням) і «усі» (без підтвердження).
         let mine = member_scope(collective_id, member_id);
@@ -794,6 +797,7 @@ impl CollectiveStore {
                 .iter()
                 .map(|key| EpochKey::from_bytes(*key.as_bytes()))
                 .collect();
+            let my_scope = member_scope(collective_id, &self.me(profile_id).await?.member_id);
             let mut tx = self.pool.begin().await?;
             let Accepted {
                 fresh,
@@ -809,6 +813,7 @@ impl CollectiveStore {
                     rules(&tables),
                     keys,
                     page.envelopes.clone(),
+                    my_scope,
                     *now,
                 )
                 .await?;

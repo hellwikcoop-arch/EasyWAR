@@ -20,6 +20,7 @@ pub mod invite;
 pub mod join_request;
 pub mod pairing;
 pub mod receipt;
+pub mod recipient_seal;
 pub mod relay;
 pub mod relay_auth;
 pub mod relay_node;
@@ -62,6 +63,7 @@ pub mod labels {
     pub const RELAY_STORED: &[u8] = b"easywar/collective/v1/relay-stored";
     pub const RELAY_JOURNAL: &[u8] = b"easywar/collective/v1/relay-journal";
     pub const EPOCH_WRAP: &[u8] = b"easywar/collective/v1/epoch-wrap";
+    pub const RECIPIENT_SEAL: &[u8] = b"easywar/collective/v1/recipient-seal";
     pub const OPERATION: &[u8] = b"easywar/collective/v1/op";
     pub const SECRET_KEYRING: &[u8] = b"easywar/collective/v1/keyring";
     pub const SECRET_ENTRY: &[u8] = b"easywar/collective/v1/secret";

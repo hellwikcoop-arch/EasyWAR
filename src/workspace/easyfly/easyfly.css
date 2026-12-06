@@ -749,4 +749,4 @@ button.ef-cal-item:hover { background: rgba(248, 150, 84, .07); }
 
 /* «Дані для колективу» (2а): рядок стану передачі. */
 .ef-share-state { margin: 10px 0 0; font-size: 13px; }
-.ef-share-state[data-kind="needs-password"], .ef-share-state[data-kind="error"], .ef-share-state[data-kind="partial"] { color: var(--ef-soon); }
+.ef-share-state[data-kind="needs-password"], .ef-share-state[data-kind="error"], .ef-share-state[data-kind="partial"], .ef-share-state[data-kind="queued"] { color: var(--ef-soon); }

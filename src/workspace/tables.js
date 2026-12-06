@@ -11,7 +11,7 @@ import { findInvoke } from './workspace-host.js';
 import { createProfileStore } from './profile-store.js';
 import { loadDashboardBooks } from './tables-dashboard-core.js';
 import {
-  APPLIED_KEY, CELL_BASELINE_KEY, POLL_MS, advanceCellBaseline, cellsForInbox, mergeApplied, normalizeApplied, planEasyflyWrites, selfUpdateMark, statusText, tableCellChanges,
+  APPLIED_KEY, CELL_BASELINE_KEY, POLL_MS, RESULT_WRITTEN, advanceCellBaseline, cellsForInbox, mergeApplied, normalizeApplied, planEasyflyWrites, selfUpdateMark, spansApplied, statusText, tableCellChanges,
 } from './tables-easyfly-core.js';
 import {
   buildChanges, buildWriteRequest, canOpen, editorFor, errorText, openedInEditorText, fieldBlocks, fileChip, filterRecords, formFields, formatLabel, markFieldIds, recordSummary,
@@ -682,13 +682,19 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
   // founder: остання відповідь казала, що я засновник колективу (null — ще не знаємо): лише тоді знімаємо клітинки.
   const easyfly = { timer: 0, running: false, founder: null };
 
+  // Ключа ще немає чи він зіпсований — {}; збій читання профілю — виняток (опитування зупиняється,
+  // щоб не скинути позначки «внесено» й не повторювати журнал).
   async function readJson(key) {
-    try { return JSON.parse((await profile.read(key))?.value || '{}') || {}; } catch { return {}; }
+    const record = await profile.read(key);
+    try {
+      const value = JSON.parse(record?.value || '{}');
+      return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+    } catch { return {}; }
   }
 
   async function selfUpdateMarks(folderId) {
     if (!profile.available) return {};
-    const applied = normalizeApplied((await readJson(APPLIED_KEY))[folderId]);
+    const applied = normalizeApplied((await readJson(APPLIED_KEY).catch(() => ({})))[folderId]);
     return Object.fromEntries(Object.keys(applied.people).map(person => [person, selfUpdateMark(applied, person)]));
   }
 
@@ -742,17 +748,20 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
         journal = journal.concat(plan.journal);
         skipped = plan.journal.length;
         applied = mergeApplied(applied, plan.applied);
+        const succeeded = [];
         for (const write of plan.writes) {
           try {
             await api.write(folderId, write.fileName, write.request);
+            succeeded.push(write.id);
             journal = journal.concat(write.journal);
-            written += write.journal.length;
+            written += write.journal.filter(entry => entry.result === RESULT_WRITTEN).length;
             applied = mergeApplied(applied, write.applied);
             if (baseline) baseline = { ...baseline, ...write.cells };
           } catch {
             failed += 1;
           }
         }
+        applied = mergeApplied(applied, spansApplied(plan.spans, succeeded));
       }
       if (journal.length) {
         try {
@@ -762,7 +771,8 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
           // Журнал відкрито в Excel чи інша причина: рядки лишаються в черзі профілю до наступного разу.
         }
       }
-      queue[folderId] = journal.slice(0, QUEUE_LIMIT * 2);
+      // Переповнена черга (журнал довго недоступний): лишаємо найновіші рядки — це записи, що вже відбулися.
+      queue[folderId] = journal.slice(-QUEUE_LIMIT * 2);
       if (!queue[folderId].length) delete queue[folderId];
       await profile.write(QUEUE_KEY, JSON.stringify(queue));
       all[folderId] = applied;
@@ -771,8 +781,10 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
         baselines[folderId] = baseline;
         await profile.write(CELL_BASELINE_KEY, JSON.stringify(baselines));
       }
-      const cells = cellChanges.changes.length ? Math.min(inbox.cellsTaken ?? 0, cellChanges.changes.length) : 0;
-      showEasyfly({ code: 'ok', written, skipped, failed, offline, forwarded: (inbox.forwarded ?? 0) + (inbox.founder ? cells : 0), at: new Date() });
+      showEasyfly({
+        code: 'ok', written, skipped, failed, offline, at: new Date(),
+        forwarded: (inbox.forwarded ?? 0) + (inbox.cellsForwarded ?? 0), forwardFailed: inbox.forwardFailed === true,
+      });
       if (written) dashboard?.view?.then(view => view?.refresh());
     } catch (error) {
       showEasyfly(null);
