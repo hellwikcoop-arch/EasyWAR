@@ -5,6 +5,13 @@
 **Пов'язане:** [`COLLECTIVES_PLAN.md`](../COLLECTIVES_PLAN.md) §5.2–5.6 (К1, К2, К5, К6, Q10г);
 [`AGENTS.md`](../../AGENTS.md) External integrations; рев'ю J3, розділи 1.2 (C01, C05) і 3.
 
+**Часткове рішення власника (05.12.2026, AGENTS.md, «EasyFLY → collective»):**
+`AUTO_AFTER_LOCAL_APPROVAL` увімкнено **лише** для таблиці колективу «Оновлення EasyFLY»
+(ідентифікатор виведено з колективу, `send_gate::easyfly_updates_table_id`) і лише за згоди
+учасника в цьому колективі (`ShareConsent::Granted`, міграція 0028); адресати — засновник і
+позначені ним одержувачі, окремим конвертом кожному, `COLLECTIVE_SCOPE` відхиляється. Для всіх
+інших таблиць діє чинне `REVIEW_EACH_REPORT`, і решта цього ADR лишається «Запропоновано».
+
 ## Контекст
 
 Чинна модель: «Доповісти» показує, що піде, і відправляє після підтвердження (Q10г, §5.3);
@@ -89,7 +96,7 @@ relay передає лише непрозорий ciphertext, а відпові
 
 ## Зріз 29.10.2026 (вечір): авторитетний Rust-допуск перед відправкою
 
-`src-tauri/src/collective/send_gate.rs`, `authorize_send` — чиста функція без мережі, IPC і
+`src-tauri/crates/collective-core/src/send_gate.rs`, `authorize_send` — чиста функція без мережі, IPC і
 сховищ. Вона повторює порядок п. 3 з Rust-стану, не приймаючи прапорців із JS:
 
 1. маршрут: чинний клас таблиці рахується з `TableAttestation` (клас і призначення,
@@ -97,8 +104,12 @@ relay передає лише непрозорий ciphertext, а відпові
    відкриття (`GatePolicy::base44_accepted`); `peer_wan` — будь-який клас (SEC-005, рішення
    JE 30.10.2026: клас не блокує синхронізацію між авторизованими учасниками), але лише з
    явним вибором користувача і прийнятим захищеним транспортом
-   (`GatePolicy::wan_transport_accepted`). Чинне значення `GatePolicy::CURRENT` — обидва
-   `false`, зміна — лише окремим рішенням JE разом із тестом;
+   (`GatePolicy::wan_transport_accepted`). Ретранслятор на Cloudflare (`Transport::Relay`) має
+   **власний прапор** `GatePolicy::relay_accepted` (рішення власника 05.12.2026): будь-який клас,
+   зокрема D, лише наскрізно зашифрований і за явним вибором користувача. Чинні значення
+   `GatePolicy::CURRENT`: `relay_accepted` = `true`; `base44_accepted` і `wan_transport_accepted`
+   = `false` (вступний клієнт `/v1/pair/*` лишається вимкненим); зміна — лише окремим рішенням
+   JE разом із тестом;
 2. політика відправки: активний лише `REVIEW_EACH_REPORT`; решта — `OwnerDecisionRequired`
    або `outbound-disabled`;
 3. операція: `table_id` і клас у підписаному payload збігаються з чинним класом таблиці

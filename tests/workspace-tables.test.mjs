@@ -13,6 +13,7 @@ const COMMANDS = [
   'table_repo_list_folders', 'table_repo_add_folder', 'table_repo_remove_folder', 'table_repo_scan',
   'excel_form_inspect', 'excel_form_read', 'excel_form_preview', 'excel_form_write',
   'excel_form_copy_for_date', 'excel_form_history', 'doc_table_read', 'doc_table_snapshot',
+  'table_repo_journal_append',
 ];
 
 const layout = {
@@ -46,7 +47,18 @@ test('tablesApi викликає команди з точними назвами
   await api.history('folder-1', 'Форма.xlsx');
   await api.readDocument('folder-1', 'Довідка.docx');
   await api.documentSnapshot('folder-1', 'Довідка.docx', '04.12.2026', []);
+  await api.journalAppend('folder-1', [{ who: 'Тестенко І.П.' }]);
   assert.deepEqual(calls.map(([name]) => name), COMMANDS);
+  assert.deepEqual(calls[12][1], { folderId: 'folder-1', rows: [{ who: 'Тестенко І.П.' }] });
+  await api.shareInbox(true);
+  await api.shareInbox('так');
+  await api.shareInbox(true, [{ person: 'тестенко і п', who: 'Тестенко Іван', rank: '', label: 'Посада', before: 'а', after: 'б' }]);
+  await api.shareInbox(true, []);
+  assert.deepEqual(calls.slice(13), [
+    ['collective_share_inbox', { refresh: true }], ['collective_share_inbox', { refresh: false }],
+    ['collective_share_inbox', { refresh: true, cells: [{ person: 'тестенко і п', who: 'Тестенко Іван', rank: '', label: 'Посада', before: 'а', after: 'б' }] }],
+    ['collective_share_inbox', { refresh: true }],
+  ]);
   assert.deepEqual(calls[2][1], { folderId: 'folder-1' });
   assert.deepEqual(calls[5][1], { folderId: 'folder-1', fileName: 'Форма.xlsx', sheet: 'БР' });
   assert.deepEqual(calls[8][1], { folderId: 'folder-1', fileName: 'Форма.xlsx', date: '04.12.2026' });

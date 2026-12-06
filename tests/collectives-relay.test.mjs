@@ -1,0 +1,189 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  isRelayShareText, relayCodeText, relayEnableResult, relaySummary, relaySwitch, relaySyncText, relayTransport,
+} from '../src/workspace/collectives/secure-core.js';
+
+test('relaySummary: без налаштування — вимкнено', () => {
+  assert.equal(relaySummary(null).state, 'off');
+  assert.equal(relaySummary(undefined).state, 'off');
+  assert.deepEqual(relaySummary(null).lines, []);
+});
+
+test('relaySummary: адреса, останній обмін, черга', () => {
+  const summary = relaySummary({ url: 'https://r.example.workers.dev', lastSyncAt: '2026-12-05T10:15:00Z', outbox: 2 });
+  assert.equal(summary.state, 'on');
+  const text = summary.lines.join('\n');
+  assert.ok(text.includes('https://r.example.workers.dev'));
+  assert.ok(text.includes('Останній обмін: 05.12.2026'));
+  assert.ok(text.includes('У черзі: 2'));
+  assert.match(text, /Останній обмін: 05\.12\.2026 \d\d:\d\d/);
+});
+
+test('relaySummary: обміну ще не було', () => {
+  const summary = relaySummary({ url: 'https://r.example.workers.dev', lastSyncAt: null, outbox: 0 });
+  assert.ok(summary.lines.join('\n').includes('Останній обмін: ще не було'));
+  assert.ok(summary.lines.join('\n').includes('У черзі: 0'));
+});
+
+test('relaySyncText: надіслано й отримано', () => {
+  assert.equal(relaySyncText({ allowed: true, sent: 1, received: 2, rejected: 0 }), 'Надіслано 1, отримано 2');
+  assert.equal(relaySyncText({ allowed: true, sent: 1, received: 2, rejected: 1 }), 'Надіслано 1, отримано 2, відхилено 1');
+});
+
+test('relaySyncText: відкладені й пропущені не є відмовою', () => {
+  const text = relaySyncText({ allowed: true, sent: 0, received: 3, rejected: 0, pending: 2, skipped: 1 });
+  assert.equal(text, 'Надіслано 0, отримано 3, очікують перевірки 2, пропущено 1 (прийдуть із пакетом оновлення)');
+  assert.ok(!text.includes('відхилено'));
+  assert.equal(relaySyncText({ allowed: true, sent: 0, received: 0, rejected: 0, pending: 0, skipped: 0 }), 'Надіслано 0, отримано 0');
+  assert.equal(relaySyncText({ allowed: true, sent: 1, received: 0, pending: 4 }), 'Надіслано 1, отримано 0, очікують перевірки 4');
+});
+
+test('relaySyncText: відмова — український текст за кодом, без сирих кодів', () => {
+  assert.match(relaySyncText({ allowed: false, code: 'unreachable', message: 'node down' }), /недоступний/);
+  assert.equal(relaySyncText({ allowed: false, code: 'x' }), 'Обмін не відбувся.');
+  assert.equal(relaySyncText({ allowed: false, code: 'x', message: 'Свій текст від Rust' }), 'Свій текст від Rust');
+  assert.equal(relaySyncText({ allowed: false, code: 'not-hosted' }), 'Засновник ще не ввімкнув обмін через сервер.');
+});
+
+test('relayCodeText: кожен код Rust має український текст', () => {
+  for (const code of ['not-configured', 'not-hosted', 'node-key-changed', 'stale-clock', 'unreachable', 'limit', 'relay-denied', 'not-yet-known']) {
+    const text = relayCodeText(code);
+    assert.match(text, /[А-Яа-яІіЇїЄєҐґ]/, code);
+    assert.doesNotMatch(text, new RegExp(code));
+  }
+  assert.equal(relayCodeText('ok'), '');
+  assert.equal(relayCodeText('щось-нове'), null);
+});
+
+test('relayEnableResult: not-hosted — не помилка, а очікування засновника', () => {
+  const wait = relayEnableResult({ allowed: false, code: 'not-hosted' });
+  assert.equal(wait.kind, 'pending');
+  assert.equal(wait.text, 'Засновник ще не ввімкнув обмін через сервер.');
+  const bad = relayEnableResult({ allowed: false, code: 'unreachable' });
+  assert.equal(bad.kind, 'error');
+  assert.doesNotMatch(bad.text, /unreachable/);
+  const unknown = relayEnableResult({ allowed: false, code: 'not-yet-known' });
+  assert.equal(unknown.kind, 'pending');
+  assert.equal(unknown.text, 'Сервер ще не знає вас — обмін запрацює після наступної синхронізації засновника.');
+  const ok = relayEnableResult({ allowed: true, code: 'ok', sent: 1, received: 0 });
+  assert.equal(ok.kind, 'ok');
+  assert.match(ok.text, /Надіслано 1/);
+});
+
+test('relaySwitch: вимкнено', () => {
+  const off = relaySwitch(null, true);
+  assert.deepEqual([off.on, off.custom, off.byFounder], [false, false, false]);
+  assert.match(off.hint, /Увімкніть до того, як розсилати запрошення/);
+  assert.equal(relaySwitch(null, false).hint, '');
+});
+
+test('relaySwitch: вбудований сервер, увімкнений самим користувачем', () => {
+  const on = relaySwitch({ url: 'https://r.example.workers.dev', builtin: true, origin: 'user', outbox: 3, lastSyncAt: null }, false);
+  assert.deepEqual([on.on, on.custom, on.byFounder], [true, false, false]);
+  assert.equal(on.status, 'Обмін через сервер: увімкнено');
+  assert.match(on.lines.join('|'), /У черзі: 3/);
+});
+
+test('relaySwitch: увімкнено засновником', () => {
+  const on = relaySwitch({ url: 'https://r.example.workers.dev', builtin: true, origin: 'founder' }, false);
+  assert.equal(on.on, true);
+  assert.equal(on.byFounder, true);
+  assert.equal(on.status, 'Обмін через сервер: увімкнено засновником');
+});
+
+test('relaySwitch: власна адреса — перемикач вимкнений, стан у розділі розробників', () => {
+  const custom = relaySwitch({ url: 'https://my.example.org', builtin: false, origin: 'user' }, true);
+  assert.deepEqual([custom.on, custom.custom], [false, true]);
+  assert.match(custom.customLine, /https:\/\/my\.example\.org/);
+});
+
+test('relaySwitch: останній код показано по-українськи', () => {
+  const s = relaySwitch({ url: 'https://r.example.workers.dev', builtin: true, origin: 'user', lastCode: 'stale-clock' }, false);
+  assert.match(s.lastNote, /годинник/i);
+  assert.doesNotMatch(s.lastNote, /stale-clock/);
+  assert.equal(relaySwitch({ url: 'u', builtin: true, origin: 'user', lastCode: 'ok' }, false).lastNote, '');
+  assert.equal(relaySwitch({ url: 'u', builtin: true, origin: 'user', lastCode: 'щось-нове' }, false).lastNote, 'Останній обмін не вдався.');
+});
+
+test('isRelayShareText', () => {
+  assert.equal(isRelayShareText('EWRELAY1.abc'), true);
+  assert.equal(isRelayShareText('  EWRELAY1.\nabc'), true);
+  assert.equal(isRelayShareText('EWSYNC1.abc'), false);
+  assert.equal(isRelayShareText(null), false);
+});
+
+test('relayTransport: ретранслятор лише коли увімкнено', () => {
+  assert.equal(relayTransport({ url: 'https://r.example.workers.dev' }), 'relay');
+  assert.equal(relayTransport(null), 'lan');
+});
+
+test('«Оновити таблицю»: помилка ретранслятора не зупиняє імпорт пакета й збирання таблиці', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../src/workspace/collectives/app.js', import.meta.url), 'utf8');
+  const start = source.indexOf('function refreshForm(fp)');
+  const end = source.indexOf('// Обмін через сервер EasyWAR:', start);
+  assert.ok(start > 0 && end > start);
+  const form = source.slice(start, end);
+  const relayAt = form.indexOf('relaySync(');
+  const importAt = form.indexOf("syncImport(password, pack.value)");
+  const loadAt = form.indexOf('await loadTable(password, fp, !withPack)');
+  assert.ok(relayAt > 0 && importAt > relayAt && loadAt > importAt);
+  // Автоперевірка вбудованого сервера — один раз на дію: без пакета через `tableRead(refresh)`,
+  // з пакетом її вже зробив `syncImport`. Інші перезбирання таблиці її не просять.
+  assert.match(source, /async function loadTable\(password, fp, refresh = false\)/);
+  assert.equal((source.match(/loadTable\([^)]*, (?:true|!withPack)\)/g) || []).length, 1);
+  // Виклик ретранслятора обгорнуто в try/catch, що показує текст помилки й іде далі.
+  const guarded = form.slice(0, importAt);
+  assert.match(guarded, /try\s*\{[^}]*relaySync\([^}]*\}\s*catch\s*\(/);
+  assert.match(guarded, /catch \(error\) \{[^}]*relayResult = `Ретранслятор:/);
+});
+
+test('вікно «Колективи»: один перемикач, ручне підключення — у згорнутому «Для розробників»', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../src/workspace/collectives/app.js', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../src/workspace/collectives/collectives.css', import.meta.url), 'utf8');
+  assert.match(source, /'Обмін через сервер EasyWAR'/);
+  assert.match(source, /На сервер іде лише зашифроване, без імен; зберігається до 7 днів\./);
+  assert.match(source, /setAttribute\('role', 'switch'\)/);
+  // Увімкнення питає пароль профілю й викликає вбудований шлях; вимкнення — relayDisable.
+  const enableAt = source.indexOf('relayEnableBuiltin(password, exchangeFp)');
+  assert.ok(enableAt > 0);
+  assert.match(source.slice(enableAt - 200, enableAt), /passwordForm\('Увімкнути'/);
+  assert.match(source, /relayEnableResult\(await host\.collectives\.relayEnableBuiltin/);
+  assert.match(source, /host\.collectives\.relayDisable\(exchangeFp\)/);
+  // Ручні елементи — лише всередині relayDevBody, під розділом «Для розробників».
+  const devAt = source.indexOf('function relayDevBody(founder)');
+  assert.ok(devAt > 0);
+  assert.match(source, /section\('relay-dev', 'Для розробників', relayDevBody\(founder\)\)/);
+  const main = source.slice(source.indexOf('function relayBody()'), devAt);
+  for (const manual of ['relayProbe(', 'relayConnect(', 'relayJoin(', 'relayShare(', 'EWRELAY1']) {
+    assert.ok(!main.includes(manual), `${manual} має бути лише в «Для розробників»`);
+  }
+  const dev = source.slice(devAt, source.indexOf('// Пакет оновлення для інших учасників'));
+  for (const manual of ['relayProbe(', 'relayConnect(', 'relayJoin(', 'relayShare(', "'Перевірити'", "'Підключити'", "'Рядок для учасників'"]) {
+    assert.ok(dev.includes(manual), `${manual} відсутній у «Для розробників»`);
+  }
+  // Сирих кодів у UI немає.
+  assert.doesNotMatch(source, /lastCode/);
+  assert.doesNotMatch(source, /кодом «/);
+  assert.match(css, /\.ec-switch\[aria-checked=true\]/);
+});
+
+test('власний сервер: перемикач вимкнено з поясненням, поверхня без дублікатів', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../src/workspace/collectives/app.js', import.meta.url), 'utf8');
+  assert.match(source, /toggle\.disabled = secureBusy \|\| sw\.custom/);
+  assert.match(source, /Підключено власний сервер — див\. «Для розробників»\./);
+  assert.match(source, /section\('relay', 'Сервер'/);
+  assert.doesNotMatch(source, /section\('relay', 'Обмін через сервер EasyWAR'/);
+  // У вимкненому стані лише один рядок про стан.
+  assert.doesNotMatch(source, /dataset\.state = sw\.on \? 'on' : 'off'/);
+});
+
+test('relaySwitch: учасник, якого сервер ще не знає, бачить очікування, а не заборону', () => {
+  const sw = relaySwitch({ url: 'https://r.example.workers.dev', builtin: true, origin: 'founder', lastCode: 'not-yet-known' }, false);
+  assert.equal(sw.status, 'Обмін через сервер: увімкнено засновником');
+  assert.match(sw.lastNote, /Сервер ще не знає вас/);
+  assert.doesNotMatch(sw.lastNote, /не дозволяє/);
+});

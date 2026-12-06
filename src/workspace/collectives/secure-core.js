@@ -181,6 +181,159 @@ export function syncImportText(got) {
   return `Пакет прийнято: ${parts.join(', ')}.`;
 }
 
+// --- Ретранслятор колективу -----------------------------------------------------------------
+const RELAY_SHARE_PREFIX = 'EWRELAY1.';
+const pad2 = value => String(value).padStart(2, '0');
+
+/** Місцевий час «dd.mm.yyyy hh:mm» для позначки з Rust (RFC 3339). */
+function relayTime(value) {
+  const date = new Date(value);
+  if (!value || Number.isNaN(date.getTime())) return null;
+  return `${pad2(date.getDate())}.${pad2(date.getMonth() + 1)}.${date.getFullYear()} ${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
+
+/** Стан секції «Ретранслятор»: `null` — вимкнено, інакше рядки про адресу, обмін і чергу. */
+export function relaySummary(status) {
+  if (!status?.url) return { state: 'off', lines: [] };
+  return {
+    state: 'on',
+    lines: [
+      status.url,
+      `Останній обмін: ${relayTime(status.lastSyncAt) ?? 'ще не було'}`,
+      `У черзі: ${Number(status.outbox) || 0}`,
+    ],
+  };
+}
+
+/**
+ * Підсумок обміну. «Очікують» і «пропущено» — не помилки: перші чекають журнал чи таблицю,
+ * другі прийдуть із пакетом оновлення. Тільки `rejected` — відхилені перевіркою.
+ */
+export function relaySyncText(outcome) {
+  if (!outcome?.allowed) {
+    const byCode = relayCodeText(outcome?.code);
+    if (byCode) return byCode;
+    const message = String(outcome?.message ?? '').trim();
+    return /[А-Яа-яІіЇїЄєҐґ]/.test(message) ? message : 'Обмін не відбувся.';
+  }
+  let text = `Надіслано ${outcome.sent ?? 0}, отримано ${outcome.received ?? 0}`;
+  if (outcome.rejected > 0) text += `, відхилено ${outcome.rejected}`;
+  if (outcome.pending > 0) text += `, очікують перевірки ${outcome.pending}`;
+  if (outcome.skipped > 0) text += `, пропущено ${outcome.skipped} (прийдуть із пакетом оновлення)`;
+  return text;
+}
+
+const NOT_HOSTED_TEXT = 'Засновник ще не ввімкнув обмін через сервер.';
+const NOT_YET_KNOWN_TEXT = 'Сервер ще не знає вас — обмін запрацює після наступної синхронізації засновника.';
+const RELAY_CODE_TEXT = {
+  'not-configured': 'Обмін через сервер не ввімкнено.',
+  'not-hosted': NOT_HOSTED_TEXT,
+  'node-key-changed': 'Сервер показав інший ключ: обмін зупинено. Не вмикайте його знову, доки не звірите відбиток з оператором.',
+  'stale-clock': 'Годинник комп’ютера розходиться з сервером більш ніж на 5 хвилин. Виправте час і повторіть.',
+  unreachable: 'Сервер недоступний. Перевірте з’єднання й повторіть пізніше.',
+  limit: 'Перевищено ліміт сервера (квоту або розмір). Зміни дійдуть пакетом оновлення.',
+  'not-yet-known': NOT_YET_KNOWN_TEXT,
+  'relay-denied': 'Цей колектив не дозволяє обмін через сервер.',
+};
+
+/** Український текст коду результату Rust; `''` для `ok`, `null` для невідомого коду. */
+export function relayCodeText(code) {
+  if (code === 'ok') return '';
+  return Object.hasOwn(RELAY_CODE_TEXT, code) ? RELAY_CODE_TEXT[code] : null;
+}
+
+/**
+ * Підсумок ввімкнення перемикача. `not-hosted` (засновник ще не ввімкнув) і `not-yet-known`
+ * (сервер ще не має учасника в журналі) — очікування, а не помилка: рядок сервера збережено,
+ * перемикач показано ввімкненим, і обмін почнеться сам, щойно засновник увімкне обмін або
+ * синхронізується.
+ */
+export function relayEnableResult(outcome) {
+  if (outcome?.allowed) return { kind: 'ok', text: relaySyncText(outcome) };
+  if (outcome?.code === 'not-hosted') return { kind: 'pending', text: NOT_HOSTED_TEXT };
+  if (outcome?.code === 'not-yet-known') return { kind: 'pending', text: NOT_YET_KNOWN_TEXT };
+  return { kind: 'error', text: relaySyncText(outcome) };
+}
+
+/**
+ * Стан головного перемикача «Обмін через сервер EasyWAR». Перемикач відображає лише вбудований
+ * сервер (`builtin`); власна адреса — окремий рядок для розділу «Для розробників».
+ */
+export function relaySwitch(status, isFounder) {
+  const hint = isFounder ? 'Увімкніть до того, як розсилати запрошення.' : '';
+  if (!status?.url) {
+    return { on: false, custom: false, byFounder: false, hint, status: 'Обмін через сервер: вимкнено', lines: [], customLine: '', lastNote: '' };
+  }
+  const summary = relaySummary(status);
+  if (!status.builtin) {
+    return {
+      on: false, custom: true, byFounder: false, hint, status: 'Обмін через сервер: вимкнено',
+      lines: [], customLine: `Підключено власну адресу: ${status.url}`, lastNote: '',
+    };
+  }
+  const byFounder = status.origin === 'founder';
+  let lastNote = '';
+  if (status.lastCode && status.lastCode !== 'ok') {
+    lastNote = relayCodeText(status.lastCode) ?? 'Останній обмін не вдався.';
+  }
+  return {
+    on: true, custom: false, byFounder, hint: '',
+    status: byFounder ? 'Обмін через сервер: увімкнено засновником' : 'Обмін через сервер: увімкнено',
+    lines: summary.lines.slice(1), customLine: '', lastNote,
+  };
+}
+
+/** Чи вставлено рядок ретранслятора від засновника (`EWRELAY1.`). */
+export function isRelayShareText(text) {
+  return String(text ?? '').replace(/\s+/g, '').startsWith(RELAY_SHARE_PREFIX);
+}
+
+/** Транспорт «Доповісти»: `relay`, коли ретранслятор увімкнено (рішення все одно за Rust). */
+export function relayTransport(status) {
+  return status?.url ? 'relay' : 'lan';
+}
+// --- Дані EasyFLY (2а): згода учасника й одержувачі засновника ------------------------------
+
+/**
+ * Модель розділу «Дані EasyFLY» за станом із Rust (`collective_share_state`) і складом.
+ * mode: 'ask' (питання ще не ставили) | 'on' (згода чинна, пароль цього входу в пам'яті Rust) |
+ * 'locked' (згода є, після входу треба пароль) | 'off' (учасник відмовився).
+ */
+export function shareView(state, members, collectiveName = '') {
+  if (!state) return null;
+  const list = Array.isArray(members) ? members : [];
+  const name = fp => list.find(member => member.fingerprint === fp)?.name || fp;
+  let mode = 'off';
+  if (!state.asked) mode = 'ask';
+  else if (state.granted) mode = state.unlocked ? 'on' : 'locked';
+  const status = {
+    ask: `Ділитися з колективом «${collectiveName}» даними EasyFLY (ВЛК/ПМО, перевірки, наліт)?`,
+    on: 'Ви ділитеся: зміни EasyFLY ідуть самі командиру й позначеним ним одержувачам.',
+    locked: 'Згода є, але після входу в профіль потрібен пароль — інакше зміни чекатимуть.',
+    off: 'Ви не ділитеся даними EasyFLY з цим колективом.',
+  }[mode];
+  const mine = new Set(list.filter(member => member.me).map(member => member.fingerprint));
+  const recipients = (state.recipients || []).filter(fp => !mine.has(fp)).map(name);
+  const notes = [];
+  if (mode === 'ask' || state.granted) {
+    // 2в: засновник іншого колективу (командир ескадрильї) пересилає сюди зміни своїх пілотів.
+    notes.push('Якщо ви засновник іншого колективу, зміни його пілотів і змінені клітинки таблиць вашої теки теж підуть сюди (з позначкою «через вас»), поки відкрита вкладка «Таблиці».');
+  }
+  if (state.granted && !state.founder && !state.tableReady) {
+    notes.push('Командир ще не підключив EasyFLY у цьому колективі — зміни підуть, щойно підключить.');
+  }
+  if (state.granted && recipients.length) notes.push(`Отримують: ${recipients.join(', ')}.`);
+  // Засновник позначає одержувачів серед інших учасників; сам отримує завжди.
+  const candidates = state.founder
+    ? list.filter(member => !member.me).map(member => ({
+      fingerprint: member.fingerprint,
+      name: member.name || 'Учасник без імені',
+      checked: (state.recipients || []).includes(member.fingerprint),
+    }))
+    : [];
+  return { mode, status, notes, founder: Boolean(state.founder), candidates };
+}
+
 // --- Ролі колективу, 6-значний код запрошення та колективне файлове середовище -------------
 
 export {

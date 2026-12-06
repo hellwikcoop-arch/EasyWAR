@@ -1,3 +1,5 @@
+import { createGradientBackground } from './dashboard-gradient-bg.js';
+import { plasmaForBranch } from './dashboard-gradient-bg-core.js';
 import {
   BRANCH_LABELS,
   MAX_CREW,
@@ -50,6 +52,8 @@ import { quickModule } from './dashboard-module-quick.js';
 import { confirmNewModuleDates, forgetProfileSchemaModule, loadProfileSchema, syncProfileSchemaModules, updateProfileSchema } from './profile-schema-client.js';
 import { loadDashboardLayout, updateDashboardLayout } from './dashboard-layout-client.js';
 import { duplicateInstance, moveInstance, removeInstance, resizeInstance, setSharedPeriod, updateInstance } from './module-instance-core.js';
+import { addWidget, setNoteText } from './dashboard-widgets-core.js';
+import { createWidgetBoard, widgetCatalogPanel } from './dashboard-widgets.js';
 import { ensureModuleInstances, forgetModuleInstances } from './module-instance-modules-core.js';
 import { cardModel, cardStyle, orderedCards } from './dashboard-layout-view-core.js';
 import { instanceBar, sharedPeriodBar } from './dashboard-layout-panel.js';
@@ -158,6 +162,13 @@ function initialize() {
   toolbar.prepend(openButton);
 
   const host = el('section', { class: 'ewmc-host', 'aria-labelledby': 'ewmc-host-title' });
+  // Живий фон «Плазма» (src/dashboard-gradient-bg.js) у кольорах роду військ замість плаката сторінки: одне полотно
+  // першим у <body> позаду всього вмісту; клас ew-plasma на <html> прибирає плакат (air-/rocket-background.css).
+  const background = createGradientBackground({ config: plasmaForBranch(branch), maxRatio: 0.5 });
+  background.canvas.classList.add('ewmc-bg-page');
+  document.documentElement.classList.add('ew-plasma');
+  const placeBackground = () => { if (document.body.firstElementChild !== background.canvas) document.body.prepend(background.canvas); };
+  placeBackground();
   // Смуга «Таблиці Excel» (src/workspace/tables-mine.js): плитки з форм тек репозиторію таблиць. Окремий чанк,
   // вузол один на весь час роботи: перемальовування «Мого дашборда» лише переставляє його, файли не читаються знову.
   const tablesNode = el('section', { class: 'ewmc-tables', 'aria-label': 'Таблиці Excel', hidden: true });
@@ -491,8 +502,37 @@ function initialize() {
     }).catch(error => console.warn('Схема профілю не оновлена:', error));
   }
 
+  // Віджети (годинник, календар, плеєр, таймер, нотатка) — картки розкладки з джерелом `widget`; таблиць не читають.
+  const widgetBoard = createWidgetBoard({
+    el, toast: showToast,
+    onRemove: (instanceId, widget) => changeLayout(layout => removeInstance(layout, instanceId), `Віджет «${widget.title}» прибрано.`),
+    onNote: (instanceId, text) => changeLayout(layout => setNoteText(layout, instanceId, text)),
+  });
+  const widgetsButton = () => el('button', {
+    type: 'button', class: 'btn quiet ewmc-widgets-open', 'data-action': 'show-widgets', text: 'Віджети',
+    title: 'Годинник, календар, музичний плеєр, таймер і нотатка для «Мого дашборда»', onclick: showWidgets,
+  });
+
+  function showWidgets() {
+    const panel = widgetCatalogPanel({
+      el, layout: () => state.layout,
+      onAdd: widget => changeLayout(layout => addWidget(layout, widget.kind), `Віджет «${widget.title}» додано на «Мій дашборд».`),
+    });
+    dialog.replaceChildren(
+      el('form', { method: 'dialog', class: 'ewmc-dialog-head' },
+        el('div', {}, el('p', { class: 'ewmc-eyebrow', text: 'Мій дашборд' }), el('h2', { id: 'ewmc-dialog-title', text: 'Віджети' }),
+          el('p', { text: 'Службові плитки для дашборда. Вони не читають ваших таблиць і нічого не надсилають у мережу; набір віджетів зберігається у вашому профілі.' })),
+        el('button', { value: 'cancel', class: 'ewmc-close', 'aria-label': 'Закрити', text: '×' })),
+      ...panel.nodes,
+    );
+    dialog.dataset.view = 'widgets';
+    if (!dialog.open) dialog.showModal();
+    panel.focus();
+  }
+
   function renderHost() {
     const custom = state.branch === 'custom';
+    const signedIn = !state.profileMissing;
     const viewButton = custom && state.modules.length && !state.profileMissing
       ? el('button', {
         type: 'button', class: 'btn quiet', 'data-action': 'toggle-custom-view',
@@ -505,16 +545,20 @@ function initialize() {
       }) : null;
     host.replaceChildren(
       custom ? el('header', { class: 'ewmc-host-head' },
-        el('h2', { id: 'ewmc-host-title', text: 'Мій дашборд' }), viewButton)
+        el('h2', { id: 'ewmc-host-title', text: 'Мій дашборд' }),
+        el('div', { class: 'ewmc-host-actions' }, signedIn ? widgetsButton() : null, viewButton))
         :
       el('header', { class: 'ewmc-host-head' },
         el('div', {},
           el('p', { class: 'ewmc-eyebrow', text: 'Користувацькі модулі' }),
           el('h2', { id: 'ewmc-host-title', text: 'Мій дашборд' }),
           el('p', { class: 'ewmc-sub', text: 'Кожен модуль має власну локальну таблицю SQLite з перевіреними колонками.' })),
-        el('button', { type: 'button', class: 'btn primary ewmc-add', text: '+ Додати модуль', onclick: openButton.click.bind(openButton) })),
+        el('div', { class: 'ewmc-host-actions' }, signedIn ? widgetsButton() : null,
+          el('button', { type: 'button', class: 'btn primary ewmc-add', text: '+ Додати модуль', onclick: openButton.click.bind(openButton) }))),
     );
     if (!state.profileMissing) host.append(tablesStrip());
+    const widgets = widgetBoard.render(signedIn ? state.layout : null);
+    if (widgets) host.append(widgets);
     if (state.profileMissing) {
       host.append(el('p', { class: 'ewmc-empty', text: 'Увійдіть у локальний профіль, щоб створювати й бачити власні модулі.' }));
       return;

@@ -242,6 +242,20 @@ export function hasSubordinates(data) {
 /** Ролі EasyFLY: командир екіпажу, льотчик-штурман, борттехнік. */
 export const ROLES = Object.freeze(['КЕ', 'ЛШ', 'Борттехнік']);
 
+/** Типи особистих позначок календаря. Відпусток серед них немає: їх ведуть у «Відпустках»
+ *  (data.leaves, рішення власника 2026-12-05), а календар лише показує. */
+export const MARK_KINDS = Object.freeze([
+  Object.freeze({ id: 'trip', label: 'Відрядження' }),
+  Object.freeze({ id: 'sick', label: 'Лікарняний' }),
+  Object.freeze({ id: 'study', label: 'Навчання' }),
+  Object.freeze({ id: 'personal', label: 'Особисте' }),
+]);
+
+/** Тип позначки за id або null. */
+export function markKindById(id) {
+  return MARK_KINDS.find(k => k.id === id) || null;
+}
+
 /** Класна кваліфікація: sniper — снайпер, 'none' — без класу. */
 export const CLASS_QUALS = Object.freeze(['sniper', '1', '2', '3', 'none']);
 export const CLASS_LABELS = Object.freeze({

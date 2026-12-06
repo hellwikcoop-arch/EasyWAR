@@ -41,3 +41,13 @@ test('обидва дашборди підключають dashboard-tiles.js, �
   const js = await readFile(new URL('../src/dashboard-tiles.js', import.meta.url), 'utf8');
   assert.doesNotMatch(js, /sessionStorage|fetch\(|XMLHttpRequest/, 'лише localStorage, без мережі');
 });
+
+test('порядок: плитка без ручної ширини заповнює ряд, назва переноситься замість обрізання, шапка ПС/УДШВ не обрізає файл', async () => {
+  const css = await readFile(new URL('../src/dashboard-layout.css', import.meta.url), 'utf8');
+  assert.match(css, /> \.kc:not\(\[style\*="--kt-w"\]\) \{ flex: 1 1 var\(--kt-default-w, 150px\) !important;/);
+  assert.match(css, /\.kc \.k-l \{ white-space: normal;[^}]*-webkit-line-clamp: 2/);
+  assert.doesNotMatch(css, /\.kc \.k-l \{ white-space: nowrap/);
+  const kit = await readFile(new URL('../src/ui-kit.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(kit, /\.filechip \.nm \{ max-width: 64px; \}/);
+  assert.match(kit, /html\[data-command="dshv"\] \.appbar \.filechip \.cnt \{ display: none; \}/);
+});

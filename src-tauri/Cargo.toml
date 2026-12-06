@@ -6,6 +6,10 @@ authors = ["EasyWAR contributors"]
 edition = "2021"
 rust-version = "1.90"
 
+[workspace]
+members = [".", "crates/collective-core"]
+default-members = [".", "crates/collective-core"]
+
 [lib]
 name = "easywar_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
@@ -15,6 +19,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 base64 = "0.22"
+collective-core = { path = "crates/collective-core" }
 calamine = { version = "=0.39.0", features = ["dates"] }
 cfb = "=0.16.0"
 # Захищена бібліотека «Офісу»: AEAD для вмісту й обгорток ключа, HKDF-підключі, HMAC ідентифікаторів.
@@ -58,6 +63,7 @@ objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }
 
 [dev-dependencies]
+collective-core = { path = "crates/collective-core", features = ["test-support"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 # Розробницькі збірки (npm run tauri dev, cargo test, tauri build --debug): криптокрейти входу

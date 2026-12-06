@@ -162,6 +162,9 @@ module script before `</body>`. `script/import_unified_html.mjs` rewrites
 | `src/start-tech-core.js` | чиста логіка: кількість і рух вузлів, лінії між ними, позиція курсора, коли анімувати, текст годинника (тести — `tests/start-tech.test.mjs`) |
 | `src/start-tech.js` | DOM: додає `canvas.ew-tech-field`, `.ew-hud`, `.ew-radar` (усі `aria-hidden`) і обробник `pointermove` на `.branch-cards` |
 | `src/start-tech.css` | стилі шару; бірюзовий акцент `#60dde8` узято із заставки |
+| `src/launcher-hud.js`, `src/launcher-hud-core.js`, `src/launcher-hud.css` | радіально-орбітальний HUD: картки модулів обабіч радара, панель захоплення, годинник (тести — `tests/launcher-hud.test.mjs`) |
+| `src/launcher-radar-core.js` | чиста логіка фосфорного радара: кут променя, азимут картки, сила спалаху, детермінований рельєф і ізолінії (marching squares); тести — `tests/launcher-radar-core.test.mjs` |
+| `src/launcher-radar.js` | `canvas.ring-phosphor` усередині `.hud-radar`: промінь домальовує рельєф з післясвіченням і ставить картці `--ping` (0…1); без руху — статичний тьмяний рельєф, без `--ping` |
 
 - `src/index.html` має лише два рядки: `<link>` на стилі після `startup-splash.css` і модуль після
   `launcher-tools.js`. Після `script/import_unified_html.mjs` поверни їх; тест упаде, якщо рядків немає.
@@ -482,6 +485,10 @@ editor hook and scripts) and saves the Air module for review. `src/air.html` is 
 by hand with narrow anchored patches (see `AGENTS.md`), then run
 `npm run test:unit`.
 
+## Стиль «Глибина» (`design-depth.css`)
+
+`src/design-depth.css` — спільні токени стилю «Глибина» з макета Figma «EasyWAR — 3D-макет» (сторінка «00 Основа стилю»): фон і поверхні `--dp-bg-*`/`--dp-surface-*`, лінії, текст, кольори родів військ і результатів, радіуси, тіні шарів глибини `--dp-depth-1…4`, перспектива. Файл містить лише змінні й сам нічого не перефарбовує. Перший модуль на токенах — «Робоче середовище»: `workspace/index.html` підключає `../design-depth.css` перед `workspace.css`, а шар `workspace/workspace-depth.css` після нього (колір кожного застосунку `--app` за `data-app`, нахил карток із перспективою, що вимикається «зменшити рух» і `html[data-motion="off"]`). Поява екрана (як у макеті Figma «04 · Робоче середовище»): `@keyframes dp-rise` рухає верхню панель, заголовки розділів і картки по черзі через властивість `translate`, а не `transform`, тож нахил карток при наведенні не конфліктує; `animation-fill-mode: backwards`, без нескінченних анімацій; вимикається тими самими «зменшити рух» і `data-motion="off"`. Контрастна рамка кнопок `--interactive-line` лишається з `workspace.css`. Тест — `tests/design-depth.test.mjs`.
+
 ## Спільний шар оформлення дашбордів (`ui-kit`)
 
 `src/ui-kit.css` і `src/public/ui-kit.js` підключені в `air.html` та `rocket.html`
@@ -743,6 +750,10 @@ keyColumns, correctedCells })` дає додані, змінені, зниклі
 `src/table-update-view-core.js` (`summaryLines`, `hasChanges`, `changeText`, `rowLabel`, `readiness`,
 `keyOptions`). Єдиний запис — `replace_dashboard_module_rows` з `replaceRowsRequest`, тобто з перевіркою
 позначки версії; огляд файла забувається (`release: true`) після застосування й при згортанні панелі.
+
+Віджети «Мого дашборда»: `src/dashboard-widgets-core.js` (каталог `WIDGETS`, `addWidget`, `widgetCards`, логіка годинника, календаря, таймера й плеєра) і `src/dashboard-widgets.js` (дошка `createWidgetBoard`, екран каталогу `widgetCatalogPanel`). У розкладці це картки з `sourceId: 'widget'` і `definitionId: 'widget:<вид>'`; `orderedCards` їх пропускає, дошка малюється над картками модулів і без жодного модуля. Плитки живуть між перемальовуваннями `renderHost`, тому плеєр і таймер не обриваються. Без мережі, без нових команд Tauri й міграцій.
+
+Живий фон «Плазма» за дашбордами: `src/dashboard-gradient-bg-core.js` (конфіг `PLASMA_BACKGROUND` з експорту Gradient Studio, шейдери без змін; `BRANCH_PLASMA_COLORS` і `plasmaForBranch(branch)` міняють лише два перші кольори під рід військ) і `src/dashboard-gradient-bg.js` (`createGradientBackground({ config, maxRatio })` → `<canvas class="ewmc-bg">` на WebGL, 30 кадрів/с, лише коли видно й вкладка активна; `prefers-reduced-motion` — один нерухомий кадр). `dashboard-module-catalog.js` і `artillery-app.js` ставлять одне полотно `.ewmc-bg-page` (роздільність ×0,5) першим дитиною `<body>` і додають клас `ew-plasma` на `<html>`, який вимикає плакати сторінок (`air-background.css`, `rocket-background.css`, плакат армавіації в `air.html`, `artillery.css`). CSS: фіксований шар позаду вмісту (`z-index:-1`, `opacity:.75`, `pointer-events:none`), у світлій темі й друку прихований. Без мережі й сховища.
 
 Розмір і порядок карток (E4): `module-instance-core.js` — `SIZE_CHOICES`, `orderedIds`, `moveInstance(layout, id, targetId)`,
 `resizeInstance(layout, id, width)`; `dashboard-layout-view-core.js` — `sizeChoices(width)`, `orderedCards` повертає й

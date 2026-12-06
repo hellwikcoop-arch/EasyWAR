@@ -395,3 +395,9 @@ td.unit-cell span, td.unit-cell b { vertical-align: middle; }
 .es-list { display: grid; gap: 6px; }
 .es-list i { height: 26px; }
 @media (max-width: 900px) { .panel.es { grid-template-columns: minmax(0, 1fr); padding: 24px 20px; } .es-prev { display: none; } .panel.es h2 { font-size: 24px; } }
+
+/* Живий фон «Плазма» (src/dashboard-gradient-bg.js) замість плаката: на весь екран позаду всього вмісту, у світлій темі й друку прихований. */
+.ewmc-bg-page { position: fixed; inset: 0; z-index: -1; display: block; width: 100vw; height: 100vh; opacity: .75; pointer-events: none; }
+html.ew-plasma:not([data-theme="light"]) { background: #020305; }
+html[data-theme=light] .ewmc-bg-page { display: none; }
+@media print { .ewmc-bg-page { display: none; } }

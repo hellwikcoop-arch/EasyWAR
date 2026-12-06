@@ -288,13 +288,16 @@ html[data-ew-module="air"] .appbar-right { flex-wrap: nowrap; gap: 8px; margin-l
 html[data-ew-module="air"] .appbar .tabs { flex: none; }
 html[data-ew-module="air"] .appbar .tab { padding-left: 9px; padding-right: 9px; height: 48px; min-height: 0; white-space: nowrap; }
 html[data-ew-module="air"] .appbar .filechip { height: 38px; min-width: 0; }
-html[data-ew-module="air"] .appbar .filechip .nm { max-width: 64px; }
+/* Шапка ПС/ПВК стоїть у два рядки й має запас: назва файлу і «Джерело: файл» не обрізаються до «synthe…»/«Джере…» (порядок, 2026-12-06). */
+html[data-ew-module="air"] .appbar .filechip .nm { max-width: 170px; }
 html[data-ew-module="air"] .appbar .filechip { flex: none; }
 html[data-ew-module="air"] #dashboardSourceToggle:disabled { display: none; }
-html[data-ew-module="air"] #dashboardSourceToggle { max-width: 104px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html[data-ew-module="air"] #dashboardSourceToggle { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 html[data-ew-module="air"] .appbar-right > * { align-self: center; white-space: nowrap; }
 html[data-ew-module="air"] .appbar-right > .btn.quiet { height: auto; min-height: 34px; }
 @media (max-width: 1560px) { html[data-ew-module="air"] .appbar .filechip .cnt { display: none; } }
+/* УДШВ: шапка в один рядок, тож лічильник рядків (є й у заголовку дашборда) поступається назві файлу й кнопкам чипа. */
+@media (max-width: 1560px) { html[data-command="dshv"] .appbar .filechip .cnt { display: none; } }
 html[data-ew-module="air"] #themeBtn { font-size: 0; width: 36px; min-width: 36px; height: 36px; padding: 0; display: inline-grid; place-items: center; color: var(--accent); }
 html[data-ew-module="air"] #themeBtn::before { content: "☀"; font-size: 19px; line-height: 1; }
 html[data-theme="light"][data-ew-module="air"] #themeBtn::before { content: "☾"; }
@@ -343,6 +346,7 @@ html[data-ew-module="air"] { --sw: 188px; }
   html[data-ew-module] .dmain-in[data-view="overview"] #p-types .tt-h h3 { font-size: 20px; line-height: 1.1; }
   html[data-ew-module] .dmain-in[data-view="overview"] #p-types .tt-row { min-height: 0; height: 48px; }
   html[data-ew-module] .dmain-in[data-view="overview"] #p-types .tt-tx small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+  html[data-ew-module] .dmain-in[data-view="overview"] #p-types .tt-tx b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
   html[data-ew-module] .dmain-in[data-view="overview"] #p-types .tt-row img.tt-photo { height: 100%; }
   html[data-ew-module] .dmain-in[data-view="overview"] #p-types .tt-list { gap: 5px; min-height: 0 !important; grid-template-rows: none !important; grid-auto-rows: 48px; padding-top: 2px; padding-bottom: 6px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
   html[data-ew-module] .dmain-in[data-view="overview"] #p-types .tt-h { flex: none; }
