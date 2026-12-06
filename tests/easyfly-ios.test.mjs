@@ -56,3 +56,19 @@ test('ios: npm-скрипт оновлює вбудовану сторінку',
   const pkg = JSON.parse(read('package.json'));
   assert.equal(pkg.scripts['build:easyfly-ios'], 'node script/build_easyfly_html.mjs --out ios/EasyFLY/Web');
 });
+
+test('ios: CI збирає на macOS, проганяє симулятор і оновлює лише тестовий пре-реліз', () => {
+  const wf = read('.github/workflows/easyfly-ios.yml');
+  assert.match(wf, /branches: \[claude\/easyfly-ios\]/);
+  assert.match(wf, /permissions:\n  contents: read/);
+  const releases = wf.match(/gh release (create|delete|upload|edit) "?\$?\w+"?/g) || [];
+  assert.deepEqual(releases, ['gh release delete "$TAG"', 'gh release create "$TAG"']);
+  assert.match(wf, /TAG: easyfly-ios-test/);
+  assert.match(wf, /--prerelease --latest=false/);
+  assert.match(wf, /if: success\(\) && github\.event_name == 'push' && github\.ref == 'refs\/heads\/claude\/easyfly-ios'/);
+  assert.match(wf, /npm run build:easyfly-ios[\s\S]*git diff --quiet -- ios\/EasyFLY\/Web/);
+  assert.match(wf, /CODE_SIGNING_ALLOWED=NO/);
+  assert.match(wf, /ios\/ci\/smoke\.sh/);
+  const smoke = read('ios/ci/smoke.sh');
+  for (const s of ['EasyFLY', 'DiagnosticReports', 'ocr.swift', 'report.md']) assert.ok(smoke.includes(s), s);
+});

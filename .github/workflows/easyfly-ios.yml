@@ -1,0 +1,157 @@
+name: EasyFLY iPhone
+
+# Збирає iPhone-оболонку EasyFLY (ios/, SwiftUI + WKWebView) на macOS і проганяє її на
+# симуляторі: текстові контракти, перевірка, що вбудована EasyFLY.html зібрана з поточних
+# джерел, збірка для симулятора і непідписана збірка для пристрою, потім сценарій
+# ios/ci/smoke.sh (встановлення, екран сховища розпізнано на скриншоті, перезапуск, без падінь).
+# Після зеленого прогону на пуш у claude/easyfly-ios оновлює тестовий пре-реліз
+# easyfly-ios-test (так само, як easyfly-android-test; рішення власника 2026-12-06):
+# не Latest, стабільні прямі посилання на EasyFLY-unsigned.ipa (підписати своїм Apple ID через
+# Sideloadly/AltStore) і EasyFLY-simulator.zip (симулятор, сервіси на кшталт Appetize).
+# Інших релізів і тегів не чіпає; оновлення десктопа не зачіпає.
+
+on:
+  push:
+    branches: [claude/easyfly-ios]
+    paths:
+      - "ios/**"
+      - "src/mobile/easyfly/**"
+      - "src/workspace/easyfly/**"
+      - "script/build_easyfly_html.mjs"
+      - "tests/easyfly-ios.test.mjs"
+      - ".github/workflows/easyfly-ios.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: easyfly-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-smoke:
+    runs-on: macos-15
+    timeout-minutes: 45
+    permissions:
+      contents: write # лише для тестового пре-релізу easyfly-ios-test (останній крок)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Залежності
+        run: npm ci
+
+      - name: Текстові контракти iOS
+        run: node --test tests/easyfly-ios.test.mjs
+
+      - name: Вбудована сторінка зібрана з поточних джерел
+        run: |
+          npm run build:easyfly-ios
+          if ! git diff --quiet -- ios/EasyFLY/Web; then
+            echo "::error title=Застаріла EasyFLY.html::Виконайте npm run build:easyfly-ios і закомітьте ios/EasyFLY/Web/EasyFLY.html"
+            git diff --stat -- ios/EasyFLY/Web
+            exit 1
+          fi
+
+      - name: Xcode
+        run: |
+          xcodebuild -version
+          xcodebuild -list -project ios/EasyFLY.xcodeproj
+
+      - name: Збірка для симулятора
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/EasyFLY.xcodeproj -scheme EasyFLY -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} build 2>&1 | tee build-sim.log | grep -E "error:|warning:|BUILD" || true
+          test -d build/sim/Build/Products/Debug-iphonesimulator/EasyFLY.app
+
+      - name: Непідписана збірка для iPhone (.ipa)
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/EasyFLY.xcodeproj -scheme EasyFLY -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/dev \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} build 2>&1 | tee build-dev.log | grep -E "error:|warning:|BUILD" || true
+          app=build/dev/Build/Products/Release-iphoneos/EasyFLY.app
+          test -d "$app"
+          mkdir -p out/Payload
+          cp -R "$app" out/Payload/
+          (cd out && zip -qry EasyFLY-unsigned.ipa Payload && rm -rf Payload)
+          (cd build/sim/Build/Products/Debug-iphonesimulator && zip -qry "$GITHUB_WORKSPACE/out/EasyFLY-simulator.zip" EasyFLY.app)
+          short=$(git rev-parse --short HEAD)
+          echo "SHORT=$short" >> "$GITHUB_ENV"
+          {
+            echo "## EasyFLY iPhone: збірка"
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| $(xcodebuild -version | head -1) | build ${{ github.run_number }} |"
+            echo "| EasyFLY-unsigned.ipa | $(du -h out/EasyFLY-unsigned.ipa | cut -f1), SHA-256 \`$(shasum -a 256 out/EasyFLY-unsigned.ipa | cut -d' ' -f1)\` |"
+            echo "| EasyFLY-simulator.zip | $(du -h out/EasyFLY-simulator.zip | cut -f1) |"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Симулятор iPhone
+        run: |
+          udid=$(xcrun simctl list devices available -j | node -e '
+            const d = JSON.parse(require("fs").readFileSync(0, "utf8")).devices;
+            const ios = Object.keys(d).filter(k => k.includes("iOS")).sort().reverse();
+            for (const k of ios) { const p = d[k].find(x => /^iPhone \d+$/.test(x.name)) || d[k].find(x => x.name.startsWith("iPhone")); if (p) { console.log(p.udid); break; } }')
+          test -n "$udid"
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid" || true
+          xcrun simctl bootstatus "$udid" -b
+
+      - name: Регресійний прогін
+        timeout-minutes: 15
+        run: |
+          set +e
+          ios/ci/smoke.sh build/sim/Build/Products/Debug-iphonesimulator/EasyFLY.app "$UDID" out/smoke
+          code=$?
+          cat out/smoke/report.md >> "$GITHUB_STEP_SUMMARY"
+          exit $code
+
+      - name: Артефакт (.ipa, симулятор, звіт, скриншоти)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: easyfly-ios
+          path: |
+            out/
+            build-sim.log
+            build-dev.log
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Тестовий пре-реліз easyfly-ios-test
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/claude/easyfly-ios'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: easyfly-ios-test
+        run: |
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
+          {
+            echo "Тестова збірка EasyFLY для iPhone, НЕ випуск EasyWAR. Оновлюється автоматично після"
+            echo "кожного зеленого прогону гілки claude/easyfly-ios; попередня збірка замінюється."
+            echo
+            echo "- Непідписаний .ipa: ${base}/EasyFLY-unsigned.ipa — встановити на iPhone можна лише після"
+            echo "  підпису своїм Apple ID (Sideloadly/AltStore; безкоштовний підпис діє 7 днів) або з Xcode."
+            echo "- Симулятор: ${base}/EasyFLY-simulator.zip — для Xcode Simulator або сервісів на кшталт Appetize."
+            echo
+            echo "Коміт: ${GITHUB_SHA} · прогін: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo "Лише синтетичні демо-дані; мережа в застосунку заблокована."
+            echo
+            cat out/smoke/report.md
+          } > out/release-notes.md
+          gh release delete "$TAG" --cleanup-tag --yes 2>/dev/null || true
+          gh release create "$TAG" --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "EasyFLY iPhone — тестова збірка ${SHORT}" --notes-file out/release-notes.md \
+            out/EasyFLY-unsigned.ipa out/EasyFLY-simulator.zip
+          echo "Прямі посилання: ${base}/EasyFLY-unsigned.ipa · ${base}/EasyFLY-simulator.zip" >> "$GITHUB_STEP_SUMMARY"

@@ -51,5 +51,21 @@ npm run build:easyfly-ios
 | `EasyFLY/Web/EasyFLY.html` | зібрана сторінка EasyFLY (`npm run build:easyfly-ios`) |
 | `EasyFLY/Assets.xcassets` | значок застосунку |
 
-Перевірка в репозиторії: `node --test tests/easyfly-ios.test.mjs` (текстові контракти;
-збірку Xcode і роботу на телефоні в хмарі не перевірити).
+Перевірка в репозиторії: `node --test tests/easyfly-ios.test.mjs` (текстові контракти).
+
+## Автоматична збірка (GitHub Actions)
+
+`.github/workflows/easyfly-ios.yml` запускається на macOS на кожен пуш у гілку `claude/easyfly-ios`,
+що зачіпає `ios/`, сторінку EasyFLY або її джерела. Він перевіряє контракти і свіжість
+`EasyFLY.html`, збирає застосунок для симулятора і непідписаний `.ipa` для iPhone, а на симуляторі
+(`ios/ci/smoke.sh`) встановлює його, розпізнає текст на скриншоті (Vision) і перевіряє, що сторінка
+намалювалася, переживає перезапуск і що немає звітів про падіння.
+
+Після зеленого прогону оновлюється тестовий пре-реліз `easyfly-ios-test` (не Latest). Постійні
+посилання:
+
+- https://github.com/hellwikcoop-arch/EasyWAR/releases/download/easyfly-ios-test/EasyFLY-unsigned.ipa
+  — непідписаний. iPhone ставить лише підписані застосунки: підпишіть своїм Apple ID через
+  Sideloadly чи AltStore (безкоштовний підпис діє 7 днів) або зберіть з Xcode, як вище.
+- https://github.com/hellwikcoop-arch/EasyWAR/releases/download/easyfly-ios-test/EasyFLY-simulator.zip
+  — для Xcode Simulator або онлайн-симуляторів (Appetize тощо).
