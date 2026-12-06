@@ -104,11 +104,15 @@ check "Сховище створено, застосунок відкрився"
 # Перестворення активності (зміна розміру шрифту не входить у configChanges): сторінка має
 # завантажитися знову і показати замок «Відкрити» для вже створеного сховища.
 adb shell settings put system font_scale 1.15
+# Дерево доступності WebView після перестворення наповнюється із запізненням, тому
+# замок «Відкрити» перевіряємо і в дереві, і в самій сторінці через DevTools.
 re_ok=1
-for _ in $(seq 1 20); do
+for _ in $(seq 1 30); do
   sleep 2
   dump_ui recreate
   if has recreate "Відкрити"; then re_ok=0; break; fi
+  re_dom=$(node "$(dirname "$0")/webview-eval.mjs" 9222 "String(!!document.body && document.body.innerText.includes('Відкрити'))" 2>&1)
+  if [ "$re_dom" = "true" ]; then re_ok=0; break; fi
 done
 shot 3-recreate
 adb shell settings put system font_scale 1.0
