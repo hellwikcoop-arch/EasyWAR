@@ -152,12 +152,16 @@ test('дата, журнал і помилки', () => {
   assert.equal(errorText('файл відкрито в Excel'), 'файл відкрито в Excel');
 });
 
-test('вкладка «Таблиці» в оболонці: кнопка, панель і окремий чанк', async () => {
+test('таблиці — окремий застосунок easyBASE, вкладки «Таблиці» в оболонці немає', async () => {
   const html = await read('src/workspace/index.html');
   const shell = await read('src/workspace/workspace.js');
-  assert.match(html, /id="ws-tab-tables" role="tab" data-tab="tables" aria-controls="ws-tables"/);
-  assert.match(html, /id="ws-tables" role="tabpanel" aria-labelledby="ws-tab-tables" hidden/);
-  assert.match(shell, /import\('\.\/tables\.js'\)\.then\(module => module\.mountTables\(tablesPanel, \{ invoke, initial: tablesLink \}\)\)/);
+  assert.doesNotMatch(html, /ws-tab-tables|id="ws-tables"/);
+  assert.doesNotMatch(shell, /import\('\.\/tables\.js'\)/);
+  const app = await read('src/workspace/easybase/app.js');
+  assert.match(app, /export const contract = 1;/);
+  assert.match(app, /export async function mount\(container\)/);
+  assert.match(app, /import \{ mountTables \} from '\.\.\/tables\.js';/);
+  assert.match(app, /лише в застосунку EasyWAR/);
   const ui = await read('src/workspace/tables.js');
   assert.ok(!/innerHTML/.test(ui), 'DOM лише через createElement і textContent');
 });

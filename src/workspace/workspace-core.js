@@ -121,13 +121,31 @@ export const COLLECTIVE_APPS = Object.freeze([
   }),
 ]);
 
+/**
+ * Застосунки розділу «Дані»: easyBASE — репозиторій таблиць користувача (теки з .xlsx/.xls/.docx,
+ * форми записів, особовий склад) і дашборд теки (src/workspace/easybase, код — tables.js). Лише в
+ * головному вікні настільного застосунку: йому потрібні команди table_repo_* / excel_form_* / doc_table_*.
+ */
+export const DATA_APPS = Object.freeze([
+  app({
+    id: 'easybase',
+    title: 'easyBASE',
+    kind: 'Таблиці й дашборд',
+    hint: 'Ваші теки з таблицями: записи, особовий склад і дашборд теки — усе на цьому комп’ютері',
+    extensions: [],
+    // Файли лежать у теках користувача (без вікна відкриття), тож підпис формату задано окремо.
+    formats: 'XLSX · XLS · DOCX',
+  }),
+]);
+
 /** Усі застосунки модуля в порядку розділів. */
-export const WORKSPACE_APPS = Object.freeze([...OFFICE_APPS, ...SITUATION_APPS, ...COLLECTIVE_APPS, ...PERSONAL_APPS, ...AVIATION_APPS]);
+export const WORKSPACE_APPS = Object.freeze([...OFFICE_APPS, ...DATA_APPS, ...SITUATION_APPS, ...COLLECTIVE_APPS, ...PERSONAL_APPS, ...AVIATION_APPS]);
 
 
-/** Розділи модуля: «Офіс», «Обстановка», «Колективи», «Особисте» і «Авіація». */
+/** Розділи модуля: «Офіс», «Дані», «Обстановка», «Колективи», «Особисте» і «Авіація». */
 export const WORKSPACE_SECTIONS = Object.freeze([
   Object.freeze({ id: 'office', title: 'Офіс', eyebrow: 'ЛОКАЛЬНІ ЗАСТОСУНКИ', subtitle: 'Оберіть застосунок для роботи з файлами на цьому комп’ютері.', apps: Object.freeze(OFFICE_APPS.map(entry => entry.id)) }),
+  Object.freeze({ id: 'data', title: 'Дані', eyebrow: 'ТАБЛИЦІ Й ДАШБОРДИ', subtitle: 'Теки з таблицями на цьому комп’ютері: записи, особовий склад і дашборд теки.', apps: Object.freeze(DATA_APPS.map(entry => entry.id)) }),
   Object.freeze({ id: 'situation', title: 'Обстановка', eyebrow: 'ПОТОЧНА ОБСТАНОВКА', subtitle: 'Погода у вибраному населеному пункті: вручну або з інтернету, якщо ви його ввімкнете. Сонце і Місяць — завжди офлайн.', apps: Object.freeze(SITUATION_APPS.map(entry => entry.id)) }),
   Object.freeze({ id: 'collectives', title: 'Колективи', eyebrow: 'ЛОКАЛЬНІ КОЛЕКТИВИ', subtitle: 'Підготуйте склад і ролі, збережіть у файл. Захищений вступ і Sync — окремий етап.', apps: Object.freeze(COLLECTIVE_APPS.map(entry => entry.id)) }),
   Object.freeze({ id: 'personal', title: 'Особисте', eyebrow: 'ПЕРСОНАЛЬНІ ІНСТРУМЕНТИ', subtitle: 'Розрахунки й журнали лише для вас, у локальному файлі на цьому комп’ютері.', apps: Object.freeze(PERSONAL_APPS.map(entry => entry.id)) }),
@@ -150,7 +168,7 @@ export function sectionOfApp(id) {
  */
 // Застосунки без файлів і без чужого WASM лишаються в iframe головного вікна: «Погода» («Обстановка»)
 // і «Колектив (демо)» (команд Tauri не викликає). Решта, зокрема «Колективи» з файлами .ewcoll, — у вікні редактора.
-const MAIN_WINDOW_APPS = new Set([...SITUATION_APPS, ...COLLECTIVE_APPS.filter(entry => entry.extensions.length === 0)].map(entry => entry.id));
+const MAIN_WINDOW_APPS = new Set([...DATA_APPS, ...SITUATION_APPS, ...COLLECTIVE_APPS.filter(entry => entry.extensions.length === 0)].map(entry => entry.id));
 
 export function opensInEditorWindow(id) {
   return Boolean(appById(id)) && !MAIN_WINDOW_APPS.has(id);
@@ -364,7 +382,7 @@ export function toBytes(bytes) {
 
 /** Формати на картці: «XLSX · CSV». */
 export function formatsLabel(appEntry) {
-  return appEntry.extensions.map(extension => extension.toUpperCase()).join(' · ');
+  return appEntry.formats || appEntry.extensions.map(extension => extension.toUpperCase()).join(' · ');
 }
 
 /**
@@ -379,6 +397,7 @@ export const APP_ICONS = Object.freeze({
   weather: [['path', { d: 'M7 17.5h10a3.75 3.75 0 0 0 .55-7.46A5.25 5.25 0 0 0 7.4 9.1 4.2 4.2 0 0 0 7 17.5Z' }], ['path', { d: 'M8.5 21h7' }]],
   sun: [['circle', { cx: '12', cy: '12', r: '4' }], ['path', { d: 'M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M18.7 5.3l-1.8 1.8M7.1 16.9l-1.8 1.8' }]],
   'collective-demo': [['circle', { cx: '8', cy: '8', r: '3' }], ['circle', { cx: '16', cy: '8', r: '3' }], ['path', { d: 'M3 20c0-3 2.2-5 5-5s5 2 5 5M11 20c0-3 2.2-5 5-5s5 2 5 5' }]],
+  easybase: [['ellipse', { cx: '12', cy: '5.5', rx: '7.5', ry: '3' }], ['path', { d: 'M4.5 5.5v13c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3v-13M4.5 12c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3' }]],
   easypay: [['rect', { x: '3', y: '6', width: '18', height: '12', rx: '2' }], ['circle', { cx: '12', cy: '12', r: '2.5' }], ['path', { d: 'M6.5 9.5v.01M17.5 14.5v.01' }]],
 });
 
