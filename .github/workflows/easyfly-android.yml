@@ -114,7 +114,12 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       - name: Емулятор Android 14
+        timeout-minutes: 15
         run: |
+          # Один каталог AVD для avdmanager і emulator (новий avdmanager інакше пише в ~/.config).
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
           [ -x "$sdk/sdkmanager" ] || sdk=$(dirname "$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)")
           echo "sdkmanager: $sdk"
@@ -123,21 +128,29 @@ jobs:
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           { echo "$ANDROID_HOME/platform-tools"; echo "$ANDROID_HOME/emulator"; } >> "$GITHUB_PATH"
           command -v adb emulator
-          echo no | "$sdk/avdmanager" create avd -n ci -k "system-images;android-34;google_apis;x86_64" -d pixel_6
+          echo no | "$sdk/avdmanager" create avd -n ci -k "system-images;android-34;google_apis;x86_64" -d pixel_6 -p "$ANDROID_AVD_HOME/ci.avd"
+          ls "$ANDROID_AVD_HOME"
           nohup emulator -avd ci -no-window -no-audio -no-boot-anim \
             -no-snapshot -gpu swiftshader_indirect -camera-back none > emulator.log 2>&1 &
-          adb wait-for-device
-          for i in $(seq 1 90); do
-            [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ] && break
-            sleep 4
+          emulator -list-avds
+          booted=0
+          for i in $(seq 1 120); do
+            if ! pgrep -f "qemu-system|emulator -avd" > /dev/null; then
+              echo "::error title=Емулятор зупинився::$(tail -5 emulator.log | tr '\n' ' ')"; exit 1
+            fi
+            if [ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then booted=1; break; fi
+            sleep 5
           done
-          adb shell getprop sys.boot_completed
+          if [ "$booted" != "1" ]; then
+            echo "::error title=Емулятор не завантажився::$(tail -5 emulator.log | tr '\n' ' ')"; exit 1
+          fi
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
           adb shell input keyevent 82
 
       - name: Регресійний прогін
+        timeout-minutes: 10
         run: |
           set +e
           android/ci/smoke.sh "$APK" out/smoke
