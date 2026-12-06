@@ -3,8 +3,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  APPLIED_KEY, RESULT_AMBIGUOUS, RESULT_NO_COLUMN, RESULT_NO_PERSON, RESULT_READ_ONLY, RESULT_WRITTEN,
-  collectiveText, formatTotal, mergeApplied, patchMedicalCell, planEasyflyWrites, sameName, selfUpdateMark, statusText, updateTargets,
+  APPLIED_KEY, CELL_BASELINE_KEY, MAX_CELL_CHANGES, RESULT_AMBIGUOUS, RESULT_NO_COLUMN, RESULT_NO_PERSON, RESULT_READ_ONLY, RESULT_WRITTEN,
+  advanceCellBaseline, cellLabel, cellsForInbox, collectiveText, formatTotal, mergeApplied, patchMedicalCell, planEasyflyWrites, sameName, selfUpdateMark, statusText, tableCellChanges, updateTargets,
 } from '../src/workspace/tables-easyfly-core.js';
 
 const fields = [
@@ -143,7 +143,7 @@ test('вкладка «Таблиці»: опитує лише видима, п�
   assert.match(source, /root\.isConnected && !root\.closest\('\[hidden\]'\) && !document\.hidden/);
   assert.match(source, /setInterval\([\s\S]*?POLL_MS\)/);
   const poll = source.slice(source.indexOf('async function pollEasyfly('), source.indexOf('function startEasyfly('));
-  const order = ['api.shareInbox(true)', 'api.write(folderId', 'api.journalAppend(folderId', 'profile.write(APPLIED_KEY'];
+  const order = ['tableCellChanges(books', 'api.shareInbox(true, cellsForInbox(', 'api.write(folderId', 'api.journalAppend(folderId', 'profile.write(APPLIED_KEY', 'profile.write(CELL_BASELINE_KEY'];
   const positions = order.map(item => poll.indexOf(item));
   assert.ok(positions.every(position => position > 0), positions.join(','));
   assert.deepEqual([...positions].sort((a, b) => a - b), positions);
@@ -162,4 +162,48 @@ test('2в: переслане з бригади — у журналі ланцю
   assert.equal(plan.writes[0].journal[0].collective, 'Бригада — через Ланка (Комеск)');
   assert.equal(statusText({ code: 'ok', written: 1, skipped: 0, forwarded: 3, at: new Date(2026, 11, 6, 9, 5) }),
     'Оновлення EasyFLY: внесено 1, не внесено 0, переслано вгору 3 · 09:05');
+});
+
+test('2в, зміни клітинок: перший раз лише знімок, далі — змінені графи людини', () => {
+  const columns = [...fields, { id: 'pos', label: 'Посада' }];
+  const books = values => [book('Склад.xlsx', [
+    { key: 'Тестенко Іван Петрович', row: 7, values: { rank: 'капітан', med: '06.01.2026', pos: values.pos, total: '10:00' } },
+    { key: 'вакант', row: 9, vacant: true, values: { pos: 'х' } },
+  ], { columns })];
+  const first = tableCellChanges(books({ pos: 'льотчик' }), undefined);
+  assert.deepEqual(first.changes, []);
+  assert.equal(first.next['тестенко і п|посада'], 'льотчик');
+  assert.ok(!Object.keys(first.next).some(key => key.endsWith('|піб')), 'ключова графа не знімається');
+  const second = tableCellChanges(books({ pos: 'командир екіпажу' }), first.next);
+  assert.deepEqual(second.changes, [{
+    key: 'тестенко і п|посада', person: 'тестенко і п', who: 'Тестенко Іван Петрович', rank: 'капітан',
+    label: 'Посада', before: 'льотчик', after: 'командир екіпажу',
+  }]);
+  assert.deepEqual(cellsForInbox(second.changes), [{
+    person: 'тестенко і п', who: 'Тестенко Іван Петрович', rank: 'капітан', label: 'Посада', before: 'льотчик', after: 'командир екіпажу',
+  }]);
+  // Очищена клітинка не шлеться; нова графа лише запам'ятовується.
+  assert.deepEqual(tableCellChanges(books({ pos: '' }), first.next).changes, []);
+  // Не прийнято (taken 0) — стара клітинка лишається в знімку й піде наступного разу.
+  assert.equal(advanceCellBaseline(first.next, second.next, second.changes, 0)['тестенко і п|посада'], 'льотчик');
+  assert.equal(advanceCellBaseline(first.next, second.next, second.changes, 1)['тестенко і п|посада'], 'командир екіпажу');
+  assert.equal(MAX_CELL_CHANGES, 200);
+  assert.equal(CELL_BASELINE_KEY, 'tables.easyfly.cell-baseline');
+});
+
+test('2в, зміни клітинок у бригаді: графа з тією ж назвою, значення як є, у знімок теки', () => {
+  assert.equal(cellLabel('Графа:  Посада '), 'посада');
+  assert.equal(cellLabel('ВЛК: пройдено'), '');
+  const columns = [...fields, { id: 'pos', label: 'посада' }];
+  const books = [book('Бригада.xlsx', [{ key: 'ТЕСТЕНКО І.П.', row: 5, values: { pos: 'льотчик' } }], { columns })];
+  const plan = planEasyflyWrites([
+    update('Тестенко Іван Петрович', 'Графа: Посада', 'командир екіпажу', 90, { collectiveName: 'Бригада', chain: 'Ланка (Комеск)' }),
+    update('Тестенко Іван Петрович', 'Графа: Позивний', 'Сокіл', 91),
+  ], books, {}, { now });
+  assert.equal(plan.writes.length, 1);
+  assert.deepEqual(plan.writes[0].request.batch, [{ row: 5, recordKey: 'ТЕСТЕНКО І.П.', changes: [{ fieldId: 'pos', value: 'командир екіпажу' }] }]);
+  assert.equal(plan.writes[0].journal[0].collective, 'Бригада — через Ланка (Комеск)');
+  assert.deepEqual(plan.writes[0].cells, { 'тестенко і п|посада': 'командир екіпажу' });
+  assert.deepEqual(plan.writes[0].applied.people, {}, 'зміна клітинки не робить позначки «оновлює дані сама»');
+  assert.equal(plan.journal[0].result, RESULT_NO_COLUMN);
 });
