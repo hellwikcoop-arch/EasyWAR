@@ -14,12 +14,12 @@ const plural = (n, one, few, many) => {
   return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
 };
 
-// Мініатюри карток: банери власника (banner-*, 640×360 webp, 06.12.2026) для ангара, танків,
-// артилерії, ППО, ворожої техніки й БпАК; знімки гаража (480×270) для решти; колаж емблем для бригад.
-const THUMB_BY_MODE = { hangar: 'banner-aviation', enemy: 'banner-enemy', 'enemy-air': 'enemy-air' };
-const BANNER_BY_CAT = { tank: 'banner-ground', art: 'banner-artillery', ad: 'banner-ppo' };
+// Мініатюри карток: банери власника (banner-*, 640×360 webp, 06.12.2026) для всіх карток техніки
+// й БпАК (нова категорія без банера — картка без мініатюри); колаж емблем для бригад.
+const THUMB_BY_MODE = { hangar: 'banner-aviation', enemy: 'banner-enemy', 'enemy-air': 'banner-enemy-air' };
+const BANNER_BY_CAT = { tank: 'banner-ground', ifv: 'banner-ifv', art: 'banner-artillery', ad: 'banner-ppo', eng: 'banner-eng' };
 const thumbFor = link => THUMB_BY_MODE[link.mode]
-  || (link.mode === 'garage' && link.cat ? BANNER_BY_CAT[link.cat] || `garage-${link.cat}` : null);
+  || (link.mode === 'garage' && link.cat ? BANNER_BY_CAT[link.cat] || null : null);
 const thumb = name => {
   const img = el('img', 'thumb');
   img.src = new URL(`./hub-thumbs/${name}.webp`, import.meta.url).href;
