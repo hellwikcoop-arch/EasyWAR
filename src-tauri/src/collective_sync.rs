@@ -331,6 +331,9 @@ struct SealPlan {
     pub policy: OutboundPolicy,
     pub consent: ShareConsent,
     pub scopes: Vec<[u8; ID_LEN]>,
+    /// Окрема операція для кожного адресата (той самий порядок, що й `scopes`): дані EasyFLY,
+    /// запечатані кожному одержувачу. `None` — одна операція всім.
+    pub per_scope: Option<Vec<Vec<u8>>>,
 }
 
 impl CollectiveStore {
@@ -1178,6 +1181,7 @@ impl CollectiveStore {
             policy: OutboundPolicy::ReviewEachReport,
             consent: ShareConsent::None,
             scopes: vec![report_scope(&collective_id, &me.member_id, &table)],
+            per_scope: None,
         };
         self.seal_and_queue_to(
             profile_id,
@@ -1217,6 +1221,15 @@ impl CollectiveStore {
         if plan.scopes.is_empty() {
             return Err(CollectiveStoreError::Rejected("немає адресатів"));
         }
+        if plan
+            .per_scope
+            .as_ref()
+            .is_some_and(|ops| ops.len() != plan.scopes.len())
+        {
+            return Err(CollectiveStoreError::Rejected(
+                "операцій не стільки, скільки адресатів",
+            ));
+        }
         let me = self.me(profile_id).await?;
         let author = me.member_id;
         let table_id = table.attestation.table_id;
@@ -1229,27 +1242,39 @@ impl CollectiveStore {
                 let key = epoch_keys(unlocked, &collective_id, epoch)?
                     .pop()
                     .ok_or(CollectiveStoreError::EpochKeyMissing)?;
-                let signed = Payload {
-                    op: operation,
-                    author_member_id: author,
-                    device_pub: device.public().0,
-                    client_time: now_unix,
-                    class: table.attestation.effective_class().code(),
-                    table_id: table.attestation.table_id,
-                    op_id: random_array(),
-                    membership_seq: membership.latest_seq(),
-                    expiry: None,
-                }
-                .sign(device);
+                let sign = |op: Vec<u8>| {
+                    Payload {
+                        op,
+                        author_member_id: author,
+                        device_pub: device.public().0,
+                        client_time: now_unix,
+                        class: table.attestation.effective_class().code(),
+                        table_id: table.attestation.table_id,
+                        op_id: random_array(),
+                        membership_seq: membership.latest_seq(),
+                        expiry: None,
+                    }
+                    .sign(device)
+                };
+                let shared = plan.per_scope.is_none().then(|| sign(operation));
                 let mut envelopes = Vec::with_capacity(plan.scopes.len());
-                for scope in &plan.scopes {
+                for (index, scope) in plan.scopes.iter().enumerate() {
+                    let own;
+                    let signed = match (&shared, &plan.per_scope) {
+                        (Some(signed), _) => signed,
+                        (None, Some(ops)) => {
+                            own = sign(ops[index].clone());
+                            &own
+                        }
+                        (None, None) => unreachable!("одна операція або по одній на адресата"),
+                    };
                     let request = SendRequest {
                         table: &table.attestation,
                         transport,
                         outbound_policy: plan.policy,
                         reviewed_by_human: plan.policy == OutboundPolicy::ReviewEachReport,
                         explicit_user_choice: explicit_wan,
-                        signed: &signed,
+                        signed,
                         recipient_scope: *scope,
                         share_consent: plan.consent,
                         now: now_unix,
@@ -1282,21 +1307,24 @@ impl CollectiveStore {
             Ok(sealed) => sealed,
             Err(denied) => return Ok(denied),
         };
-        // Локальна історія: один конверт на операцію (решта — копії для інших адресатів).
-        let (envelope_id, first) = &envelopes[0];
-        sqlx::query(
-            "INSERT INTO collective_table_ops
-                 (profile_id, collective_id, table_id, envelope_id, envelope, recorded_at)
-             VALUES (?, ?, ?, ?, ?, ?)",
-        )
-        .bind(profile_id)
-        .bind(collective_id.as_slice())
-        .bind(table_id.as_slice())
-        .bind(envelope_id.as_slice())
-        .bind(first.as_slice())
-        .bind(unix_text(now_unix))
-        .execute(&self.pool)
-        .await?;
+        // Локальна історія: кожна копія для свого адресата (спільна операція — читання бачить її
+        // раз; окремі записи EasyFLY для кожного одержувача `read_table` зводить в один). Так «Пакет оновлення» несе кожному одержувачу саме його конверт: чужі копії
+        // таблиці EasyFLY одержувач не зберігає (`accept_envelopes`).
+        for (envelope_id, bytes) in &envelopes {
+            sqlx::query(
+                "INSERT INTO collective_table_ops
+                     (profile_id, collective_id, table_id, envelope_id, envelope, recorded_at)
+                 VALUES (?, ?, ?, ?, ?, ?)",
+            )
+            .bind(profile_id)
+            .bind(collective_id.as_slice())
+            .bind(table_id.as_slice())
+            .bind(envelope_id.as_slice())
+            .bind(bytes.as_slice())
+            .bind(unix_text(now_unix))
+            .execute(&self.pool)
+            .await?;
+        }
         let outbox = self.outbox_path(profile_id, &collective_id);
         tokio::task::spawn_blocking(move || {
             if let Some(dir) = outbox.parent() {
@@ -1364,8 +1392,10 @@ impl CollectiveStore {
         let columns = table.columns.clone();
         let rights = table.rights();
         let my_id = me.member_id;
+        let sealed_rows =
+            table_id == crate::collective::send_gate::easyfly_updates_table_id(&collective_id);
         let (changes, rejected) = self
-            .with_secrets(profile_id, password, move |unlocked, _, _| {
+            .with_secrets(profile_id, password, move |unlocked, member, _| {
                 let keys = epoch_keys(unlocked, &collective_id, membership.current_epoch())?;
                 let mut journals = Journals::new();
                 let mut changes = Vec::new();
@@ -1402,17 +1432,39 @@ impl CollectiveStore {
                         continue;
                     }
                     let author = payload.author_member_id;
+                    let rows = if sealed_rows {
+                        // Дані EasyFLY: лише значення, запечатані мені (одержувачу чи автору).
+                        let rows = easyfly::open_rows(&collective_id, member, change.rows);
+                        if rows.is_empty() {
+                            continue;
+                        }
+                        rows
+                    } else {
+                        change.rows
+                    };
                     changes.push(TableChangeEntry {
                         author: fingerprint(&author),
                         author_name: membership.member_name(&author).map(str::to_owned),
                         mine: author == my_id,
                         client_time: payload.client_time,
-                        rows: change.rows,
+                        rows,
                     });
                 }
                 // Порядок — за часом автора (потім автор і порядок запису): той самий на всіх
                 // вузлах, хоч би в якому порядку пакети дійшли.
                 changes.sort_by(|a, b| (a.client_time, &a.author).cmp(&(b.client_time, &b.author)));
+                if sealed_rows {
+                    // Автор EasyFLY підписує окремий запис для кожного одержувача; у своїй історії
+                    // він бачить ту саму зміну по разу, а не стільки, скільки одержувачів.
+                    let mut seen = std::collections::HashSet::new();
+                    changes.retain(|entry| {
+                        seen.insert((
+                            entry.author.clone(),
+                            entry.client_time,
+                            serde_json::to_string(&entry.rows).unwrap_or_default(),
+                        ))
+                    });
+                }
                 Ok((changes, rejected))
             })
             .await?;
