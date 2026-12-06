@@ -35,10 +35,10 @@
 .ws-card[data-app="easygreen"] { --app: #7f9b46; }  /* олива логотипа EasyGREEN (#6f8a3c), трохи світліша для темного фону */
 .ws-card[data-app="easydoc"] { --app: #2d8cf0; }    /* синій логотипа EasyDOC */
 .ws-card[data-app="easyslide"] { --app: #e5141b; }  /* червоний логотипа EasySLIDE */
+.ws-card[data-app="easyfly"] { --app: #a6b53e; }    /* олива світіння плитки EasyFLY */
 .ws-card[data-app="weather"] { --app: var(--dp-glow); }
 .ws-card[data-app="sun"] { --app: var(--dp-damaged); }
 .ws-card[data-app="easypay"] { --app: var(--dp-army-aviation); }
-.ws-card[data-app="easyfly"] { --app: var(--dp-damaged); }
 .ws-card[data-app="collectives"] { --app: var(--dp-ps); }
 .ws-card[data-app="collective-demo"] { --app: var(--dp-sso); }
 
@@ -81,9 +81,20 @@
   background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--app) 22%, var(--dp-bg-1)), var(--dp-bg-0));
   border-color: color-mix(in srgb, var(--app) 45%, rgba(255, 255, 255, .12));
 }
+.ws-icon-tile.has-art { background: none; border-color: transparent; box-shadow: 0 10px 26px color-mix(in srgb, var(--app) 30%, transparent); }
+.ws-icon-tile.has-art .ws-app-mark { width: 100%; height: 100%; filter: none; }
 .ws-app-mark { display: block; object-fit: contain; filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .45)); }
 .ws-card-name.is-brand .ws-card-name-brand { color: var(--app); text-transform: uppercase; letter-spacing: -.01em; }
 .ws-card.is-unavailable .ws-app-mark { filter: grayscale(1) opacity(.55); }
+
+/* обкладинка картки (банер модуля): на всю ширину вгорі, нижній край зникає в картку */
+.ws-card.has-cover { overflow: hidden; }
+.ws-card-cover {
+  display: block; width: calc(100% + 60px); max-width: none; height: auto; aspect-ratio: 16 / 9;
+  margin: -28px -30px 18px; object-fit: cover; border-bottom: 1px solid color-mix(in srgb, var(--app) 35%, transparent);
+  -webkit-mask-image: linear-gradient(180deg, #000 78%, transparent); mask-image: linear-gradient(180deg, #000 78%, transparent);
+}
+@media (max-width: 719px) { .ws-card-cover { width: calc(100% + 48px); margin: -22px -24px 14px; } }
 
 /* недоступний застосунок — без світіння */
 .ws-card.is-unavailable,

@@ -52,7 +52,7 @@ button:disabled{cursor:not-allowed}
 
 /* Головна «Офіс» */
 .ws-screen{min-height:100%;background:radial-gradient(60% 45% at 18% 0%,color-mix(in srgb,var(--accent) 10%,transparent),transparent 70%),var(--bg)}
-.ws-home-main{max-width:1216px;margin:0 auto;padding:80px 0}
+.ws-home-main{max-width:1216px;margin:0 auto;padding:80px 0;background:url("../brand-art/workspace-pattern.webp") center 40px/min(1152px,100%) auto repeat-y}
 .ws-home-heading{max-width:760px}
 .ws-eyebrow,.ws-state-eyebrow{margin:0 0 18px;color:var(--accent);font-size:11px;line-height:16px;letter-spacing:.13em}
 .ws-home-heading h1{margin:0;font-size:56px;line-height:64px;letter-spacing:-.035em;font-weight:600}

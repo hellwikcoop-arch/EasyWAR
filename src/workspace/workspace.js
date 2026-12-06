@@ -33,7 +33,7 @@ import {
 } from './workspace-core.js';
 import { findInvoke, findPendingFile } from './workspace-host.js';
 import { tablesDeepLink } from './tables-mine-core.js';
-import { appIcon, arrowIcon, element as make, hasAppMark } from './workspace-dom.js';
+import { appCover, appIcon, arrowIcon, element as make, hasAppMark, isAppArt } from './workspace-dom.js';
 import { isConnected } from './workspace-registry.js';
 
 // Акцент роду військ, з якого відкрили модуль (?branch=<id>, див. workspace-core.js).
@@ -99,8 +99,9 @@ function appCard(app) {
   const spine = element('span', 'ws-card-spine');
   spine.setAttribute('aria-hidden', 'true');
   const marked = hasAppMark(app.id);
-  const tile = element('span', marked ? 'ws-icon-tile has-mark' : 'ws-icon-tile');
-  tile.append(appIcon(document, app.id, 48));
+  const art = isAppArt(app.id);
+  const tile = element('span', art ? 'ws-icon-tile has-art' : marked ? 'ws-icon-tile has-mark' : 'ws-icon-tile');
+  tile.append(appIcon(document, app.id, art ? 70 : 48));
   const top = element('span', 'ws-card-top');
   top.append(tile, element('span', 'ws-card-type', app.kind.toUpperCase()));
   const arrow = element('span', 'ws-card-arrow');
@@ -109,8 +110,10 @@ function appCard(app) {
   else arrow.textContent = '—';
   const action = element('span', 'ws-card-action');
   action.append(element('span', '', connected ? 'Відкрити' : 'У розробці'), arrow);
+  const cover = appCover(document, app.id);
+  if (cover) card.classList.add('has-cover');
   card.append(
-    spine,
+    ...(cover ? [cover] : [spine]),
     top,
     cardName(app, marked),
     element('span', 'ws-card-desc', app.hint),

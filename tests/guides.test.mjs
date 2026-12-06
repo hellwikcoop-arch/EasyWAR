@@ -189,3 +189,16 @@ test('вигляд, затверджений на three r160: відбиття �
   assert.equal(lights[0].intensity, 5);
   room.dispose();
 });
+
+test('хаб easyWIKI: векторний логотип і банери карток від власника', async () => {
+  const html = await read('src/guides/index.html');
+  assert.match(html, /<h1><img class="hub-wordmark" src="\.\/easywiki-wordmark\.svg" alt="easyWIKI"/);
+  const mark = await read('src/guides/easywiki-wordmark.svg');
+  assert.ok(mark.includes('fill="#e7eaee"') && mark.includes('fill="#2f7df6"'));
+  assert.doesNotMatch(mark, /<image|href|<script|base64/i);
+  const hub = await read('src/guides/hub.js');
+  for (const name of ['banner-aviation', 'banner-enemy', 'banner-ground', 'banner-artillery', 'banner-uav']) {
+    assert.ok(hub.includes(`'${name}'`), name);
+    await stat(new URL(`src/guides/hub-thumbs/${name}.webp`, root));
+  }
+});

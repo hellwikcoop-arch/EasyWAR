@@ -593,7 +593,7 @@ test('офіс: кольорові емблеми EasyGreen, EasyDoc, EasySlide 
     assert.match(file, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="/);
     for (const fill of fills) assert.ok(file.includes(`fill="${fill}"`), `${id}: колір ${fill}`);
     assert.doesNotMatch(file, /<image|href|<script|base64|<text/i, `${id}: лише контури`);
-    assert.ok(dom.includes(`${id}: new URL('../brand-art/${id}-mark.svg', import.meta.url).href`), `${id}: емблема через import.meta.url`);
+    assert.ok(dom.includes(`${id}: { src: new URL('../brand-art/${id}-mark.svg', import.meta.url).href }`), `${id}: емблема через import.meta.url`);
   }
   assert.match(dom, /img\.alt = ''/);
   assert.match(dom, /img\.setAttribute\('aria-hidden', 'true'\)/);
@@ -605,4 +605,32 @@ test('офіс: кольорові емблеми EasyGreen, EasyDoc, EasySlide 
   assert.match(depth, /data-app="easydoc"\] \{ --app: #2d8cf0; \}/);
   assert.match(depth, /data-app="easyslide"\] \{ --app: #e5141b; \}/);
   assert.match(depth, /\.ws-card-name-brand \{ color: var\(--app\); text-transform: uppercase;/);
+});
+
+test('EasyFLY: плитка-зображення, візерунок фону', async () => {
+  const dom = await read('src/workspace/workspace-dom.js');
+  assert.ok(dom.includes("easyfly: { src: new URL('../brand-art/easyfly-mark.webp', import.meta.url).href, art: true }"));
+  const art = await readFile(new URL('../src/brand-art/easyfly-mark.webp', import.meta.url));
+  assert.equal(art.subarray(0, 4).toString(), 'RIFF');
+  assert.equal(art.subarray(8, 12).toString(), 'WEBP');
+  assert.ok(art.length < 40 * 1024, 'плитка EasyFLY легка');
+  const shell = await read('src/workspace/workspace.js');
+  assert.match(shell, /art \? 'ws-icon-tile has-art'/);
+  const base = await read('src/workspace/workspace.css');
+  assert.match(base, /\.ws-home-main\{[^}]*url\("\.\.\/brand-art\/workspace-pattern\.webp"\)/);
+  const pattern = await readFile(new URL('../src/brand-art/workspace-pattern.webp', import.meta.url));
+  assert.equal(pattern.subarray(8, 12).toString(), 'WEBP');
+});
+
+test('обкладинки карток: банери модулів Погода, Сонце і Місяць, easyPay, EasyFLY', async () => {
+  const dom = await read('src/workspace/workspace-dom.js');
+  for (const id of ['easyfly', 'easypay', 'sun', 'weather']) {
+    assert.ok(dom.includes(`${id}: new URL('./covers/${id}.webp', import.meta.url).href`), `${id}: обкладинка через import.meta.url`);
+    const file = await readFile(new URL(`../src/workspace/covers/${id}.webp`, import.meta.url));
+    assert.equal(file.subarray(8, 12).toString(), 'WEBP', `${id}: webp`);
+    assert.ok(file.length < 60 * 1024, `${id}: легка обкладинка`);
+  }
+  assert.match(dom, /img\.className = 'ws-card-cover'/);
+  const shell = await read('src/workspace/workspace.js');
+  assert.match(shell, /\.\.\.\(cover \? \[cover\] : \[spine\]\)/);
 });

@@ -2,17 +2,48 @@
 // через createElementNS або кольорова емблема з src/brand-art) і стрілка дії картки.
 import { APP_ICONS } from './workspace-core.js';
 
-// Кольорові емблеми офісних застосунків (векторизовані логотипи власника). Решта застосунків
+// Кольорові емблеми застосунків (логотипи власника): векторизовані SVG, а для EasyFLY —
+// готова плитка-зображення (art: на всю плитку, без власного фону плитки). Решта застосунків
 // лишається з контурними іконками APP_ICONS.
 const APP_MARKS = {
-  easygreen: new URL('../brand-art/easygreen-mark.svg', import.meta.url).href,
-  easydoc: new URL('../brand-art/easydoc-mark.svg', import.meta.url).href,
-  easyslide: new URL('../brand-art/easyslide-mark.svg', import.meta.url).href,
+  easygreen: { src: new URL('../brand-art/easygreen-mark.svg', import.meta.url).href },
+  easydoc: { src: new URL('../brand-art/easydoc-mark.svg', import.meta.url).href },
+  easyslide: { src: new URL('../brand-art/easyslide-mark.svg', import.meta.url).href },
+  easyfly: { src: new URL('../brand-art/easyfly-mark.webp', import.meta.url).href, art: true },
 };
 
 /** Чи має застосунок `id` кольорову емблему замість контурної іконки. */
 export function hasAppMark(id) {
   return Object.hasOwn(APP_MARKS, id);
+}
+
+// Обкладинки карток (банери модулів від власника, 640×360 webp, src/workspace/covers).
+const APP_COVERS = {
+  easyfly: new URL('./covers/easyfly.webp', import.meta.url).href,
+  easypay: new URL('./covers/easypay.webp', import.meta.url).href,
+  sun: new URL('./covers/sun.webp', import.meta.url).href,
+  weather: new URL('./covers/weather.webp', import.meta.url).href,
+};
+
+/** Обкладинка картки застосунку `id` (декоративне зображення) або null. */
+export function appCover(doc, id) {
+  if (!Object.hasOwn(APP_COVERS, id)) return null;
+  const img = doc.createElement('img');
+  img.className = 'ws-card-cover';
+  img.src = APP_COVERS[id];
+  img.alt = '';
+  img.width = 640;
+  img.height = 360;
+  img.loading = 'lazy';
+  img.decoding = 'async';
+  img.draggable = false;
+  img.setAttribute('aria-hidden', 'true');
+  return img;
+}
+
+/** Чи емблема застосунку `id` — готова плитка (займає всю плитку картки). */
+export function isAppArt(id) {
+  return hasAppMark(id) && APP_MARKS[id].art === true;
 }
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -40,7 +71,7 @@ export function appIcon(doc, id, size) {
   if (hasAppMark(id)) {
     const img = doc.createElement('img');
     img.className = 'ws-app-mark';
-    img.src = APP_MARKS[id];
+    img.src = APP_MARKS[id].src;
     img.alt = '';
     img.width = size;
     img.height = size;

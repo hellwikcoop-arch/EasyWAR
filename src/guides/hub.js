@@ -14,9 +14,12 @@ const plural = (n, one, few, many) => {
   return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
 };
 
-// Мініатюри карток: знімки ангара й гаража (src/guides/hub-thumbs, 480×270 webp), колаж емблем для бригад.
-const THUMB_BY_MODE = { hangar: 'hangar', enemy: 'enemy', 'enemy-air': 'enemy-air' };
-const thumbFor = link => THUMB_BY_MODE[link.mode] || (link.mode === 'garage' && link.cat ? `garage-${link.cat}` : null);
+// Мініатюри карток: банери власника (banner-*, 640×360 webp, 06.12.2026) для ангара, танків,
+// артилерії, ворожої техніки й БпАК; знімки гаража (480×270) для решти; колаж емблем для бригад.
+const THUMB_BY_MODE = { hangar: 'banner-aviation', enemy: 'banner-enemy', 'enemy-air': 'enemy-air' };
+const BANNER_BY_CAT = { tank: 'banner-ground', art: 'banner-artillery' };
+const thumbFor = link => THUMB_BY_MODE[link.mode]
+  || (link.mode === 'garage' && link.cat ? BANNER_BY_CAT[link.cat] || `garage-${link.cat}` : null);
 const thumb = name => {
   const img = el('img', 'thumb');
   img.src = new URL(`./hub-thumbs/${name}.webp`, import.meta.url).href;
@@ -36,7 +39,8 @@ for (const link of HUB_LINKS) {
 
 const uav = el('a', 'card');
 uav.href = './uav/index.html';
-// Без мініатюри: знімок довідника БпАК стилістично відрізняється від ангара (власник, 2026-12-05).
+// Банер БПЛА від власника (06.12.2026) замість знімка довідника, що стилістично відрізнявся.
+uav.append(thumb('banner-uav'));
 uav.append(el('h2', '', 'БпАК'), el('p', 'count', 'Окремий довідник'), el('p', 'note', 'Bayraktar TB2, tailsitter-дрони й SH-60B. У ангарі цих моделей немає.'));
 cards.append(uav);
 
