@@ -10,6 +10,7 @@ import { mountTables } from '../tables.js';
 export const contract = 1;
 
 export async function mount(container) {
+  document.body.classList.add('ws-easybase-page');
   const root = document.createElement('section');
   root.className = 'ws-home-main ws-library ws-tables-panel ws-easybase';
   container.replaceChildren(root);

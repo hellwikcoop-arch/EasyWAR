@@ -206,6 +206,8 @@ p.ws-lib-hint{margin:0}
 .ws-library{padding-top:40px}
 /* easyBASE (src/workspace/easybase) — у власному iframe, без вкладок оболонки над ним. */
 .ws-easybase{padding-top:32px}
+/* Фон сторінки easyBASE — від власника (06.12.2026), затемнений під текст. */
+.ws-app-page.ws-easybase-page{background:linear-gradient(180deg,rgba(8,10,12,.45),rgba(8,10,12,.7)),url("../brand-art/easybase-bg.webp") center/cover fixed no-repeat,var(--bg)}
 @media(max-width:1279px){.ws-home-main{margin-inline:32px}.ws-tabs{margin-inline:32px}}
 @media(max-height:780px) and (min-width:720px){.ws-home-main{padding-top:48px;padding-bottom:32px}.ws-cards{margin-top:30px}.ws-card{min-height:340px}}
 @media(max-width:1039px){.ws-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}

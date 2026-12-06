@@ -613,9 +613,9 @@ test('офіс: кольорові емблеми EasyGreen, EasyDoc, EasySlide 
   assert.match(depth, /\.ws-card-name-brand \{ color: var\(--app\); text-transform: uppercase;/);
 });
 
-test('EasyFLY і easyPay: плитки-зображення, фон «Середовища»', async () => {
+test('EasyFLY, easyPay і easyBASE: плитки-зображення, фон «Середовища»', async () => {
   const dom = await read('src/workspace/workspace-dom.js');
-  for (const id of ['easyfly', 'easypay']) {
+  for (const id of ['easyfly', 'easypay', 'easybase']) {
     assert.ok(dom.includes(`${id}: { src: new URL('../brand-art/${id}-mark.webp', import.meta.url).href, art: true }`), id);
     const art = await readFile(new URL(`../src/brand-art/${id}-mark.webp`, import.meta.url));
     assert.equal(art.subarray(0, 4).toString(), 'RIFF');
@@ -625,17 +625,20 @@ test('EasyFLY і easyPay: плитки-зображення, фон «Серед
   const depth = await read('src/workspace/workspace-depth.css');
   assert.match(depth, /data-app="easyfly"\] \{ --app: #f28a1a; \}/);
   assert.match(depth, /data-app="easypay"\] \{ --app: #1fc58a; \}/);
+  assert.match(depth, /data-app="easybase"\] \{ --app: #b9c13a; \}/);
   const shell = await read('src/workspace/workspace.js');
   assert.match(shell, /art \? 'ws-icon-tile has-art'/);
   const base = await read('src/workspace/workspace.css');
+  assert.match(base, /\.ws-app-page\.ws-easybase-page\{background:[^}]*url\("\.\.\/brand-art\/easybase-bg\.webp"\)/);
+  assert.match(await read('src/workspace/easybase/app.js'), /document\.body\.classList\.add\('ws-easybase-page'\)/);
   assert.match(base, /#ws-home\.ws-screen\{background:[^}]*url\("\.\.\/brand-art\/workspace-bg\.webp"\) center\/cover fixed no-repeat/);
   const pattern = await readFile(new URL('../src/brand-art/workspace-bg.webp', import.meta.url));
   assert.equal(pattern.subarray(8, 12).toString(), 'WEBP');
 });
 
-test('обкладинки карток: банери модулів Погода, Сонце і Місяць, easyPay, EasyFLY, Колективи (WAN, LAN)', async () => {
+test('обкладинки карток: банери модулів Погода, Сонце і Місяць, easyPay, easyBASE, EasyFLY, Колективи (WAN, LAN)', async () => {
   const dom = await read('src/workspace/workspace-dom.js');
-  for (const id of ['easyfly', 'easypay', 'sun', 'weather', 'collectives', 'collective-demo']) {
+  for (const id of ['easyfly', 'easypay', 'easybase', 'sun', 'weather', 'collectives', 'collective-demo']) {
     const key = id.includes('-') ? `'${id}'` : id;
     assert.ok(dom.includes(`${key}: new URL('./covers/${id}.webp', import.meta.url).href`), `${id}: обкладинка через import.meta.url`);
     const file = await readFile(new URL(`../src/workspace/covers/${id}.webp`, import.meta.url));

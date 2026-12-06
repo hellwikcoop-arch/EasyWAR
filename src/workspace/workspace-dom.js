@@ -11,6 +11,7 @@ const APP_MARKS = {
   easyslide: { src: new URL('../brand-art/easyslide-mark.svg', import.meta.url).href },
   easyfly: { src: new URL('../brand-art/easyfly-mark.webp', import.meta.url).href, art: true },
   easypay: { src: new URL('../brand-art/easypay-mark.webp', import.meta.url).href, art: true },
+  easybase: { src: new URL('../brand-art/easybase-mark.webp', import.meta.url).href, art: true },
 };
 
 /** Чи має застосунок `id` кольорову емблему замість контурної іконки. */
@@ -22,6 +23,7 @@ export function hasAppMark(id) {
 const APP_COVERS = {
   easyfly: new URL('./covers/easyfly.webp', import.meta.url).href,
   easypay: new URL('./covers/easypay.webp', import.meta.url).href,
+  easybase: new URL('./covers/easybase.webp', import.meta.url).href,
   collectives: new URL('./covers/collectives.webp', import.meta.url).href,
   'collective-demo': new URL('./covers/collective-demo.webp', import.meta.url).href,
   sun: new URL('./covers/sun.webp', import.meta.url).href,

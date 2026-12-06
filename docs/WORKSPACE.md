@@ -433,7 +433,7 @@ iframe головного вікна (`MAIN_WINDOW_APPS`, не у вікні р�
 показує, що працює лише в застосунку EasyWAR. Посилання `?tab=tables&mode=…&folder=…&focus=…` на
 адресі оболонки (плитки «Мого дашборда», `workspaceTablesUrl`) відкриває easyBASE і передає ці
 параметри в `app.html?app=easybase…` (`easybaseQuery`, лише на перше відкриття). Код:
-`src/workspace/tables.js` (той самий модуль, що був вкладкою «Таблиці») і чиста логіка
+`src/workspace/tables.js` (той самий модуль, що був вкладкою «Таблиці»; оформлення від власника: обкладинка `covers/easybase.webp`, плитка `brand-art/easybase-mark.webp`, фон сторінки `brand-art/easybase-bg.webp` через клас `ws-easybase-page`) і чиста логіка
 `tables-core.js` (тест `tests/workspace-tables.test.mjs`). Rust — `src-tauri/src/excel_forms/`:
 
 - `xlsx_patch.rs` — точкова правка `sheetN.xml` у zip без перебудови книги: зберігається стиль
