@@ -306,8 +306,35 @@ test('вигляд дашборда за макетом: щільна сітка
   const css = await read('src/workspace/workspace.css');
   const depth = await read('src/workspace/workspace-depth.css');
   for (const text of ['Записи і наліт за розділами', 'без розділу', 'Розподілити', 'Укомплектованість', 'ws-dash-split', 'is-summary', 'gridColumn']) assert.ok(view.includes(text), text);
-  assert.doesNotMatch(view, /function ring\(/);
+  // Макет easyBASE (06.12.2026): кільце частки замість смуги, 6 карток у ряд, банер теки й заголовок.
+  assert.match(view, /function ring\(/);
+  assert.doesNotMatch(view, /function bar\(/);
+  assert.match(view, /class: `ws-dash-frame ws-dash-badge/);
+  assert.match(view, /class: 'ws-dash-head'/);
+  const eb = await read('src/workspace/easybase/easybase.css');
+  assert.match(eb, /\.ws-easybase \.ws-dash-kpis\{grid-template-columns:repeat\(6,/);
+  assert.match(eb, /\.ws-easybase-page\{[^}]*--accent:#c6dc3a/);
+  assert.match(await read('src/workspace/easybase/app.js'), /import '\.\/easybase\.css';/);
   assert.match(css, /\.ws-dash-kpis\{grid-template-columns:repeat\(4,/);
   assert.match(css, /\.ws-dash-types\{grid-template-columns:repeat\(6,/);
   assert.match(depth, /\.ws-dash-kpi \{[^}]*var\(--dp-panel\)/);
+});
+
+test('easyBASE: без банера, знак бригади перед «Основними показниками», тека — у шапці', async () => {
+  const view = await read('src/workspace/tables-dashboard.js');
+  assert.doesNotMatch(view, /Кабінет|is-banner|bannerTitle/);
+  assert.match(view, /class: 'ws-dash-head-main' \}, *\n? *emblemStore \? unitBadge\(emblem\) : null/);
+  assert.match(view, /function unitBadge\(emblem\)/);
+  assert.match(view, /'Завантажити свій…'/);
+  assert.match(view, /const EMBLEM_SIZE = 256;/);
+  const tables = await read('src/workspace/tables.js');
+  assert.match(tables, /const EMBLEM_IMAGES_KEY = 'tables\.emblemImages';/);
+  assert.match(tables, /emblemImage: emblemImageStore\(profile, folderId\)/);
+  assert.match(tables, /option\('dash', 'Дашборд'\), option\('people', 'Льотний склад'\), option\('files', 'Файли'\)/);
+  assert.match(tables, /initial\.mode : 'dash'/);
+  assert.match(tables, /if \(toolbar\) toolbar\.replaceChildren\(folderBar\(\)\);/);
+  const app = await read('src/workspace/easybase/app.js');
+  assert.match(app, /'← Розділи'/);
+  assert.match(app, /EW_WORKSPACE\?\.requestClose/);
+  assert.match(app, /toolbar \}\)/);
 });

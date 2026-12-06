@@ -61,19 +61,20 @@ test('фон не звертається до мережі чи сховища �
   assert.match(view, /aria-hidden/u);
 });
 
-test('«Плазма» замість плаката: одне полотно позаду вмісту сторінки, плакат вимкнений класом ew-plasma', () => {
+test('«Плазма» ледь помітно поверх плаката: одне полотно позаду вмісту сторінки, плакат лишається', () => {
   const catalog = read('src/dashboard-module-catalog.js');
   assert.match(catalog, /const background = createGradientBackground\(\{ config: plasmaForBranch\(branch\), maxRatio: 0\.5 \}\);/u);
   assert.match(catalog, /document\.body\.prepend\(background\.canvas\)/u);
   assert.match(catalog, /document\.documentElement\.classList\.add\('ew-plasma'\)/u);
   const css = read('src/dashboard-module-catalog.css');
-  assert.match(css, /\.ewmc-bg-page\{position:fixed;inset:0;z-index:-1;[^}]*pointer-events:none\}/u);
+  assert.match(css, /\.ewmc-bg-page\{position:fixed;inset:0;z-index:-1;[^}]*opacity:\.22;pointer-events:none\}/u);
+  assert.doesNotMatch(css, /html\.ew-plasma[^{]*\{background/u, 'плакат не вимикається');
   assert.doesNotMatch(css, /\.ewmc-bg-page\{[^}]*mix-blend-mode/u);
-  assert.match(css, /html\.ew-plasma\.ew-plasma\.ew-plasma:not\(\[data-theme="light"\]\)\{background:#020305 !important\}/u);
   assert.match(css, /html\[data-theme=light\] \.ewmc-bg-page\{display:none\}/u);
   const art = read('src/artillery-app.js');
   assert.match(art, /document\.body\.prepend\(plasma\.canvas\);\ndocument\.documentElement\.classList\.add\('ew-plasma'\);/u);
-  assert.match(read('src/artillery.css'), /html\.ew-plasma:not\(\[data-theme="light"\]\) \{ background: #020305; \}/u);
+  assert.doesNotMatch(read('src/artillery.css'), /html\.ew-plasma/u, 'плакат артилерії не вимикається');
+  assert.match(read('src/artillery.css'), /\.ewmc-bg-page \{[^}]*opacity: \.22;/u);
   assert.match(read('src/dashboard-gradient-bg.js'), /Math\.min\(window\.devicePixelRatio \|\| 1, maxRatio\)/u);
 });
 

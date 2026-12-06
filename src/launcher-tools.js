@@ -12,3 +12,4 @@ import './guides-launcher.js';
 import './workspace-launcher.js';
 import './onboarding.js';
 import './launcher-hud.js';
+import './start-dust.js';

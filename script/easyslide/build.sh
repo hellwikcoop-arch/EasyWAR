@@ -26,6 +26,11 @@ if [ ! -d "$src/vendor/egui" ]; then
 fi
 patch -d "$src" -p0 --forward --batch < "$repo/script/easyslide/easyslide-web.patch" || true
 grep -q easyslideHost "$src/apps/deckcraft-web/src/web.rs" || { echo "патч EasySlide не застосовано" >&2; exit 1; }
+# Емблема EasySlide у шапці (script/office-marks: модуль egui і пікселі емблеми).
+patch -d "$src" -p1 --forward --batch < "$repo/script/easyslide/easyslide-mark.patch" || true
+grep -q easywar_mark "$src/crates/ui-egui/src/ribbon.rs" || { echo "патч емблеми EasySlide не застосовано" >&2; exit 1; }
+cp "$repo/script/office-marks/easywar_mark.rs" "$src/crates/ui-egui/src/"
+cp "$repo/script/office-marks/easyslide-mark.rgba" "$src/crates/ui-egui/src/easywar_mark.rgba"
 # Український інтерфейс: словник script/easyslide/uk.tsv → таблиці Rust.
 node "$repo/script/easyslide/l10n.mjs" "$repo/script/easyslide/uk.tsv" "$src/apps/deckcraft-web/src/uk_table.rs"
 (cd "$src" && CRAFT_FONTS_DIR="$fonts" CRAFT_FONTS_REQUIRED=1 \

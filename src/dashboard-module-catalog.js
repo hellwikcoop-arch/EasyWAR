@@ -162,8 +162,8 @@ function initialize() {
   toolbar.prepend(openButton);
 
   const host = el('section', { class: 'ewmc-host', 'aria-labelledby': 'ewmc-host-title' });
-  // Живий фон «Плазма» (src/dashboard-gradient-bg.js) у кольорах роду військ замість плаката сторінки: одне полотно
-  // першим у <body> позаду всього вмісту; клас ew-plasma на <html> прибирає плакат (air-/rocket-background.css).
+  // Живий фон «Плазма» (src/dashboard-gradient-bg.js) у кольорах роду військ — ледь помітним шаром поверх плаката
+  // сторінки: одне полотно першим у <body> позаду всього вмісту; клас ew-plasma лише позначає, що полотно є.
   const background = createGradientBackground({ config: plasmaForBranch(branch), maxRatio: 0.5 });
   background.canvas.classList.add('ewmc-bg-page');
   document.documentElement.classList.add('ew-plasma');
