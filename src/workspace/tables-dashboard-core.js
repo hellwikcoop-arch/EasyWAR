@@ -683,8 +683,7 @@ export const BANNER_TITLE_SUGGESTIONS = Object.freeze([
 ]);
 export const BANNER_TITLE_MAX = 80;
 
-/** Назва банера: власний текст (обрізаний, без зайвих пробілів) або назва теки. */
-export function bannerTitle(custom, folderLabel) {
-  const text = String(custom ?? '').replace(/\s+/g, ' ').trim().slice(0, BANNER_TITLE_MAX);
-  return text || String(folderLabel ?? '').trim() || 'Тека';
+/** Підпис над «Кабінетом»: власний текст (обрізаний, без зайвих пробілів) або порожньо. */
+export function bannerTitle(custom) {
+  return String(custom ?? '').replace(/\s+/g, ' ').trim().slice(0, BANNER_TITLE_MAX);
 }

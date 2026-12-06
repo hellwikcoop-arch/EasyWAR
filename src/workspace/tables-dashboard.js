@@ -254,7 +254,7 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, title: 
           el('span', { class: 'ws-dash-slash', 'aria-hidden': 'true' }),
           el('div', { class: 'ws-dash-hero-text' }, label ? el('span', { class: 'ws-dash-unit', text: label }) : null, bannerTitleNode())));
       const head = el('div', { class: 'ws-dash-head' },
-        el('div', { class: 'ws-dash-head-text' }, el('h2', { text: title }), el('p', { text: line })),
+        el('div', { class: 'ws-dash-head-text' }, el('h2', { text: title }), totals ? el('p', { text: line.replace(/^Тека «[^»]*» · /, '') }) : null),
         el('div', { class: 'ws-dash-hero-side' }, emblemPick, el('span', { class: 'ws-dash-motto', text: 'Дані — з ваших таблиць' }), refreshButton));
       return [banner, head];
     }
@@ -271,27 +271,27 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, title: 
   /** Банер: великий заголовок «Кабінет», над ним дрібно — від чийого імені працюєте (вільний текст,
    *  кнопка ✎; порожньо — назва теки). */
   function bannerTitleNode() {
-    const role = bannerTitle(state.title, folderLabel);
+    const role = bannerTitle(state.title);
     const heading = el('h2', { class: 'ws-dash-folder', text: CABINET_TITLE });
-    if (!titleStore) return el('div', { class: 'ws-dash-title' }, el('span', { class: 'ws-dash-role', text: role }), heading);
+    if (!titleStore) return el('div', { class: 'ws-dash-title' }, role ? el('span', { class: 'ws-dash-role', text: role }) : null, heading);
     if (!state.editingTitle) {
       return el('div', { class: 'ws-dash-title' },
         el('div', { class: 'ws-dash-title-row' },
-          el('span', { class: 'ws-dash-role', text: role }),
+          role ? el('span', { class: 'ws-dash-role', text: role }) : null,
           el('button', { type: 'button', class: 'ws-dash-title-edit', text: '✎', title: 'Змінити: від чийого імені працюєте', 'aria-label': 'Змінити підпис кабінету',
             onclick: () => { state.editingTitle = true; render(); host.querySelector('.ws-dash-title-input')?.focus(); } })),
         heading);
     }
     const listId = 'ws-dash-title-options';
     const input = el('input', { class: 'ws-input ws-dash-title-input', type: 'text', value: state.title, maxlength: String(BANNER_TITLE_MAX), list: listId,
-      placeholder: `Напр.: ${BANNER_TITLE_SUGGESTIONS[0]}`, 'aria-label': 'Від чийого імені працюєте',
+      'aria-label': 'Від чийого імені працюєте',
       onkeydown: event => {
         if (event.key === 'Enter') { event.preventDefault(); save(); }
         if (event.key === 'Escape') { event.preventDefault(); cancel(); }
       } });
     const save = () => {
       const raw = input.value.replace(/\s+/g, ' ').trim();
-      state.title = raw === String(folderLabel).trim() ? '' : raw.slice(0, BANNER_TITLE_MAX);
+      state.title = raw.slice(0, BANNER_TITLE_MAX);
       state.editingTitle = false;
       render();
       Promise.resolve(titleStore.save(state.title)).catch(() => {});
@@ -299,10 +299,10 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, title: 
     const cancel = () => { state.editingTitle = false; render(); };
     return el('div', { class: 'ws-dash-title' }, el('div', { class: 'ws-dash-title-form' },
       input,
-      el('datalist', { id: listId }, [...BANNER_TITLE_SUGGESTIONS, folderLabel].filter(Boolean).map(text => el('option', { value: text }))),
+      el('datalist', { id: listId }, BANNER_TITLE_SUGGESTIONS.map(text => el('option', { value: text }))),
       el('button', { type: 'button', class: 'ws-btn ws-primary', text: 'Зберегти', onclick: save }),
       el('button', { type: 'button', class: 'ws-btn', text: 'Скасувати', onclick: cancel }),
-      el('small', { class: 'ws-dash-title-hint', text: 'Будь-який текст. Порожньо — назва теки.' })), heading);
+      ), heading);
   }
 
   function filesBlock(model) {

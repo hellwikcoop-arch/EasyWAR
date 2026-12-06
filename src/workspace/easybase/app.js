@@ -27,10 +27,7 @@ function brandBar() {
   const base = document.createElement('b');
   base.textContent = 'BASE';
   name.append('Easy', base);
-  const sub = document.createElement('span');
-  sub.className = 'eb-sub';
-  sub.textContent = 'Таблиці й дашборд';
-  inner.append(mark, name, sub);
+  inner.append(mark, name);
   bar.append(inner);
   return bar;
 }
