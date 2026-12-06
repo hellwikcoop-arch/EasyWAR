@@ -13,6 +13,7 @@ import {
   hudCard,
   lockLines,
   readoutText,
+  cardTilt,
 } from './launcher-hud-core.js';
 
 // Шляхи лише через new URL(..., import.meta.url): так Vite кладе файли у dist/assets.
@@ -123,6 +124,46 @@ if (view) {
   orbital.append(leftCol, center, rightCol);
   box?.prepend(orbital);
 
+  // Поліровка карток: паралакс за мишею (нахил до ±5°, емблема зсувається назустріч) і
+  // світіння краю там, де курсор. Лише для миші й лише з увімкненою анімацією; записи в стиль
+  // не частіше одного разу за кадр.
+  const finePointer = typeof window.matchMedia === 'function' ? window.matchMedia('(hover: hover) and (pointer: fine)') : null;
+  const tiltResets = [];
+  function bindTilt(button) {
+    let pending = null;
+    let raf = 0;
+    const apply = () => {
+      raf = 0;
+      if (!pending) return;
+      const t = pending;
+      pending = null;
+      button.style.setProperty('--rx', `${t.rx}deg`);
+      button.style.setProperty('--ry', `${t.ry}deg`);
+      button.style.setProperty('--px', String(t.px));
+      button.style.setProperty('--py', String(t.py));
+      button.style.setProperty('--mx', `${t.mx}%`);
+      button.style.setProperty('--my', `${t.my}%`);
+    };
+    const reset = () => {
+      pending = null;
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      button.classList.remove('is-tilting');
+      for (const name of ['--rx', '--ry', '--px', '--py']) button.style.removeProperty(name);
+    };
+    button.addEventListener('pointermove', (event) => {
+      // Анімацію вимкнули, поки курсор на картці: прибираємо застиглий нахил.
+      if (event.pointerType !== 'mouse' || motionOff() || (finePointer && !finePointer.matches)) {
+        if (button.classList.contains('is-tilting')) reset();
+        return;
+      }
+      pending = cardTilt(button.getBoundingClientRect(), event.clientX, event.clientY);
+      button.classList.add('is-tilting');
+      if (!raf) raf = requestAnimationFrame(apply);
+    });
+    button.addEventListener('pointerleave', reset);
+    tiltResets.push(reset);
+  }
+
   const backs = new Map();
   for (const card of HUD_CARDS) {
     const button = card.id === 'pvk' || card.id === 'dshv'
@@ -145,6 +186,11 @@ if (view) {
     (card.side === 'left' ? leftCol : rightCol).append(button);
     button.addEventListener('pointerenter', () => { hoverId = card.id; aim(); });
     button.addEventListener('pointerleave', () => { if (hoverId === card.id) { hoverId = ''; aim(); } });
+    // Світіння краю за курсором; сама рамка лишається від картки.
+    const edge = el('span', 'hud-edge');
+    edge.setAttribute('aria-hidden', 'true');
+    button.append(edge);
+    bindTilt(button);
   }
   for (const column of [leftCol, rightCol]) {
     const visible = [...column.children].filter(node => !node.hidden);
@@ -564,6 +610,7 @@ if (view) {
   }
 
   function syncMotionLabel() {
+    if (motionOff()) tiltResets.forEach((reset) => reset());
     motionBtn.textContent = motionOff() ? 'Анімація: вимк.' : 'Анімація: увімк.';
     motionBtn.setAttribute('aria-pressed', String(!motionOff()));
   }

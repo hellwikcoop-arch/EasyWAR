@@ -128,3 +128,40 @@ test('лаунчер: 3D-нахил колонок лише в широкому 
   assert.match(css, /\.orb-col\.right \{ transform: rotateY\(-\d+deg\)/);
   assert.match(css, /html\[data-motion="off"\] #view-start\.hud-ready \.orb-col \{ transform: none; \}/);
 });
+
+test('поліровка карток: нахил за курсором обмежений, центр — без нахилу, поза карткою — до краю', async () => {
+  const { cardTilt } = await import('../src/launcher-hud-core.js');
+  const rect = { left: 100, top: 50, width: 200, height: 100 };
+  assert.deepEqual(cardTilt(rect, 200, 100), { rx: 0, ry: 0, px: 0, py: 0, mx: 50, my: 50 });
+  const corner = cardTilt(rect, 300, 50);
+  assert.equal(corner.ry, -5, 'правий бік під курсором піднімається до глядача');
+  assert.equal(corner.rx, -5, 'верхній бік під курсором піднімається до глядача');
+  assert.deepEqual([corner.mx, corner.my], [100, 0]);
+  assert.deepEqual(cardTilt(rect, 9999, -9999), corner, 'курсор поза карткою обрізається до краю');
+  assert.equal(cardTilt(rect, 100, 150, 3).ry, 3);
+  assert.deepEqual(cardTilt({ width: 0, height: 0 }, 1, 1), { rx: 0, ry: 0, px: 0, py: 0, mx: 50, my: 50 });
+  assert.deepEqual(cardTilt(rect, NaN, 1).rx, 0);
+});
+
+test('поліровка карток: лише миша й увімкнена анімація, вимкнення прибирає світіння й переходи', async () => {
+  const js = await read('launcher-hud.js');
+  assert.match(js, /event\.pointerType !== 'mouse' \|\| motionOff\(\)/);
+  assert.match(js, /requestAnimationFrame\(apply\)/);
+  assert.match(js, /el\('span', 'hud-edge'\)/);
+  assert.match(js, /\n    bindTilt\(button\);/, 'нахил підключено до кожної картки');
+  assert.match(js, /if \(button\.classList\.contains\('is-tilting'\)\) reset\(\);/, 'вимкнення анімації під курсором прибирає нахил');
+  assert.match(js, /function syncMotionLabel\(\) \{\n    if \(motionOff\(\)\) tiltResets\.forEach/, 'перемикач «Анімація» скидає нахил одразу');
+  const css = await read('launcher-hud.css');
+  assert.match(css, /\.orb-card\.is-tilting \.hud-edge \{ opacity: 1; \}/, 'світіння видно під курсором');
+  assert.match(css, /\.orb-card\.is-locked \.hud-edge \{\n  --mx: 50%; --my: 50%;\n  animation: hud-lock-edge/);
+  assert.match(css, /html\[data-motion="off"\] \.orb-card \{ --rx: 0deg !important; --ry: 0deg !important; \}/);
+  assert.match(css, /html:not\(\[data-motion="full"\]\) \.orb-card \{ --rx: 0deg !important; --ry: 0deg !important; \}/);
+  // Маска кільця — лише на ::after; на самому .hud-edge вона обрізала б відсвіт ::before.
+  const edgeRule = css.match(/#view-start\.hud-ready \.orb-card \.hud-edge \{[^}]*\}/)[0];
+  assert.doesNotMatch(edgeRule, /mask/);
+  assert.match(css, /\.hud-edge::after \{\n  padding: 1\.5px;[^}]*mask: linear-gradient/);
+  assert.match(css, /rotateX\(var\(--rx, 0deg\)\) rotateY\(var\(--ry, 0deg\)\)/);
+  assert.match(css, /html\[data-motion="off"\] \.orb-card \.hud-edge \{ opacity: 0 !important; \}/);
+  assert.match(css, /html\[data-motion="off"\] #view-start\.hud-ready \.orb-col \.orb-card\.is-locked,\nhtml\[data-motion="off"\] #view-start\.hud-ready \.orb-col \.orb-card\.is-tilting \{ transition: none !important; \}/);
+  assert.match(css, /\.hud-lock:not\(\[hidden\]\) \{ animation: hud-lock-in/);
+});

@@ -245,8 +245,51 @@ body:has(#view-start.hud-ready) #ew-checklist ol {
 #view-start.hud-ready .orb-col.left .orb-card { --hud-nudge: 10px; --hud-lock: 18px; }
 #view-start.hud-ready .orb-col.right .orb-card { --hud-nudge: -10px; --hud-lock: -18px; }
 #view-start.hud-ready .orb-col .orb-card:hover:not(.is-locked) {
-  transform: translateX(var(--hud-nudge)) scale(1.025) !important;
+  transform: perspective(900px) translateX(var(--hud-nudge)) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) scale(1.025) !important;
   border-color: var(--accent) !important;
+}
+/* Поки курсор рухається по картці, нахил іде за ним коротким переходом, а не «пливе» 0,35 с. */
+#view-start.hud-ready .orb-col .orb-card.is-tilting:not(.is-locked) {
+  transition: transform .14s ease-out, box-shadow .35s, border-color .35s, opacity .35s, filter .35s !important;
+}
+#view-start.hud-ready .orb-card .hud-ico {
+  transform: translate(calc(var(--px, 0) * -3px), calc(var(--py, 0) * -3px));
+  transition: transform .2s ease-out;
+}
+/* Світіння біля курсора: ::before — м'який відсвіт по картці, ::after — кільце завтовшки з рамку.
+   Маска кільця стоїть лише на ::after, інакше вона обрізала б і відсвіт. */
+#view-start.hud-ready .orb-card .hud-edge {
+  position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  border-radius: inherit;
+  opacity: 0;
+  transition: opacity .3s var(--hud-ease);
+}
+#view-start.hud-ready .orb-card .hud-edge::before,
+#view-start.hud-ready .orb-card .hud-edge::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit;
+}
+#view-start.hud-ready .orb-card .hud-edge::before {
+  background: radial-gradient(220px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--accent) 14%, transparent), transparent 65%);
+}
+#view-start.hud-ready .orb-card .hud-edge::after {
+  padding: 1.5px;
+  background: radial-gradient(180px circle at var(--mx, 50%) var(--my, 50%), var(--accent), color-mix(in srgb, var(--accent) 30%, transparent) 45%, transparent 70%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+#view-start.hud-ready .orb-card.is-tilting .hud-edge { opacity: 1; }
+/* Захоплення: м'який «доводчик» (легкий перелив) і одноразовий спалах краю. */
+#view-start.hud-ready .orb-col .orb-card.is-locked {
+  transition: transform .5s cubic-bezier(.22, 1.2, .36, 1), box-shadow .5s, border-color .35s, opacity .35s, filter .35s !important;
+}
+#view-start.hud-ready .orb-card.is-locked .hud-edge {
+  --mx: 50%; --my: 50%;
+  animation: hud-lock-edge .7s var(--hud-ease) both;
+}
+@keyframes hud-lock-edge {
+  0%, 45% { opacity: 1; }
+  100% { opacity: 0; }
 }
 #view-start.hud-ready .orb-col .orb-card.is-locked {
   transform: translateX(var(--hud-lock)) scale(1.04) !important;
@@ -307,6 +350,10 @@ body:has(#view-start.hud-ready) #ew-checklist ol {
 @keyframes hud-in-left { from { opacity: 0; filter: blur(8px); transform: translateX(-28px); } }
 @keyframes hud-in-right { from { opacity: 0; filter: blur(8px); transform: translateX(28px); } }
 
+@keyframes hud-fade-in { from { opacity: 0; } }
+@keyframes hud-lock-in { from { opacity: 0; transform: translate(-50%, calc(-50% + 10px)) scale(.97); } }
+.hud-lock-back:not([hidden]) { animation: hud-fade-in .25s ease-out; }
+.hud-lock:not([hidden]) { animation: hud-lock-in .32s var(--hud-ease); }
 .hud-lock-back {
   position: fixed; inset: 0; z-index: 39; background: rgba(2, 6, 14, .45);
 }
@@ -410,6 +457,13 @@ html[data-motion="off"] #view-start.hud-ready .orb-col { transform: none; }
   html:not([data-motion="full"]) #view-start.hud-ready .orb-card,
   html:not([data-motion="full"]) .hud-lock,
   html:not([data-motion="full"]) .hud-chip { transition: none !important; }
+  html:not([data-motion="full"]) .hud-lock,
+  html:not([data-motion="full"]) .hud-lock-back,
+  html:not([data-motion="full"]) .orb-card .hud-edge { animation: none !important; }
+  html:not([data-motion="full"]) .orb-card .hud-edge { opacity: 0 !important; }
+  html:not([data-motion="full"]) .orb-card { --rx: 0deg !important; --ry: 0deg !important; }
+  html:not([data-motion="full"]) #view-start.hud-ready .orb-col .orb-card.is-locked,
+  html:not([data-motion="full"]) #view-start.hud-ready .orb-col .orb-card.is-tilting { transition: none !important; }
 }
 html[data-motion="off"] .hud-scan,
 html[data-motion="off"] .ring-ticks,
@@ -422,3 +476,12 @@ html[data-motion="off"] body.is-booting .hud-radar { animation: none !important;
 html[data-motion="off"] #view-start.hud-ready .orb-card,
 html[data-motion="off"] .hud-lock,
 html[data-motion="off"] .hud-chip { transition: none !important; }
+html[data-motion="off"] .hud-lock,
+html[data-motion="off"] .hud-lock-back,
+html[data-motion="off"] .orb-card .hud-edge { animation: none !important; }
+html[data-motion="off"] .orb-card .hud-edge { opacity: 0 !important; }
+/* !important у таблиці стилів сильніший за вбудований стиль: застиглий нахил зникає одразу. */
+html[data-motion="off"] .orb-card { --rx: 0deg !important; --ry: 0deg !important; }
+html[data-motion="off"] #view-start.hud-ready .orb-card .hud-ico { transform: none; transition: none; }
+html[data-motion="off"] #view-start.hud-ready .orb-col .orb-card.is-locked,
+html[data-motion="off"] #view-start.hud-ready .orb-col .orb-card.is-tilting { transition: none !important; }

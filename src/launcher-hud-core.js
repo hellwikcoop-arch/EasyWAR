@@ -140,3 +140,32 @@ export function readoutText(card) {
   if (!card) return 'ОБЕРІТЬ МОДУЛЬ';
   return `ОБРАНО: ${card.code}`;
 }
+
+/**
+ * Нахил картки за курсором (паралакс) і точка світіння краю.
+ * rect — рамка картки, x/y — курсор у тих самих координатах, max — найбільший кут, градуси.
+ * Повертає кути rx/ry (бік під курсором піднімається до глядача: так його край не тікає з-під
+ * курсора і наведення не мерехтить біля краю), зсув емблеми px/py (−1…1)
+ * і положення світіння mx/my у відсотках. Курсор за межами картки обрізається до краю.
+ */
+export function cardTilt(rect, x, y, max = 5) {
+  const w = Number(rect?.width) || 0;
+  const h = Number(rect?.height) || 0;
+  if (w <= 0 || h <= 0 || !Number.isFinite(x) || !Number.isFinite(y)) {
+    return { rx: 0, ry: 0, px: 0, py: 0, mx: 50, my: 50 };
+  }
+  const clamp = v => Math.min(1, Math.max(0, v));
+  const fx = clamp((x - rect.left) / w);
+  const fy = clamp((y - rect.top) / h);
+  const px = fx * 2 - 1;
+  const py = fy * 2 - 1;
+  const round = v => Math.round(v * 100) / 100 || 0;
+  return {
+    rx: round(py * max),
+    ry: round(-px * max),
+    px: round(px),
+    py: round(py),
+    mx: Math.round(fx * 100),
+    my: Math.round(fy * 100),
+  };
+}
