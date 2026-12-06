@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   APPLIED_KEY, RESULT_AMBIGUOUS, RESULT_NO_COLUMN, RESULT_NO_PERSON, RESULT_READ_ONLY, RESULT_WRITTEN,
-  formatTotal, mergeApplied, patchMedicalCell, planEasyflyWrites, sameName, selfUpdateMark, statusText, updateTargets,
+  collectiveText, formatTotal, mergeApplied, patchMedicalCell, planEasyflyWrites, sameName, selfUpdateMark, statusText, updateTargets,
 } from '../src/workspace/tables-easyfly-core.js';
 
 const fields = [
@@ -149,4 +149,17 @@ test('вкладка «Таблиці»: опитує лише видима, п�
   assert.deepEqual([...positions].sort((a, b) => a - b), positions);
   // Збій запису одного файла не зупиняє інші й не позначає їх внесеними.
   assert.match(poll, /catch \{\n\s+failed \+= 1;/);
+});
+
+test('2в: переслане з бригади — у журналі ланцюжок, рахунок пересланого в рядку стану', () => {
+  assert.equal(collectiveText({ collectiveName: 'Синтетична бригада', chain: 'Ескадрилья 1 (Тестенко)' }),
+    'Синтетична бригада — через Ескадрилья 1 (Тестенко)');
+  assert.equal(collectiveText({ collectiveName: 'Тестова ланка', chain: '' }), 'Тестова ланка');
+  const books = [book('Склад.xlsx', [{ key: 'Тестенко Іван Петрович', row: 7, values: { med: '06.01.2026' } }])];
+  const plan = planEasyflyWrites([
+    update('Тестенко Іван Петрович', 'ВЛК: пройдено', '03.12.2026', 80, { collectiveName: 'Бригада', chain: 'Ланка (Комеск)' }),
+  ], books, {}, { now });
+  assert.equal(plan.writes[0].journal[0].collective, 'Бригада — через Ланка (Комеск)');
+  assert.equal(statusText({ code: 'ok', written: 1, skipped: 0, forwarded: 3, at: new Date(2026, 11, 6, 9, 5) }),
+    'Оновлення EasyFLY: внесено 1, не внесено 0, переслано вгору 3 · 09:05');
 });

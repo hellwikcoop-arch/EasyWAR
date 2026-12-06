@@ -1,4 +1,4 @@
-// EasyFLY → колектив, частина 2б (рішення власника 05.12.2026, AGENTS.md): що з оновлень пілотів
+// EasyFLY → колектив, частини 2б і 2в (рішення власника 05.12.2026, AGENTS.md): що з оновлень пілотів
 // і куди вносять «Таблиці» одержувача. Чиста логіка без DOM і без мережі: вхід — рядки
 // `collective_share_inbox` і книги теки (loadDashboardBooks), вихід — батчі `excel_form_write`
 // з expectedDigest, рядки `Журнал оновлень.xlsx` і нова позначка «вже внесено» для профілю.
@@ -69,6 +69,13 @@ export function sameName(a, b) {
     if (x.length === 1 || y.length === 1 ? x[0] !== y[0] : x !== y) return false;
   }
   return true;
+}
+
+/** Колектив у журналі; для пересланого (2в) — з ланцюжком: «Бригада — через Ескадрилья 1 (Тестенко)». */
+export function collectiveText(update) {
+  const name = text(update?.collectiveName);
+  const chain = text(update?.chain);
+  return chain ? `${name} — через ${chain}` : name;
 }
 
 const pairKey = (person, what) => `${person}|${text(what).toLocaleLowerCase('uk')}`;
@@ -144,7 +151,7 @@ export function planEasyflyWrites(updates, books, applied, { now = new Date() } 
   const appliedNow = { pairs: {}, people: {} };
   const line = (update, extra) => ({
     date, who: text(update.who), rank: text(update.rank), what: text(update.what),
-    before: '', after: text(update.after), file: '', collective: text(update.collectiveName), ...extra,
+    before: '', after: text(update.after), file: '', collective: collectiveText(update), ...extra,
   });
   const skip = (item, result) => {
     journal.push(line(item.update, { result }));
@@ -211,6 +218,7 @@ export function statusText(state) {
   const time = state.at ? ` · ${pad(state.at.getHours())}:${pad(state.at.getMinutes())}` : '';
   const parts = [`внесено ${state.written ?? 0}`, `не внесено ${state.skipped ?? 0}`];
   if (state.failed) parts.push(`не записано файлів ${state.failed} (повторимо)`);
+  if (state.forwarded) parts.push(`переслано вгору ${state.forwarded}`);
   if (state.offline) parts.push('сервер недоступний');
   return `Оновлення EasyFLY: ${parts.join(', ')}${time}`;
 }

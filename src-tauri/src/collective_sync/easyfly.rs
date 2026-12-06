@@ -14,6 +14,10 @@
 //!   (клас D, облік після факту, писати можуть усі учасники).
 //! - Кожен рядок запечатується окремо для кожного одержувача (`member_scope`); `COLLECTIVE_SCOPE`
 //!   для цих даних відкидає допуск відправки (`send_gate`).
+//! - Частина 2в (ланцюжок угору): засновник колективу (командир ескадрильї), що має згоду в
+//!   іншому колективі (бригадному), сам пересилає туди зміни пілотів свого колективу, поки його
+//!   «Таблиці» опитують сервер (`share_inbox` з `refresh`). Рядок пересилання підписує він сам:
+//!   ключ `<відбиток пересилача>:<відбиток пілота>:<що>`, графа «ланцюжок» — звідки прийшло.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
@@ -193,6 +197,10 @@ pub struct ShareUpdate {
     pub when: String,
     /// Час пакета (UNIX, годинник пілота) — для порядку «пізніше перемагає».
     pub at: i64,
+    /// Відбиток пілота, чиї це дані: автор рядка або, для пересланого, пілот із ключа.
+    pub origin: String,
+    /// Звідки переслано, як бачить одержувач: «Ескадрилья 1 (Тестенко)»; порожньо — напряму.
+    pub chain: String,
 }
 
 /// Відповідь «Таблицям»: `code` — `ok` | `none` (я ніде не одержувач) | `needs-password`.
@@ -203,6 +211,8 @@ pub struct ShareInbox {
     pub updates: Vec<ShareUpdate>,
     /// Колективи, з якими обмін через сервер не вдався цього разу (дані — з того, що вже є).
     pub offline: Vec<String>,
+    /// Рядків переслано вгору цим заходом (2в).
+    pub forwarded: usize,
 }
 
 impl CollectiveStore {
@@ -220,8 +230,12 @@ impl CollectiveStore {
         let me = self.me(profile_id).await?.member_id;
         let held = self.share_sessions.get(profile_id, session);
         let mut mine = Vec::new();
+        let mut founded = Vec::new();
         for collective_id in self.granted_collectives(profile_id).await? {
             let (membership, _) = self.load_journal(profile_id, &collective_id).await?;
+            if founder_of(&membership) == Some(me) {
+                founded.push(fingerprint(&collective_id));
+            }
             let mut recipients = self
                 .recipient_ids(profile_id, &collective_id, &membership)
                 .await?;
@@ -250,6 +264,7 @@ impl CollectiveStore {
                 code: "none",
                 updates: Vec::new(),
                 offline: Vec::new(),
+                forwarded: 0,
             });
         }
         let Some(password) = held else {
@@ -257,6 +272,7 @@ impl CollectiveStore {
                 code: "needs-password",
                 updates: Vec::new(),
                 offline: Vec::new(),
+                forwarded: 0,
             });
         };
         let mut updates = Vec::new();
@@ -291,11 +307,83 @@ impl CollectiveStore {
             updates.extend(inbox_updates(&data, &fp, &name));
         }
         updates.sort_by(|a, b| a.at.cmp(&b.at).then_with(|| a.id.cmp(&b.id)));
+        let forwarded = if refresh && !founded.is_empty() {
+            self.share_forward(profile_id, password, &me, &updates, &founded, now_unix)
+                .await?
+        } else {
+            0
+        };
         Ok(ShareInbox {
             code: "ok",
             updates,
             offline,
+            forwarded,
         })
+    }
+
+    /// Ланцюжок угору (2в): зміни пілотів із колективів, де я засновник, — у кожен інший
+    /// колектив, де в мене чинна згода. Уже переслане (той самий рядок із тими самими
+    /// значеннями серед моїх пакетів у цільовій таблиці) не повторюється; власні дані (пілот —
+    /// я), колектив-джерело і колектив, що вже є в ланцюжку, пропускаються, а ланцюжок не
+    /// довший за `MAX_FORWARD_HOPS`, тож пересилання по колу зупиняється.
+    async fn share_forward(
+        &self,
+        profile_id: &str,
+        password: Zeroizing<String>,
+        me: &MemberId,
+        updates: &[ShareUpdate],
+        founded: &[String],
+        now_unix: i64,
+    ) -> Result<usize> {
+        let me_fp = fingerprint(me);
+        let mut forwarded = 0;
+        for target in self.granted_collectives(profile_id).await? {
+            let target_fp = fingerprint(&target);
+            let table = easyfly_updates_table_id(&target);
+            if self
+                .stored_table(profile_id, &target, &table)
+                .await?
+                .is_none()
+            {
+                continue;
+            }
+            let (_, target_name) = self.find_collective(profile_id, &target_fp).await?;
+            let data = self
+                .read_table(
+                    profile_id,
+                    password.clone(),
+                    &target_fp,
+                    &fingerprint(&table),
+                )
+                .await?;
+            let candidates: Vec<&ShareUpdate> = updates
+                .iter()
+                .filter(|u| {
+                    u.collective != target_fp
+                        && founded.contains(&u.collective)
+                        && u.origin != me_fp
+                })
+                .collect();
+            let rows = forward_rows(&me_fp, &candidates, &target_name, &data);
+            if rows.is_empty() {
+                continue;
+            }
+            let count = rows.len();
+            let sealed = self
+                .share_seal_rows(profile_id, target, password.clone(), rows, now_unix)
+                .await?;
+            if !sealed.allowed {
+                continue;
+            }
+            forwarded += count;
+            if self.load_relay(profile_id, &target).await?.is_some() {
+                // Без мережі переслане лишається в черзі й піде наступним заходом.
+                let _ = self
+                    .relay_sync(profile_id, password.clone(), &target_fp, now_unix)
+                    .await;
+            }
+        }
+        Ok(forwarded)
     }
 
     /// Автоматична відправка змін EasyFLY: для кожного колективу з чинною згодою — оновити
@@ -908,8 +996,21 @@ fn share_rows(me: &MemberId, push: &SharePush) -> Result<Vec<RowChange>> {
     Ok(rows)
 }
 
+/// Найбільше ланок у ланцюжку пересилання (пілот → ескадрилья → бригада → …).
+const MAX_FORWARD_HOPS: usize = 3;
+const CHAIN_SEPARATOR: &str = " → ";
+
+/// Відбиток учасника: `FINGERPRINT_LEN` символів base32.
+fn is_member_fingerprint(text: &str) -> bool {
+    text.len() == collective_core::FINGERPRINT_LEN
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || (b'2'..=b'7').contains(&b))
+}
+
 /// Зміни пілотів із таблиці «Оновлення EasyFLY»: лише чужі пакети, лише рядки з ключем
-/// автора (`<відбиток автора>:<що>`), тож учасник не може писати від імені іншого.
+/// автора (`<відбиток автора>:<що>`), тож учасник не може писати від імені іншого. Переслані
+/// рядки (непорожній «ланцюжок») мають ключ `<пересилач>:<пілот>:<що>`; пілота беруть із ключа.
 fn inbox_updates(data: &TableData, collective: &str, name: &str) -> Vec<ShareUpdate> {
     let mut out = Vec::new();
     for change in data.changes.iter().filter(|c| !c.mine) {
@@ -923,6 +1024,19 @@ fn inbox_updates(data: &TableData, collective: &str, name: &str) -> Vec<ShareUpd
             if what.is_empty() || value("хто").is_empty() {
                 continue;
             }
+            let stored_chain = value("ланцюжок");
+            let (origin, chain) = if stored_chain.is_empty() {
+                (change.author.clone(), String::new())
+            } else {
+                let rest = &row.key[prefix.len()..];
+                match rest.split_once(':') {
+                    Some((origin, _)) if is_member_fingerprint(origin) => {
+                        let via = change.author_name.as_deref().unwrap_or(&change.author);
+                        (origin.to_owned(), format!("{stored_chain} ({via})"))
+                    }
+                    _ => continue,
+                }
+            };
             out.push(ShareUpdate {
                 id: format!("{}:{}:{}", change.author, change.client_time, row.key),
                 collective: collective.to_owned(),
@@ -935,10 +1049,82 @@ fn inbox_updates(data: &TableData, collective: &str, name: &str) -> Vec<ShareUpd
                 after: value("стало"),
                 when: value("коли"),
                 at: change.client_time,
+                origin,
+                chain,
             });
         }
     }
     out
+}
+
+/// Рядки пересилання в цільовий колектив `target_name`: найсвіжіший рядок на пару «пілот +
+/// що», без уже пересланого (моїх рядків цільової таблиці з тими самими значеннями) і без
+/// рядків, у чиєму ланцюжку вже є ціль або забагато ланок. Не більше `MAX_SHARE_CHANGES`; решта
+/// піде наступним заходом.
+fn forward_rows(
+    me_fp: &str,
+    candidates: &[&ShareUpdate],
+    target_name: &str,
+    target: &TableData,
+) -> Vec<RowChange> {
+    let mut sent: HashMap<&str, &BTreeMap<String, String>> = HashMap::new();
+    for change in target.changes.iter().filter(|c| c.mine) {
+        for row in &change.rows {
+            sent.insert(row.key.as_str(), &row.values);
+        }
+    }
+    let clip = |text: &str| -> String { text.chars().take(MAX_SHARE_CELL_CHARS).collect() };
+    let mut rows: Vec<RowChange> = Vec::new();
+    for update in candidates {
+        let hops = if update.chain.is_empty() {
+            0
+        } else {
+            update.chain.matches(CHAIN_SEPARATOR).count() + 1
+        };
+        let names_target = update.chain.split(CHAIN_SEPARATOR).any(|link| {
+            link.rsplit_once(" (").map_or(link, |(name, _)| name).trim() == target_name.trim()
+        });
+        if hops >= MAX_FORWARD_HOPS || (!update.chain.is_empty() && names_target) {
+            continue;
+        }
+        let chain = if update.chain.is_empty() {
+            update.collective_name.clone()
+        } else {
+            format!(
+                "{}{CHAIN_SEPARATOR}{}",
+                update.chain, update.collective_name
+            )
+        };
+        let key: String = format!("{me_fp}:{}:{}", update.origin, update.what)
+            .chars()
+            .take(MAX_ROW_KEY_CHARS)
+            .collect();
+        let values: BTreeMap<String, String> = [
+            ("хто", update.who.as_str()),
+            ("звання", update.rank.as_str()),
+            ("що", update.what.as_str()),
+            ("було", update.before.as_str()),
+            ("стало", update.after.as_str()),
+            ("коли", update.when.as_str()),
+            ("ланцюжок", chain.as_str()),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_owned(), clip(v)))
+        .collect();
+        rows.retain(|row| row.key != key);
+        if sent.get(key.as_str()) == Some(&&values) {
+            continue;
+        }
+        rows.push(RowChange {
+            key,
+            kind: RowKind::Upsert,
+            values,
+        });
+    }
+    if rows.len() > MAX_SHARE_CHANGES {
+        rows.truncate(MAX_SHARE_CHANGES);
+    }
+    rows
 }
 
 /// Чинні учасники за журналом складу.
