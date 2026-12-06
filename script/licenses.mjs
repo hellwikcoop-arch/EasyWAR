@@ -16,6 +16,8 @@ export const SOURCES = [
   { file: 'hangar/CREDITS.md', title: 'easyWIKI: ангар і гараж' },
   { file: 'src/ref-art/CREDITS.md', title: 'Силуети й контури' },
   { file: 'src/public/aircraft-3d/LICENSES.txt', title: 'Бібліотеки переглядача літаків', pre: true },
+  { file: 'src/public/workspace/easydoc/licenses/NOTICE', title: 'Офіс: EasyDoc (на основі WordCraft, MIT або Apache-2.0)', pre: true },
+  { file: 'src/public/workspace/easyslide/licenses/DeckCraft-NOTICE', title: 'Офіс: EasySlide (на основі DeckCraft, MIT або Apache-2.0)', pre: true },
 ];
 
 // служби, з якими застосунок працює лише на явну дію користувача (своїх файлів CREDITS не мають)

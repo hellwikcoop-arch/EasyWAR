@@ -13,6 +13,12 @@
 нічого не вантажиться). Поки застосунок не підключено, його картка відкриває сторінку
 «у розробці». Реєстр застосунків — `OFFICE_APPS` у `src/workspace/workspace-core.js`.
 
+EasyDoc збирається з WordCraft скриптом `script/build_easydoc.sh` з двома патчами: `wordcraft-web.patch`
+(місток до EasyWAR, українська) і `easydoc-branding.patch` (без вікна «Про WordCraft», вкладок
+Contributors/Models, Discord і зовнішніх посилань; типовий автор «Користувач EasyDoc»; WordCraft → EasyDoc
+в `uk.tsv`). Перевірена база — storytold/wordcraft `9b4b948c` (0.8.0). Атрибуція WordCraft/DeckCraft —
+розділи «Офіс» у `src/licenses-data.json` (`node script/licenses.mjs`) і `licenses/` поруч зі збірками.
+
 **Особисте** — застосунки з даними однієї людини для неї самої (реєстр `PERSONAL_APPS`):
 
 | id | Назва | Що робить | Файли |

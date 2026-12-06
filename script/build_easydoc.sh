@@ -7,7 +7,13 @@
 #
 # Потрібні: rustup-ціль wasm32-unknown-unknown і wasm-bindgen-cli тієї версії, що в Cargo.lock
 # WordCraft (0.2.129). Чужий код не змінюється на місці: копіюється в тимчасову теку, туди
-# накладається script/easydoc/wordcraft-web.patch.
+# накладаються script/easydoc/wordcraft-web.patch (міст до EasyWAR, українська) і
+# script/easydoc/easydoc-branding.patch (без вікна «Про WordCraft», вкладок Contributors/Models,
+# Discord і зовнішніх посилань; типове ім'я автора «Користувач EasyDoc»). У перекладі uk.tsv назва
+# WordCraft у видимих рядках замінюється на EasyDoc. Атрибуція WordCraft (MIT/Apache-2.0) лишається
+# в licenses/ поруч зі збіркою і в пункті «Ліцензії» EasyWAR.
+#
+# Перевірена база: storytold/wordcraft 9b4b948c6ecf29401e01ad58626d3c1983b83770 (версія 0.8.0).
 set -euo pipefail
 
 src="${1:?вкажіть теку з розпакованим wordcraft-main}"
@@ -18,6 +24,10 @@ trap 'rm -rf "$work"' EXIT
 
 cp -R "$src" "$work/wordcraft"
 patch -d "$work/wordcraft" -p1 < "$repo/script/easydoc/wordcraft-web.patch"
+patch -d "$work/wordcraft" -p1 < "$repo/script/easydoc/easydoc-branding.patch"
+# Лише переклад (третя колонка), ключі англійською лишаються як є.
+uk="$work/wordcraft/crates/ui-egui/src/i18n/uk.tsv"
+awk -F'\t' 'BEGIN{OFS="\t"} /^#/ {print; next} NF>=3 {gsub(/WordCraft/, "EasyDoc", $3)} {print}' "$uk" > "$uk.new" && mv "$uk.new" "$uk"
 (cd "$work/wordcraft" && CARGO_TARGET_DIR="${EASYDOC_TARGET_DIR:-$work/target}" \
   cargo build --locked --release -p wordcraft-web --target wasm32-unknown-unknown)
 wasm-bindgen --target web --no-typescript --remove-name-section --remove-producers-section --out-dir "$work/web" \
