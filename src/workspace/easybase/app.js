@@ -6,6 +6,34 @@
 import { findInvoke } from '../workspace-host.js';
 import { tablesDeepLink } from '../tables-mine-core.js';
 import { mountTables } from '../tables.js';
+import './easybase.css';
+
+const MARK = new URL('../../brand-art/easybase-mark.webp', import.meta.url).href;
+
+/** Шапка easyBASE (макет власника 06.12.2026): емблема, «Easy» + «BASE» і підпис. */
+function brandBar() {
+  const bar = document.createElement('header');
+  bar.className = 'eb-bar';
+  const inner = document.createElement('div');
+  inner.className = 'eb-bar-inner';
+  const mark = document.createElement('img');
+  mark.className = 'eb-mark';
+  mark.src = MARK;
+  mark.alt = '';
+  mark.width = 40;
+  mark.height = 40;
+  const name = document.createElement('span');
+  name.className = 'eb-name';
+  const base = document.createElement('b');
+  base.textContent = 'BASE';
+  name.append('Easy', base);
+  const sub = document.createElement('span');
+  sub.className = 'eb-sub';
+  sub.textContent = 'Таблиці й дашборд';
+  inner.append(mark, name, sub);
+  bar.append(inner);
+  return bar;
+}
 
 export const contract = 1;
 
@@ -13,7 +41,7 @@ export async function mount(container) {
   document.body.classList.add('ws-easybase-page');
   const root = document.createElement('section');
   root.className = 'ws-home-main ws-library ws-tables-panel ws-easybase';
-  container.replaceChildren(root);
+  container.replaceChildren(brandBar(), root);
   const invoke = findInvoke(window);
   if (!invoke) {
     const note = document.createElement('p');

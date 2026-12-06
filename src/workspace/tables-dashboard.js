@@ -29,6 +29,8 @@ const AIRCRAFT_ART = {
   'yak-52': new URL('../brand-art/aircraft/yak-52.png', import.meta.url).href,
 };
 const RECORD_LIMIT = 200;
+// Емблема easyBASE у рамці банера, коли знак підрозділу не вибрано.
+const BASE_MARK = new URL('../brand-art/easybase-mark.webp', import.meta.url).href;
 // Знаки підрозділів для шапки дашборда теки (вибір на кожну теку зберігає tables.js у даних профілю).
 const EMBLEMS = [
   { id: '35-zmae', label: '35 ЗМАЕ ССО', src: new URL('../brand-art/emblems/35-zmae.webp', import.meta.url).href, hero: new URL('../brand-art/emblems/35-zmae-hero.webp', import.meta.url).href },
@@ -74,10 +76,21 @@ function icon(name) {
   return svg;
 }
 
-/** Смуга частки на картці показника (макет «Глибина»: замість кільця). */
-function bar(share) {
+/** Кільце частки на картці показника (макет easyBASE 06.12.2026: кільце праворуч від числа). */
+function ring(share) {
   const value = Math.max(0, Math.min(100, share));
-  return el('span', { class: 'ws-dash-bar', role: 'img', 'aria-label': `${value}%` }, el('i', { style: `width:${value}%` }));
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', '0 0 48 48');
+  svg.setAttribute('aria-hidden', 'true');
+  const length = 2 * Math.PI * 19;
+  for (const [cls, part] of [['ws-dash-track', null], ['ws-dash-arc', value]]) {
+    if (part === 0) continue;
+    const node = document.createElementNS(SVG, 'circle');
+    for (const [key, attr] of Object.entries({ cx: 24, cy: 24, r: 19, class: cls, transform: 'rotate(-90 24 24)' })) node.setAttribute(key, attr);
+    if (part != null) node.setAttribute('stroke-dasharray', `${(length * part) / 100} ${length}`);
+    svg.append(node);
+  }
+  return el('span', { class: 'ws-dash-ring', role: 'img', 'aria-label': `${value}%` }, svg);
 }
 
 /** Кільце укомплектованості: зайняті й вакантні посади, у центрі — частка зайнятих. */
@@ -148,8 +161,8 @@ function kpiCard(card, action) {
       el('div', {}, el('h3', { text: card.label }), el('small', { text: card.sub }))),
     el('div', { class: 'ws-dash-kpi-body' },
       el('strong', { class: 'ws-dash-value', text: card.value }),
-      card.vacant != null ? el('span', { class: `ws-dash-chip ${card.vacant ? 'tone-warn' : 'tone-good'}`, text: `вакант ${card.vacant}` }) : null),
-    card.bar != null ? bar(card.bar) : null,
+      card.vacant != null ? el('span', { class: `ws-dash-chip ${card.vacant ? 'tone-warn' : 'tone-good'}`, text: `вакант ${card.vacant}` }) : null,
+      card.bar != null ? ring(card.bar) : null),
     el('p', { class: card.alert ? 'ws-dash-note is-alert' : 'ws-dash-note', text: card.note })), action?.run, action?.label);
 }
 
@@ -229,14 +242,28 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, folderL
       },
     }, el('option', { value: '', text: 'Без знака' }),
     EMBLEMS.map(item => el('option', { value: item.id, text: item.label, selected: item.id === chosen?.id })));
-    return el('header', { class: `ws-dash-hero has-art${emblem ? ` is-unit is-${emblem.id}` : ''}`, style: emblem ? `--unit-art:url("${emblem.hero}")` : null },
+    const refreshButton = el('button', { type: 'button', class: 'ws-btn ws-primary', text: state.loading ? 'Читаю таблиці…' : 'Оновити', disabled: state.loading, onclick: refresh });
+    if (!person && state.view !== 'people') {
+      // Макет easyBASE (06.12.2026): банер теки (емблема в рамці, похила риска, назва теки), під ним —
+      // заголовок «Основні показники» з підписом, гаслом і «Оновити».
+      const banner = el('header', { class: `ws-dash-hero has-art is-banner${emblem ? ` is-unit is-${emblem.id}` : ''}`, style: emblem ? `--unit-art:url("${emblem.hero}")` : null },
+        el('div', { class: 'ws-dash-hero-main' },
+          el('span', { class: 'ws-dash-frame' }, el('img', { class: 'ws-dash-emblem', src: emblem ? emblem.src : BASE_MARK, alt: emblem ? `Знак: ${emblem.label}` : '' })),
+          el('span', { class: 'ws-dash-slash', 'aria-hidden': 'true' }),
+          el('div', { class: 'ws-dash-hero-text' }, label ? el('span', { class: 'ws-dash-unit', text: label }) : null, el('h2', { class: 'ws-dash-folder', text: folderLabel || 'Тека' }))));
+      const head = el('div', { class: 'ws-dash-head' },
+        el('div', { class: 'ws-dash-head-text' }, el('h2', { text: title }), el('p', { text: line })),
+        el('div', { class: 'ws-dash-hero-side' }, emblemPick, el('span', { class: 'ws-dash-motto', text: 'Дані — з ваших таблиць' }), refreshButton));
+      return [banner, head];
+    }
+    return [el('header', { class: `ws-dash-hero has-art${emblem ? ` is-unit is-${emblem.id}` : ''}`, style: emblem ? `--unit-art:url("${emblem.hero}")` : null },
       el('div', { class: 'ws-dash-hero-main' },
         emblem ? el('img', { class: 'ws-dash-emblem', src: emblem.src, alt: `Знак: ${emblem.label}` }) : null,
         el('div', { class: 'ws-dash-hero-text' }, label ? el('span', { class: 'ws-dash-unit', text: label }) : null, person ? personHeading('h2', person, 'is-person') : el('h2', { text: title }), el('p', { text: line }))),
       el('div', { class: 'ws-dash-hero-side' },
         emblemPick,
         el('span', { class: 'ws-dash-motto', text: 'Дані — з ваших таблиць' }),
-        el('button', { type: 'button', class: 'ws-btn ws-primary', text: state.loading ? 'Читаю таблиці…' : 'Оновити', disabled: state.loading, onclick: refresh })));
+        refreshButton))];
   }
 
   function filesBlock(model) {
@@ -560,7 +587,7 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, folderL
   }
 
   function render() {
-    const parts = [hero()];
+    const parts = hero();
     if (state.error) parts.push(el('p', { class: 'ws-lib-message', 'data-tone': 'error', role: 'status', text: state.error }));
     const model = state.model;
     if (!model) {
@@ -573,10 +600,10 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, folderL
       host.replaceChildren(...parts);
       return;
     }
-    // Щільна сітка 4 у ряд: остання картка неповного ряду розтягується до краю.
+    // Щільна сітка 6 у ряд (макет easyBASE): остання картка неповного ряду розтягується до краю.
     const cards = allCards().map(card => kpiCard(card, kpiAction(card)));
-    const rest = cards.length % 4;
-    if (rest && cards.length > 4) cards.at(-1).style.gridColumn = `span ${5 - rest}`;
+    const rest = cards.length % 6;
+    if (rest && cards.length > 6) cards.at(-1).style.gridColumn = `span ${7 - rest}`;
     parts.push(el('div', { class: 'ws-dash-kpis' }, cards));
     if (model.empty) {
       parts.push(el('p', { class: 'ws-lib-note', text: 'У таблицях теки EasyWAR не знайшов форм із записами (особовий список, рівень підготовки, ПММ). Діаграми з’являться, коли такі форми будуть у теці.' }));

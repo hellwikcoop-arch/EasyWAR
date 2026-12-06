@@ -306,7 +306,15 @@ test('вигляд дашборда за макетом: щільна сітка
   const css = await read('src/workspace/workspace.css');
   const depth = await read('src/workspace/workspace-depth.css');
   for (const text of ['Записи і наліт за розділами', 'без розділу', 'Розподілити', 'Укомплектованість', 'ws-dash-split', 'is-summary', 'gridColumn']) assert.ok(view.includes(text), text);
-  assert.doesNotMatch(view, /function ring\(/);
+  // Макет easyBASE (06.12.2026): кільце частки замість смуги, 6 карток у ряд, банер теки й заголовок.
+  assert.match(view, /function ring\(/);
+  assert.doesNotMatch(view, /function bar\(/);
+  assert.match(view, /class: 'ws-dash-frame'/);
+  assert.match(view, /class: 'ws-dash-head'/);
+  const eb = await read('src/workspace/easybase/easybase.css');
+  assert.match(eb, /\.ws-easybase \.ws-dash-kpis\{grid-template-columns:repeat\(6,/);
+  assert.match(eb, /\.ws-easybase-page\{[^}]*--accent:#c6dc3a/);
+  assert.match(await read('src/workspace/easybase/app.js'), /import '\.\/easybase\.css';/);
   assert.match(css, /\.ws-dash-kpis\{grid-template-columns:repeat\(4,/);
   assert.match(css, /\.ws-dash-types\{grid-template-columns:repeat\(6,/);
   assert.match(depth, /\.ws-dash-kpi \{[^}]*var\(--dp-panel\)/);
