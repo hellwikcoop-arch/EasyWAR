@@ -192,12 +192,14 @@ test('вигляд, затверджений на three r160: відбиття �
 
 test('хаб easyWIKI: векторний логотип і банери карток від власника', async () => {
   const html = await read('src/guides/index.html');
-  assert.match(html, /<h1><img class="hub-wordmark" src="\.\/easywiki-wordmark\.svg" alt="easyWIKI"/);
+  assert.match(html, /<h1><img class="hub-mark" src="\.\/hub-thumbs\/icon-easywiki\.webp" alt=""[^>]*><img class="hub-wordmark" src="\.\/easywiki-wordmark\.svg" alt="easyWIKI"/);
+  assert.match(html, /<link rel="icon" href="\.\/hub-thumbs\/icon-easywiki\.webp">/);
+  await stat(new URL('src/guides/hub-thumbs/icon-easywiki.webp', root));
   const mark = await read('src/guides/easywiki-wordmark.svg');
-  assert.ok(mark.includes('fill="#e7eaee"') && mark.includes('fill="#2f7df6"'));
+  assert.ok(mark.includes('fill="#e7eaee"') && mark.includes('fill="#a8e62a"'));
   assert.doesNotMatch(mark, /<image|href|<script|base64/i);
   const hub = await read('src/guides/hub.js');
-  for (const name of ['banner-aviation', 'banner-enemy', 'banner-ground', 'banner-artillery', 'banner-ppo', 'banner-ifv', 'banner-eng', 'banner-enemy-air', 'banner-uav']) {
+  for (const name of ['banner-aviation', 'banner-enemy', 'banner-ground', 'banner-artillery', 'banner-ppo', 'banner-ifv', 'banner-eng', 'banner-enemy-air', 'banner-uav', 'banner-brigades', 'icon-hangar', 'icon-garage']) {
     assert.ok(hub.includes(`'${name}'`), name);
     await stat(new URL(`src/guides/hub-thumbs/${name}.webp`, root));
   }

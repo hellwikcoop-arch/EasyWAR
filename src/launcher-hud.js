@@ -70,6 +70,27 @@ function motionOff() {
   return document.documentElement.dataset.motion === 'off';
 }
 
+// Значки кнопок верхньої смуги (плитки власника, 96×96 webp, src/brand-art/tool-icons).
+const TOOL_ICONS = {
+  workspace: new URL('./brand-art/tool-icons/workspace.webp', import.meta.url).href,
+  easywiki: new URL('./brand-art/tool-icons/easywiki.webp', import.meta.url).href,
+  map3d: new URL('./brand-art/tool-icons/map3d.webp', import.meta.url).href,
+};
+
+function toolIcon(button, id) {
+  if (!button || button.querySelector('.hud-tool-ico')) return;
+  const img = document.createElement('img');
+  img.className = 'hud-tool-ico';
+  img.src = TOOL_ICONS[id];
+  img.alt = '';
+  img.width = 20;
+  img.height = 20;
+  img.draggable = false;
+  img.setAttribute('aria-hidden', 'true');
+  button.prepend(img);
+  button.classList.add('has-tool-ico');
+}
+
 function el(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -267,9 +288,14 @@ if (view) {
   mapBtn.title = 'Офлайн 3D-карта рельєфу України';
   mapBtn.addEventListener('click', () => window.EW_LAUNCHER?.openBranch('map'));
 
+  const workspaceBtn = [...(tools?.querySelectorAll('button') || [])].find(button => button.textContent.trim() === 'Робоче середовище');
+  const wikiBtn = tools?.querySelector('[data-ew-tour="wiki"]');
+  toolIcon(workspaceBtn, 'workspace');
+  toolIcon(wikiBtn, 'easywiki');
+  toolIcon(mapBtn, 'map3d');
   const order = [
-    [...(tools?.querySelectorAll('button') || [])].find(button => button.textContent.trim() === 'Робоче середовище'),
-    tools?.querySelector('[data-ew-tour="wiki"]'),
+    workspaceBtn,
+    wikiBtn,
     document.querySelector('.ew-profile-open'),
     document.querySelector('.ew-signal-open'),
     mapBtn,

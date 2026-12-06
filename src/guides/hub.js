@@ -15,7 +15,8 @@ const plural = (n, one, few, many) => {
 };
 
 // Мініатюри карток: банери власника (banner-*, 640×360 webp, 06.12.2026) для всіх карток техніки
-// й БпАК (нова категорія без банера — картка без мініатюри); колаж емблем для бригад.
+// й БпАК, банер «Підрозділи Сил оборони» для бригад. Біля назв карток ангара й гаража — їхні значки
+// (icon-hangar, icon-garage, 96×96 webp).
 const THUMB_BY_MODE = { hangar: 'banner-aviation', enemy: 'banner-enemy', 'enemy-air': 'banner-enemy-air' };
 const BANNER_BY_CAT = { tank: 'banner-ground', ifv: 'banner-ifv', art: 'banner-artillery', ad: 'banner-ppo', eng: 'banner-eng' };
 const thumbFor = link => THUMB_BY_MODE[link.mode]
@@ -27,13 +28,25 @@ const thumb = name => {
   return img;
 };
 
+const TITLE_ICON = { hangar: 'icon-hangar', garage: 'icon-garage' };
+const titleIcon = name => {
+  const img = thumb(name);
+  img.className = 'title-ico';
+  img.width = 28; img.height = 28;
+  img.setAttribute('aria-hidden', 'true');
+  return img;
+};
+
 const cards = document.getElementById('cards');
 for (const link of HUB_LINKS) {
   const card = el('a', 'card');
   card.href = hangarHref(link, '../');
   const t = thumbFor(link);
   if (t) card.append(thumb(t));
-  card.append(el('h2', '', link.title), el('p', 'count', link.count), el('p', 'note', link.note));
+  const title = el('h2', '', link.title);
+  const icon = TITLE_ICON[link.mode];
+  if (icon) title.prepend(titleIcon(icon));
+  card.append(title, el('p', 'count', link.count), el('p', 'note', link.note));
   cards.append(card);
 }
 
@@ -46,7 +59,7 @@ cards.append(uav);
 
 const brigades = el('a', 'card');
 brigades.href = './brigades/index.html';
-brigades.append(thumb('brigades'));
+brigades.append(thumb('banner-brigades'));
 brigades.append(el('h2', '', 'Довідник бригад'), el('p', 'count', `${BRIGADES.length} ${plural(BRIGADES.length, 'частина', 'частини', 'частин')}`), el('p', 'note', 'Емблеми, назви, тип частини, рід військ і призначення. Пошук за номером чи назвою.'));
 cards.append(brigades);
 

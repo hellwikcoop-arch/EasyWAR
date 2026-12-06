@@ -12,6 +12,8 @@ body{font-family:var(--sans);padding:20px}
 .hub{max-width:1180px;margin:0 auto;display:grid;gap:20px}
 header{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 16px;border-bottom:1px solid var(--line);padding-bottom:14px}
 header h1{margin:0;font:600 24px/1.2 var(--sans);letter-spacing:-.01em}
+header h1{display:flex;align-items:center;gap:10px}
+header .hub-mark{display:block;width:34px;height:34px;filter:drop-shadow(0 0 8px rgba(170,230,40,.28))}
 header .hub-wordmark{display:block;height:30px;width:auto}
 header p{margin:0;font:500 11px/1.4 var(--mono);letter-spacing:.12em;color:var(--faint);text-transform:uppercase}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
@@ -20,7 +22,8 @@ header p{margin:0;font:500 11px/1.4 var(--mono);letter-spacing:.12em;color:var(-
 .card:focus-visible{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--accent)}
 .card .thumb{display:block;width:calc(100% + 36px);max-width:none;margin:-18px -18px 6px;aspect-ratio:16/9;object-fit:cover;border-radius:15px 15px 0 0;border-bottom:1px solid var(--line);background:#0c0d10;transition:filter .24s ease}
 .card:hover .thumb,.card:focus-visible .thumb{filter:brightness(1.08)}
-.card h2{margin:0;font:600 18px/1.25 var(--sans)}
+.card h2{margin:0;font:600 18px/1.25 var(--sans);display:flex;align-items:center;gap:10px}
+.card h2 .title-ico{flex:none;width:28px;height:28px}
 .card .count{margin:0;font:500 11px/1.4 var(--mono);letter-spacing:.08em;color:var(--accent);text-transform:uppercase}
 .card .note{margin:0;font:400 13px/1.5 var(--sans);color:var(--dim)}
 .card ul{margin:auto 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px 6px}

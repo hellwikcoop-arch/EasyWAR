@@ -179,3 +179,17 @@ test('HUD: емблеми й фото родів військ із макета 
   const css = await readFile(new URL('../src/launcher-hud.css', import.meta.url), 'utf8');
   assert.match(css, /\.hud-art \{[^}]*z-index: -1; pointer-events: none;/);
 });
+
+test('верхня смуга: значки «Робоче середовище», easyWIKI і «3D-карта» — плитки власника', async () => {
+  const js = await readFile(new URL('../src/launcher-hud.js', import.meta.url), 'utf8');
+  for (const id of ['workspace', 'easywiki', 'map3d']) {
+    assert.ok(js.includes(`${id}: new URL('./brand-art/tool-icons/${id}.webp', import.meta.url).href`), id);
+    const file = await readFile(new URL(`../src/brand-art/tool-icons/${id}.webp`, import.meta.url));
+    assert.equal(file.subarray(8, 12).toString(), 'WEBP', id);
+    assert.ok(file.length < 16 * 1024, `${id}: легкий значок`);
+  }
+  assert.match(js, /toolIcon\(workspaceBtn, 'workspace'\);/);
+  assert.match(js, /toolIcon\(wikiBtn, 'easywiki'\);/);
+  assert.match(js, /toolIcon\(mapBtn, 'map3d'\);/);
+  assert.match(js, /img\.alt = '';/);
+});

@@ -98,6 +98,10 @@ body.is-booting .hud-scan { animation: hud-boot 1.05s linear; }
 .hud-chip:focus-visible, #view-start.hud-ready .ew-start-tools .btn:focus-visible {
   border-color: var(--hud-cyan); outline: none;
 }
+.hud-chip.has-tool-ico, #view-start.hud-ready .ew-start-tools .btn.has-tool-ico {
+  display: inline-flex; align-items: center; gap: 7px; padding-left: 5px;
+}
+.hud-tool-ico { flex: none; width: 20px; height: 20px; border-radius: 5px; display: block; }
 .hud-status { display: inline-flex; align-items: center; gap: 8px; color: #86efac; font: 600 11px/1 var(--hud-mono); letter-spacing: .12em; }
 .hud-status i {
   width: 8px; height: 8px; border-radius: 50%; background: #22c55e;
