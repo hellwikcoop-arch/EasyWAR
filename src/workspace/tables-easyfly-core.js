@@ -131,10 +131,28 @@ export function patchMedicalCell(old, date) {
   return DATE.test(cell) ? cell.replace(DATE, value) : value;
 }
 
-/** Загальний наліт у вигляді клітинки: «Г:ХХ», як в EasyFLY, або десяткові години, якщо так у таблиці. */
-export function formatTotal(old, after) {
+const DECIMAL_HOURS = /^\d[\d\s ]*([.,])\d+$/;
+const WHOLE_HOURS = /^\d[\d\s ]*$/;
+// Зразок вигляду графи: найчастіший серед клітинок, схожих на наліт («Г:ХХ», «1234,5», «385»).
+function columnTotalFormat(column) {
+  const counts = new Map();
+  for (const value of (column ?? []).map(text)) {
+    const kind = CLOCK.test(value) ? 'clock' : DECIMAL_HOURS.exec(value)?.[1] ?? (WHOLE_HOURS.test(value) ? 'whole' : '');
+    if (!kind) continue;
+    const entry = counts.get(kind) ?? { count: 0, sample: value };
+    entry.count += 1;
+    counts.set(kind, entry);
+  }
+  return [...counts.values()].sort((a, b) => b.count - a.count)[0]?.sample ?? '';
+}
+
+/**
+ * Загальний наліт у вигляді клітинки: «Г:ХХ», як в EasyFLY, або десяткові години, якщо так у таблиці.
+ * Порожня клітинка бере вигляд із сусідніх клітинок тієї ж графи (column — їхні значення).
+ */
+export function formatTotal(old, after, column = []) {
   const value = text(after);
-  const cell = text(old);
+  const cell = text(old) || columnTotalFormat(column);
   if (!cell || CLOCK.test(cell) || !CLOCK.test(value)) return value;
   const decimal = /^\d[\d\s ]*([.,])\d+$/.exec(cell);
   const [hours, minutes] = value.split(':').map(Number);
@@ -174,7 +192,9 @@ const pairKey = (person, what) => `${person}|${text(what).toLocaleLowerCase('uk'
 
 /**
  * Профільне значення APPLIED_KEY у вигляді { pairs: { [людина|що]: at }, people: { [людина]: at },
- * owners: { [людина]: відбиток відправника } }. owners — хто перший надіслав дані EasyFLY про людину
+ * noted: { [людина|що]: at }, owners: { [людина]: відбиток відправника } }. noted — зміни, яких не
+ * внесено, бо в теці ще немає людини чи графи: рядок журналу про них уже є (не повторюємо), але
+ * спроба внести повторюється, щойно зам додасть людину чи графу. owners — хто перший надіслав дані EasyFLY про людину
  * (той, хто справді вніс): дані про неї від іншого відбитка не пишемо.
  */
 export function normalizeApplied(raw) {
@@ -182,14 +202,14 @@ export function normalizeApplied(raw) {
     .filter(([, at]) => Number.isFinite(at)));
   const owners = Object.fromEntries(Object.entries(raw?.owners && typeof raw.owners === 'object' ? raw.owners : {})
     .filter(([, origin]) => typeof origin === 'string' && origin));
-  return { pairs: pick(raw?.pairs), people: pick(raw?.people), owners };
+  return { pairs: pick(raw?.pairs), people: pick(raw?.people), noted: pick(raw?.noted), owners };
 }
 
 /** Об'єднує позначки: більший час перемагає; власника людини не переписуємо. */
 export function mergeApplied(base, extra) {
   const out = normalizeApplied(base);
   const add = normalizeApplied(extra);
-  for (const group of ['pairs', 'people']) {
+  for (const group of ['pairs', 'people', 'noted']) {
     for (const [key, at] of Object.entries(add[group])) out[group][key] = Math.max(out[group][key] ?? -Infinity, at);
   }
   for (const [person, origin] of Object.entries(add.owners)) out.owners[person] ??= origin;
@@ -260,7 +280,7 @@ export function planEasyflyWrites(updates, books, applied, { now = new Date() } 
   const writes = new Map();
   const fileSheet = new Map();
   const journal = [];
-  const appliedNow = { pairs: {}, people: {}, owners: {} };
+  const appliedNow = { pairs: {}, people: {}, noted: {}, owners: {} };
   const spans = [];
   const line = (update, extra) => ({
     date, who: text(update.who), rank: text(update.rank), what: text(update.what),
@@ -270,8 +290,13 @@ export function planEasyflyWrites(updates, books, applied, { now = new Date() } 
     journal.push(line(item.update, { result }));
     appliedNow.pairs[item.key] = item.update.at;
   };
-  // Може виправитись, коли книгу прочитають: тоді не пишемо в журнал і не запам'ятовуємо.
-  const softSkip = (item, result) => { if (!unreadable) skip(item, result); };
+  // Може виправитись: книгу прочитають, зам додасть людину чи графу. Тож пару не закриваємо;
+  // рядок журналу — один раз на зміну (noted), і лише коли всі книги теки прочитано.
+  const softSkip = (item, result) => {
+    if (unreadable || (done.noted[item.key] ?? -Infinity) >= item.update.at) return;
+    journal.push(line(item.update, { result }));
+    appliedNow.noted[item.key] = item.update.at;
+  };
   const ordered = [...latest.values()].sort((a, b) => a.update.at - b.update.at || a.key.localeCompare(b.key));
   for (const item of ordered) {
     const { update, person } = item;
@@ -308,7 +333,8 @@ export function planEasyflyWrites(updates, books, applied, { now = new Date() } 
         continue;
       }
       const value = column ? text(update.after)
-        : role === 'medical' ? patchMedicalCell(old, update.after) : formatTotal(old, update.after);
+        : role === 'medical' ? patchMedicalCell(old, update.after)
+          : formatTotal(old, update.after, old ? [] : (target.view.layout.records ?? []).map(record => record.values?.[fieldId]));
       if (value === old) continue;
       const id = `${target.fileName}|${target.sheet}`;
       const sheetOfFile = fileSheet.get(target.fileName);
@@ -324,7 +350,7 @@ export function planEasyflyWrites(updates, books, applied, { now = new Date() } 
             batch: [],
           },
           journal: [],
-          applied: { pairs: {}, people: {}, owners: {} },
+          applied: { pairs: {}, people: {}, noted: {}, owners: {} },
           cells: {},
         });
         fileSheet.set(target.fileName, target.sheet);

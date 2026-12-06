@@ -145,6 +145,9 @@ pub struct CollectiveStore {
     pub(crate) params: KdfParams,
     pub(crate) intents: crate::collective_sync::IntentStore,
     pub(crate) share_sessions: crate::collective_sync::ShareSessions,
+    /// Черга відправки: запечатування EasyFLY, відправка на вузол і прибирання після
+    /// відкликання згоди не перетинаються (інакше конверт міг би піти вже після відкликання).
+    pub(crate) outbox_lock: tokio::sync::Mutex<()>,
 }
 
 impl CollectiveStore {
@@ -155,6 +158,7 @@ impl CollectiveStore {
             params: KdfParams::PRODUCTION,
             intents: Default::default(),
             share_sessions: Default::default(),
+            outbox_lock: Default::default(),
         }
     }
 
@@ -166,6 +170,7 @@ impl CollectiveStore {
             params: KdfParams::FOR_TESTS,
             intents: Default::default(),
             share_sessions: Default::default(),
+            outbox_lock: Default::default(),
         }
     }
 

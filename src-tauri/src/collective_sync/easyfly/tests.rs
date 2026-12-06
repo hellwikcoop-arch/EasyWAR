@@ -236,6 +236,62 @@ async fn founder_consent_creates_both_tables_and_pilot_waits_for_them() {
 }
 
 #[tokio::test]
+async fn withdrawn_consent_takes_unsent_rows_out_of_the_queue() {
+    let (owner, _a, collective) = owner_with_collective().await;
+    let (pilot, _b) = node(GUEST).await;
+    join(&owner, &collective, &pilot, GUEST).await;
+    let id = collective_id(&pilot, GUEST, &collective).await;
+    owner
+        .share_consent_set(OWNER, &collective, true, Some(password()), SESSION, T1)
+        .await
+        .unwrap();
+    deliver(&owner, &collective, &pilot, GUEST).await;
+    pilot
+        .share_consent_set(GUEST, &collective, true, Some(password()), SESSION, T1)
+        .await
+        .unwrap();
+    // Обмін через сервер: черга справді означає «ще не відправлено».
+    relay_row(&pilot, GUEST, &id).await;
+    let outcome = pilot
+        .share_seal_rows(GUEST, id, password(), row("ВЛК"), UNIX + 40)
+        .await
+        .unwrap();
+    assert_eq!(outcome.outbox, 1);
+    let ops = |store: &CollectiveStore| {
+        let pool = store.pool.clone();
+        let table = easyfly_updates_table_id(&id);
+        async move {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT COUNT(*) FROM collective_table_ops WHERE profile_id = ? AND table_id = ?",
+            )
+            .bind(GUEST)
+            .bind(table.as_slice())
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    let held = ops(&pilot).await;
+    assert!(held >= 1);
+    pilot
+        .share_consent_set(GUEST, &collective, false, None, SESSION, T1)
+        .await
+        .unwrap();
+    assert_eq!(
+        pilot.detail(GUEST, &collective, UNIX).await.unwrap().outbox,
+        0,
+        "ненадіслане прибрано з черги"
+    );
+    assert_eq!(
+        ops(&pilot).await,
+        held - 1,
+        "і з історії таблиці, щоб не пішло пакетом"
+    );
+    // Повторне відкликання нічого не ламає.
+    assert_eq!(pilot.withdraw_unsent(GUEST, &id).await.unwrap(), 0);
+}
+
+#[tokio::test]
 async fn rows_go_to_the_founder_and_marked_members_only() {
     let ((owner, _a), (pilot, _b), (zam, _c), collective) = unit().await;
     let zam_fp = member_fp(&zam, ZAM).await;
@@ -1163,4 +1219,190 @@ fn chain_link_naming_several_collectives_stops_the_loop() {
     };
     let cell = forwarded_update("PERSONAAAA", "Група 1, Група 2 (Комеск)", "BR", "Бригада");
     assert!(forward_rows("MEMEMEMEME", &[&cell], "Група 1", &empty).is_empty());
+}
+
+#[tokio::test]
+async fn values_open_only_for_the_recipient_and_the_author() {
+    let ((owner, _a), (pilot, _b), (zam, _c), collective) = unit().await;
+    let id = collective_id(&pilot, GUEST, &collective).await;
+    pilot
+        .share_consent_set(GUEST, &collective, true, Some(password()), SESSION, T1)
+        .await
+        .unwrap();
+    let outcome = pilot
+        .share_seal_rows(GUEST, id, password(), row("ВЛК"), UNIX + 40)
+        .await
+        .unwrap();
+    assert!(outcome.allowed, "{}", outcome.message);
+    let table = easyfly_updates_table_id(&id);
+    let table_fp = fingerprint(&table);
+    let envelopes: Vec<(Vec<u8>, Vec<u8>)> = sqlx::query_as(
+        "SELECT envelope_id, envelope FROM collective_table_ops WHERE profile_id = ? AND table_id = ?",
+    )
+    .bind(GUEST)
+    .bind(table.as_slice())
+    .fetch_all(&pilot.pool)
+    .await
+    .unwrap();
+    assert_eq!(envelopes.len(), 1, "лише засновнику");
+    let values = |data: &TableData| -> Vec<String> {
+        data.changes
+            .iter()
+            .flat_map(|change| change.rows.iter())
+            .filter_map(|row| row.values.get("хто").cloned())
+            .collect()
+    };
+    // Автор бачить свої значення відкритими.
+    let mine = pilot
+        .read_table(GUEST, password(), &collective, &table_fp)
+        .await
+        .unwrap();
+    assert_eq!(values(&mine), vec!["Синтетик Пілот".to_owned()]);
+    // Зам має ключ епохи, але конверт адресовано не йому: навіть підкладений у його історію,
+    // він не відкриває значень (рядок відкинуто цілком).
+    for (envelope_id, bytes) in &envelopes {
+        sqlx::query(
+            "INSERT INTO collective_table_ops
+                 (profile_id, collective_id, table_id, envelope_id, envelope, recorded_at)
+             VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .bind(ZAM)
+        .bind(id.as_slice())
+        .bind(table.as_slice())
+        .bind(envelope_id.as_slice())
+        .bind(bytes.as_slice())
+        .bind(T1)
+        .execute(&zam.pool)
+        .await
+        .unwrap();
+    }
+    let foreign = zam
+        .read_table(ZAM, password(), &collective, &table_fp)
+        .await
+        .unwrap();
+    assert!(values(&foreign).is_empty(), "{:?}", values(&foreign));
+    // Засновник — одержувач: значення відкриті.
+    for (envelope_id, bytes) in &envelopes {
+        sqlx::query(
+            "INSERT INTO collective_table_ops
+                 (profile_id, collective_id, table_id, envelope_id, envelope, recorded_at)
+             VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .bind(OWNER)
+        .bind(id.as_slice())
+        .bind(table.as_slice())
+        .bind(envelope_id.as_slice())
+        .bind(bytes.as_slice())
+        .bind(T1)
+        .execute(&owner.pool)
+        .await
+        .unwrap();
+    }
+    let founder = owner
+        .read_table(OWNER, password(), &collective, &table_fp)
+        .await
+        .unwrap();
+    assert_eq!(values(&founder), vec!["Синтетик Пілот".to_owned()]);
+}
+
+#[test]
+fn rows_without_a_sealed_value_for_me_are_dropped() {
+    let member = MemberIdentity::generate();
+    let collective: CollectiveId = [3; 16];
+    let mut values = BTreeMap::new();
+    values.insert("хто".to_owned(), "Синтетик Пілот".to_owned());
+    values.insert("коли".to_owned(), String::new());
+    let plain = RowChange {
+        key: "a:ВЛК".into(),
+        kind: RowKind::Upsert,
+        values,
+    };
+    assert!(
+        open_rows(&collective, &member, vec![plain.clone()]).is_empty(),
+        "відкрите значення"
+    );
+    let me = member
+        .bind_exchange(collective, 1)
+        .verify(&collective)
+        .unwrap();
+    let sealed = seal_rows_for(&collective, std::slice::from_ref(&plain), &me, &me);
+    // Той самий учасник двічі — відмова запечатування.
+    assert!(sealed.is_err());
+    let other = MemberIdentity::generate();
+    let to = other
+        .bind_exchange(collective, 1)
+        .verify(&collective)
+        .unwrap();
+    let sealed = seal_rows_for(&collective, std::slice::from_ref(&plain), &to, &me).unwrap();
+    assert!(sealed[0].values["хто"].starts_with(SEALED_PREFIX));
+    assert_eq!(sealed[0].values["коли"], "");
+    assert!(sealed[0].values["хто"].len() <= sealed_text_len("Синтетик Пілот"));
+    assert_eq!(
+        open_rows(&collective, &member, sealed.clone()),
+        vec![plain.clone()]
+    );
+    assert_eq!(open_rows(&collective, &other, sealed.clone()), vec![plain]);
+    assert!(open_rows(&collective, &MemberIdentity::generate(), sealed).is_empty());
+}
+
+async fn relay_row(store: &CollectiveStore, profile: &str, id: &CollectiveId) {
+    sqlx::query(
+        "INSERT INTO collective_relays (profile_id, collective_id, url, node_key)
+         VALUES (?, ?, 'https://relay.invalid/', ?)",
+    )
+    .bind(profile)
+    .bind(id.as_slice())
+    .bind([7u8; 32].as_slice())
+    .execute(&store.pool)
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn without_a_relay_withdrawal_keeps_the_history() {
+    // Без сервера конверти з черги не зникають ніколи (їх несе пакет оновлення): відкликання
+    // не може знати, що вже пішло, тож історію не чіпає.
+    let (owner, _a, collective) = owner_with_collective().await;
+    let (pilot, _b) = node(GUEST).await;
+    join(&owner, &collective, &pilot, GUEST).await;
+    let id = collective_id(&pilot, GUEST, &collective).await;
+    owner
+        .share_consent_set(OWNER, &collective, true, Some(password()), SESSION, T1)
+        .await
+        .unwrap();
+    deliver(&owner, &collective, &pilot, GUEST).await;
+    pilot
+        .share_consent_set(GUEST, &collective, true, Some(password()), SESSION, T1)
+        .await
+        .unwrap();
+    let outcome = pilot
+        .share_seal_rows(GUEST, id, password(), row("ВЛК"), UNIX + 40)
+        .await
+        .unwrap();
+    assert!(outcome.allowed, "{}", outcome.message);
+    pilot
+        .share_consent_set(GUEST, &collective, false, None, SESSION, T1)
+        .await
+        .unwrap();
+    assert_eq!(pilot.withdraw_unsent(GUEST, &id).await.unwrap(), 0);
+    let kept: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM collective_table_ops WHERE profile_id = ? AND table_id = ?",
+    )
+    .bind(GUEST)
+    .bind(easyfly_updates_table_id(&id).as_slice())
+    .fetch_one(&pilot.pool)
+    .await
+    .unwrap();
+    assert!(kept >= 1);
+}
+
+#[test]
+fn long_multibyte_values_are_cut_to_fit_a_sealed_cell() {
+    let short = "01.03.2027";
+    assert_eq!(fit_for_seal(short), short);
+    let long = "€".repeat(200); // 600 байт: запечатане не вмістилося б у клітинку
+    let cut = fit_for_seal(&long);
+    assert!(cut.len() < long.len() && long.starts_with(cut));
+    assert!(sealed_text_len(cut) <= MAX_CELL_CHARS);
+    assert!(sealed_text_len(&long) > MAX_CELL_CHARS);
 }

@@ -48,6 +48,10 @@ test('медогляд: міняється лише дата, текст лиш�
 test('наліт: формат клітинки зберігається', () => {
   assert.equal(formatTotal('384:50', '390:05'), '390:05');
   assert.equal(formatTotal('', '390:05'), '390:05');
+  assert.equal(formatTotal('', '390:06', ['', '1234,5']), '390,1', 'порожня клітинка — як сусіди в графі');
+  assert.equal(formatTotal('', '390:05', ['12:30']), '390:05');
+  assert.equal(formatTotal('', '390:05', ['—', 'н/д', '12:30', '14:00']), '390:05', 'заглушки не рахуються');
+  assert.equal(formatTotal('', '390:06', ['—', '12,5', '13,0', '14:00']), '390,1', 'найчастіший вигляд');
   assert.equal(formatTotal('384,8', '390:06'), '390,1');
   assert.equal(formatTotal('384.8', '390:06'), '390.1');
   assert.equal(formatTotal('385', '390:00'), '390');
@@ -104,7 +108,20 @@ test('немає людини, кілька збігів, файл лише дл
   assert.deepEqual(plan.writes, []);
   assert.deepEqual(plan.journal.map(row => row.result), [RESULT_AMBIGUOUS, RESULT_NO_PERSON, RESULT_READ_ONLY]);
   assert.equal(plan.journal[2].file, 'В.xlsx');
-  assert.equal(Object.keys(plan.applied.pairs).length, 3);
+  // «Лише для перегляду» закрито; людини немає чи кілька збігів — у журнал один раз, але спроба
+  // повториться, щойно зам виправить таблицю.
+  assert.equal(Object.keys(plan.applied.pairs).length, 1);
+  assert.equal(Object.keys(plan.applied.noted).length, 2);
+  const again = planEasyflyWrites([
+    update('Невідомий Петро Петрович', 'ВЛК: пройдено', '03.12.2026', 11),
+  ], books, mergeApplied({}, plan.applied), { now });
+  assert.deepEqual(again.journal, [], 'той самий рядок журналу не повторюється');
+  const added = [...books, book('Г.xlsx', [{ key: 'Невідомий Петро Петрович', row: 4, values: { med: '01.01.2026' } }])];
+  const later = planEasyflyWrites([
+    update('Невідомий Петро Петрович', 'ВЛК: пройдено', '03.12.2026', 11),
+  ], added, mergeApplied({}, plan.applied), { now });
+  assert.equal(later.writes.length, 1, 'зам додав людину — зміна вноситься');
+  assert.equal(later.writes[0].request.batch[0].changes[0].value, '03.12.2026');
 });
 
 test('рев\'ю: людина — за повним ПІБ, не лише за ключем (той самий ключ — інша людина)', () => {
@@ -180,7 +197,7 @@ test('пізніший рядок перемагає, повтор і старі
   const first = planEasyflyWrites(updates, books, {}, { now });
   assert.equal(first.writes[0].request.batch[0].changes[0].value, '03.12.2026');
   const applied = mergeApplied({}, first.writes[0].applied);
-  assert.deepEqual(planEasyflyWrites(updates, books, applied, { now }), { writes: [], journal: [], applied: { pairs: {}, people: {}, owners: {} }, spans: [] });
+  assert.deepEqual(planEasyflyWrites(updates, books, applied, { now }), { writes: [], journal: [], applied: { pairs: {}, people: {}, noted: {}, owners: {} }, spans: [] });
   assert.equal(APPLIED_KEY, 'tables.easyfly.applied');
 });
 

@@ -4,8 +4,8 @@
 // (простір імен easyfly), не у файлі .easyfly. Демо-дані не передаються ніколи.
 import { formatDate } from './fly-core.js';
 import {
-  SHARE_DELAY_MS, SHARE_ME_KEY, SHARE_RETRY_MS, SHARE_SENT_KEY, normalizeShareMe, sharePayload, shareChanges,
-  shareDelivered, shareSnapshot, shareStatus,
+  SHARE_DELAY_MS, SHARE_ME_KEY, SHARE_RETRY_MS, SHARE_SENT_KEY, normalizeShareMe, pendingShareChanges, sharePayload,
+  shareBackoff, shareDelivered, shareSnapshot, shareStatus, shareWaiting,
 } from './share-core.js';
 
 const MAX_CHANGES = 200;
@@ -36,7 +36,8 @@ export function createShareSync({ host, getDoc, now = () => new Date(), setTimer
   let timer = null;
   let running = null;
   let me = { name: '', rank: '' };
-  let sent = null; // { snapshot, at }
+  let sent = null; // { snapshot, at, who, rank }
+  let failures = 0; // невдалих заходів поспіль: від них пауза до повтору
   let result = null;
   let error = '';
   let loaded = false;
@@ -61,7 +62,7 @@ export function createShareSync({ host, getDoc, now = () => new Date(), setTimer
   function pendingChanges() {
     const doc = active();
     if (!doc) return [];
-    return shareChanges(sent?.snapshot, shareSnapshot(doc.data, doc.today) || {}).slice(0, MAX_CHANGES);
+    return pendingShareChanges(sent, shareSnapshot(doc.data, doc.today), me).slice(0, MAX_CHANGES);
   }
 
   function schedule(delay = SHARE_DELAY_MS) {
@@ -76,23 +77,35 @@ export function createShareSync({ host, getDoc, now = () => new Date(), setTimer
     const doc = active();
     if (!doc || !loaded) return null;
     const snapshot = shareSnapshot(doc.data, doc.today);
-    const changes = snapshot ? shareChanges(sent?.snapshot, snapshot).slice(0, MAX_CHANGES) : [];
+    const changes = pendingShareChanges(sent, snapshot, me).slice(0, MAX_CHANGES);
     const stamp = now();
-    const text = sharePayload(me, changes, formatDate(localDay(stamp)));
+    // ПІБ і звання на момент відправки: зміна під час заходу піде наступним.
+    const author = { ...me };
+    const text = sharePayload(author, changes, formatDate(localDay(stamp)));
     if (!text) { onChange(); return null; }
     running = (async () => {
+      let retry = false;
       try {
         result = await push(text, force === true);
         error = '';
-        if (shareDelivered(result)) {
-          sent = { snapshot, at: stamp.toISOString() };
-          await profile.write(SHARE_SENT_KEY, JSON.stringify(sent));
+        if (shareDelivered(result) && !shareWaiting(result)) {
+          failures = 0;
+          sent = { snapshot, at: stamp.toISOString(), who: author.name, rank: author.rank };
+          // Дані вже пішли; невдалий запис знімка лише означає, що наступного разу ті самі
+          // значення Rust відсіє сам (`unsent_rows`), тож це не помилка передачі.
+          try { await profile.write(SHARE_SENT_KEY, JSON.stringify(sent)); } catch { /* див. вище */ }
         } else if (result?.code === 'too-soon') {
           schedule(SHARE_RETRY_MS);
+        } else {
+          // Немає згоди, пароля, зв'язку або не всі колективи прийняли: знімок «надіслано» не
+          // просуваємо, наступний захід повторить (запечатане в черзі Rust не дублює).
+          retry = true;
         }
       } catch (failure) {
         error = String(failure?.message || failure || 'помилка');
+        retry = true;
       } finally {
+        if (retry) schedule(shareBackoff(failures++));
         running = null;
         onChange();
       }

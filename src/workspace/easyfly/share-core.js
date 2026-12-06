@@ -16,6 +16,15 @@ export const SHARE_SENT_KEY = 'easyfly.share.sent';
 export const SHARE_DELAY_MS = 60_000;
 /** Повтор, якщо Rust відповів «зарано» (не частіше разу на 30 с). */
 export const SHARE_RETRY_MS = 31_000;
+/** Повтори після невдалого заходу (немає зв'язку, пароль, не всі колективи): 1, 2, 4… хв, до 30 хв. */
+export const SHARE_BACKOFF_MS = 60_000;
+export const SHARE_BACKOFF_MAX_MS = 30 * 60_000;
+
+/** Пауза перед повтором номер attempt (від 0). */
+export function shareBackoff(attempt) {
+  const step = Math.max(0, Math.min(Number(attempt) || 0, 10));
+  return Math.min(SHARE_BACKOFF_MS * 2 ** step, SHARE_BACKOFF_MAX_MS);
+}
 
 const MAX_TEXT = 200;
 // Рядки з керуючими символами Rust відкидає; прибираємо їх ще тут.
@@ -82,6 +91,29 @@ export function shareDelivered(result) {
     && result.collectives.every(item => item.queued);
 }
 
+/** Запечатане лежить у черзі: обмін із сервером у цьому заході не вдався. */
+export function shareWaiting(result) {
+  return Array.isArray(result?.collectives) && result.collectives.some(item => item.queued && item.waiting);
+}
+
+/**
+ * Зміни для передачі: різниця знімків; якщо змінились лише ПІБ чи звання — усі поточні значення
+ * ще раз (з новим ПІБ командир знайде людину у своїх таблицях). Старий запис без ПІБ (до цієї
+ * версії) зміною ПІБ не вважається.
+ */
+export function pendingShareChanges(sent, snapshot, me) {
+  if (!snapshot) return [];
+  const changes = shareChanges(sent?.snapshot, snapshot);
+  if (!sent || typeof sent.who !== 'string') return changes;
+  const { name, rank } = normalizeShareMe(me);
+  if (name === sent.who && rank === (sent.rank ?? '')) return changes;
+  // Новий ПІБ: усе поточне ще раз (змінене — з справжнім «було»), плюс зникле.
+  const changed = new Map(changes.map(item => [item.what, item]));
+  const all = Object.keys(snapshot).map(key => changed.get(key) ?? { what: key, before: snapshot[key], after: snapshot[key] });
+  for (const item of changes) if (!(item.what in snapshot)) all.push(item);
+  return all.sort((a, b) => a.what.localeCompare(b.what, 'uk'));
+}
+
 const OUTCOME_TEXT = Object.freeze({
   'share-no-table': 'командир ще не підключив EasyFLY у колективі',
   'share-no-recipients': 'немає одержувачів',
@@ -90,7 +122,7 @@ const OUTCOME_TEXT = Object.freeze({
 
 /**
  * Рядок стану для екрана «Налаштування»: kind ('off' | 'no-me' | 'no-name' | 'waiting' |
- * 'needs-password' | 'sent' | 'partial' | 'error') і текст.
+ * 'needs-password' | 'queued' | 'sent' | 'partial' | 'error') і текст.
  */
 export function shareStatus({ desktop, demo = false, hasMe, hasName, pending, result, sentAt, error }) {
   if (!desktop) return { kind: 'off', text: 'Передача в колектив працює лише в настільному застосунку EasyWAR.' };
@@ -107,6 +139,9 @@ export function shareStatus({ desktop, demo = false, hasMe, hasName, pending, re
   if (result && !shareDelivered(result) && Array.isArray(result.collectives) && result.collectives.length) {
     const reasons = [...new Set(result.collectives.filter(item => !item.queued).map(item => OUTCOME_TEXT[item.code] || item.code))];
     return { kind: 'partial', text: `Не всім колективам: ${reasons.join(', ')}. Повторю пізніше.` };
+  }
+  if (shareWaiting(result)) {
+    return { kind: 'queued', text: 'У черзі: немає зв’язку з сервером EasyWAR. Відправлю, щойно з’явиться.' };
   }
   if (pending) return { kind: 'waiting', text: 'Є зміни — підуть самі за хвилину.' };
   if (sentAt) return { kind: 'sent', text: `Надіслано ${sentAt}.` };

@@ -148,6 +148,9 @@ pub struct SharePushOutcome {
     pub queued: bool,
     /// Конвертів, які сервер підтвердив у цьому заході.
     pub sent: usize,
+    /// Обмін із сервером у цьому заході не вдався: запечатане чекає в черзі. Вікно EasyFLY
+    /// повторить захід пізніше, і перший же обмін її відправить.
+    pub waiting: bool,
     pub code: &'static str,
 }
 
@@ -644,6 +647,18 @@ impl CollectiveStore {
         let mut out = Vec::new();
         for collective_id in collectives {
             let fp = fingerprint(&collective_id);
+            let relay = self.load_relay(profile_id, &collective_id).await?.is_some();
+            // Спершу забрати свіжий журнал і список одержувачів засновника: інакше після
+            // зняття позначки зам отримав би ще одну передачу, запечатану за старим списком.
+            // Цей обмін заразом відправляє те, що лишилось у черзі з минулого заходу.
+            let mut waiting = false;
+            if relay {
+                waiting = !matches!(
+                    self.relay_sync(profile_id, password.clone(), &fp, now_unix)
+                        .await,
+                    Ok(ref synced) if synced.allowed
+                );
+            }
             // Одержувачі могли змінитись; невдале оновлення лишає попередній список.
             let _ = self
                 .share_recipients_refresh(profile_id, &fp, password.clone(), &now)
@@ -664,6 +679,7 @@ impl CollectiveStore {
                     collective: fp.clone(),
                     queued: true,
                     sent: 0,
+                    waiting,
                     code: "ok",
                 });
                 continue;
@@ -675,18 +691,20 @@ impl CollectiveStore {
                 collective: fp.clone(),
                 queued: sealed.allowed,
                 sent: 0,
+                waiting: false,
                 code: sealed.code,
             };
-            if sealed.allowed && self.load_relay(profile_id, &collective_id).await?.is_some() {
+            if sealed.allowed && relay {
                 // Без мережі зміни лишаються в черзі й підуть наступним заходом.
-                if let Ok(synced) = self
+                match self
                     .relay_sync(profile_id, password.clone(), &fp, now_unix)
                     .await
                 {
-                    outcome.sent = synced.sent;
-                    if !synced.allowed {
-                        outcome.code = synced.code;
+                    Ok(synced) => {
+                        outcome.sent = synced.sent;
+                        outcome.waiting = !synced.allowed;
                     }
+                    Err(_) => outcome.waiting = true,
                 }
             }
             out.push(outcome);
@@ -761,6 +779,13 @@ impl CollectiveStore {
             }
             self.share_sessions.put(profile_id, session, password);
         }
+        // Відкликання чекає, доки завершиться запечатування чи відправка, що вже йдуть, і не
+        // пускає нових, доки черга не прибрана.
+        let _outbox = if granted {
+            None
+        } else {
+            Some(self.outbox_lock.lock().await)
+        };
         sqlx::query(
             "INSERT INTO collective_share_consent (profile_id, collective_id, granted, at)
              VALUES (?, ?, ?, ?)
@@ -773,10 +798,85 @@ impl CollectiveStore {
         .bind(now)
         .execute(&self.pool)
         .await?;
+        if !granted {
+            self.withdraw_unsent(profile_id, &collective_id).await?;
+        }
+        drop(_outbox);
         if !granted && self.granted_collectives(profile_id).await?.is_empty() {
             self.share_sessions.forget(profile_id);
         }
         self.share_state(profile_id, collective_fp, session).await
+    }
+
+    /// Відкликання згоди: ще не відправлені конверти таблиці «Оновлення EasyFLY» прибираються з
+    /// черги відправки цього колективу, а їхні локальні копії — з історії таблиці (інакше їх
+    /// розніс би «Пакет оновлення»). Уже передане ретранслятору чи в пакеті не відкликається.
+    /// Після нової згоди ці значення підуть знову: для `unsent_rows` вони ненадіслані.
+    /// Лише для колективу з обміном через сервер: без нього конверти з черги не зникають ніколи
+    /// (їх несе пакет оновлення), тож «у черзі» там не означає «не відправлено» — нічого не чіпаємо.
+    /// Викликач тримає `outbox_lock`.
+    pub(super) async fn withdraw_unsent(
+        &self,
+        profile_id: &str,
+        collective_id: &CollectiveId,
+    ) -> Result<usize> {
+        if self.load_relay(profile_id, collective_id).await?.is_none() {
+            return Ok(0);
+        }
+        let table_id = easyfly_updates_table_id(collective_id);
+        let ops: Vec<(Vec<u8>, Vec<u8>)> = sqlx::query_as(
+            "SELECT envelope_id, envelope FROM collective_table_ops
+             WHERE profile_id = ? AND collective_id = ? AND table_id = ?",
+        )
+        .bind(profile_id)
+        .bind(collective_id.as_slice())
+        .bind(table_id.as_slice())
+        .fetch_all(&self.pool)
+        .await?;
+        let path = self.outbox_path(profile_id, collective_id);
+        if ops.is_empty() || !path.exists() {
+            return Ok(0);
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_secs() as i64);
+        let removed: Vec<Vec<u8>> = tokio::task::spawn_blocking(move || {
+            let io = |error: crate::collective::relay::MailboxError| {
+                CollectiveStoreError::Io(error.to_string())
+            };
+            let mut mailbox =
+                OfflineMailbox::open_unbounded(&path, OUTBOX_CAPACITY_BYTES).map_err(io)?;
+            let mut removed = Vec::new();
+            for (envelope_id, bytes) in ops {
+                let Ok(envelope) = crate::collective::envelope::Envelope::from_bytes(&bytes) else {
+                    continue;
+                };
+                let outcome = mailbox.remove(
+                    envelope.header.recipient_scope,
+                    envelope.header.envelope_id,
+                    &sha256(&[&bytes]),
+                    now,
+                );
+                if matches!(outcome, Ok(crate::collective::relay::RemoveResult::Removed)) {
+                    removed.push(envelope_id);
+                }
+            }
+            Ok::<_, CollectiveStoreError>(removed)
+        })
+        .await
+        .map_err(|error| CollectiveStoreError::Io(error.to_string()))??;
+        for envelope_id in &removed {
+            sqlx::query(
+                "DELETE FROM collective_table_ops
+                 WHERE profile_id = ? AND collective_id = ? AND envelope_id = ?",
+            )
+            .bind(profile_id)
+            .bind(collective_id.as_slice())
+            .bind(envelope_id.as_slice())
+            .execute(&self.pool)
+            .await?;
+        }
+        Ok(removed.len())
     }
 
     /// Засновник позначає, хто з учасників «Отримує дані колективу». Записується підписаним
@@ -864,6 +964,7 @@ impl CollectiveStore {
                         policy: OutboundPolicy::ReviewEachReport,
                         consent: ShareConsent::None,
                         scopes: vec![COLLECTIVE_SCOPE],
+                        per_scope: None,
                     },
                 )
                 .await?;
@@ -924,6 +1025,8 @@ impl CollectiveStore {
         rows: Vec<RowChange>,
         now_unix: i64,
     ) -> Result<ReportOutcome> {
+        // Згода перевіряється й конверти кладуться в чергу під одним замком із відкликанням.
+        let _outbox = self.outbox_lock.lock().await;
         if self.consent_row(profile_id, &collective_id).await? != Some(true) {
             return Ok(ReportOutcome::denied(
                 "share-no-consent",
@@ -945,12 +1048,15 @@ impl CollectiveStore {
                 "Командир ще не підключив EasyFLY у цьому колективі",
             ));
         };
-        let scopes: Vec<[u8; ID_LEN]> = self
+        let recipients: Vec<MemberId> = self
             .recipient_ids(profile_id, &collective_id, &membership)
             .await?
             .into_iter()
             .filter(|id| *id != me.member_id)
-            .map(|id| member_scope(&collective_id, &id))
+            .collect();
+        let scopes: Vec<[u8; ID_LEN]> = recipients
+            .iter()
+            .map(|id| member_scope(&collective_id, id))
             .collect();
         if scopes.is_empty() {
             return Ok(ReportOutcome::denied(
@@ -958,11 +1064,27 @@ impl CollectiveStore {
                 "Немає кому надсилати: ви єдиний одержувач даних колективу",
             ));
         }
-        let operation = serde_json::to_vec(&TableChange { v: 1, rows })
-            .map_err(|_| CollectiveStoreError::Rejected("зміна EasyFLY"))?;
-        if operation.len() > MAX_OPERATION_BYTES {
-            return Err(CollectiveStoreError::Rejected("зміна EasyFLY завелика"));
+        // Кожному одержувачу — свої значення, запечатані йому й мені (автору): ключ епохи
+        // колективу відкриває конверт, але не дані (рішення власника 06.12.2026).
+        let me_bound = membership
+            .bound_member(&me.member_id)
+            .ok_or(CollectiveStoreError::NotAMember)?;
+        let mut per_scope = Vec::with_capacity(recipients.len());
+        for recipient in &recipients {
+            let to = membership
+                .bound_member(recipient)
+                .ok_or(CollectiveStoreError::Rejected(
+                    "одержувач не учасник колективу",
+                ))?;
+            let sealed = seal_rows_for(&collective_id, &rows, &to, &me_bound)?;
+            let operation = serde_json::to_vec(&TableChange { v: 1, rows: sealed })
+                .map_err(|_| CollectiveStoreError::Rejected("зміна EasyFLY"))?;
+            if operation.len() > MAX_OPERATION_BYTES {
+                return Err(CollectiveStoreError::Rejected("зміна EasyFLY завелика"));
+            }
+            per_scope.push(operation);
         }
+        let operation = per_scope[0].clone();
         let transport = self.share_transport(profile_id, &collective_id).await?;
         self.seal_and_queue_to(
             profile_id,
@@ -978,6 +1100,7 @@ impl CollectiveStore {
                 policy: OutboundPolicy::AutoAfterLocalApproval,
                 consent: ShareConsent::Granted,
                 scopes,
+                per_scope: Some(per_scope),
             },
         )
         .await
@@ -1434,7 +1557,15 @@ fn chunk_rows(rows: Vec<RowChange>) -> Vec<Vec<RowChange>> {
     let mut current: Vec<RowChange> = Vec::new();
     let mut size = 0;
     for row in rows {
-        let row_size = serde_json::to_vec(&row).map_or(limit, |bytes| bytes.len()) + 1;
+        // Розмір уже після запечатування значень (`seal_rows_for`): кожне непорожнє значення
+        // стає довшим на сталу частину й base64.
+        let growth: usize = row
+            .values
+            .values()
+            .filter(|value| !value.is_empty())
+            .map(|value| sealed_text_len(value).saturating_sub(value.len()))
+            .sum();
+        let row_size = serde_json::to_vec(&row).map_or(limit, |bytes| bytes.len()) + growth + 1;
         if !current.is_empty() && size + row_size > limit {
             out.push(std::mem::take(&mut current));
             size = 0;
@@ -1446,6 +1577,98 @@ fn chunk_rows(rows: Vec<RowChange>) -> Vec<Vec<RowChange>> {
         out.push(current);
     }
     out
+}
+
+/// Префікс значення, запечатаного окремим учасникам (`recipient_seal`, base64url без доповнення).
+pub(super) const SEALED_PREFIX: &str = "ewx1:";
+/// Адресатів кожного значення: одержувач і автор.
+const SEAL_RECIPIENTS: usize = 2;
+
+/// Довжина запечатаного тексту значення `value` (для меж операції й клітинки).
+fn sealed_text_len(value: &str) -> usize {
+    let bytes = crate::collective::recipient_seal::sealed_len(value.len(), SEAL_RECIPIENTS);
+    SEALED_PREFIX.len() + (bytes * 4).div_ceil(3)
+}
+
+/// Значення, обрізане по межі символу так, щоб запечатаний текст уміщався в клітинку
+/// (`MAX_CELL_CHARS`). Звичайні значення (дати, наліт, ПІБ до 200 символів кирилицею) не
+/// обрізаються; без цього одне довге значення з багатобайтних символів зупинило б усю передачу.
+fn fit_for_seal(value: &str) -> &str {
+    if sealed_text_len(value) <= MAX_CELL_CHARS {
+        return value;
+    }
+    let mut end = value.len();
+    while end > 0
+        && (!value.is_char_boundary(end) || sealed_text_len(&value[..end]) > MAX_CELL_CHARS)
+    {
+        end -= 1;
+    }
+    &value[..end]
+}
+
+/// Рядки для одного одержувача: кожне непорожнє значення запечатане йому й автору. Ключ рядка
+/// й назви граф лишаються відкритими учасникам колективу (за ними таблиця зводить рядки).
+fn seal_rows_for(
+    collective_id: &CollectiveId,
+    rows: &[RowChange],
+    to: &crate::collective::identity::BoundMember,
+    me: &crate::collective::identity::BoundMember,
+) -> Result<Vec<RowChange>> {
+    rows.iter()
+        .map(|row| {
+            let mut values = BTreeMap::new();
+            for (column, value) in &row.values {
+                if value.is_empty() {
+                    values.insert(column.clone(), String::new());
+                    continue;
+                }
+                let plain = fit_for_seal(value);
+                let sealed = crate::collective::recipient_seal::seal_for(
+                    collective_id,
+                    &[to, me],
+                    plain.as_bytes(),
+                )
+                .map_err(|_| CollectiveStoreError::Rejected("не вдалося запечатати значення"))?;
+                let text = format!("{SEALED_PREFIX}{}", URL_SAFE_NO_PAD.encode(sealed));
+                if text.chars().count() > MAX_CELL_CHARS {
+                    return Err(CollectiveStoreError::Rejected("значення EasyFLY завелике"));
+                }
+                values.insert(column.clone(), text);
+            }
+            Ok(RowChange {
+                key: row.key.clone(),
+                kind: row.kind,
+                values,
+            })
+        })
+        .collect()
+}
+
+/// Відкриває рядки таблиці «Оновлення EasyFLY» секретом учасника. Рядок, хоч одне непорожнє
+/// значення якого не запечатане або запечатане не мені, відкидається цілком: чужі дані не
+/// видно, а відкритих значень у цій таблиці не буває.
+pub(super) fn open_rows(
+    collective_id: &CollectiveId,
+    member: &MemberIdentity,
+    rows: Vec<RowChange>,
+) -> Vec<RowChange> {
+    rows.into_iter()
+        .filter_map(|mut row| {
+            for value in row.values.values_mut() {
+                if value.is_empty() {
+                    continue;
+                }
+                let sealed = URL_SAFE_NO_PAD
+                    .decode(value.strip_prefix(SEALED_PREFIX)?)
+                    .ok()?;
+                let plain =
+                    crate::collective::recipient_seal::open_for(collective_id, member, &sealed)
+                        .ok()?;
+                *value = String::from_utf8(plain.to_vec()).ok()?;
+            }
+            Some(row)
+        })
+        .collect()
 }
 
 /// Рядки, яких ще немає серед моїх пакетів таблиці з тими самими значеннями (крім «коли»:
