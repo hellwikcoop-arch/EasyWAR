@@ -29,6 +29,39 @@ See also `docs/PROJECT_CONTEXT.md` (project brief, glossary), `docs/WORKFLOW.md`
     desktop shell calls only that URL (HTTPS, or loopback HTTP for a local check). Invite
     codes and member tokens are not part of the shared snapshot. Deploy steps:
     `server/collective-workspace/README.md`. Stated in `docs/USER_GUIDE.md`.
+- Owner decision (2026-12-05), separate from the exception above: collective envelopes, including
+  class D (personnel, e.g. EasyFLY pilot records), may travel through a Cloudflare relay owned by
+  the owner, **only end-to-end encrypted** (the relay stores ciphertext and the minimal service
+  fields of K4, never plaintext). Owner's words: «дозволяю особовий склад через Cloudflare у
+  зашифрованому вигляді». The relay design, its account, sending rules and code need an approved
+  spec first; details are in `docs/COLLECTIVES_PLAN.md`, section 4.
+- Owner decision (2026-12-05, same day, building on the one above): the EasyWAR relay address and
+  its node key fingerprint are built into the app, so users do not paste servers. The collective
+  founder enables exchange with one switch («Обмін через сервер EasyWAR»); members' apps then
+  enable it automatically during the member's own actions (join, package import, «Оновити
+  таблицю»), and a member's reports, including class D, then travel via the relay without a
+  separate member click. Before the founder enables it, a member action makes one short signed
+  check that reveals only the collective/member/device fingerprints to the relay. Members can
+  switch it off (remembered). The node runs in open mode `*` (any collective; the first journal
+  comes from its founder); the accepted squatting/storage risks are documented in
+  `docs/RELAY_CLOUDFLARE.md`. Still only end-to-end ciphertext plus the minimal K4 fields, no
+  names; visible in the UI and the user guide. Owner's words: «вший це все в застосунок, щоб
+  користувач не вставляв ці сервери».
+- Owner decision (2026-12-05, EasyFLY → collective, spec
+  `docs/superpowers/specs/2026-12-05-easyfly-update-data-design.md`): a pilot's EasyFLY data
+  (ЛЛК/ПМО, ВЛК, EasyFLY checks, flight hours; never calendar marks, vacations or individual
+  flights) is sent **automatically, without a per-send click, only after the member's one-time
+  consent in that specific collective**. Outside a collective, or without consent there, nothing
+  is sent. Recipients are the collective founder plus members the founder marks «Отримує дані
+  колективу»; each gets a separate per-member envelope, never the whole-collective scope. In the
+  send gate this is `OutboundPolicy::AutoAfterLocalApproval`, allowed only for the collective's
+  «Оновлення EasyFLY» table (id derived from the collective) with consent held in Rust; every
+  other table keeps «Доповісти» with review. The recipient's «Таблиці» pull fresh rows by
+  themselves while open (part 2б) and write them into the linked folder's XLSX with a history
+  copy and a journal. Still end-to-end ciphertext only. Owner's words: «таблиці самі мають
+  розуміти і самі оновлюються… ніхто нікому не доповідає»; «пілот поки не доданий в колектив —
+  нікому нічого не передає… додається в колектив, і в нього питають: ділитися з цим колективом
+  даними».
 - Ukrainian UI only.
 
 ## Source-of-truth rule

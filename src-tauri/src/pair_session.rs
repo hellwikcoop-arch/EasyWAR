@@ -284,6 +284,7 @@ mod tests {
     const OPEN: GatePolicy = GatePolicy {
         wan_transport_accepted: true,
         base44_accepted: false,
+        relay_accepted: true,
     };
     const HOST_ID: MemberId = [1; 32];
     const GUEST_ID: MemberId = [2; 32];
