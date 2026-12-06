@@ -313,9 +313,10 @@ are inserted as text nodes only.
 
 ### Public units and weapons, owner-only rest
 
-Every module shows a **Підрозділи й озброєння** button. It opens only the
-`units` and `weapons` tabs (`PUBLIC_TABS`), so anyone can add a unit logo or a
-new weapon or carrier with images. Entries carry `owner: true` when the owner
+Since 2026-12-06 (owner decision) the header has no **Підрозділи й озброєння**
+button: `mountButton` adds the **Оформлення** button only after the owner unlocks
+and removes it on lock. The `units` and `weapons` tabs (`PUBLIC_TABS`) stay open
+without the password through `EWModuleEditor.open`, which no page calls now. Entries carry `owner: true` when the owner
 made them; others see those read-only. An entry added by someone else never
 replaces a built-in one: a unit logo is applied only where the module has no
 built-in emblem, and `resolveWeapon` tries the owner's entries, then the
