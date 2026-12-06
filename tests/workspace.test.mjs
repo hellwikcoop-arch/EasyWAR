@@ -627,10 +627,11 @@ test('EasyFLY і easyPay: плитки-зображення, візерунок 
   assert.equal(pattern.subarray(8, 12).toString(), 'WEBP');
 });
 
-test('обкладинки карток: банери модулів Погода, Сонце і Місяць, easyPay, EasyFLY', async () => {
+test('обкладинки карток: банери модулів Погода, Сонце і Місяць, easyPay, EasyFLY, Колективи (WAN, LAN)', async () => {
   const dom = await read('src/workspace/workspace-dom.js');
-  for (const id of ['easyfly', 'easypay', 'sun', 'weather']) {
-    assert.ok(dom.includes(`${id}: new URL('./covers/${id}.webp', import.meta.url).href`), `${id}: обкладинка через import.meta.url`);
+  for (const id of ['easyfly', 'easypay', 'sun', 'weather', 'collectives', 'collective-demo']) {
+    const key = id.includes('-') ? `'${id}'` : id;
+    assert.ok(dom.includes(`${key}: new URL('./covers/${id}.webp', import.meta.url).href`), `${id}: обкладинка через import.meta.url`);
     const file = await readFile(new URL(`../src/workspace/covers/${id}.webp`, import.meta.url));
     assert.equal(file.subarray(8, 12).toString(), 'WEBP', `${id}: webp`);
     assert.ok(file.length < 60 * 1024, `${id}: легка обкладинка`);

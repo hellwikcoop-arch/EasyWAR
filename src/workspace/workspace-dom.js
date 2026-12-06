@@ -22,6 +22,8 @@ export function hasAppMark(id) {
 const APP_COVERS = {
   easyfly: new URL('./covers/easyfly.webp', import.meta.url).href,
   easypay: new URL('./covers/easypay.webp', import.meta.url).href,
+  collectives: new URL('./covers/collectives.webp', import.meta.url).href,
+  'collective-demo': new URL('./covers/collective-demo.webp', import.meta.url).href,
   sun: new URL('./covers/sun.webp', import.meta.url).href,
   weather: new URL('./covers/weather.webp', import.meta.url).href,
 };

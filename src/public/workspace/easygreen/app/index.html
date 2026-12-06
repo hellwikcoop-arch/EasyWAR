@@ -7,8 +7,8 @@
   <link rel="icon" href="./gridcraft-45f84b7721cb79a9.ico" integrity="sha384-FzBCWcgv5VqBLEPSBvyC78gOs2HMh3hKu2LSLSXU01NgL5yKLk/nHdINuu0Ztky1"/>
   
 <script type="module">
-import init, * as bindings from './gridcraft-web-ca01e4bf42fb6fb1.js';
-const wasm = await init({ module_or_path: './gridcraft-web-ca01e4bf42fb6fb1_bg.wasm' });
+import init, * as bindings from './gridcraft-web-2e458cec69c050d9.js';
+const wasm = await init({ module_or_path: './gridcraft-web-2e458cec69c050d9_bg.wasm' });
 
 
 window.wasmBindings = bindings;
@@ -23,7 +23,7 @@ dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
     #gridcraft_loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
       color: #555; font: 14px system-ui, sans-serif; pointer-events: none; }
   </style>
-<link rel="modulepreload" href="./gridcraft-web-ca01e4bf42fb6fb1.js" crossorigin="anonymous" integrity="sha384-gR66J0XHBXnt1sRUNgzlsXu+/Cb4fjVczJQ5RB+u9rwByonomIOdMt9SRj/KJjc2"><link rel="preload" href="./gridcraft-web-ca01e4bf42fb6fb1_bg.wasm" crossorigin="anonymous" integrity="sha384-HCFuYwCqfxhmrXj0hUhIr7tkcgXIY27OYScVahY8fbIffJtqv2V4ypCP1D1OZ4HX" as="fetch" type="application/wasm"></head>
+<link rel="modulepreload" href="./gridcraft-web-2e458cec69c050d9.js" crossorigin="anonymous" integrity="sha384-VTf29j9zrimxEuQBtjkObTJt1I/QyCESPNvy8nl5LlpfkiZrICrG9Wb86Qq/Kgqy"><link rel="preload" href="./gridcraft-web-2e458cec69c050d9_bg.wasm" crossorigin="anonymous" integrity="sha384-1IOsYHkhl2/i1CU+qdeSzm7wO5XxHXDva9jpDMLn6L+R9expMwSfzRzVq7Yo6DCR" as="fetch" type="application/wasm"></head>
 <body>
   <canvas id="gridcraft_canvas"></canvas>
   <div id="gridcraft_loading">Завантаження EasyGreen&hellip;</div>
