@@ -315,6 +315,10 @@ export function shareView(state, members, collectiveName = '') {
   const mine = new Set(list.filter(member => member.me).map(member => member.fingerprint));
   const recipients = (state.recipients || []).filter(fp => !mine.has(fp)).map(name);
   const notes = [];
+  if (mode === 'ask' || state.granted) {
+    // 2в: засновник іншого колективу (командир ескадрильї) пересилає сюди зміни своїх пілотів.
+    notes.push('Якщо ви засновник іншого колективу, зміни його пілотів теж підуть сюди (з позначкою «через вас»), поки відкрита вкладка «Таблиці».');
+  }
   if (state.granted && !state.founder && !state.tableReady) {
     notes.push('Командир ще не підключив EasyFLY у цьому колективі — зміни підуть, щойно підключить.');
   }

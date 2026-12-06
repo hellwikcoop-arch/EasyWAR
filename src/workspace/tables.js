@@ -747,7 +747,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
       await profile.write(QUEUE_KEY, JSON.stringify(queue));
       all[folderId] = applied;
       await profile.write(APPLIED_KEY, JSON.stringify(all));
-      showEasyfly({ code: 'ok', written, skipped, failed, offline, at: new Date() });
+      showEasyfly({ code: 'ok', written, skipped, failed, offline, forwarded: inbox.forwarded ?? 0, at: new Date() });
       if (written) dashboard?.view?.then(view => view?.refresh());
     } catch (error) {
       showEasyfly(null);
