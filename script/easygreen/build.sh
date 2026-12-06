@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Збирає таблицю EasyGreen (веб-версію GridCraft) у src/public/workspace/easygreen/app/.
 # Використання: script/easygreen/build.sh <шлях до gridcraft-main.zip>
-# Потрібні: Rust із ціллю wasm32-unknown-unknown, trunk 0.21, wasm-bindgen 0.2.129 і wasm-opt у PATH.
+# Потрібні: Rust із ціллю wasm32-unknown-unknown, trunk 0.21, wasm-bindgen 0.2.129 і wasm-opt у PATH
+# (перевірено binaryen 132; старий wasm-opt 108 з apt ламає таблицю посилань — редактор не запускається з «WebAssembly.Table.grow()»).
 # Чужий код розпаковується в окрему тимчасову теку поза репозиторієм; збірка йде з --offline
 # (trunk нічого не завантажує сам).
 set -euo pipefail

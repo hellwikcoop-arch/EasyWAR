@@ -8,6 +8,9 @@
 | `licenses/DeckCraft-*` | Ліцензія DeckCraft: MIT OR Apache-2.0, і його NOTICE |
 | `licenses/Inter-OFL.txt`, `licenses/BIZUDPGothic-OFL.txt` | Шрифти, вбудовані у збірку (craft-fonts, ревізія 43913056ce82a3fdad0ef69f6b88d1dc922a8104), SIL OFL 1.1 |
 
+База коду — main DeckCraft на коміті e5a407d6 (найпізніший перед правками EasyWAR від 20.10, на
+який патчі лягають без конфліктів; тег v0.8.0 — ні).
+
 Логотипи ArtCraft не входять у збірку й під ліцензію MIT/Apache не підпадають.
 
 ## Що змінено в коді DeckCraft
@@ -29,6 +32,9 @@
   перетворює `script/easyslide/l10n.mjs`. Ширину стрічкових кнопок і вкладок
   (`crates/ui-egui/src/widgets.rs`, `ribbon.rs`, `status.rs`) DeckCraft міряє за перекладеним текстом.
 
+Патч `script/easyslide/easyslide-mark.patch` — емблема EasySlide ліворуч у шапці перед панеллю
+швидкого доступу (модуль `script/office-marks/easywar_mark.rs`, пікселі `easyslide-mark.rgba`).
+
 Міст і запуск — `src/workspace/easyslide/` (`app.js`, `host-core.js`), див. `docs/UNIFIED_FRONTEND.md`.
 
 ## Перезбірка
@@ -39,6 +45,6 @@
 SHA-256 цієї збірки:
 
 ```
-55a24a268ae790baabdd7558e0e45d9f0662b67b4da6df4591a9ea06ba90e609  deckcraft-web.js
-72ebb6fbd3a3aefd3dde12b79458825e241cdba48b589b798de83fb04af264f1  deckcraft-web_bg.wasm
+a45ce4922477b0fa193fe0407506d86db97b4a96ecbec7d0ae20b10d4dbb5e1f  deckcraft-web.js
+1fc65f2d1419ff98503bd6c98691c12851ca10aa6320c9cb396ee141359115cb  deckcraft-web_bg.wasm
 ```

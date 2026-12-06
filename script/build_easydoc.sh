@@ -36,6 +36,7 @@ awk -F'\t' 'BEGIN{OFS="\t"} /^#/ {print; next} NF>=3 {gsub(/WordCraft/, "EasyDoc
   cargo build --locked --release -p wordcraft-web --target wasm32-unknown-unknown)
 wasm-bindgen --target web --no-typescript --remove-name-section --remove-producers-section --out-dir "$work/web" \
   "${EASYDOC_TARGET_DIR:-$work/target}/wasm32-unknown-unknown/release/wordcraft-web.wasm"
+# wasm-opt (перевірено binaryen 132; старий wasm-opt 108 з apt ламає таблицю посилань — редактор не запускається з «WebAssembly.Table.grow()»).
 if command -v wasm-opt >/dev/null; then
   wasm-opt -Oz --enable-bulk-memory --enable-nontrapping-float-to-int \
     -o "$work/web/wordcraft-web_bg.wasm" "$work/web/wordcraft-web_bg.wasm"
