@@ -207,8 +207,9 @@ html .kpipanel .kc-art.kc-art-mid { top: 70px; height: 90px; }
 html .kpipanel .kpi-grid > .kc { grid-column: auto !important; }
 html .kpipanel .kc .kc-vr { margin: 2px 0 6px !important; gap: 10px !important; }
 html .kpipanel .kc .kc-vr .kc-dl { padding-left: 10px !important; }
-html .kpipanel .kc .kc-sub { font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-html .kpipanel .kc .k-l { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Назва й підпис картки переносяться максимум на два рядки замість «ВИЛЬО…»/«всього б…» (порядок, 2026-12-06). */
+html .kpipanel .kc .kc-sub { font-size: 10px; white-space: normal; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
+html .kpipanel .kc .k-l { white-space: normal; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 html .kpipanel .kc .kc-vr .kc-dt { font-size: 11px !important; line-height: 1.15 !important; }
 html .kpipanel .kc .kc-t { grid-template-columns: 16px minmax(0, 1fr) !important; column-gap: 5px !important; }
 html .kpipanel .kc .kc-ti { width: 16px !important; height: 16px !important; }
@@ -344,6 +345,9 @@ html:not([data-theme="light"]) :is(.ud-hero, .pvk-hero)::after { left: 16px; rig
    Три :is(#p-kpis, *) перекривають постерний скін РВ так само, як правила вище. ---------- */
 html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kpi-grid.kt:is(#p-kpis, *) { display: flex !important; flex-wrap: wrap !important; align-items: stretch !important; align-content: flex-start; gap: 8px !important; }
 html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kpi-grid.kt:is(#p-kpis, *) > .kc { position: relative; flex: 0 0 var(--kt-w, var(--kt-default-w, 150px)) !important; width: var(--kt-w, var(--kt-default-w, 150px)) !important; max-width: 100% !important; min-height: var(--kt-h, 0) !important; height: auto !important; box-sizing: border-box; }
+/* Порядок (власник 2026-12-06 «наведи порядок на всіх дашбордах»): плитка без ручної ширини росте й заповнює ряд,
+   щоб назви не обрізались «ВИЛЬО…», а праворуч не лишалась порожнеча; ручна ширина (--kt-w) і далі фіксована. */
+html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kpi-grid.kt:is(#p-kpis, *) > .kc:not([style*="--kt-w"]) { flex: 1 1 var(--kt-default-w, 150px) !important; width: auto !important; min-width: min(100%, var(--kt-default-w, 150px)); }
 html .kpipanel .kpi-grid.kt > .kc.kt-drag { transition: none !important; user-select: none; }
 html .kpipanel .kpi-grid.kt > .kc > .kt-h { position: absolute; right: 2px; bottom: 2px; z-index: 3; width: 14px; height: 14px; cursor: nwse-resize; opacity: .3; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; border-radius: 0 0 4px 0; touch-action: none; transition: opacity .15s; }
 html .kpipanel .kpi-grid.kt > .kc:hover > .kt-h, html .kpipanel .kpi-grid.kt > .kc.kt-drag > .kt-h { opacity: .9; }
@@ -370,3 +374,21 @@ html .m3-toggle button[aria-pressed="true"] { color: #fff !important; background
 html .m3-toggle.has-thumb button[aria-pressed="true"] { background: transparent !important; }
 html .m3-toggle .seg-thumb { background: var(--accent) !important; box-shadow: none !important; }
 html[data-theme="light"] .m3-toggle button[aria-pressed="true"] { color: var(--accent-ink, #fff) !important; text-shadow: none; }
+
+/* ---------- Порядок на дашбордах (власник 2026-12-06 «наведи порядок на всіх дашбордах»): у вузьких картках
+   ряду з трьох блоків числа «Глибини ураження» не ламаються на два рядки, а таблиця «Повторні цілі» вміщається
+   без горизонтальної прокрутки. ---------- */
+html .dp-k b { white-space: nowrap; font-size: clamp(14px, 1.15vw, 17px); }
+html #p-repeat .rep-tbl :is(th, td) { padding-left: 6px; padding-right: 6px; }
+html #p-repeat .rep-tbl th:nth-child(3), html #p-repeat .rep-tbl td:nth-child(3) { padding-right: 8px; }
+/* «Топ-5 підрозділів»: довгий заголовок поступається посиланню «Докладніше», яке раніше обрізалось до «Докладні». */
+html #p-units .ph { flex-wrap: nowrap; min-width: 0; }
+html #p-units .ph h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html #p-units .ph .link { flex: none; }
+/* Картка «Не відомо»: світлий дим за числом робив зміну «+60%» нечитабельною. */
+html .kpipanel .kc-art.kc-art-mid { opacity: .4; }
+/* Шапка KPI-картки однакової висоти (до двох рядків назви й двох рядків підпису), щоб великі числа стояли в один ряд. */
+html[data-ew-module="air"] .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kpi-grid.kt:is(#p-kpis, *) > .kc:is(#p-kpis, *) > .kc-top { min-height: 58px !important; }
+/* РВ: назва (зокрема «Пошкоджено / подавлено») і опис картки займають однакову висоту в усіх картках ряду. */
+html[data-ew-module="rocket"] .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kpi-grid.kt:is(#p-kpis, *) > .kc:is(#p-kpis, *) > .kc-top { min-height: 30px !important; }
+html[data-ew-module="rocket"] #p-kpis .kpi-grid.kt > .kc.kc > .ewr-ksub { min-height: 3.6em; }
