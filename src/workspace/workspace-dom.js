@@ -41,6 +41,21 @@ export function appCover(doc, id) {
   return img;
 }
 
+/** Значок файлу за застосунком `appId` (емблема 20 px) або null, якщо емблеми немає. */
+export function fileMark(doc, appId) {
+  if (!hasAppMark(appId)) return null;
+  const mark = doc.createElement('span');
+  mark.className = 'ws-file-mark';
+  mark.setAttribute('aria-hidden', 'true');
+  mark.append(appIcon(doc, appId, 20));
+  return mark;
+}
+
+/** Адреса емблеми застосунку `id` (для значка вікна) або null. */
+export function appMarkUrl(id) {
+  return hasAppMark(id) ? APP_MARKS[id].src : null;
+}
+
 /** Чи емблема застосунку `id` — готова плитка (займає всю плитку картки). */
 export function isAppArt(id) {
   return hasAppMark(id) && APP_MARKS[id].art === true;

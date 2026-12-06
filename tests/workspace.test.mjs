@@ -634,3 +634,23 @@ test('обкладинки карток: банери модулів Погод�
   const shell = await read('src/workspace/workspace.js');
   assert.match(shell, /\.\.\.\(cover \? \[cover\] : \[spine\]\)/);
 });
+
+test('емблеми в редакторах і значках файлів: шапка EasyGreen, завантаження EasySlide/EasyDoc, «Файли» й «Бібліотека», значок вікна', async () => {
+  const dom = await read('src/workspace/workspace-dom.js');
+  assert.match(dom, /export function fileMark\(doc, appId\)/);
+  assert.match(dom, /export function appMarkUrl\(id\)/);
+  const files = await read('src/workspace/files.js');
+  assert.match(files, /fileMark\(document, file\.app\)/);
+  const library = await read('src/workspace/library.js');
+  assert.match(library, /fileMark\(document, appForExt\(item\.ext\)\)/);
+  const frame = await read('src/workspace/app-frame.js');
+  assert.match(frame, /link\.rel = 'icon'/);
+  assert.match(frame, /appIcon\(document, app\.id, 72\)/);
+  const green = await read('src/workspace/easygreen/easygreen-panel.js');
+  assert.match(green, /appIcon\(document, 'easygreen', 22\)/);
+  const slide = await read('src/workspace/easyslide/app.js');
+  assert.match(slide, /appIcon\(document, 'easyslide', 64\)/);
+  const doc = await read('src/public/workspace/easydoc/index.html');
+  assert.match(doc, /<img src="\.\/easydoc-mark\.svg" alt=""/);
+  assert.equal(await read('src/public/workspace/easydoc/easydoc-mark.svg'), await read('src/brand-art/easydoc-mark.svg'), 'копія емблеми EasyDoc збігається з src/brand-art');
+});

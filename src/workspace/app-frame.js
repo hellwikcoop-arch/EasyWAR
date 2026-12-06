@@ -4,7 +4,7 @@
 // підключено — заглушка «у розробці». Зміни заголовка й позначки незбережених змін ідуть до
 // оболонки через postMessage.
 import { LOADING_STEPS, appFromSearch, branchFromSearch, entryError, frameMessage, graphicsProblem, normalizeMounted } from './workspace-core.js';
-import { appIcon, element as make } from './workspace-dom.js';
+import { appIcon, appMarkUrl, element as make, hasAppMark } from './workspace-dom.js';
 import { browserFallback, createHost, findInvoke } from './workspace-host.js';
 import { safeLocalStorage } from './profile-store.js';
 import { entryLoader } from './workspace-registry.js';
@@ -41,7 +41,17 @@ function hideState() {
   stateArea.replaceChildren();
 }
 
-function loadingPanel() {
+// Значок вікна редактора — емблема застосунку (EasyGreen, EasyDoc, EasySlide, EasyFLY).
+function setWindowIcon(id) {
+  const href = appMarkUrl(id);
+  if (!href) return;
+  const link = document.createElement('link');
+  link.rel = 'icon';
+  link.href = href;
+  document.head.append(link);
+}
+
+function loadingPanel(app) {
   const panel = element('div', 'ws-state-panel');
   panel.setAttribute('role', 'status');
   panel.setAttribute('aria-live', 'polite');
@@ -51,6 +61,13 @@ function loadingPanel() {
   steps.setAttribute('aria-label', 'Етапи запуску');
   const items = LOADING_STEPS.map(text => element('li', 'ws-step', text));
   steps.append(...items);
+  // Емблема застосунку над спінером: видно, який редактор відкривається.
+  if (app && hasAppMark(app.id)) {
+    const mark = element('span', 'ws-state-mark');
+    mark.setAttribute('aria-hidden', 'true');
+    mark.append(appIcon(document, app.id, 72));
+    panel.append(mark);
+  }
   panel.append(
     spinner,
     element('p', 'ws-state-eyebrow', 'ВІДКРИТТЯ ЗАСТОСУНКУ'),
@@ -112,6 +129,7 @@ async function start() {
     return;
   }
   document.title = `${app.title} — EasyWAR`;
+  setWindowIcon(app.id);
   const load = entryLoader(app.id);
   if (!load) {
     showState(stubPanel(app, 'У РОЗРОБЦІ', `${app.title} поки недоступний`, 'Редактор ще не підключено. Поверніться до Офісу та оберіть інший застосунок.'));
@@ -122,7 +140,7 @@ async function start() {
     showState(errorPanel(app, graphics));
     return;
   }
-  const loading = loadingPanel();
+  const loading = loadingPanel(app);
   loading.step(0);
   showState(loading.panel);
   let mounted = null;

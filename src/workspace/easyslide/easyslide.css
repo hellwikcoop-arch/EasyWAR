@@ -1,6 +1,7 @@
 /* EasySlide: полотно редактора на весь контейнер застосунку. */
 .es-root { width: 100%; height: 100%; overflow: hidden; background: #262626; }
 .es-root #deckcraft_canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.es-loading .ws-app-mark { display: block; width: 64px; height: 64px; }
 .es-loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px;
   color: #b8b8b8; font: 14px system-ui, sans-serif; text-align: center; pointer-events: none; }
 .es-status { position: absolute; left: 50%; bottom: 36px; transform: translateX(-50%); max-width: 80%; padding: 8px 14px;
@@ -9,3 +10,4 @@
 /* Прихований <input> eframe для введення тексту: при border-box (workspace.css) у нього нульова
    ширина вмісту, і Chromium плутає вставлені не-ASCII символи. Повертаємо типовий content-box. */
 .es-root input { box-sizing: content-box; }
+.es-loading { flex-direction: column; gap: 12px; }

@@ -616,3 +616,8 @@ strong.ws-people-crumb{color:var(--text);cursor:default}
 @media (max-width:1100px){.ws-dash-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.ws-dash-kpis>*{grid-column:auto!important}.ws-dash-split{grid-template-columns:1fr}}
 @media (max-width:720px){.ws-dash-types{grid-template-columns:repeat(2,minmax(0,1fr))}.ws-dash-kpis{grid-template-columns:1fr}.ws-dash-srows li{grid-template-columns:minmax(6rem,1fr) 1fr auto}.ws-dash-shours{display:none}}
 .ws-dash-grid>:only-child{grid-column:1/-1}
+/* значок файлу (емблема застосунку) у списках «Бібліотеки» й «Файлів»; емблема над завантаженням редактора */
+.ws-file-mark{display:inline-grid;place-items:center;width:20px;height:20px;flex:none;align-self:center}
+.ws-file-mark .ws-app-mark,.ws-file-mark svg{display:block;width:20px;height:20px}
+.ws-state-mark{display:block;margin:0 auto 18px}
+.ws-state-mark .ws-app-mark{display:block;width:72px;height:72px;margin:0 auto}
