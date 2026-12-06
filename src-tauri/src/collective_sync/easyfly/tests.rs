@@ -1,0 +1,690 @@
+use super::*;
+use crate::collective_sync::tests::{
+    node, owner_with_collective, password, GUEST, OWNER, T1, UNIX,
+};
+
+const ZAM: &str = "profile-cccccccccccccccccccccccc";
+const SESSION: u64 = 7;
+
+/// Учасник вступає в колектив власника за запрошенням (без мережі).
+async fn join(owner: &CollectiveStore, collective: &str, guest: &CollectiveStore, profile: &str) {
+    let invitation = owner
+        .create_invitation(OWNER, password(), collective, 24, UNIX)
+        .await
+        .unwrap();
+    let request = guest
+        .join_request(
+            profile,
+            password(),
+            &invitation.text,
+            "Синтетик Учасник",
+            UNIX + 10,
+        )
+        .await
+        .unwrap();
+    let admission = owner
+        .admit(OWNER, password(), collective, &request.text, T1, UNIX + 20)
+        .await
+        .unwrap();
+    guest
+        .join_accept(profile, password(), &admission.text, T1)
+        .await
+        .unwrap();
+}
+
+/// Пакет оновлення від власника до учасника (журнал, таблиці, конверти).
+async fn deliver(
+    owner: &CollectiveStore,
+    collective: &str,
+    guest: &CollectiveStore,
+    profile: &str,
+) {
+    let package = owner
+        .sync_export(OWNER, password(), collective, UNIX + 30)
+        .await
+        .unwrap();
+    guest
+        .sync_import(profile, password(), &package.text, UNIX + 31)
+        .await
+        .unwrap();
+}
+
+async fn member_fp(store: &CollectiveStore, profile: &str) -> String {
+    store
+        .status(profile)
+        .await
+        .unwrap()
+        .identity
+        .unwrap()
+        .fingerprint
+}
+
+fn row(what: &str) -> Vec<RowChange> {
+    let mut values = BTreeMap::new();
+    values.insert("хто".to_owned(), "Синтетик Пілот".to_owned());
+    values.insert("що".to_owned(), what.to_owned());
+    values.insert("стало".to_owned(), "01.02.2027".to_owned());
+    vec![RowChange {
+        key: format!("pilot:{what}"),
+        kind: RowKind::Upsert,
+        values,
+    }]
+}
+
+async fn collective_id(store: &CollectiveStore, profile: &str, fp: &str) -> CollectiveId {
+    store.find_collective(profile, fp).await.unwrap().0
+}
+
+/// Засновник, пілот і зам у одному колективі; засновник погодився, таблиці дійшли до всіх.
+async fn unit() -> (
+    (CollectiveStore, tempfile::TempDir),
+    (CollectiveStore, tempfile::TempDir),
+    (CollectiveStore, tempfile::TempDir),
+    String,
+) {
+    let (owner, owner_dir, collective) = owner_with_collective().await;
+    let (pilot, pilot_dir) = node(GUEST).await;
+    let (zam, zam_dir) = node(ZAM).await;
+    join(&owner, &collective, &pilot, GUEST).await;
+    join(&owner, &collective, &zam, ZAM).await;
+    owner
+        .share_consent_set(OWNER, &collective, true, Some(password()), SESSION, T1)
+        .await
+        .unwrap();
+    deliver(&owner, &collective, &pilot, GUEST).await;
+    deliver(&owner, &collective, &zam, ZAM).await;
+    (
+        (owner, owner_dir),
+        (pilot, pilot_dir),
+        (zam, zam_dir),
+        collective,
+    )
+}
+
+#[tokio::test]
+async fn nothing_is_sealed_without_consent_and_consent_needs_the_password() {
+    let ((_owner, _a), (pilot, _b), (_zam, _c), collective) = unit().await;
+    let id = collective_id(&pilot, GUEST, &collective).await;
+    let state = pilot
+        .share_state(GUEST, &collective, SESSION)
+        .await
+        .unwrap();
+    assert!(!state.asked && !state.granted && !state.unlocked && !state.founder);
+    assert!(state.table_ready, "таблиця засновника дійшла пакетом");
+    let outcome = pilot
+        .share_seal_rows(GUEST, id, password(), row("ВЛК"), UNIX + 40)
+        .await
+        .unwrap();
+    assert_eq!(outcome.code, "share-no-consent");
+    assert!(matches!(
+        pilot
+            .share_consent_set(
+                GUEST,
+                &collective,
+                true,
+                Some(Zeroizing::new("не-той-пароль".into())),
+                SESSION,
+                T1
+            )
+            .await,
+        Err(CollectiveStoreError::WrongPassword)
+    ));
+    assert!(
+        !pilot
+            .share_state(GUEST, &collective, SESSION)
+            .await
+            .unwrap()
+            .asked
+    );
+    // Відмова запам'ятовується, але нічого не дозволяє.
+    let declined = pilot
+        .share_consent_set(GUEST, &collective, false, None, SESSION, T1)
+        .await
+        .unwrap();
+    assert!(declined.asked && !declined.granted);
+    let granted = pilot
+        .share_consent_set(GUEST, &collective, true, Some(password()), SESSION, T1)
+        .await
+        .unwrap();
+    assert!(granted.granted && granted.unlocked);
+    // Інший сеанс входу (вихід, зміна профілю, перезапуск) — пароля в пам'яті вже немає.
+    assert!(
+        !pilot
+            .share_state(GUEST, &collective, SESSION + 1)
+            .await
+            .unwrap()
+            .unlocked
+    );
+    assert!(
+        !pilot
+            .share_state(GUEST, &collective, SESSION)
+            .await
+            .unwrap()
+            .unlocked
+    );
+    // Відкликання згоди.
+    pilot
+        .share_consent_set(GUEST, &collective, true, Some(password()), SESSION, T1)
+        .await
+        .unwrap();
+    let revoked = pilot
+        .share_consent_set(GUEST, &collective, false, None, SESSION, T1)
+        .await
+        .unwrap();
+    assert!(!revoked.granted && !revoked.unlocked);
+    assert!(pilot.share_sessions.get(GUEST, SESSION).is_none());
+}
+
+#[tokio::test]
+async fn founder_consent_creates_both_tables_and_pilot_waits_for_them() {
+    let (owner, _a, collective) = owner_with_collective().await;
+    let (pilot, _b) = node(GUEST).await;
+    join(&owner, &collective, &pilot, GUEST).await;
+    let id = collective_id(&pilot, GUEST, &collective).await;
+    pilot
+        .share_consent_set(GUEST, &collective, true, Some(password()), SESSION, T1)
+        .await
+        .unwrap();
+    assert!(
+        !pilot
+            .share_state(GUEST, &collective, SESSION)
+            .await
+            .unwrap()
+            .table_ready
+    );
+    let outcome = pilot
+        .share_seal_rows(GUEST, id, password(), row("ВЛК"), UNIX + 40)
+        .await
+        .unwrap();
+    assert_eq!(outcome.code, "share-no-table");
+    let state = owner
+        .share_consent_set(OWNER, &collective, true, Some(password()), SESSION, T1)
+        .await
+        .unwrap();
+    assert!(state.founder && state.table_ready);
+    let detail = owner.detail(OWNER, &collective, UNIX).await.unwrap();
+    let titles: Vec<&str> = detail.tables.iter().map(|t| t.title.as_str()).collect();
+    assert!(titles.contains(&EASYFLY_TABLE_TITLE) && titles.contains(&RECIPIENTS_TABLE_TITLE));
+    let easyfly = detail
+        .tables
+        .iter()
+        .find(|t| t.title == EASYFLY_TABLE_TITLE)
+        .unwrap();
+    assert_eq!(easyfly.class, 'D');
+    assert_eq!(easyfly.columns, EASYFLY_COLUMNS.map(str::to_owned));
+    // Повторна згода не створює таблиць удруге.
+    owner
+        .share_consent_set(OWNER, &collective, true, Some(password()), SESSION, T1)
+        .await
+        .unwrap();
+    assert_eq!(
+        owner
+            .detail(OWNER, &collective, UNIX)
+            .await
+            .unwrap()
+            .tables
+            .len(),
+        2
+    );
+    deliver(&owner, &collective, &pilot, GUEST).await;
+    let outcome = pilot
+        .share_seal_rows(GUEST, id, password(), row("ВЛК"), UNIX + 40)
+        .await
+        .unwrap();
+    assert!(outcome.allowed, "{}", outcome.message);
+    assert_eq!(outcome.outbox, 1, "лише засновнику");
+}
+
+#[tokio::test]
+async fn rows_go_to_the_founder_and_marked_members_only() {
+    let ((owner, _a), (pilot, _b), (zam, _c), collective) = unit().await;
+    let zam_fp = member_fp(&zam, ZAM).await;
+    let pilot_fp = member_fp(&pilot, GUEST).await;
+    let owner_fp = member_fp(&owner, OWNER).await;
+    // Чужий відбиток — не учасник.
+    assert!(matches!(
+        owner
+            .share_recipients_set(
+                OWNER,
+                &collective,
+                &["NOPE".into()],
+                password(),
+                SESSION,
+                UNIX
+            )
+            .await,
+        Err(CollectiveStoreError::NotAMember)
+    ));
+    // Лише засновник позначає одержувачів.
+    assert!(matches!(
+        pilot
+            .share_recipients_set(
+                GUEST,
+                &collective,
+                std::slice::from_ref(&zam_fp),
+                password(),
+                SESSION,
+                UNIX
+            )
+            .await,
+        Err(CollectiveStoreError::NotTableOwner)
+    ));
+    let state = owner
+        .share_recipients_set(
+            OWNER,
+            &collective,
+            std::slice::from_ref(&zam_fp),
+            password(),
+            SESSION,
+            UNIX + 35,
+        )
+        .await
+        .unwrap();
+    assert_eq!(state.recipients, vec![owner_fp.clone(), zam_fp.clone()]);
+
+    deliver(&owner, &collective, &pilot, GUEST).await;
+    let id = collective_id(&pilot, GUEST, &collective).await;
+    let seen = pilot
+        .share_recipients_refresh(GUEST, &collective, password(), T1)
+        .await
+        .unwrap();
+    assert_eq!(seen, vec![owner_fp.clone(), zam_fp.clone()]);
+    assert!(
+        !seen.contains(&pilot_fp),
+        "пілоти не бачать даних одне одного"
+    );
+    pilot
+        .share_consent_set(GUEST, &collective, true, Some(password()), SESSION, T1)
+        .await
+        .unwrap();
+    let outcome = pilot
+        .share_seal_rows(GUEST, id, password(), row("ВЛК"), UNIX + 40)
+        .await
+        .unwrap();
+    assert!(outcome.allowed, "{}", outcome.message);
+    assert_eq!(outcome.outbox, 2, "засновнику й заму — окремі конверти");
+
+    // Засновник зняв позначку: наступна зміна йде лише йому.
+    owner
+        .share_recipients_set(OWNER, &collective, &[], password(), SESSION, UNIX + 50)
+        .await
+        .unwrap();
+    deliver(&owner, &collective, &pilot, GUEST).await;
+    let seen = pilot
+        .share_recipients_refresh(GUEST, &collective, password(), T1)
+        .await
+        .unwrap();
+    assert_eq!(seen, vec![owner_fp.clone()]);
+    let outcome = pilot
+        .share_seal_rows(GUEST, id, password(), row("ПМО"), UNIX + 60)
+        .await
+        .unwrap();
+    assert!(outcome.allowed);
+    assert_eq!(
+        outcome.outbox, 3,
+        "вже надіслане лишається, нова зміна — один конверт"
+    );
+}
+
+#[tokio::test]
+async fn rows_of_another_author_in_the_recipients_table_are_ignored() {
+    let ((owner, _a), (pilot, _b), (zam, _c), collective) = unit().await;
+    let zam_fp = member_fp(&zam, ZAM).await;
+    let owner_fp = member_fp(&owner, OWNER).await;
+    // Пілот сам дописує себе й зама в службову таблицю (писати можуть усі учасники).
+    let id = collective_id(&pilot, GUEST, &collective).await;
+    let table = pilot
+        .stored_table(GUEST, &id, &recipients_table_id(&id))
+        .await
+        .unwrap()
+        .unwrap();
+    let mut values = BTreeMap::new();
+    values.insert("отримує".to_owned(), "так".to_owned());
+    let op = serde_json::to_string(&TableChange {
+        v: 1,
+        rows: vec![RowChange {
+            key: zam_fp.clone(),
+            kind: RowKind::Upsert,
+            values,
+        }],
+    })
+    .unwrap();
+    let outcome = crate::collective_sync::tests::report(
+        &pilot,
+        GUEST,
+        password(),
+        &collective,
+        &fingerprint(&table.attestation.table_id),
+        "lan",
+        false,
+        &op,
+        UNIX + 40,
+    )
+    .await
+    .unwrap();
+    assert!(outcome.allowed, "{}", outcome.message);
+    let seen = pilot
+        .share_recipients_refresh(GUEST, &collective, password(), T1)
+        .await
+        .unwrap();
+    assert_eq!(seen, vec![owner_fp], "рядок не від засновника не рахується");
+}
+
+#[tokio::test]
+async fn consent_in_one_collective_says_nothing_about_another() {
+    let ((owner, _a), (pilot, _b), (_zam, _c), first) = unit().await;
+    // Другий колектив того самого засновника.
+    let second = owner
+        .create_collective(
+            OWNER,
+            password(),
+            "Друга група",
+            "Синтетик Власник",
+            T1,
+            UNIX,
+        )
+        .await
+        .unwrap()
+        .fingerprint;
+    join(&owner, &second, &pilot, GUEST).await;
+    owner
+        .share_consent_set(OWNER, &second, true, Some(password()), SESSION, T1)
+        .await
+        .unwrap();
+    deliver(&owner, &second, &pilot, GUEST).await;
+    pilot
+        .share_consent_set(GUEST, &first, true, Some(password()), SESSION, T1)
+        .await
+        .unwrap();
+    let second_id = collective_id(&pilot, GUEST, &second).await;
+    let first_id = collective_id(&pilot, GUEST, &first).await;
+    assert_eq!(
+        pilot.granted_collectives(GUEST).await.unwrap(),
+        vec![first_id]
+    );
+    let outcome = pilot
+        .share_seal_rows(GUEST, second_id, password(), row("ВЛК"), UNIX + 40)
+        .await
+        .unwrap();
+    assert_eq!(outcome.code, "share-no-consent");
+}
+
+#[tokio::test]
+async fn founder_as_pilot_sends_to_marked_members_not_to_everyone() {
+    let ((owner, _a), (_pilot, _b), (zam, _c), collective) = unit().await;
+    let id = collective_id(&owner, OWNER, &collective).await;
+    let outcome = owner
+        .share_seal_rows(OWNER, id, password(), row("ВЛК"), UNIX + 40)
+        .await
+        .unwrap();
+    assert_eq!(outcome.code, "share-no-recipients");
+    let zam_fp = member_fp(&zam, ZAM).await;
+    owner
+        .share_recipients_set(
+            OWNER,
+            &collective,
+            &[zam_fp],
+            password(),
+            SESSION,
+            UNIX + 41,
+        )
+        .await
+        .unwrap();
+    let before = owner.detail(OWNER, &collective, UNIX).await.unwrap().outbox;
+    let outcome = owner
+        .share_seal_rows(OWNER, id, password(), row("ВЛК"), UNIX + 42)
+        .await
+        .unwrap();
+    assert!(outcome.allowed, "{}", outcome.message);
+    assert_eq!(outcome.outbox, before + 1, "лише заму, не всьому колективу");
+}
+
+#[test]
+fn derived_table_ids_differ_per_collective_and_purpose() {
+    let a = [1_u8; ID_LEN];
+    let b = [2_u8; ID_LEN];
+    assert_ne!(recipients_table_id(&a), recipients_table_id(&b));
+    assert_ne!(recipients_table_id(&a), easyfly_updates_table_id(&a));
+}
+
+fn push_json(what: &str, after: &str) -> String {
+    serde_json::json!({
+        "who": "Синтетик Пілот",
+        "rank": "капітан",
+        "when": "05.12.2026",
+        "changes": [{ "what": what, "before": "", "after": after }],
+    })
+    .to_string()
+}
+
+#[tokio::test]
+async fn push_goes_only_with_consent_and_this_session_password() {
+    let ((owner, _a), (pilot, _b), (_zam, _c), collective) = unit().await;
+    let push = push_json("ВЛК", "01.02.2027");
+    // Без згоди — нічого.
+    let result = pilot
+        .easyfly_share_push(GUEST, SESSION, &push, false, UNIX + 100)
+        .await
+        .unwrap();
+    assert_eq!(result.code, "nothing");
+    pilot
+        .share_consent_set(GUEST, &collective, true, Some(password()), SESSION, T1)
+        .await
+        .unwrap();
+    // Інший сеанс (вихід / перезапуск) — потрібен пароль, черга не змінюється.
+    let result = pilot
+        .easyfly_share_push(GUEST, SESSION + 1, &push, false, UNIX + 100)
+        .await
+        .unwrap();
+    assert_eq!(result.code, "needs-password");
+    let id = collective_id(&pilot, GUEST, &collective).await;
+    assert_eq!(
+        pilot.detail(GUEST, &collective, UNIX).await.unwrap().outbox,
+        0
+    );
+    // Згода знову цим сеансом — іде засновнику.
+    pilot
+        .share_consent_set(GUEST, &collective, true, Some(password()), SESSION + 1, T1)
+        .await
+        .unwrap();
+    let result = pilot
+        .easyfly_share_push(GUEST, SESSION + 1, &push, false, UNIX + 100)
+        .await
+        .unwrap();
+    assert_eq!(result.code, "ok");
+    assert_eq!(result.collectives.len(), 1);
+    assert!(result.collectives[0].queued, "{:?}", result.collectives[0]);
+    assert_eq!(result.collectives[0].collective, collective);
+    // Частіше ніж раз на 30 с — ні, «Оновити зараз» — так.
+    let again = pilot
+        .easyfly_share_push(GUEST, SESSION + 1, &push, false, UNIX + 110)
+        .await
+        .unwrap();
+    assert_eq!(again.code, "too-soon");
+    let forced = pilot
+        .easyfly_share_push(GUEST, SESSION + 1, &push, true, UNIX + 111)
+        .await
+        .unwrap();
+    assert_eq!(forced.code, "ok");
+    // Без сервера все лежить у черзі й піде наступним обміном: нічого не губиться.
+    assert_eq!(
+        pilot.detail(GUEST, &collective, UNIX).await.unwrap().outbox,
+        2
+    );
+    // Засновник отримує рядки й бачить свіже значення.
+    let package = pilot
+        .sync_export(GUEST, password(), &collective, UNIX + 120)
+        .await
+        .unwrap();
+    owner
+        .sync_import(OWNER, password(), &package.text, UNIX + 121)
+        .await
+        .unwrap();
+    let table = easyfly_updates_table_id(&id);
+    let data = owner
+        .read_table(OWNER, password(), &collective, &fingerprint(&table))
+        .await
+        .unwrap();
+    let rows: Vec<&RowChange> = data.changes.iter().flat_map(|c| c.rows.iter()).collect();
+    assert!(!rows.is_empty());
+    assert!(rows
+        .iter()
+        .all(|r| r.values.get("стало").map(String::as_str) == Some("01.02.2027")));
+    assert!(rows
+        .iter()
+        .all(|r| r.values.get("звання").map(String::as_str) == Some("капітан")));
+}
+
+#[test]
+fn share_rows_are_keyed_by_member_and_metric_and_validated() {
+    let me = [5_u8; KEY_LEN];
+    let push: SharePush = serde_json::from_str(&push_json("ВЛК", "01.02.2027")).unwrap();
+    let rows = share_rows(&me, &push).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].key.ends_with(":ВЛК"));
+    assert_eq!(rows[0].values.len(), EASYFLY_COLUMNS.len());
+    let mut twice = push.clone();
+    twice.changes.push(ShareChange {
+        what: "ВЛК".into(),
+        before: "01.02.2027".into(),
+        after: "01.03.2027".into(),
+    });
+    let rows = share_rows(&me, &twice).unwrap();
+    assert_eq!(rows.len(), 1, "останнє значення показника");
+    assert_eq!(rows[0].values["стало"], "01.03.2027");
+    let mut bad = push.clone();
+    bad.who = "  ".into();
+    assert!(share_rows(&me, &bad).is_err());
+    let mut bad = push;
+    bad.changes[0].after = "a\u{0}b".into();
+    assert!(share_rows(&me, &bad).is_err());
+    assert!(
+        serde_json::from_str::<SharePush>(r#"{"who":"x","when":"y","changes":[],"marks":[]}"#)
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn inbox_gives_recipients_the_rows_of_other_members_only() {
+    let ((owner, _a), (pilot, _b), (zam, _c), collective) = unit().await;
+    let zam_fp = member_fp(&zam, ZAM).await;
+    let pilot_fp = member_fp(&pilot, GUEST).await;
+    // Зам ще не позначений одержувачем — нічого.
+    zam.share_consent_set(ZAM, &collective, true, Some(password()), SESSION, T1)
+        .await
+        .unwrap();
+    assert_eq!(
+        zam.share_inbox(ZAM, SESSION, false, UNIX)
+            .await
+            .unwrap()
+            .code,
+        "none"
+    );
+    owner
+        .share_recipients_set(
+            OWNER,
+            &collective,
+            std::slice::from_ref(&zam_fp),
+            password(),
+            SESSION,
+            UNIX + 35,
+        )
+        .await
+        .unwrap();
+    deliver(&owner, &collective, &pilot, GUEST).await;
+    deliver(&owner, &collective, &zam, ZAM).await;
+    pilot
+        .share_consent_set(GUEST, &collective, true, Some(password()), SESSION, T1)
+        .await
+        .unwrap();
+    let result = pilot
+        .easyfly_share_push(
+            GUEST,
+            SESSION,
+            &push_json("ВЛК: пройдено", "01.02.2027"),
+            true,
+            UNIX + 100,
+        )
+        .await
+        .unwrap();
+    assert_eq!(result.code, "ok");
+    // Пілот сам не одержувач: його «Таблиці» нічого не тягнуть.
+    assert_eq!(
+        pilot
+            .share_inbox(GUEST, SESSION, false, UNIX)
+            .await
+            .unwrap()
+            .code,
+        "none"
+    );
+    let package = pilot
+        .sync_export(GUEST, password(), &collective, UNIX + 120)
+        .await
+        .unwrap();
+    for (store, profile) in [(&owner, OWNER), (&zam, ZAM)] {
+        store
+            .sync_import(profile, password(), &package.text, UNIX + 121)
+            .await
+            .unwrap();
+        let inbox = store
+            .share_inbox(profile, SESSION, false, UNIX + 130)
+            .await
+            .unwrap();
+        assert_eq!(inbox.code, "ok", "{profile}");
+        assert_eq!(inbox.updates.len(), 1, "{profile}: {:?}", inbox.updates);
+        let update = &inbox.updates[0];
+        assert_eq!(update.author, pilot_fp);
+        assert_eq!(update.what, "ВЛК: пройдено");
+        assert_eq!(update.after, "01.02.2027");
+        assert_eq!(update.rank, "капітан");
+        assert_eq!(update.collective, collective);
+        assert!(update.id.starts_with(&pilot_fp));
+    }
+    // Інший сеанс входу — пароль треба підтвердити знову.
+    assert_eq!(
+        zam.share_inbox(ZAM, SESSION + 1, false, UNIX)
+            .await
+            .unwrap()
+            .code,
+        "needs-password"
+    );
+}
+
+#[test]
+fn inbox_skips_own_rows_and_rows_keyed_to_someone_else() {
+    let mut values = BTreeMap::new();
+    values.insert("хто".to_owned(), "Синтетик Пілот".to_owned());
+    values.insert("що".to_owned(), "ВЛК: пройдено".to_owned());
+    values.insert("стало".to_owned(), "01.02.2027".to_owned());
+    let row = |key: &str| RowChange {
+        key: key.to_owned(),
+        kind: RowKind::Upsert,
+        values: values.clone(),
+    };
+    let data = TableData {
+        fingerprint: "T".into(),
+        title: "Оновлення EasyFLY".into(),
+        columns: Vec::new(),
+        changes: vec![
+            TableChangeEntry {
+                author: "A".into(),
+                author_name: None,
+                mine: false,
+                client_time: 5,
+                rows: vec![row("A:ВЛК: пройдено"), row("B:ВЛК: пройдено")],
+            },
+            TableChangeEntry {
+                author: "ME".into(),
+                author_name: None,
+                mine: true,
+                client_time: 6,
+                rows: vec![row("ME:ВЛК: пройдено")],
+            },
+        ],
+        rejected: 0,
+    };
+    let out = inbox_updates(&data, "C", "Колектив");
+    assert_eq!(out.len(), 1, "лише свій ключ автора і не мої пакети");
+    assert_eq!(out[0].id, "A:5:A:ВЛК: пройдено");
+    assert_eq!(out[0].collective_name, "Колектив");
+}

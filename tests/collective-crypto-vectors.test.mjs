@@ -1,6 +1,6 @@
 // Криптопрофіль колективів (C2 / T-0017): незалежна перевірка фікстури
 // tests/fixtures/collective-crypto-vectors.json засобами node:crypto — поза Rust-реалізацією.
-// Фікстуру читає й `cargo test collective::vectors` (src-tauri/src/collective/vectors.rs);
+// Фікстуру читає й `cargo test vectors` (крейт collective-core) (src-tauri/crates/collective-core/src/vectors.rs);
 // тут та сама фікстура перевіряється другою реалізацією: Ed25519/X25519/HKDF з node:crypto,
 // XChaCha20-Poly1305 = HChaCha20 (чиста реалізація нижче) + chacha20-poly1305 з node:crypto.
 // Лише синтетичні й еталонні (RFC 8032/7748/5869, draft-irtf-cfrg-xchacha-03) значення.
@@ -35,7 +35,7 @@ const xPublic = raw => createPublicKey({ key: Buffer.concat([DER.x25519Pub, raw]
 const xPrivate = raw => createPrivateKey({ key: Buffer.concat([DER.x25519Priv, raw]), format: 'der', type: 'pkcs8' });
 const rawPublic = key => key.export({ format: 'der', type: 'spki' }).subarray(12);
 
-// Канонічний кодек модуля (src-tauri/src/collective/codec.rs): big-endian, var = u32-довжина + байти.
+// Канонічний кодек модуля (src-tauri/crates/collective-core/src/codec.rs): big-endian, var = u32-довжина + байти.
 const be = {
   u8: n => Buffer.from([n]),
   u16: n => { const b = Buffer.alloc(2); b.writeUInt16BE(n); return b; },

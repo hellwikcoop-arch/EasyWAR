@@ -143,6 +143,8 @@
     "allow-excel-form-history",
     "allow-doc-table-read",
     "allow-doc-table-snapshot",
-    "allow-table-repo-open-in-editor"
+    "allow-table-repo-open-in-editor",
+    "allow-collective-share-inbox",
+    "allow-table-repo-journal-append"
   ]
 }

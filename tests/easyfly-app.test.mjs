@@ -10,6 +10,7 @@ import {
   parseDelimited, parseRoute, pilotOverview, pluralEvents, profileCards, rangeLabel, recordCheck,
   renewAdmissionRecord, shiftReport, suggestedFileName, summaryView, todayIso, toggleReminderDay,
   updatePerson, updateUnit, worstStatus, addNavFlight, updateNavFlight, removeNavFlight, sanitizeNavFlight,
+  addMark, updateMark, deleteMark, migrationBackup, MIGRATION_BACKUP_KEY,
 } from '../src/workspace/easyfly/fly-state.js';
 import { IMPORT_COLUMN_COUNT } from '../src/workspace/easyfly/fly-core.js';
 import { createDemo, DEMO_TODAY } from '../src/workspace/easyfly/fly-demo.js';
@@ -18,7 +19,7 @@ import { createEmpty, validate } from '../src/workspace/easyfly/fly-store.js';
 const demo = () => createDemo();
 const byCallsign = (data, callsign) => data.persons.find(p => p.callsign === callsign);
 
-test('маршрути: розбір і побудова, невідоме — зведення', () => {
+test('маршрути: розбір і побудова, невідоме — дашборд', () => {
   assert.deepEqual(parseRoute('#/pilot/p01/admissions'), { name: 'pilot', params: { id: 'p01', tab: 'komis' } });
   assert.deepEqual(parseRoute('#/pilot/p01'), { name: 'pilot', params: { id: 'p01', tab: 'komis' } });
   assert.deepEqual(parseRoute('#/pilot/p01/дивна'), { name: 'pilot', params: { id: 'p01', tab: 'komis' } });
@@ -27,21 +28,27 @@ test('маршрути: розбір і побудова, невідоме — �
   assert.deepEqual(parseRoute('#/pilot'), { name: 'pilots', params: {} });
   assert.deepEqual(parseRoute('#/navigator/p02'), { name: 'navigator', params: { pilot: 'p02' } });
   assert.deepEqual(parseRoute('#/sunmoon'), { name: 'sunmoon', params: {} });
-  assert.deepEqual(parseRoute(''), { name: 'summary', params: {} });
-  assert.deepEqual(parseRoute('#/щось'), { name: 'summary', params: {} });
+  assert.deepEqual(parseRoute(''), { name: 'dashboard', params: {} });
+  assert.deepEqual(parseRoute('#/щось'), { name: 'dashboard', params: {} });
   assert.deepEqual(parseRoute('#/pilot/%E0%A4%A/checks').name, 'pilot');
   for (const item of NAV_ITEMS) assert.equal(parseRoute(buildRoute(item.route)).name, item.route);
   assert.equal(buildRoute('pilot', { id: 'p 1', tab: 'logbook' }), '#/pilot/p%201/logbook');
   assert.deepEqual(parseRoute(buildRoute('pilot', { id: 'p 1', tab: 'logbook' })), { name: 'pilot', params: { id: 'p 1', tab: 'logbook' } });
   assert.equal(buildRoute('pilot', {}), '#/pilots');
-  assert.equal(buildRoute('невідомий'), '#/summary');
+  assert.equal(buildRoute('невідомий'), '#/dashboard');
   assert.equal(navFor({ name: 'pilot' }), 'pilots');
   assert.equal(navFor({ name: 'chrono' }), 'chrono');
 });
 
-test('навігація: вісім пунктів у порядку макетів, телефон — чотири', () => {
-  assert.deepEqual(NAV_ITEMS.map(i => i.label), ['Сьогодні', 'Пілоти', 'Польоти', 'Штурман', 'Хронометраж', 'Сонце і Місяць', 'Імпорт з Excel', 'Нагадування', 'Відпустки', 'Калькулятори', 'Налаштування', 'Про застосунок', 'Ще']);
-  assert.deepEqual(PHONE_NAV, ['summary', 'pilots', 'flights', 'navigator']);
+test('навігація: «тепле світіння» зверху, телефон — чотири (ДАШБОРД · Календар · Польоти · Штурман)', () => {
+  assert.deepEqual(NAV_ITEMS.map(i => i.label), ['Дашборд', 'Календар', 'Колектив', 'Польоти', 'Штурман', 'Хронометраж', 'Сонце і Місяць', 'Імпорт з Excel', 'Нагадування', 'Відпустки', 'Калькулятори', 'Налаштування', 'Про застосунок', 'Ще']);
+  assert.deepEqual(PHONE_NAV, ['dashboard', 'calendar', 'flights', 'navigator']);
+  assert.deepEqual(PHONE_NAV.map(r => NAV_ITEMS.find(i => i.route === r).short), ['ДАШБОРД', 'Календар', 'Польоти', 'Штурман']);
+  assert.equal(NAV_ITEMS.find(i => i.route === 'pilots').short, undefined);
+  assert.equal(NAV_ITEMS[1].icon, 'kalendar');
+  assert.equal(navFor(undefined), 'dashboard');
+  assert.equal(NAV_ITEMS.some(i => i.route === 'summary'), false, '«Сьогодні» замінено ДАШБОРДОМ');
+  assert.deepEqual(parseRoute('#/summary'), { name: 'dashboard', params: {} });
 });
 
 test('todayIso бере локальну дату годинника', () => {
@@ -466,4 +473,63 @@ test('navFlights через applyMutation: зміна позначає файл 
   assert.equal(isDirty(outcome.data, savedFp), true);
   assert.equal(sanitizeNavFlight({ captain: 'ПЕТРЕНКО І.П.', iasChief: { name: 'X' }, board: '1' }).board, '1');
   assert.equal(sanitizeNavFlight({ captain: 'ПЕТРЕНКО І.П.' }).captain, undefined);
+});
+
+test('мій позивний: збереження, очищення, неіснуючий', () => {
+  const d = demo();
+  assert.equal(d.unit.settings.mePersonId, 'p01');
+  assert.equal(validate(d).ok, true);
+  const set = updateUnit(d, { settings: { mePersonId: 'p02' } });
+  assert.equal(set.ok, true);
+  assert.equal(set.data.unit.settings.mePersonId, 'p02');
+  assert.equal(effectiveSettings(set.data).mePersonId, 'p02');
+  const cleared = updateUnit(set.data, { settings: { mePersonId: '' } });
+  assert.equal('mePersonId' in cleared.data.unit.settings, false);
+  assert.equal(effectiveSettings(cleared.data).mePersonId, null);
+  const bad = updateUnit(d, { settings: { mePersonId: 'p999' } });
+  assert.equal(bad.ok, false);
+  assert.match(bad.errors.join(' '), /Пілота не знайдено/);
+  const gone = deletePerson(set.data, 'p02', { confirmed: true });
+  assert.equal(effectiveSettings(gone.data).mePersonId, null);
+});
+
+// ───────────── позначки календаря ─────────────
+
+test('позначки: додати, змінити, видалити лише свої', () => {
+  const data = createDemo(); data.unit.settings = { ...data.unit.settings, mePersonId: 'p01' };
+  const a = addMark(data, { kind: 'study', from: '2026-11-02', to: '2026-11-15', note: 'курси' });
+  assert.equal(a.ok, true);
+  const m = a.data.marks.find(x => x.id === a.id);
+  assert.deepEqual({ p: m.personId, k: m.kind, f: m.from, t: m.to, n: m.note }, { p: 'p01', k: 'study', f: '2026-11-02', t: '2026-11-15', n: 'курси' });
+  assert.equal(addMark(data, { kind: 'vacation', from: '2026-11-02' }).ok, false, 'відпустки — лише у «Відпустках»');
+  assert.equal(addMark(data, { kind: 'trip', from: '2026-11-02' }).data.marks.at(-1).to, '2026-11-02');
+  assert.equal(updateMark(a.data, a.id, { to: '2026-11-01' }).ok, false);
+  assert.equal(updateMark(a.data, a.id, { note: '' }).data.marks.find(x => x.id === a.id).note, undefined);
+  const other = structuredClone(a.data); other.unit.settings.mePersonId = 'p02';
+  assert.deepEqual(updateMark(other, a.id, { note: 'x' }).errors, ['Позначку не знайдено.']);
+  assert.equal(deleteMark(a.data, a.id).ok, false);
+  assert.equal(deleteMark(a.data, a.id, { confirmed: true }).data.marks.some(x => x.id === a.id), false);
+  assert.equal(validate(a.data).ok, true);
+});
+
+test('позначки: без «я» — відмова', () => {
+  assert.deepEqual(addMark(createEmpty(), { kind: 'trip', from: '2026-11-02' }).errors, ['Спершу оберіть себе в Налаштуваннях.']);
+});
+
+test('резервна копія міграції: окремо для кожної старої версії і лише один раз', () => {
+  assert.equal(MIGRATION_BACKUP_KEY, 'easyfly.backup.v1');
+  assert.deepEqual(migrationBackup({ migratedFrom: 1, raw: '{"version":1}', existing: null }), { key: 'easyfly.backup.v1', value: '{"version":1}' });
+  assert.deepEqual(migrationBackup({ migratedFrom: 2, raw: '{"version":2}', existing: null }), { key: 'easyfly.backup.v2', value: '{"version":2}' });
+  assert.equal(migrationBackup({ migratedFrom: 1, raw: '{"version":1}', existing: { value: 'old' } }), null);
+  assert.equal(migrationBackup({ migratedFrom: null, raw: '{}', existing: null }), null);
+  assert.equal(migrationBackup({ migratedFrom: 1, raw: '', existing: null }), null);
+});
+
+test('маршрут календаря з обраним днем', () => {
+  assert.deepEqual(parseRoute('#/calendar'), { name: 'calendar', params: {} });
+  assert.deepEqual(parseRoute('#/calendar/2026-11-02'), { name: 'calendar', params: { date: '2026-11-02' } });
+  assert.deepEqual(parseRoute('#/calendar/вчора'), { name: 'calendar', params: {} });
+  assert.equal(buildRoute('calendar', { date: '2026-11-02' }), '#/calendar/2026-11-02');
+  assert.equal(buildRoute('calendar'), '#/calendar');
+  assert.equal(navFor({ name: 'calendar', params: { date: '2026-11-02' } }), 'calendar');
 });

@@ -6,8 +6,13 @@
 //!   режимі немає, стан тримається в пам'яті. TLS — на зворотному проксі перед сервером
 //!   (Caddy, nginx); сам сервер слухає звичайний HTTP.
 //! - **Клієнт** ([`PairServer`]) ходить лише на `https://` (на `http://` — тільки loopback, для
-//!   тестів) і лише коли `GatePolicy` дозволяє WAN. Зараз `GatePolicy::CURRENT` WAN не
-//!   дозволяє, тож клієнт у застосунку не створюється, доки не пройде незалежний огляд безпеки.
+//!   тестів) і лише коли `GatePolicy` дозволяє WAN (`wan_transport_accepted`). Зараз
+//!   `GatePolicy::CURRENT` WAN не дозволяє, тож клієнт зустрічі в застосунку не створюється,
+//!   доки не пройде незалежний огляд безпеки.
+//! - **Клієнт Relay** ([`RelayClient`]) перевіряє окремий прапорець `relay_accepted`: його
+//!   відкрито рішенням власника 05.12.2026 «1 вмикати» (передача через ретранслятор
+//!   вмикається одразу; запобіжник — адреса й ключ вузла, задані користувачем). Правило
+//!   `https://` (на `http://` — лише loopback) лишається тим самим.
 //!
 //! Протокол — `POST /v1/pair/<дія>`, тіло двійкове (`application/octet-stream`):
 //!
@@ -55,11 +60,12 @@ use crate::collective::relay::{Page, MAX_CAPACITY_BYTES, MAX_ENVELOPE_BYTES};
 use crate::collective::relay_auth::{
     AckRequest, AckStatus, FetchRequest, JournalRequest, PutRequest, StoredReceipt,
 };
-use crate::collective::relay_node::{HostedCollective, NodeDenied, RelayNode};
+use crate::collective::relay_node::{HostedCollective, HostedPolicy, NodeDenied, RelayNode};
 use crate::collective::rendezvous::{
     Rendezvous, RendezvousDenied, SlotToken, MAX_MESSAGE, MAX_QUEUED,
 };
 use crate::collective::send_gate::GatePolicy;
+use crate::collective::store::FileNodeStore;
 use crate::collective::{ID_LEN, KEY_LEN};
 
 /// Найбільше тіло запиту: повідомлення плюс скринька й ключ.
@@ -185,25 +191,12 @@ pub fn handle(
 }
 
 fn node_status(denied: NodeDenied) -> StatusCode {
-    use crate::collective::relay_auth::RelayDenied;
-    match denied {
-        NodeDenied::NotHosted => StatusCode::NOT_FOUND,
-        NodeDenied::Malformed | NodeDenied::JournalInvalid => StatusCode::BAD_REQUEST,
-        NodeDenied::JournalDiverged | NodeDenied::ConflictingEnvelope => StatusCode::CONFLICT,
-        NodeDenied::Capacity => StatusCode::INSUFFICIENT_STORAGE,
-        NodeDenied::InvalidExpiry => StatusCode::BAD_REQUEST,
-        NodeDenied::Storage => StatusCode::INTERNAL_SERVER_ERROR,
-        NodeDenied::Relay(RelayDenied::Busy) => StatusCode::SERVICE_UNAVAILABLE,
-        NodeDenied::Relay(RelayDenied::InvalidEnvelope | RelayDenied::BadLimit) => {
-            StatusCode::BAD_REQUEST
-        }
-        NodeDenied::NotFounder | NodeDenied::Relay(_) => StatusCode::FORBIDDEN,
-    }
+    StatusCode::from_u16(denied.http_status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 /// Обробити запит до Relay (без мережі — для тестів і `serve`).
 pub fn handle_relay(
-    node: &Mutex<RelayNode>,
+    node: &Mutex<RelayNode<FileNodeStore>>,
     action: &str,
     body: &[u8],
     now: i64,
@@ -220,7 +213,7 @@ pub fn handle_relay(
 /// Стан сервера: зустріч завжди, Relay — лише якщо оператор його налаштував.
 struct Hub {
     pair: Mutex<Rendezvous>,
-    relay: Option<Arc<Mutex<RelayNode>>>,
+    relay: Option<Arc<Mutex<RelayNode<FileNodeStore>>>>,
 }
 
 async fn respond(
@@ -261,7 +254,7 @@ async fn respond(
 /// завершиться `shutdown`.
 pub async fn serve(
     listener: TcpListener,
-    relay: Option<RelayNode>,
+    relay: Option<RelayNode<FileNodeStore>>,
     shutdown: impl std::future::Future<Output = ()>,
 ) -> std::io::Result<()> {
     let state = Arc::new(Hub {
@@ -290,6 +283,8 @@ pub struct ServerOptions {
     pub address: String,
     pub data_dir: Option<PathBuf>,
     pub collectives: Vec<HostedCollective>,
+    /// `--collective '*'`: відкритий режим, будь-який колектив (засновник — перший `Join`).
+    pub open: bool,
 }
 
 impl ServerOptions {
@@ -309,15 +304,26 @@ impl ServerOptions {
                 }
                 "--collective" => {
                     let text = args.next().ok_or("після --collective потрібні відбитки")?;
-                    options.collectives.push(HostedCollective::parse(text)?);
+                    if text.trim() == "*" {
+                        options.open = true;
+                    } else {
+                        options.collectives.push(HostedCollective::parse(text)?);
+                    }
                 }
                 other if first && !other.starts_with("--") => options.address = other.to_owned(),
                 other => return Err(format!("невідомий параметр «{other}»")),
             }
             first = false;
         }
-        if options.collectives.is_empty() != options.data_dir.is_none() {
-            return Err("для Relay потрібні разом --data і хоча б один --collective".to_owned());
+        if options.open && !options.collectives.is_empty() {
+            return Err("--collective '*' не поєднується зі списком колективів".to_owned());
+        }
+        let hosts_anyone = options.open || !options.collectives.is_empty();
+        if hosts_anyone != options.data_dir.is_some() {
+            return Err(
+                "для Relay потрібні разом --data і хоча б один --collective (або --collective '*')"
+                    .to_owned(),
+            );
         }
         Ok(options)
     }
@@ -331,15 +337,24 @@ pub fn run_server_blocking(options: ServerOptions) -> Result<(), String> {
         .map_err(|_| format!("адреса «{address}» не розбирається, приклад: 127.0.0.1:7443"))?;
     let relay = match &options.data_dir {
         Some(dir) => {
-            let capacity = MAX_CAPACITY_BYTES / options.collectives.len();
-            Some(RelayNode::open(dir, options.collectives.clone(), capacity)?)
+            if options.open {
+                // Квота — на кожен колектив окремо, як у Worker.
+                Some(RelayNode::open(dir, HostedPolicy::Any, MAX_CAPACITY_BYTES)?)
+            } else {
+                let capacity = MAX_CAPACITY_BYTES / options.collectives.len();
+                Some(RelayNode::open(dir, options.collectives.clone(), capacity)?)
+            }
         }
         None => None,
     };
     if let Some(node) = &relay {
         eprintln!(
             "EasyWAR Relay: колективів у списку {}, відбиток ключа вузла {}",
-            options.collectives.len(),
+            if options.open {
+                "будь-які (відкритий режим)".to_owned()
+            } else {
+                options.collectives.len().to_string()
+            },
             crate::collective_store::fingerprint(&node.node_public())
         );
     }
@@ -392,9 +407,9 @@ impl PairClientError {
 /// Спільна перевірка адреси й дозволу WAN для клієнтів сервера зустрічі й Relay.
 fn http_client(
     base: &str,
-    policy: &GatePolicy,
+    allowed: bool,
 ) -> Result<(reqwest::Url, reqwest::Client), PairClientError> {
-    if !policy.wan_transport_accepted {
+    if !allowed {
         return Err(PairClientError::WanDisabled);
     }
     let base = reqwest::Url::parse(base).map_err(|_| PairClientError::InsecureAddress)?;
@@ -423,7 +438,7 @@ pub struct PairServer {
 impl PairServer {
     /// Клієнт для `base` (`https://…/`). Без дозволу WAN у `policy` — [`PairClientError::WanDisabled`].
     pub fn new(base: &str, policy: &GatePolicy) -> Result<Self, PairClientError> {
-        let (base, client) = http_client(base, policy)?;
+        let (base, client) = http_client(base, policy.wan_transport_accepted)?;
         Ok(Self { base, client })
     }
 
@@ -543,6 +558,9 @@ pub enum RelayClientError {
     Connection(PairClientError),
     /// Вузол відмовив.
     Denied(NodeDenied),
+    /// Платформа перед вузлом відмовила статусом 429 або 5xx без коду вузла (наприклад,
+    /// ліміт безкоштовного плану Cloudflare).
+    Refused(u16),
 }
 
 impl RelayClientError {
@@ -556,6 +574,7 @@ impl RelayClientError {
             }
             RelayClientError::Connection(error) => error.message(),
             RelayClientError::Denied(denied) => denied.message(),
+            RelayClientError::Refused(_) => "EasyWAR Relay тимчасово відмовляє",
         }
     }
 }
@@ -583,7 +602,7 @@ impl RelayClient {
         policy: &GatePolicy,
         collective_id: CollectiveId,
     ) -> Result<Self, RelayClientError> {
-        let (base, client) = http_client(base, policy)?;
+        let (base, client) = http_client(base, policy.relay_accepted)?;
         Ok(Self {
             base,
             client,
@@ -624,9 +643,15 @@ impl RelayClient {
             return Ok(bytes.to_vec());
         }
         let code = std::str::from_utf8(&bytes).unwrap_or_default();
-        Err(NodeDenied::from_code(code)
-            .map(RelayClientError::Denied)
-            .unwrap_or(BAD_RESPONSE))
+        Err(match NodeDenied::from_code(code) {
+            Some(denied) => RelayClientError::Denied(denied),
+            None if status == reqwest::StatusCode::TOO_MANY_REQUESTS
+                || status.is_server_error() =>
+            {
+                RelayClientError::Refused(status.as_u16())
+            }
+            None => BAD_RESPONSE,
+        })
     }
 
     /// Ключ, яким вузол підписує квитанції (звірити відбиток з оператором).
@@ -670,7 +695,17 @@ mod tests {
     const OPEN: GatePolicy = GatePolicy {
         wan_transport_accepted: true,
         base44_accepted: false,
+        relay_accepted: true,
     };
+
+    #[test]
+    fn relay_client_needs_relay_policy_not_wan() {
+        assert!(RelayClient::new("http://127.0.0.1:1", &GatePolicy::CURRENT, [7; 16]).is_ok());
+        assert_eq!(
+            PairServer::new("http://127.0.0.1:1", &GatePolicy::CURRENT).err(),
+            Some(PairClientError::WanDisabled)
+        );
+    }
 
     #[test]
     fn client_refuses_without_wan_permission_or_tls() {
@@ -702,7 +737,13 @@ mod tests {
         assert_eq!(options.address, "127.0.0.1:7443");
         assert_eq!(options.data_dir, Some(PathBuf::from("/srv/relay")));
         assert_eq!(options.collectives.len(), 2);
+        assert!(!options.open);
+        let open = ServerOptions::parse(&args("--data /srv/relay --collective *")).unwrap();
+        assert!(open.open && open.collectives.is_empty());
         for bad in [
+            "--collective * --data",
+            "--data /x --collective * --collective MZXW6-YTBOI/MZXW6-YTBOJ",
+            "--collective *",
             "--data /srv/relay",
             "--collective MZXW6-YTBOI/MZXW6-YTBOJ",
             "--data",
@@ -877,7 +918,11 @@ mod tests {
         }));
 
         let api = RelayClient::new(&base, &OPEN, collective).unwrap();
-        assert!(RelayClient::new(&base, &GatePolicy::CURRENT, collective).is_err());
+        let closed = GatePolicy {
+            relay_accepted: false,
+            ..OPEN
+        };
+        assert!(RelayClient::new(&base, &closed, collective).is_err());
         assert_eq!(api.node_key().await.unwrap(), trusted);
         // «Вінниця»: засновник приносить журнал і кладе пакет для колеги.
         let journal =
