@@ -330,6 +330,8 @@ test('назва банера easyBASE: вільний текст, порожн�
   const view = await read('src/workspace/tables-dashboard.js');
   assert.match(view, /title: titleStore = null/);
   assert.match(view, /el\('datalist', \{ id: listId \}/);
+  assert.match(view, /const CABINET_TITLE = 'Кабінет';/);
+  assert.match(view, /class: 'ws-dash-role', text: role/);
   const tables = await read('src/workspace/tables.js');
   assert.match(tables, /const TITLES_KEY = 'tables\.titles';/);
   assert.match(tables, /title: titleStore\(profile, folderId\)/);

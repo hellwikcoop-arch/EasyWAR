@@ -30,6 +30,8 @@ const AIRCRAFT_ART = {
 };
 const RECORD_LIMIT = 200;
 // Емблема easyBASE у рамці банера, коли знак підрозділу не вибрано.
+// Великий заголовок банера easyBASE; від чийого імені — дрібним підписом над ним.
+const CABINET_TITLE = 'Кабінет';
 const BASE_MARK = new URL('../brand-art/easybase-mark.webp', import.meta.url).href;
 // Знаки підрозділів для шапки дашборда теки (вибір на кожну теку зберігає tables.js у даних профілю).
 const EMBLEMS = [
@@ -266,19 +268,23 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, title: 
         refreshButton))];
   }
 
-  /** Назва банера: від чийого імені працюєте. Вільний текст з підказками; порожньо — назва теки. */
+  /** Банер: великий заголовок «Кабінет», над ним дрібно — від чийого імені працюєте (вільний текст,
+   *  кнопка ✎; порожньо — назва теки). */
   function bannerTitleNode() {
-    const shown = bannerTitle(state.title, folderLabel);
-    if (!titleStore) return el('h2', { class: 'ws-dash-folder', text: shown });
+    const role = bannerTitle(state.title, folderLabel);
+    const heading = el('h2', { class: 'ws-dash-folder', text: CABINET_TITLE });
+    if (!titleStore) return el('div', { class: 'ws-dash-title' }, el('span', { class: 'ws-dash-role', text: role }), heading);
     if (!state.editingTitle) {
-      return el('div', { class: 'ws-dash-title-row' },
-        el('h2', { class: 'ws-dash-folder', text: shown }),
-        el('button', { type: 'button', class: 'ws-dash-title-edit', text: '✎', title: 'Змінити назву: від чийого імені працюєте', 'aria-label': 'Змінити назву банера',
-          onclick: () => { state.editingTitle = true; render(); host.querySelector('.ws-dash-title-input')?.focus(); } }));
+      return el('div', { class: 'ws-dash-title' },
+        el('div', { class: 'ws-dash-title-row' },
+          el('span', { class: 'ws-dash-role', text: role }),
+          el('button', { type: 'button', class: 'ws-dash-title-edit', text: '✎', title: 'Змінити: від чийого імені працюєте', 'aria-label': 'Змінити підпис кабінету',
+            onclick: () => { state.editingTitle = true; render(); host.querySelector('.ws-dash-title-input')?.focus(); } })),
+        heading);
     }
     const listId = 'ws-dash-title-options';
     const input = el('input', { class: 'ws-input ws-dash-title-input', type: 'text', value: state.title, maxlength: String(BANNER_TITLE_MAX), list: listId,
-      placeholder: `Напр.: ${BANNER_TITLE_SUGGESTIONS[0]}`, 'aria-label': 'Назва банера: від чийого імені працюєте',
+      placeholder: `Напр.: ${BANNER_TITLE_SUGGESTIONS[0]}`, 'aria-label': 'Від чийого імені працюєте',
       onkeydown: event => {
         if (event.key === 'Enter') { event.preventDefault(); save(); }
         if (event.key === 'Escape') { event.preventDefault(); cancel(); }
@@ -291,12 +297,12 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, title: 
       Promise.resolve(titleStore.save(state.title)).catch(() => {});
     };
     const cancel = () => { state.editingTitle = false; render(); };
-    return el('div', { class: 'ws-dash-title-form' },
+    return el('div', { class: 'ws-dash-title' }, el('div', { class: 'ws-dash-title-form' },
       input,
       el('datalist', { id: listId }, [...BANNER_TITLE_SUGGESTIONS, folderLabel].filter(Boolean).map(text => el('option', { value: text }))),
       el('button', { type: 'button', class: 'ws-btn ws-primary', text: 'Зберегти', onclick: save }),
       el('button', { type: 'button', class: 'ws-btn', text: 'Скасувати', onclick: cancel }),
-      el('small', { class: 'ws-dash-title-hint', text: 'Будь-який текст. Порожньо — назва теки.' }));
+      el('small', { class: 'ws-dash-title-hint', text: 'Будь-який текст. Порожньо — назва теки.' })), heading);
   }
 
   function filesBlock(model) {
