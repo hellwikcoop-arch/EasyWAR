@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
-  chartFacet, dashboardModel, filterDashboardRecords, matchesFacet, flightFieldsOf, formColumnsText, hoursText, parseDay, personKey, isMarked, loadDashboardBooks, numberText, parseQuantity,
+  aircraftSummary, sectionShare, chartFacet, dashboardModel, filterDashboardRecords, matchesFacet, flightFieldsOf, formColumnsText, hoursText, parseDay, personKey, isMarked, loadDashboardBooks, numberText, parseQuantity,
 } from '../src/workspace/tables-dashboard-core.js';
 import { chartModel } from '../src/dashboard-module-charts-core.js';
 
@@ -98,23 +98,32 @@ test('dashboardModel рахує записи, вакантні, наліт, по
   assert.equal(kpi.files.note, 'Не прочитано: 1');
   assert.equal(kpi.records.value, '3');
   assert.equal(kpi.records.label, 'Льотний склад');
-  assert.equal(kpi.vacant.value, '1');
+  // Вакантні — всередині картки «Укомплектованість»: 5 з 6 посад зайнято.
+  assert.equal(kpi.vacant.label, 'Укомплектованість');
+  assert.equal(kpi.vacant.value, '83%');
+  assert.equal(kpi.vacant.vacant, 1);
+  assert.equal(kpi.vacant.bar, 83);
   // 3 особи × 2 графи позначок = 6 клітинок, заповнено 3.
   assert.equal(kpi.marks.value, '50%');
   assert.equal(kpi.marks.note, '3 з 6 клітинок');
   // 120:30 + 10 + 80,5 = 211 год.
   assert.equal(kpi.flight.value, '211:00');
   assert.equal(kpi.fuel.value, '95');
-  const sections = model.charts.find(chart => chart.id === 'sections');
-  assert.deepEqual(sections.rows, [{ category: '1 АЕ', value: 2 }, { category: 'Без розділу', value: 2 }, { category: 'Управління', value: 1 }]);
+  // Записи без розділу — окремою смугою, а не стовпчиком серед розділів.
+  assert.deepEqual(model.sections.map(row => [row.section, row.records, row.vacant]), [['1 АЕ', 2, 1], ['Управління', 1, 0]]);
+  assert.equal(model.noSection.records, 2);
+  assert.equal(model.charts.find(chart => ['sections', 'staffing', 'flight'].includes(chart.id)), undefined);
   const flow = model.charts.find(chart => chart.id === 'fuel-flow');
   assert.deepEqual(flow.rows[1], { category: 'А0002 · Аеродром 2', value: 10, reference_value: 2.5 });
-  assert.deepEqual(model.charts.find(chart => chart.id === 'staffing').rows, [{ category: 'Зайнято', value: 5 }, { category: 'Вакантно', value: 1 }]);
+  assert.deepEqual({ ...model.staffing, bySection: undefined }, { total: 6, occupied: 5, vacant: 1, share: 83, bySection: undefined });
+  assert.deepEqual(model.staffing.bySection, [{ section: '1 АЕ', vacant: 1, total: 3 }]);
+  assert.equal(model.flightKnown, true);
+  assert.equal(model.sections.reduce((sum, row) => sum + (row.hours ?? 0), 0) + (model.noSection.hours ?? 0), 211);
 });
 
 test('кожна діаграма дашборда будується спільним chartModel без запасної таблиці', () => {
   const model = dashboardModel(books);
-  assert.ok(model.charts.length >= 6);
+  assert.ok(model.charts.length >= 3);
   for (const chart of model.charts) {
     const built = chartModel(chart.module, chart.rows);
     assert.equal(built.kind, chart.module.visualKind, chart.id);
@@ -277,4 +286,28 @@ test('дашборд: усе клікабельне, вакантну посад
   assert.ok(tables.includes('ПІБ нової особи'));
   assert.ok(tables.includes('onOpenFile'));
   assert.ok(tables.includes('addRecordFromDashboard'));
+});
+
+test('макет «Глибина»: смуга розділу від найбільшого й підсумок типів ПС без дублів осіб', () => {
+  const rows = [{ section: 'А', records: 8, vacant: 2 }, { section: 'Б', records: 3, vacant: 0 }];
+  assert.deepEqual(sectionShare(rows[0], rows), { occupied: 80, vacant: 20 });
+  assert.deepEqual(sectionShare(rows[1], rows), { occupied: 30, vacant: 0 });
+  const records = [
+    { person: 'тестенко і', aircraft: ['mi-8'] },
+    { person: 'тестенко і', aircraft: ['mi-8', 'mi-2'] },
+    { person: 'прикладенко п', aircraft: [] },
+    { vacant: true, aircraft: ['mi-8'] },
+  ];
+  assert.deepEqual(aircraftSummary([{ hours: 599 }, { hours: 15 }], records), { types: 2, people: 1, hours: 614 });
+});
+
+test('вигляд дашборда за макетом: щільна сітка показників, розділи, укомплектованість, стиль «Глибина»', async () => {
+  const view = await read('src/workspace/tables-dashboard.js');
+  const css = await read('src/workspace/workspace.css');
+  const depth = await read('src/workspace/workspace-depth.css');
+  for (const text of ['Записи і наліт за розділами', 'без розділу', 'Розподілити', 'Укомплектованість', 'ws-dash-split', 'is-summary', 'gridColumn']) assert.ok(view.includes(text), text);
+  assert.doesNotMatch(view, /function ring\(/);
+  assert.match(css, /\.ws-dash-kpis\{grid-template-columns:repeat\(4,/);
+  assert.match(css, /\.ws-dash-types\{grid-template-columns:repeat\(6,/);
+  assert.match(depth, /\.ws-dash-kpi \{[^}]*var\(--dp-panel\)/);
 });

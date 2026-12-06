@@ -10,7 +10,7 @@ import { aircraftModel } from './tables-aircraft-core.js';
 import { filterConflicts, LINK_CONFLICT_LIMIT, linksCard, linksModel } from './tables-links-core.js';
 import { peopleView, personHeading, unitLabel } from './tables-people.js';
 import { peopleModel, personTitle } from './tables-people-core.js';
-import { aircraftFacet, chartFacet, dashboardModel, personKey, facetCountText, filterDashboardRecords, formCellText, formTableModel, updatedText } from './tables-dashboard-core.js';
+import { aircraftFacet, aircraftSummary, chartFacet, sectionShare, dashboardModel, personKey, facetCountText, filterDashboardRecords, formCellText, formTableModel, updatedText } from './tables-dashboard-core.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -74,21 +74,33 @@ function icon(name) {
   return svg;
 }
 
-function ring(share) {
-  const svg = document.createElementNS(SVG, 'svg');
-  svg.setAttribute('viewBox', '0 0 44 44');
-  svg.setAttribute('aria-hidden', 'true');
-  const track = document.createElementNS(SVG, 'circle');
-  for (const [key, value] of Object.entries({ cx: 22, cy: 22, r: 18, class: 'ws-dash-track' })) track.setAttribute(key, value);
-  svg.append(track);
+/** Смуга частки на картці показника (макет «Глибина»: замість кільця). */
+function bar(share) {
   const value = Math.max(0, Math.min(100, share));
-  if (value > 0) {
-    const arc = document.createElementNS(SVG, 'circle');
-    const length = 2 * Math.PI * 18;
-    for (const [key, attr] of Object.entries({ cx: 22, cy: 22, r: 18, class: 'ws-dash-arc', 'stroke-dasharray': `${(length * value) / 100} ${length}`, transform: 'rotate(-90 22 22)' })) arc.setAttribute(key, attr);
-    svg.append(arc);
-  }
-  return el('span', { class: 'ws-dash-ring' }, svg, el('b', { text: `${value}%` }));
+  return el('span', { class: 'ws-dash-bar', role: 'img', 'aria-label': `${value}%` }, el('i', { style: `width:${value}%` }));
+}
+
+/** Кільце укомплектованості: зайняті й вакантні посади, у центрі — частка зайнятих. */
+function staffingDonut(staffing) {
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', '0 0 120 120');
+  svg.setAttribute('aria-hidden', 'true');
+  const length = 2 * Math.PI * 48;
+  const circle = (cls, part, offset) => {
+    const node = document.createElementNS(SVG, 'circle');
+    for (const [key, value] of Object.entries({ cx: 60, cy: 60, r: 48, class: cls, transform: 'rotate(-90 60 60)' })) node.setAttribute(key, value);
+    if (part != null) {
+      node.setAttribute('stroke-dasharray', `${(length * part) / 100} ${length}`);
+      node.setAttribute('stroke-dashoffset', String(-(length * offset) / 100));
+    }
+    return node;
+  };
+  const occupied = staffing.total ? (staffing.occupied / staffing.total) * 100 : 0;
+  svg.append(circle('ws-dash-donut-track'));
+  if (occupied > 0) svg.append(circle('ws-dash-donut-ok', occupied, 0));
+  if (staffing.vacant > 0) svg.append(circle('ws-dash-donut-vacant', 100 - occupied, occupied));
+  return el('div', { class: 'ws-dash-donut' }, svg,
+    el('div', { class: 'ws-dash-donut-center' }, el('strong', { text: String(staffing.total) }), el('small', { text: 'посад' })));
 }
 
 /** Робить блок клікабельним: клік і Enter/пробіл; кнопки всередині кліку не передають. */
@@ -136,7 +148,8 @@ function kpiCard(card, action) {
       el('div', {}, el('h3', { text: card.label }), el('small', { text: card.sub }))),
     el('div', { class: 'ws-dash-kpi-body' },
       el('strong', { class: 'ws-dash-value', text: card.value }),
-      card.share != null && card.id !== 'marks' ? ring(card.share) : null),
+      card.vacant != null ? el('span', { class: `ws-dash-chip ${card.vacant ? 'tone-warn' : 'tone-good'}`, text: `вакант ${card.vacant}` }) : null),
+    card.bar != null ? bar(card.bar) : null,
     el('p', { class: card.alert ? 'ws-dash-note is-alert' : 'ws-dash-note', text: card.note })), action?.run, action?.label);
 }
 
@@ -195,7 +208,7 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, folderL
   function hero() {
     const totals = state.model?.totals;
     const sub = totals
-      ? `Тека «${folderLabel}» · таблиць ${totals.files} · форм ${totals.forms} · ${state.updated}`
+      ? `Тека «${folderLabel}» · таблиць ${totals.files} · ${totals.persons ? `осіб ${totals.persons}` : `форм ${totals.forms}`}${state.aircraft.length ? ` · типів ПС ${state.aircraft.length}` : ''} · ${state.updated}`
       : `Тека «${folderLabel}»`;
     const chosen = EMBLEMS.find(item => item.id === state.emblem);
     // Відкрита картка льотного складу: у шапці звання й повне ім'я цієї людини і знак її підрозділу.
@@ -308,7 +321,7 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, folderL
     return el('section', { class: 'ws-dash-card ws-dash-base', id: 'ws-dash-aircraft' },
       el('header', {}, el('h3', { text: 'Типи повітряних суден' }),
         el('small', { text: 'З граф «Наліт по типах» і «Тип літака / вертольоту»: скільки осіб літає на типі й їхній наліт на ньому. Клік — ці особи в «Базі даних».' })),
-      el('div', { class: 'ws-dash-types' }, types.map(type => clickable(el('article', { class: `ws-dash-type${AIRCRAFT_ART[type.art] ? '' : ' no-art'}`, 'aria-label': `${type.name}: осіб ${type.people}` },
+      el('div', { class: 'ws-dash-types' }, summaryCard(aircraftSummary(types, state.model?.records ?? [])), types.map(type => clickable(el('article', { class: `ws-dash-type${AIRCRAFT_ART[type.art] ? '' : ' no-art'}`, 'aria-label': `${type.name}: осіб ${type.people}` },
         AIRCRAFT_ART[type.art]
           ? el('span', { class: 'ws-dash-type-art', style: `--art:url("${AIRCRAFT_ART[type.art]}")`, 'aria-hidden': 'true' })
           : el('span', { class: 'ws-dash-type-art is-icon', 'aria-hidden': 'true' }, icon(type.kind === 'heli' ? 'heli' : 'plane')),
@@ -316,6 +329,59 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, folderL
         el('strong', { text: String(type.people) }), el('small', { text: 'осіб' }),
         el('p', { text: type.withHours ? `наліт на типі ${type.hours.toLocaleString('uk-UA')} год` : 'нальоту не вказано' })),
       () => pick(aircraftFacet(type.id)), `Показати осіб, що літають на ${type.name}`))));
+  }
+
+  function summaryCard(summary) {
+    return el('article', { class: 'ws-dash-type is-summary', 'aria-label': `Разом: типів ${summary.types}, осіб ${summary.people}` },
+      el('span', { class: 'ws-dash-type-art is-icon', 'aria-hidden': 'true' }, icon('plane')),
+      el('h4', { text: 'Разом' }),
+      el('strong', { text: String(summary.types) }), el('small', { text: 'типів' }),
+      el('p', { text: `осіб ${summary.people} · ${summary.hours.toLocaleString('uk-UA')} год` }));
+  }
+
+  /** «Записи і наліт за розділами»: смуга зайнятих і вакантних посад та наліт розділу праворуч. */
+  function sectionsBlock(model) {
+    const rows = model.sections;
+    const none = model.noSection.records + model.noSection.vacant;
+    return el('section', { class: 'ws-dash-card ws-dash-panel ws-dash-sections', id: 'ws-dash-sections' },
+      el('header', {}, el('h3', { text: model.flightKnown ? 'Записи і наліт за розділами' : 'Записи за розділами' }),
+        el('small', { text: 'Зайняті посади, вакантні (світліше) і загальний наліт осіб розділу. Клік — записи розділу в «Базі даних».' })),
+      none
+        ? el('div', { class: 'ws-dash-strip' }, el('span', { text: `${none} ${none === 1 ? 'запис' : 'записів'} без розділу` }),
+          el('button', { type: 'button', class: 'ws-btn', text: 'Розподілити', title: 'Показати записи без розділу в «Базі даних»',
+            onclick: () => pick({ type: 'section', value: 'Без розділу', label: 'Розділ: Без розділу' }) }))
+        : null,
+      rows.length
+        ? el('ol', { class: 'ws-dash-srows' }, rows.map(row => {
+          const part = sectionShare(row, rows);
+          return clickable(el('li', {},
+            el('b', { text: row.section, title: row.section }),
+            el('span', { class: 'ws-dash-strack' }, el('i', { class: 'is-ok', style: `width:${part.occupied}%` }), el('i', { class: 'is-vacant', style: `width:${part.vacant}%` })),
+            el('span', { class: 'ws-dash-scount', text: row.vacant ? `${row.records} + ${row.vacant}` : String(row.records) }),
+            model.flightKnown ? el('span', { class: 'ws-dash-shours', text: row.hours == null ? '—' : `${row.hours.toLocaleString('uk-UA', { maximumFractionDigits: 0 })} год` }) : null),
+          () => pick({ type: 'section', value: row.section, label: `Розділ: ${row.section}` }), `Показати записи розділу «${row.section}»`);
+        }))
+        : el('p', { class: 'ws-dash-empty', text: 'У формах немає розділів.' }));
+  }
+
+  /** «Укомплектованість»: кільце й вакансії за розділами. */
+  function staffingBlock(model) {
+    const staffing = model.staffing;
+    return el('section', { class: 'ws-dash-card ws-dash-panel ws-dash-staffing', id: 'ws-dash-staffing' },
+      el('header', {}, el('h3', { text: 'Укомплектованість' }), el('small', { text: 'Зайняті й вакантні посади' })),
+      el('div', { class: 'ws-dash-staffing-body' }, staffingDonut(staffing),
+        el('ul', { class: 'ws-dash-legend' },
+          clickable(el('li', {}, el('i', { class: 'is-ok' }), el('span', { text: 'Зайнято' }), el('b', { text: String(staffing.occupied) })),
+            () => pick({ type: 'people', value: '', label: 'Зайняті посади' }), 'Показати зайняті посади'),
+          clickable(el('li', {}, el('i', { class: 'is-vacant' }), el('span', { text: 'Вакантно' }), el('b', { text: String(staffing.vacant) })),
+            staffing.vacant ? () => pick({ type: 'vacant', value: '', label: 'Лише вакантні' }) : null, 'Показати вакантні посади'))),
+      staffing.bySection.length
+        ? el('ol', { class: 'ws-dash-journal ws-dash-vacancies' }, staffing.bySection.slice(0, 8).map(row => clickable(el('li', {},
+          el('span', { class: 'ws-dash-dot tone-warn', 'aria-hidden': 'true' }),
+          el('div', {}, el('b', { text: row.section }), el('small', { text: `посад ${row.total}` })),
+          el('span', { class: 'ws-dash-chip tone-warn', text: `вакант ${row.vacant}` })),
+        () => pick({ type: 'section', value: row.section, label: `Розділ: ${row.section}` }, { vacantOnly: true }), `Показати вакантні посади розділу «${row.section}»`)))
+        : el('p', { class: 'ws-dash-empty', text: 'Вакантних посад немає.' }));
   }
 
   function allCards() {
@@ -407,11 +473,11 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, folderL
   }
 
   /** Фільтр з кліку: скинути форму й пошук, перебудувати «Базу даних» і прокрутити до неї. */
-  function pick(facet) {
+  function pick(facet, { vacantOnly = false } = {}) {
     state.facet = facet;
     state.formId = '';
     state.query = '';
-    state.vacantOnly = false;
+    state.vacantOnly = vacantOnly;
     renderRecords();
     scrollTo('#ws-dash-base');
   }
@@ -428,7 +494,7 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, folderL
       case 'fuel': return { run: () => pick({ type: 'fuel', value: '', label: 'Записи ПММ' }), label: 'Показати записи ПММ' };
       case 'medical': return { run: () => scrollTo('#ws-dash-attention'), label: 'Показати, у кого спливає ЛЛК' };
       case 'marks': return { run: () => scrollTo('[data-chart="marks"]'), label: 'Показати позначки за графами' };
-      case 'flight': return { run: () => scrollTo('[data-chart="flight"]'), label: 'Показати наліт за розділами' };
+      case 'flight': return { run: () => scrollTo('#ws-dash-sections'), label: 'Показати наліт за розділами' };
       case 'links': return { run: () => scrollTo('#ws-dash-links'), label: 'Показати зв\u2019язки й розбіжності між таблицями' };
       default: return null;
     }
@@ -504,12 +570,17 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, folderL
       host.replaceChildren(...parts);
       return;
     }
-    parts.push(el('div', { class: 'ws-dash-kpis' }, allCards().map(card => kpiCard(card, kpiAction(card)))));
+    // Щільна сітка 4 у ряд: остання картка неповного ряду розтягується до краю.
+    const cards = allCards().map(card => kpiCard(card, kpiAction(card)));
+    const rest = cards.length % 4;
+    if (rest && cards.length > 4) cards.at(-1).style.gridColumn = `span ${5 - rest}`;
+    parts.push(el('div', { class: 'ws-dash-kpis' }, cards));
     if (model.empty) {
       parts.push(el('p', { class: 'ws-lib-note', text: 'У таблицях теки EasyWAR не знайшов форм із записами (особовий список, рівень підготовки, ПММ). Діаграми з’являться, коли такі форми будуть у теці.' }));
     }
     const charts = model.charts.map(chart => chartCard(chart, pick));
     if (state.aircraft.length) parts.push(aircraftBlock(state.aircraft));
+    if (model.records.length) parts.push(el('div', { class: 'ws-dash-split' }, sectionsBlock(model), staffingBlock(model)));
     if (charts.length) parts.push(el('div', { class: 'ws-dash-grid' }, charts.map(item => item.card)));
     if (model.attention.length) parts.push(el('div', { class: 'ws-dash-pair' }, attentionBlock(model), journalBlock(model)), filesBlock(model));
     else parts.push(el('div', { class: 'ws-dash-pair' }, filesBlock(model), journalBlock(model)));
