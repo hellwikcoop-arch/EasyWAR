@@ -101,6 +101,7 @@ pub(super) fn rules(tables: &[StoredTable]) -> (Rights, Columns) {
 /// Перевірити конверти (без бази): колектив, `replay::receive` (підпис пристрою, право запису
 /// на `membership_seq`, епоха, повтори) і формат зміни за стовпцями таблиці. Повертає нові
 /// `(номер, таблиця, байти)`, уже відомі й відкладені номери та кількість відхилених.
+#[allow(clippy::too_many_arguments)]
 fn verify_envelopes(
     collective_id: &CollectiveId,
     membership: &InMemoryMembership,
@@ -109,6 +110,7 @@ fn verify_envelopes(
     keys: &[EpochKey],
     known: &HashSet<Vec<u8>>,
     envelopes: &[Vec<u8>],
+    my_scope: &[u8; ID_LEN],
 ) -> Verified {
     let view = TableRights {
         membership,
@@ -116,7 +118,15 @@ fn verify_envelopes(
     };
     let mut journals = Journals::new();
     let mut out = Verified::default();
-    for bytes in envelopes {
+    // Копії однієї зміни, запечатані різним одержувачам, журнал повторів вважає однією:
+    // спершу перевіряємо адресовані мені, щоб застосувалась саме моя копія, а не чужа
+    // (чужу копію таблиці EasyFLY далі відкидає `accept_envelopes`).
+    let mut ordered: Vec<&Vec<u8>> = envelopes.iter().collect();
+    ordered.sort_by_key(|bytes| {
+        !Envelope::from_bytes(bytes)
+            .is_ok_and(|envelope| &envelope.header.recipient_scope == my_scope)
+    });
+    for bytes in ordered {
         let Ok(envelope) = Envelope::from_bytes(bytes) else {
             out.rejected += 1;
             continue;
@@ -476,6 +486,8 @@ impl CollectiveStore {
 
         let now = unix_text(now_unix);
         let after = membership.latest_seq();
+        // Адреса «мені» — до транзакції (у ній зайняте єдине з'єднання сховища).
+        let my_scope = member_scope(&collective_id, &self.me(profile_id).await?.member_id);
         let mut tx = self.pool.begin().await?;
         if after > before {
             append_records(
@@ -533,6 +545,7 @@ impl CollectiveStore {
                 (rights, columns),
                 keys,
                 envelope_list,
+                my_scope,
                 now_unix,
             )
             .await?;
@@ -561,6 +574,7 @@ impl CollectiveStore {
         (rights, columns): (Rights, Columns),
         keys: Vec<EpochKey>,
         envelopes: Vec<Vec<u8>>,
+        my_scope: [u8; ID_LEN],
         now_unix: i64,
     ) -> Result<Accepted> {
         let known: HashSet<Vec<u8>> = sqlx::query_scalar(
@@ -586,10 +600,25 @@ impl CollectiveStore {
                 &keys,
                 &known,
                 &envelopes,
+                &my_scope,
             )
         })
         .await
         .map_err(|error| CollectiveStoreError::Io(error.to_string()))?;
+        // Дані EasyFLY запечатані кожному одержувачу окремо: чужий конверт цієї таблиці (з
+        // пакета оновлення чи підроблений) не зберігаємо — його не мав би бачити ніхто, крім
+        // адресата (рішення власника 05.12.2026, AGENTS.md).
+        let easyfly = crate::collective::send_gate::easyfly_updates_table_id(&collective_id);
+        let before = fresh.len();
+        let fresh: Vec<_> = fresh
+            .into_iter()
+            .filter(|(_, table_id, bytes)| {
+                *table_id != easyfly
+                    || Envelope::from_bytes(bytes)
+                        .is_ok_and(|envelope| envelope.header.recipient_scope == my_scope)
+            })
+            .collect();
+        let rejected = rejected + (before - fresh.len());
         let now = unix_text(now_unix);
         for (envelope_id, table_id, bytes) in &fresh {
             sqlx::query(

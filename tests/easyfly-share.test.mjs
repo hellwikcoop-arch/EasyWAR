@@ -5,8 +5,8 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { createDemo, DEMO_TODAY } from '../src/workspace/easyfly/fly-demo.js';
 import {
-  SHARE_DELAY_MS, SHARE_ME_KEY, SHARE_RETRY_MS, SHARE_SENT_KEY, normalizeShareMe, sharePayload, shareChanges, shareDelivered,
-  shareSnapshot, shareStatus,
+  SHARE_BACKOFF_MAX_MS, SHARE_BACKOFF_MS, SHARE_DELAY_MS, SHARE_ME_KEY, SHARE_RETRY_MS, SHARE_SENT_KEY, normalizeShareMe,
+  pendingShareChanges, sharePayload, shareBackoff, shareChanges, shareDelivered, shareSnapshot, shareStatus, shareWaiting,
 } from '../src/workspace/easyfly/share-core.js';
 import { createShareSync } from '../src/workspace/easyfly/share.js';
 import { shareView } from '../src/workspace/collectives/secure-core.js';
@@ -192,4 +192,105 @@ test('обгортки host: EasyFLY лише передає зміни, пар�
   const app = await read('src/workspace/easyfly/app.js');
   assert.match(app, /share\.changed\(\);/);
   assert.match(app, /const flushAll = \(\) => \{ flush\(\); share\.flush\(\); \};/);
+});
+
+test('повтори після невдачі: пауза росте до 30 хв і скидається після успіху', async () => {
+  assert.equal(shareBackoff(0), SHARE_BACKOFF_MS);
+  assert.equal(shareBackoff(1), 2 * SHARE_BACKOFF_MS);
+  assert.equal(shareBackoff(20), SHARE_BACKOFF_MAX_MS);
+  let reply = { code: 'needs-password', collectives: [] };
+  const { host, calls, store } = fakeHost({ reply: () => reply });
+  const doc = { data: createDemo(), today: DEMO_TODAY, demo: false, stored: true };
+  const clock = fakeTimers();
+  const share = createShareSync({ host, getDoc: () => doc, ...clock });
+  await share.load();
+  await share.pushNow();
+  assert.equal(clock.timers.at(-1).ms, SHARE_BACKOFF_MS, 'без пароля — повтор за хвилину, а не ніколи');
+  reply = { code: 'nothing', collectives: [] };
+  await clock.fire();
+  assert.equal(calls.length, 2);
+  assert.equal(clock.timers.at(-1).ms, 2 * SHARE_BACKOFF_MS);
+  reply = { code: 'ok', collectives: [{ collective: 'A', queued: true, sent: 1, waiting: false, code: 'ok' }] };
+  await clock.fire();
+  assert.equal(calls.length, 3);
+  assert.ok(store.has(SHARE_SENT_KEY));
+  assert.equal(clock.timers.filter(t => t.live).length, 0, 'після успіху повторів немає');
+});
+
+test('без зв’язку: «у черзі», а не «надіслано»; знімок не просувається, повтор приходить сам', async () => {
+  const offline = { code: 'ok', collectives: [{ collective: 'A', queued: true, sent: 0, waiting: true, code: 'ok' }] };
+  assert.equal(shareWaiting(offline), true);
+  assert.equal(shareWaiting({ code: 'ok', collectives: [{ queued: true, waiting: false }] }), false);
+  let reply = offline;
+  const { host, calls, store } = fakeHost({ reply: () => reply });
+  const doc = { data: createDemo(), today: DEMO_TODAY, demo: false, stored: true };
+  const clock = fakeTimers();
+  const share = createShareSync({ host, getDoc: () => doc, ...clock });
+  await share.load();
+  await share.pushNow();
+  assert.equal(share.status().kind, 'queued');
+  assert.match(share.status().text, /У черзі/);
+  assert.equal(store.has(SHARE_SENT_KEY), false);
+  assert.equal(clock.timers.at(-1).ms, SHARE_BACKOFF_MS);
+  reply = { code: 'ok', collectives: [{ collective: 'A', queued: true, sent: 1, waiting: false, code: 'ok' }] };
+  await clock.fire();
+  assert.equal(calls.length, 2);
+  assert.equal(share.status().kind, 'sent');
+});
+
+test('виправлений ПІБ іде знову з усіма значеннями; старий запис без ПІБ — без зайвої передачі', async () => {
+  const snapshot = { 'ВЛК: строк': '01.03.2027', 'Наліт загальний': '120:00' };
+  const me = { name: 'Тестенко Тест', rank: 'капітан' };
+  assert.deepEqual(pendingShareChanges({ snapshot, who: 'Тестенко Тест', rank: 'капітан' }, snapshot, me), []);
+  assert.deepEqual(pendingShareChanges({ snapshot }, snapshot, me), [], 'запис до цієї версії');
+  const renamed = pendingShareChanges({ snapshot, who: 'Тестенко', rank: 'капітан' }, snapshot, me);
+  assert.deepEqual(renamed.map(item => item.what), ['ВЛК: строк', 'Наліт загальний']);
+  assert.equal(renamed[0].before, renamed[0].after);
+  assert.equal(pendingShareChanges({ snapshot, who: 'Тестенко Тест', rank: 'лейтенант' }, snapshot, me).length, 2, 'звання теж');
+  const both = pendingShareChanges({ snapshot, who: 'Тестенко', rank: 'капітан' }, { ...snapshot, 'Наліт загальний': '121:00' }, me);
+  assert.equal(both.length, 2, 'новий ПІБ і зміна разом — усе поточне');
+  assert.deepEqual(both.find(item => item.what === 'Наліт загальний'), { what: 'Наліт загальний', before: '120:00', after: '121:00' });
+
+  const { host, calls } = fakeHost();
+  const doc = { data: createDemo(), today: DEMO_TODAY, demo: false, stored: true };
+  const clock = fakeTimers();
+  const share = createShareSync({ host, getDoc: () => doc, ...clock });
+  await share.load();
+  await share.pushNow();
+  await share.pushNow();
+  assert.equal(calls.length, 1);
+  await share.setMe({ name: 'Тестенко Тест Тестович', rank: 'капітан' });
+  await clock.fire();
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].changes.who, 'Тестенко Тест Тестович');
+  assert.equal(calls[1].changes.changes.length, calls[0].changes.changes.length);
+});
+
+test('дані пішли, а знімок не записався в профіль — це не помилка передачі', async () => {
+  const { host, calls } = fakeHost();
+  host.profile.write = async () => { throw new Error('диск'); };
+  const doc = { data: createDemo(), today: DEMO_TODAY, demo: false, stored: true };
+  const share = createShareSync({ host, getDoc: () => doc, ...fakeTimers() });
+  await share.load();
+  await share.pushNow();
+  assert.equal(calls.length, 1);
+  assert.equal(share.status().kind, 'sent');
+});
+
+test('ПІБ, змінений під час відправки, піде наступним заходом', async () => {
+  let release;
+  const { host, calls } = fakeHost({ reply: () => new Promise(resolve => { release = () => resolve({ code: 'ok', collectives: [{ collective: 'A', queued: true, sent: 1, waiting: false, code: 'ok' }] }); }) });
+  const doc = { data: createDemo(), today: DEMO_TODAY, demo: false, stored: true };
+  const clock = fakeTimers();
+  const share = createShareSync({ host, getDoc: () => doc, ...clock });
+  await share.load();
+  const first = share.pushNow();
+  await new Promise(resolve => setImmediate(resolve));
+  await share.setMe({ name: 'Тестенко Тест Тестович', rank: 'капітан' });
+  release();
+  await first;
+  await clock.fire();
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].changes.who, 'Тестенко Тест');
+  assert.equal(calls[1].changes.who, 'Тестенко Тест Тестович');
 });
