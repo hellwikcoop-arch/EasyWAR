@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="easyfly_bg">#141414</color>
+    <color name="icon_bg">#3F4146</color>
+    <style name="EasyFLYTheme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/easyfly_bg</item>
+        <item name="android:statusBarColor">@color/easyfly_bg</item>
+        <item name="android:navigationBarColor">@color/easyfly_bg</item>
+        <item name="android:colorAccent">#F89654</item>
+    </style>
+</resources>
