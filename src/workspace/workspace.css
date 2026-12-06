@@ -455,6 +455,9 @@ h5.ws-tables-block-title{font-size:12px;text-transform:none}
 .ws-people-meta{color:var(--muted);font-size:12px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .ws-people-tags{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px}
 .ws-people-tag{padding:2px 7px;border:1px solid var(--line-2);border-radius:999px;color:var(--muted);font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.ws-people-tag.is-self{color:#7cc4ff;border-color:color-mix(in srgb,#7cc4ff 45%,transparent)}
+.ws-tables-easyfly{margin:0 0 8px;color:var(--muted);font-size:12px}
+.ws-tables-easyfly[data-tone=warn]{color:#f2c14e}
 .ws-people-tag.is-linked{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent)}
 .ws-people-tag.tone-good{color:#4fd18b;border-color:color-mix(in srgb,#4fd18b 45%,transparent)}
 .ws-people-tag.tone-warn{color:#ffb84d;border-color:color-mix(in srgb,#ffb84d 45%,transparent)}

@@ -42,3 +42,16 @@ test('шар «Глибини» знає всі застосунки катал�
   assert.ok(ids.length >= 9);
   for (const id of ids) assert.ok(css.includes(`[data-app="${id}"]`), id);
 });
+
+test('шар «Глибини»: поява екрана через translate, вимикається «зменшити рух» і data-motion=off', async () => {
+  const css = await read('src/workspace/workspace-depth.css');
+  assert.match(css, /@keyframes dp-rise \{\s*from \{ opacity: 0; translate: 0 var\(--dp-rise, 18px\); \}/);
+  assert.doesNotMatch(css.match(/@keyframes dp-rise[\s\S]*?\n\}/)[0], /transform/, 'рух не перебиває нахил карток');
+  for (const sel of ['.ws-topbar-home', '.ws-home-heading', '.ws-cards > .ws-card']) {
+    assert.ok(css.includes(`${sel} {`), sel);
+  }
+  assert.match(css, /animation: dp-rise [^;]*backwards;/);
+  assert.doesNotMatch(css, /animation: dp-rise [^;]*(forwards|both|infinite)/);
+  assert.match(css, /prefers-reduced-motion: reduce[\s\S]*\.ws-cards > \.ws-card \{ animation: none; \}/);
+  assert.match(css, /:root\[data-motion="off"\] \.ws-cards > \.ws-card \{ animation: none; \}/);
+});

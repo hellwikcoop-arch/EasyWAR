@@ -10,6 +10,7 @@
 import { findInvoke } from './workspace-host.js';
 import { createProfileStore } from './profile-store.js';
 import { loadDashboardBooks } from './tables-dashboard-core.js';
+import { APPLIED_KEY, POLL_MS, mergeApplied, normalizeApplied, planEasyflyWrites, selfUpdateMark, statusText } from './tables-easyfly-core.js';
 import {
   buildChanges, buildWriteRequest, canOpen, editorFor, errorText, openedInEditorText, fieldBlocks, fileChip, filterRecords, formFields, formatLabel, markFieldIds, recordSummary,
   buildBatchRequest, buildRestoreRequest, copyLabel, bulkFields, bulkRows, draftKey, groupRecords, isDateText, newRecordDraft, recordActions, sectionTemplates, isPermissionError, journalLine, previewLines, sortRepoFiles, tablesApi, todayText,
@@ -70,7 +71,9 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
     message.dataset.tone = tone;
   };
   const body = el('div', { class: 'ws-tables-body' });
-  root.replaceChildren(el('div', { class: 'ws-lib ws-tables' }, message, body));
+  // Рядок стану оновлень EasyFLY (2б): переживає перемальовування вкладки.
+  const easyflyLine = el('p', { class: 'ws-tables-easyfly', role: 'status', hidden: true });
+  root.replaceChildren(el('div', { class: 'ws-lib ws-tables' }, message, easyflyLine, body));
 
   async function run(action) {
     if (busy) {
@@ -171,6 +174,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
             view: state.mode === 'people' ? 'people' : 'stats',
             onView: next => { state.mode = next === 'people' ? 'people' : 'dash'; render(); },
             load: async () => loadDashboardBooks(api, folderId, sortRepoFiles(await api.scan(folderId))),
+            selfUpdates: () => selfUpdateMarks(folderId),
             onOpenRecord: record => run(() => openRecordFromDashboard(record)),
             onOpenFile: name => run(() => openFileFromDashboard(name)),
             onAddRecord: target => run(() => addRecordFromDashboard(target)),
@@ -669,11 +673,110 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null 
     body.replaceChildren(...[header, sheetTabs(), fileTools(), historyBlock(), content].filter(Boolean));
   }
 
+  // ── EasyFLY → колектив, частина 2б: «Таблиці» самі вносять свіжі дані пілотів у XLSX теки. ──
+  // Лише поки вкладка відкрита й вікно видиме: при відкритті й далі кожні POLL_MS. Порядок:
+  // запис файлів батчами з expectedDigest (копія в історії робить Rust) → рядки журналу →
+  // позначка «внесено» в профіль. Збій одного файла не зупиняє інші й повториться наступного разу.
+  const easyfly = { timer: 0, running: false };
+
+  async function readJson(key) {
+    try { return JSON.parse((await profile.read(key))?.value || '{}') || {}; } catch { return {}; }
+  }
+
+  async function selfUpdateMarks(folderId) {
+    if (!profile.available) return {};
+    const applied = normalizeApplied((await readJson(APPLIED_KEY))[folderId]);
+    return Object.fromEntries(Object.keys(applied.people).map(person => [person, selfUpdateMark(applied, person)]));
+  }
+
+  function showEasyfly(status) {
+    const textValue = statusText(status);
+    easyflyLine.textContent = textValue;
+    easyflyLine.hidden = !textValue;
+    easyflyLine.dataset.tone = status?.code === 'needs-password' || status?.failed ? 'warn' : '';
+  }
+
+  // Вкладка видима: вузол у документі, панель вкладки не прихована, вікно не згорнуте.
+  const tabVisible = () => root.isConnected && !root.closest('[hidden]') && !document.hidden;
+
+  async function pollEasyfly() {
+    const folderId = state.folderId;
+    if (easyfly.running || !folderId || state.blocked || !profile.available || !tabVisible()) return;
+    easyfly.running = true;
+    try {
+      const inbox = await api.shareInbox(true);
+      if (inbox?.code !== 'ok') {
+        showEasyfly({ code: inbox?.code ?? 'none' });
+        return;
+      }
+      const offline = (inbox.offline ?? []).length > 0;
+      const all = await readJson(APPLIED_KEY);
+      let applied = normalizeApplied(all[folderId]);
+      const queue = await readJson(QUEUE_KEY);
+      let journal = Array.isArray(queue[folderId]) ? queue[folderId] : [];
+      let written = 0;
+      let skipped = 0;
+      let failed = 0;
+      if (inbox.updates?.length) {
+        const books = await loadDashboardBooks(api, folderId, sortRepoFiles(await api.scan(folderId)));
+        const plan = planEasyflyWrites(inbox.updates, books, applied);
+        journal = journal.concat(plan.journal);
+        skipped = plan.journal.length;
+        applied = mergeApplied(applied, plan.applied);
+        for (const write of plan.writes) {
+          try {
+            await api.write(folderId, write.fileName, write.request);
+            journal = journal.concat(write.journal);
+            written += write.journal.length;
+            applied = mergeApplied(applied, write.applied);
+          } catch {
+            failed += 1;
+          }
+        }
+      }
+      if (journal.length) {
+        try {
+          await api.journalAppend(folderId, journal.slice(0, QUEUE_LIMIT));
+          journal = journal.slice(QUEUE_LIMIT);
+        } catch {
+          // Журнал відкрито в Excel чи інша причина: рядки лишаються в черзі профілю до наступного разу.
+        }
+      }
+      queue[folderId] = journal.slice(0, QUEUE_LIMIT * 2);
+      if (!queue[folderId].length) delete queue[folderId];
+      await profile.write(QUEUE_KEY, JSON.stringify(queue));
+      all[folderId] = applied;
+      await profile.write(APPLIED_KEY, JSON.stringify(all));
+      showEasyfly({ code: 'ok', written, skipped, failed, offline, at: new Date() });
+      if (written) dashboard?.view?.then(view => view?.refresh());
+    } catch (error) {
+      showEasyfly(null);
+      console.warn('EasyWAR: оновлення EasyFLY для таблиць не виконано:', errorText(error));
+    } finally {
+      easyfly.running = false;
+    }
+  }
+
+  function startEasyfly() {
+    clearInterval(easyfly.timer);
+    pollEasyfly();
+    easyfly.timer = setInterval(() => {
+      if (!root.isConnected) clearInterval(easyfly.timer);
+      else pollEasyfly();
+    }, POLL_MS);
+  }
+  // Повернулися у вікно: оновлюємо одразу (Rust сам не звертається до сервера частіше разу на 2 хв).
+  document.addEventListener('visibilitychange', () => { if (easyfly.timer && tabVisible()) pollEasyfly(); });
+
   render();
   return {
-    activate: () => run(loadFolders),
+    activate: async () => { await run(loadFolders); startEasyfly(); },
   };
 }
+
+// Черга рядків журналу, які не вдалося дописати (журнал відкрито в Excel): { [id теки]: [рядок] }.
+const QUEUE_KEY = 'tables.easyfly.journal-queue';
+const QUEUE_LIMIT = 500;
 
 // Знак підрозділу в шапці дашборда: { [id теки]: id знака } у даних профілю (`tables.emblems`).
 const EMBLEMS_KEY = 'tables.emblems';
