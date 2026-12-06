@@ -35,10 +35,10 @@
 .ws-card[data-app="easygreen"] { --app: #7f9b46; }  /* олива логотипа EasyGREEN (#6f8a3c), трохи світліша для темного фону */
 .ws-card[data-app="easydoc"] { --app: #2d8cf0; }    /* синій логотипа EasyDOC */
 .ws-card[data-app="easyslide"] { --app: #e5141b; }  /* червоний логотипа EasySLIDE */
-.ws-card[data-app="easyfly"] { --app: #a6b53e; }    /* олива світіння плитки EasyFLY */
+.ws-card[data-app="easyfly"] { --app: #f28a1a; }    /* помаранчеве світіння плитки EasyFLY */
 .ws-card[data-app="weather"] { --app: var(--dp-glow); }
 .ws-card[data-app="sun"] { --app: var(--dp-damaged); }
-.ws-card[data-app="easypay"] { --app: var(--dp-army-aviation); }
+.ws-card[data-app="easypay"] { --app: #1fc58a; }    /* зелене світіння плитки easyPay */
 .ws-card[data-app="collectives"] { --app: var(--dp-ps); }
 .ws-card[data-app="collective-demo"] { --app: var(--dp-sso); }
 

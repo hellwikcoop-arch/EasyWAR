@@ -607,13 +607,18 @@ test('офіс: кольорові емблеми EasyGreen, EasyDoc, EasySlide 
   assert.match(depth, /\.ws-card-name-brand \{ color: var\(--app\); text-transform: uppercase;/);
 });
 
-test('EasyFLY: плитка-зображення, візерунок фону', async () => {
+test('EasyFLY і easyPay: плитки-зображення, візерунок фону', async () => {
   const dom = await read('src/workspace/workspace-dom.js');
-  assert.ok(dom.includes("easyfly: { src: new URL('../brand-art/easyfly-mark.webp', import.meta.url).href, art: true }"));
-  const art = await readFile(new URL('../src/brand-art/easyfly-mark.webp', import.meta.url));
-  assert.equal(art.subarray(0, 4).toString(), 'RIFF');
-  assert.equal(art.subarray(8, 12).toString(), 'WEBP');
-  assert.ok(art.length < 40 * 1024, 'плитка EasyFLY легка');
+  for (const id of ['easyfly', 'easypay']) {
+    assert.ok(dom.includes(`${id}: { src: new URL('../brand-art/${id}-mark.webp', import.meta.url).href, art: true }`), id);
+    const art = await readFile(new URL(`../src/brand-art/${id}-mark.webp`, import.meta.url));
+    assert.equal(art.subarray(0, 4).toString(), 'RIFF');
+    assert.equal(art.subarray(8, 12).toString(), 'WEBP');
+    assert.ok(art.length < 40 * 1024, `плитка ${id} легка`);
+  }
+  const depth = await read('src/workspace/workspace-depth.css');
+  assert.match(depth, /data-app="easyfly"\] \{ --app: #f28a1a; \}/);
+  assert.match(depth, /data-app="easypay"\] \{ --app: #1fc58a; \}/);
   const shell = await read('src/workspace/workspace.js');
   assert.match(shell, /art \? 'ws-icon-tile has-art'/);
   const base = await read('src/workspace/workspace.css');
