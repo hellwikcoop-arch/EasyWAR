@@ -335,12 +335,73 @@ async fn accept_loop(
     }
 }
 
-/// Чи можна ходити на адресу в локальній мережі звичайним HTTP: лише приватні й локальні
-/// IPv4 (10/8, 172.16/12, 192.168/16, 169.254/16) і loopback. Вміст і так наскрізно
-/// зашифрований і підписаний, а ключ вузла звіряється з підписаним маяком.
-pub fn lan_address_allowed(address: &SocketAddr) -> bool {
+/// Стандартні діапазони локальної мережі (для показу в налаштуваннях).
+pub const LAN_BUILTIN_RANGES: [&str; 4] = [
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "169.254.0.0/16",
+];
+
+/// Скільки додаткових діапазонів можна задати.
+pub const LAN_MAX_EXTRA_RANGES: usize = 8;
+
+/// Додатковий діапазон адрес локальної мережі (IPv4, `адреса/маска`), який користувач додав
+/// у налаштуваннях (рішення власника 07.12.2026). Маска не коротша за /8: увесь інтернет
+/// одним рядком додати не можна.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LanRange {
+    base: u32,
+    prefix: u8,
+}
+
+impl LanRange {
+    /// Розібрати `a.b.c.d/n`. Адреса зводиться до початку діапазону.
+    pub fn parse(text: &str) -> Option<Self> {
+        let (address, prefix) = text.trim().split_once('/')?;
+        let address: std::net::Ipv4Addr = address.parse().ok()?;
+        if prefix.is_empty() || prefix.len() > 2 || !prefix.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let prefix: u8 = prefix.parse().ok()?;
+        if !(8..=32).contains(&prefix) {
+            return None;
+        }
+        let mask = u32::MAX << (32 - u32::from(prefix));
+        let base = u32::from(address) & mask;
+        let first = std::net::Ipv4Addr::from(base);
+        // Не мережі комп'ютерів: «цей вузол», loopback (він і так дозволений), групові та
+        // зарезервовані адреси.
+        if first.octets()[0] == 0 || first.is_loopback() || first.octets()[0] >= 224 {
+            return None;
+        }
+        Some(Self { base, prefix })
+    }
+
+    pub fn contains(&self, ip: std::net::Ipv4Addr) -> bool {
+        let mask = u32::MAX << (32 - u32::from(self.prefix));
+        u32::from(ip) & mask == self.base
+    }
+}
+
+impl std::fmt::Display for LanRange {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}/{}", std::net::Ipv4Addr::from(self.base), self.prefix)
+    }
+}
+
+/// Чи можна ходити на адресу в локальній мережі звичайним HTTP: приватні й локальні IPv4
+/// (10/8, 172.16/12, 192.168/16, 169.254/16), loopback і діапазони, які користувач сам додав
+/// у налаштуваннях (`extra`). Вміст і так наскрізно зашифрований і підписаний, а ключ вузла
+/// звіряється з підписаним маяком.
+pub fn lan_address_allowed(address: &SocketAddr, extra: &[LanRange]) -> bool {
     match address.ip() {
-        std::net::IpAddr::V4(ip) => ip.is_private() || ip.is_link_local() || ip.is_loopback(),
+        std::net::IpAddr::V4(ip) => {
+            ip.is_private()
+                || ip.is_link_local()
+                || ip.is_loopback()
+                || extra.iter().any(|range| range.contains(ip))
+        }
         std::net::IpAddr::V6(ip) => ip.is_loopback(),
     }
 }
@@ -678,13 +739,15 @@ impl RelayClient {
         })
     }
 
-    /// Клієнт вузла іншого учасника в локальній мережі: `http://` лише на приватну адресу
-    /// ([`lan_address_allowed`]), без проксі, коротший час очікування.
+    /// Клієнт вузла іншого учасника в локальній мережі: `http://` лише на приватну адресу або
+    /// на діапазон, доданий у налаштуваннях ([`lan_address_allowed`]), без проксі, коротший
+    /// час очікування.
     pub fn new_lan(
         address: SocketAddr,
         collective_id: CollectiveId,
+        extra: &[LanRange],
     ) -> Result<Self, RelayClientError> {
-        if !lan_address_allowed(&address) {
+        if !lan_address_allowed(&address, extra) {
             return Err(PairClientError::InsecureAddress.into());
         }
         let base = reqwest::Url::parse(&format!("http://{address}/"))
@@ -783,6 +846,65 @@ impl RelayClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lan_range_accepts_networks_and_refuses_too_wide_or_odd_ones() {
+        let range = LanRange::parse(" 100.64.7.9/10 ").unwrap();
+        assert_eq!(range.to_string(), "100.64.0.0/10");
+        assert!(range.contains("100.127.255.254".parse().unwrap()));
+        assert!(!range.contains("100.128.0.1".parse().unwrap()));
+        assert_eq!(
+            LanRange::parse("203.0.113.7/32").unwrap().to_string(),
+            "203.0.113.7/32"
+        );
+        for bad in [
+            "",
+            "100.64.0.0",
+            "100.64.0.0/7",
+            "0.0.0.0/0",
+            "0.0.0.0/8",
+            "127.0.0.0/8",
+            "224.0.0.0/8",
+            "255.255.255.255/32",
+            "100.64.0.0/33",
+            "100.64.0.0/+8",
+            "100.64.0.0/010",
+            "fe80::/10",
+            "example.org/24",
+        ] {
+            assert!(LanRange::parse(bad).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn lan_addresses_are_private_by_default_and_wider_only_when_added() {
+        let addr = |text: &str| -> SocketAddr { text.parse().unwrap() };
+        for private in [
+            "10.1.2.3:80",
+            "172.16.0.1:80",
+            "192.168.1.5:80",
+            "169.254.1.1:80",
+            "127.0.0.1:80",
+            "[::1]:80",
+        ] {
+            assert!(lan_address_allowed(&addr(private), &[]), "{private}");
+        }
+        let cgnat = addr("100.64.3.4:4000");
+        for other in [
+            cgnat,
+            addr("192.0.2.2:80"),
+            addr("8.8.8.8:80"),
+            addr("[fe80::1]:80"),
+        ] {
+            assert!(!lan_address_allowed(&other, &[]), "{other}");
+        }
+        let extra = [LanRange::parse("100.64.0.0/10").unwrap()];
+        assert!(lan_address_allowed(&cgnat, &extra));
+        assert!(!lan_address_allowed(&addr("8.8.8.8:80"), &extra));
+        // Клієнт вузла сусіда перевіряє те саме ще раз перед з'єднанням.
+        assert!(RelayClient::new_lan(cgnat, [7; 16], &[]).is_err());
+        assert!(RelayClient::new_lan(cgnat, [7; 16], &extra).is_ok());
+    }
     use crate::collective::pairing::{PairCode, PairStart, Role};
     use std::collections::VecDeque;
 

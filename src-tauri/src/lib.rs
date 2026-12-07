@@ -2274,6 +2274,49 @@ async fn collective_lan_status(
         .map_err(|error| error.to_string())
 }
 
+/// Діапазони адрес локальної мережі, у яких застосунок шукає вузли учасників: стандартні
+/// (приватні) і додані вручну.
+#[tauri::command]
+async fn collective_lan_ranges(
+    webview: tauri::Webview,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+) -> Result<collective_sync::LanRanges, String> {
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
+    active_profile_id(&session)?;
+    collectives
+        .lan_ranges()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Змінити додаткові діапазони адрес локальної мережі (рішення власника 07.12.2026). Потрібен
+/// пароль профілю: це зміна того, куди застосунок сам звертається мережею.
+#[tauri::command]
+async fn collective_lan_ranges_save(
+    webview: tauri::Webview,
+    profiles: tauri::State<'_, LocalProfileStore>,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    password: String,
+    ranges: Vec<String>,
+) -> Result<collective_sync::LanRanges, String> {
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
+    let profile_id = active_profile_id(&session)?;
+    collective_password_held(&profiles, &session, &collectives, &profile_id, password).await?;
+    if ranges.len() > 64 {
+        return Err(collective_store::CollectiveStoreError::TooManyLanRanges.to_string());
+    }
+    collectives
+        .lan_ranges_save(ranges, Utc::now().timestamp())
+        .await
+        .map_err(|error| error.to_string())
+}
+
 #[tauri::command]
 async fn collective_detail(
     webview: tauri::Webview,
@@ -5907,6 +5950,8 @@ pub fn run() {
             collective_relay_disable,
             collective_relay_status,
             collective_lan_status,
+            collective_lan_ranges,
+            collective_lan_ranges_save,
             collective_relay_sync,
             collective_relay_enable_builtin,
             collective_share_state,
