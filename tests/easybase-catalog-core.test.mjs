@@ -228,10 +228,25 @@ test('роки в підписах — з набору даних, а не ст�
   assert.equal(later['hours-unit'].about, 'Наліт кожного підрозділу за 2026 і 2027 роки поруч.');
   assert.equal(later['hours-year'].about, 'Наліт за 2027 рік і зміна проти 2026 року.');
   assert.equal(later['plan-fact'].about, 'Наліт за 2027 рік проти запланованого на рік за Ф-21.');
-  assert.equal(later['gkp-controls'].about, 'Скільки керівництв польотами виконано у 2027 році за обов’язками у складі групи.');
   const now = byId(C.modulesFor(handDataset()));
   assert.equal(now['hours-year'].about, 'Наліт за 2026 рік і зміна проти 2025 року.');
-  assert.equal(now['gkp-controls'].about, 'Скільки керівництв польотами виконано у 2026 році за обов’язками у складі групи.');
+  // Рік керівництв ГКП — із заголовка графи «Кількість керівництв <рік>», а не з «сьогодні»: торішня
+  // таблиця не підписується поточним роком; без таблиці ГКП — опис каталогу без року.
+  const BASE_GKP = 'Скільки керівництв польотами виконано цього року за обов’язками у складі групи.';
+  assert.equal(later['gkp-controls'].about, BASE_GKP);
+  assert.equal(now['gkp-controls'].about, BASE_GKP);
+  const gkpTable = tableRow('Таблиця ГКП.xlsx', 'ГКП', 'unknown');
+  const gkp = (label, year) => ({ ...colRow(gkpTable, label, 'gkpControls'), ...(year ? { year } : {}) });
+  const aboutOf = (columns, today = '2027-01-10') => byId(C.modulesFor(handDataset({ tables: [gkpTable], columns, today,
+    years: { hoursYear: 2026, hoursYearPrev: 2025, current: Number(today.slice(0, 4)) } })))['gkp-controls'].about;
+  assert.equal(aboutOf([gkp('Кількість керівництв 2025', 2025)]), 'Скільки керівництв польотами виконано у 2025 році за обов’язками у складі групи.');
+  assert.equal(aboutOf([gkp('Кількість керівництв 2026', 2026)]), 'Скільки керівництв польотами виконано у 2026 році за обов’язками у складі групи.');
+  assert.equal(aboutOf([gkp('Кількість керівництв 2026', 2026), gkp('Кількість керівництв 2025', 2025)]),
+    'Скільки керівництв польотами виконано у 2025 і 2026 роках за обов’язками у складі групи.');
+  assert.equal(aboutOf([gkp('Кількість керівництв')]),
+    'Скільки керівництв польотами виконано за обов’язками у складі групи; рік у заголовку графи «Кількість керівництв» не вказано.');
+  assert.deepEqual([C.gkpYearsOf([gkp('А', 2026), gkp('Б', 2025), gkp('В', 2026)]), C.gkpYearsOf([gkp('А', 2026)], ['інша'])], [[2025, 2026], []]);
+  assert.deepEqual([C.gkpYearsText([2025]), C.gkpYearsText([2024, 2025, 2026])], ['у 2025 році', 'у 2024, 2025 і 2026 роках']);
   assert.deepEqual([C.roleLabelOf({ hoursYear: 2027, hoursYearPrev: 2026 }, 'hoursYear'), C.roleLabelOf({ hoursYear: 2027, hoursYearPrev: 2026 }, 'hoursYearPrev')],
     ['Наліт за 2027', 'Наліт за 2026']);
   // Рік без попереднього: бракує саме графи за попередній рік.

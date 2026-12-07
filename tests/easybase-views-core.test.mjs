@@ -880,7 +880,8 @@ test('модулі з доданими графами й ГКП: з аркуші
   assert.deepEqual(checks.items.map(item => [item.label, item.date, item.statusLabel]), [['ПРОБНИЙ П.І.', '2027-01-15', 'Дійсна'], ['ТЕСТЕНКО І.П.', '2027-03-01', 'Дійсна']]);
   const controls = okView(core, 'gkp-controls', state);
   assert.deepEqual(controls.rows.map(row => [row.label, row.value]), [['Керівник польотів', 38], ['Помічник керівника польотів', 12]]);
-  assert.equal(controls.measureLabel, `Керівництв у ${dataset.years.current} році`);
+  assert.equal(controls.measureLabel, 'Керівництв у 2026 році', 'рік — із заголовка «Кількість керівництв 2026»');
+  assert.equal('gap' in core.viewFor('gkp-controls', state).meta, false);
   const pause = okView(core, 'gkp-break', state);
   assert.deepEqual(pause.items.map(item => [item.date, item.statusLabel]), [['2026-09-01', 'Понад 60 днів'], ['2026-11-20', 'До 30 днів']]);
   assert.equal(pause.items[1].sub, 'Керівник польотів · 17 днів без керівництва · перевірка 12.03.2026');
@@ -891,6 +892,31 @@ test('модулі з доданими графами й ГКП: з аркуші
   const doc = createEasybaseCore(buildDataset({ files: [{ name: 'Склад ГКП Навчальний.doc', format: 'doc' }], books: [], views: [], extras: [], errors: [] }, { today: TODAY }));
   for (const id of GKP) assert.equal(doc.viewFor(id, doc.defaultState()).meta.hint, gkpReason('Склад ГКП Навчальний.doc'), id);
   assert.equal(doc.place(doc.defaultState(), 'gkp-break').notice.tone, 'warn', 'недоступний модуль на дашборд не ставиться');
+});
+
+test('рік керівництв ГКП — із заголовка графи, а не з «сьогодні»: торішня таблиця не стає цьогорічною', () => {
+  const withLabel = (label, today) => {
+    const views = structuredClone(moduleSheetViews());
+    views.find(view => view.fileName === 'Таблиця ГКП.xlsx').layout.fields.find(item => item.id === 'F').label = label;
+    const dataset = handDataset(views, today);
+    const core = createEasybaseCore(dataset);
+    return { dataset, core, result: core.viewFor('gkp-controls', core.defaultState()) };
+  };
+  // «Кількість керівництв 2025» у грудні 2026-го — 2025 рік; «… 2026» у січні 2027-го — 2026 рік.
+  for (const [label, today, year] of [['Кількість керівництв 2025', '2026-12-07', 2025], ['Кількість керівництв 2026', '2027-01-10', 2026]]) {
+    const { dataset, result } = withLabel(label, today);
+    assert.equal(dataset.columns.find(col => col.role === 'gkpControls').year, year);
+    assert.equal(result.status, 'ok', label);
+    assert.equal(result.view.measureLabel, `Керівництв у ${year} році`, label);
+    assert.equal(result.meta.sub, `Скільки керівництв польотами виконано у ${year} році за обов’язками у складі групи.`, label);
+    assert.equal('gap' in result.meta, false, label);
+    assert.deepEqual(result.view.rows.map(row => row.value), [38, 12]);
+  }
+  // Без року в заголовку рік не вгадується: підпис — назва графи, і смужка «Бракує» каже, чого не видно.
+  const { result } = withLabel('Кількість керівництв', '2026-12-07');
+  assert.equal(result.view.measureLabel, 'Кількість керівництв');
+  assert.equal(result.meta.gap.text, 'Бракує: року в заголовку графи «Кількість керівництв» — за який рік ці керівництва, з таблиці не видно.');
+  assert.doesNotMatch(JSON.stringify(result), /2026 році/u);
 });
 
 test('стовпці додано в easyBASE, а у файлі їх ще немає: модуль стоїть на дашборді й каже «Немає даних» з підказкою', async t => {

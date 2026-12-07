@@ -199,7 +199,7 @@ export function detectLabel(label, { kind = 'unknown', present = new Set() } = {
   const state = candidates.length > 1 || (doubt && role === 'klass') ? 'ambiguous' : strong.length ? 'confirmed' : 'proposed';
   const result = { ...base, role, state, candidates, provides: [...(ROLE_BY_ID[role].provides ?? [])] };
   if (state === 'ambiguous') result.ambiguity = candidates.length > 1 ? `Схоже на кілька ролей: ${candidates.map(roleLabel).join(', ')}` : doubt;
-  if (['hoursYear', 'planHours', 'planFlights', 'typeHours'].includes(role)) {
+  if (['hoursYear', 'planHours', 'planFlights', 'typeHours', 'gkpControls'].includes(role)) {
     const years = t.text.match(YEAR);
     if (years) result.year = Number(years[years.length - 1]);
   }

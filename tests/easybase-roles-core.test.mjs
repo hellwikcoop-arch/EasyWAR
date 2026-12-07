@@ -386,6 +386,11 @@ test('«<тип> / Наліт у <рік>» — наліт на типі за ц
   assert.deepEqual([total.role, total.year, total.yearRole], ['typeHours', undefined, undefined]);
 });
 
+test('рік у заголовку «Кількість керівництв <рік>» — рік графи ГКП (а не «сьогодні»)', () => {
+  assert.deepEqual(['Кількість керівництв 2025', 'Кількість керівництв у 2026 році', 'Кількість керівництв']
+    .map(label => [detectLabel(label).role, detectLabel(label).year]), [['gkpControls', 2025], ['gkpControls', 2026], ['gkpControls', undefined]]);
+});
+
 test('чисті ядра easyBASE без DOM, «зараз», сховищ і мережі', () => {
   for (const path of [
     '../src/workspace/tables-label-core.js',

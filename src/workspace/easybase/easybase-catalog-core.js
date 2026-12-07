@@ -301,8 +301,6 @@ const SNAPSHOT_ABOUT = Object.freeze({
 
 const isInt = Number.isInteger;
 const prevYearOf = years => (isInt(years?.hoursYearPrev) ? years.hoursYearPrev : isInt(years?.hoursYear) ? years.hoursYear - 1 : null);
-const currentYearOf = dataset => (isInt(dataset?.years?.current) ? dataset.years.current
-  : /^\d{4}-/u.test(String(dataset?.today ?? '')) ? Number(String(dataset.today).slice(0, 4)) : null);
 
 /** Підпис ролі; роки нальоту — з набору даних («Наліт за 2026», «Наліт за 2025»). */
 export function roleLabelOf(years, role) {
@@ -314,18 +312,34 @@ export function roleLabelOf(years, role) {
   return roleLabel(role);
 }
 
+/**
+ * Роки керівництв ГКП — із заголовків граф «Кількість керівництв <рік>» (`tables` — лише граф цих
+ * таблиць), за зростанням; графа без року нічого не додає.
+ */
+export function gkpYearsOf(columns, tables = null) {
+  const years = (Array.isArray(columns) ? columns : []).filter(col => col && col.role === 'gkpControls' && isInt(col.year)
+    && (!tables || tables.includes(col.table))).map(col => col.year);
+  return [...new Set(years)].sort((a, b) => a - b);
+}
+/** «у 2026 році», «у 2025 і 2026 роках». */
+export const gkpYearsText = years => (years.length === 1 ? `у ${years[0]} році`
+  : `у ${years.slice(0, -1).join(', ')} і ${years[years.length - 1]} роках`);
+
 function yearTexts(dataset) {
   const year = isInt(dataset?.years?.hoursYear) ? dataset.years.hoursYear : null;
   const prev = prevYearOf(dataset?.years);
-  const current = currentYearOf(dataset);
   const out = {};
   if (year != null) {
     out['hours-year'] = { about: `Наліт за ${year} рік і зміна проти ${prev} року.` };
     out['hours-unit'] = { title: `Наліт за підрозділами: ${prev} і ${year}`, about: `Наліт кожного підрозділу за ${prev} і ${year} роки поруч.` };
     out['plan-fact'] = { about: `Наліт за ${year} рік проти запланованого на рік за Ф-21.` };
   }
-  if (current != null) {
-    out['gkp-controls'] = { about: `Скільки керівництв польотами виконано у ${current} році за обов’язками у складі групи.` };
+  // Рік керівництв — із заголовка графи таблиці ГКП, не з «сьогодні»: торішня таблиця не стає цьогорічною.
+  const gkpColumns = (Array.isArray(dataset?.columns) ? dataset.columns : []).filter(col => col?.role === 'gkpControls');
+  if (gkpColumns.length) {
+    const gkpYears = gkpYearsOf(gkpColumns);
+    out['gkp-controls'] = { about: gkpYears.length ? `Скільки керівництв польотами виконано ${gkpYearsText(gkpYears)} за обов’язками у складі групи.`
+      : 'Скільки керівництв польотами виконано за обов’язками у складі групи; рік у заголовку графи «Кількість керівництв» не вказано.' };
   }
   return out;
 }

@@ -20,8 +20,8 @@
 // даних. Без DOM, без «зараз», без мережі. Перевірка — tests/easybase-views-core.test.mjs.
 import {
   ACCENTS, ART_KINDS, BACKGROUNDS, COPY_LIMIT, LABELS, MODULE_IDS, LIST_LIMIT, MSG, PERIOD_MODES, SOON_DAYS, STATIC_PERSONAL, STYLES,
-  TABLE_LIMIT, addedStateOf, availability, contextOf, copiesOf, dataNoteOf, defaultSettingsFor, instancesOf, mainTableOf, modulesFor,
-  roleLabelOf, sourceTables, tableLabelOf,
+  TABLE_LIMIT, addedStateOf, availability, contextOf, copiesOf, dataNoteOf, defaultSettingsFor, gkpYearsOf, gkpYearsText, instancesOf,
+  mainTableOf, modulesFor, roleLabelOf, sourceTables, tableLabelOf,
 } from './easybase-catalog-core.js';
 import {
   cleanFilter, cleanPeriod, createStateCore, defaultLayout, defaultState, filterValueLabel, medicalWindow, sizesFor,
@@ -1027,7 +1027,14 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
       const value = sum(rows.filter(row => dutyOf(row) === duty), controls);
       return { key: duty, label: duty, value, valueText: num(value) };
     }).sort((a, b) => b.value - a.value);
-    return ok({ kind: 'bars', dimLabel: 'Обов’язки у складі ГКП', measureLabel: `Керівництв у ${CURRENT} році`, rows: bars });
+    // Рік — із заголовка графи «Кількість керівництв <рік>» таблиць модуля; без року в заголовку рік не
+    // вгадується (ні з «сьогодні», ні з інших таблиць) — про це каже смужка «Бракує».
+    const tables = sourceTables(env.c, env.module);
+    const gkpYears = gkpYearsOf(env.c.columns.filter(col => col.role === 'gkpControls'
+      && carries({ role: col.role, personal: col.personal, excluded: col.excluded, state: col.roleState })), tables);
+    const measureLabel = gkpYears.length ? `Керівництв ${gkpYearsText(gkpYears)}` : roleLabel('gkpControls');
+    return gapped(ok({ kind: 'bars', dimLabel: 'Обов’язки у складі ГКП', measureLabel, rows: bars }),
+      gkpYears.length ? null : `Бракує: року в заголовку графи ${quote(roleLabel('gkpControls'))} — за який рік ці керівництва, з таблиці не видно.`);
   };
   BUILD['gkp-break'] = env => {
     const rows = gkpOf(env);
