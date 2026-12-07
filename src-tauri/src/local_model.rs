@@ -742,7 +742,7 @@ impl LocalModelRuntime {
         {
             return Err(ModelError::Busy);
         }
-        let _guard = BusyGuard(&self.shared.busy);
+        let busy_guard = BusyGuard(&self.shared.busy);
         self.shared.cancel.store(false, Ordering::SeqCst);
         let mut slot = self
             .shared
@@ -766,6 +766,10 @@ impl LocalModelRuntime {
                 running.last_used = Instant::now();
                 *slot = Some(running);
                 drop(slot);
+                // Спершу зняти «зайнято», потім запускати сторожа: інакше сторож, який при першій
+                // перевірці зіткнеться з короткою перевіркою стану (`is_loaded`), побачить «зайнято»,
+                // вирішить, що йде новий запит, і завершиться — рушій лишиться в пам'яті назавжди.
+                drop(busy_guard);
                 self.watch_idle();
                 Ok(text)
             }
@@ -1264,6 +1268,21 @@ done
         let started = Instant::now();
         while runtime.is_loaded() && started.elapsed() < Duration::from_secs(5) {
             std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(!runtime.is_loaded(), "the idle runner frees its memory");
+    }
+
+    #[test]
+    fn an_idle_runner_is_unloaded_while_its_status_is_polled_constantly() {
+        // The status check holds the slot lock for a moment; the idle watcher must keep trying
+        // through such collisions instead of taking them for a new request.
+        let (_temp, package) = setup(RUNNER);
+        let runtime = LocalModelRuntime::with_limits(fast());
+        assert!(run(&runtime, &package, "ok").0.is_ok());
+        assert!(!runtime.is_busy(), "a finished request is no longer busy");
+        let started = Instant::now();
+        while runtime.is_loaded() && started.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(1));
         }
         assert!(!runtime.is_loaded(), "the idle runner frees its memory");
     }
