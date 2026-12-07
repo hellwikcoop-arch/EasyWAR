@@ -29,6 +29,17 @@ use std::path::{Component, Path, PathBuf};
 pub use layout::{FieldKind, FormField, FormKind, FormLayout, FormRecord};
 pub use plan::{FieldChange, PlannedCell};
 
+/// Ревізія правил розпізнавання форм; кожен `FormLayout` несе її як `readerRevision`.
+///
+/// Правило: будь-яка зміна читача, після якої наявні файли кадруються інакше (інші записи,
+/// межі записів, графи, ключі чи значення), збільшує це число на 1. За ним інтерфейс
+/// відрізняє зміну читання від зміни у файлі: після нової ревізії EasyFLY лише запам'ятовує
+/// таблиці й нічого не надсилає (`src/workspace/tables-easyfly-core.js`).
+///
+/// 1 — перше розпізнавання. 2 — рядок із «№» виду «N/M» (і заповненим П.І.Б.) починає запис;
+/// значення під об'єднаними клітинками (не в якорі) не читаються як дані.
+pub const READER_REVISION: u32 = 2;
+
 #[derive(Debug, thiserror::Error, PartialEq)]
 pub enum ExcelFormError {
     #[error("файл не читається як книга Excel: {0}")]
@@ -285,6 +296,284 @@ pub fn read_form(path: &Path, sheet: &str) -> Result<FormView, ExcelFormError> {
     })
 }
 
+/// Межі відповіді [`check_extras`]: вона лишається малою за будь-якої книги.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtrasCaps {
+    pub hidden_values: usize,
+    pub title_lines: usize,
+    pub tail_lines: usize,
+    /// Клітинок в одному рядку `titleLines`/`tailLines`.
+    pub line_cells: usize,
+    pub text_in_number_cells: usize,
+    pub formula_cells: usize,
+    /// Символів тексту однієї клітинки чи формули (довші обрізаються з «…»).
+    pub text_chars: usize,
+}
+
+pub const EXTRAS_CAPS: ExtrasCaps = ExtrasCaps {
+    hidden_values: 200,
+    title_lines: 20,
+    tail_lines: 30,
+    line_cells: 40,
+    text_in_number_cells: 500,
+    formula_cells: 500,
+    text_chars: 512,
+};
+
+/// Значення під об'єднаною клітинкою (Excel його не показує, у записи воно не йде).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HiddenValue {
+    pub reference: String,
+    pub row: u32,
+    pub column: u32,
+    pub text: String,
+    /// Об'єднання, під яким лежить значення, напр. `A10:A11`.
+    pub merge: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LineCell {
+    pub reference: String,
+    pub column: u32,
+    pub text: String,
+}
+
+/// Рядок аркуша поза записами (над шапкою чи під останнім записом): непорожні клітинки.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SheetLine {
+    pub row: u32,
+    pub cells: Vec<LineCell>,
+}
+
+/// Текст у графі, де решта значень — числа (напр. «55т», «17/15» у «№»).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TextInNumberCell {
+    pub reference: String,
+    pub row: u32,
+    pub column: u32,
+    pub record_row: u32,
+    pub field_id: String,
+    pub label: String,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FormulaCell {
+    pub reference: String,
+    pub row: u32,
+    pub column: u32,
+    pub formula: String,
+}
+
+/// Клітинки аркуша, потрібні «Перевірці заповнення» понад записи `excel_form_read`.
+/// Лише читання; кожен перелік обмежено [`EXTRAS_CAPS`], а `…Total` — скільки було всього.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckExtras {
+    pub file_name: String,
+    pub sheet: String,
+    pub kind: FormKind,
+    pub reader_revision: u32,
+    pub header_first_row: u32,
+    pub header_last_row: u32,
+    pub hidden_values: Vec<HiddenValue>,
+    pub hidden_total: usize,
+    pub title_lines: Vec<SheetLine>,
+    pub title_total: usize,
+    pub tail_lines: Vec<SheetLine>,
+    pub tail_total: usize,
+    pub text_in_number_cells: Vec<TextInNumberCell>,
+    pub text_in_number_total: usize,
+    pub formula_cells: Vec<FormulaCell>,
+    pub formula_total: usize,
+}
+
+/// Текст клітинки для відповіді: без країв і не довший за `max` символів.
+fn clip(text: &str, max: usize) -> String {
+    let text = text.trim();
+    if text.chars().count() <= max {
+        return text.to_owned();
+    }
+    let mut out: String = text.chars().take(max.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
+/// Непорожні рядки `rows` (без прихованих значень), не більше `caps.line_cells` клітинок у рядку.
+fn sheet_lines(
+    grid: &workbook::SheetGrid,
+    rows: impl Iterator<Item = u32>,
+    caps: &ExtrasCaps,
+) -> Vec<SheetLine> {
+    rows.filter_map(|row| {
+        let cells: Vec<LineCell> = grid
+            .row_filled_columns(row)
+            .into_iter()
+            .take(caps.line_cells)
+            .map(|column| LineCell {
+                reference: xlsx_patch::cell_reference(row, column),
+                column,
+                text: clip(grid.text(row, column), caps.text_chars),
+            })
+            .collect();
+        (!cells.is_empty()).then_some(SheetLine { row, cells })
+    })
+    .collect()
+}
+
+/// «-», «–», «—» у числовій графі — звичний запис порожнього значення, не текст у числі.
+fn is_placeholder(text: &str) -> bool {
+    matches!(text.trim(), "-" | "–" | "—")
+}
+
+fn collect_extras(
+    file_name: &str,
+    grid: &workbook::SheetGrid,
+    layout: &FormLayout,
+    limit: u32,
+    caps: &ExtrasCaps,
+) -> CheckExtras {
+    let hidden: Vec<HiddenValue> = grid
+        .hidden
+        .iter()
+        .filter(|(_, cell)| !cell.text.trim().is_empty())
+        .map(|(&(row, column), cell)| HiddenValue {
+            reference: xlsx_patch::cell_reference(row, column),
+            row,
+            column,
+            text: clip(&cell.text, caps.text_chars),
+            merge: grid
+                .merge_at(row, column)
+                .map(|merge| {
+                    format!(
+                        "{}:{}",
+                        xlsx_patch::cell_reference(merge.first_row, merge.first_col),
+                        xlsx_patch::cell_reference(merge.last_row, merge.last_col)
+                    )
+                })
+                .unwrap_or_default(),
+        })
+        .collect();
+    let recognized = layout.kind != FormKind::Unknown;
+    let title = if recognized {
+        sheet_lines(grid, 1..layout.header_first_row, caps)
+    } else {
+        Vec::new()
+    };
+    let tail_first = layout
+        .records
+        .iter()
+        .map(|record| record.row + record.rows.max(1))
+        .max()
+        .unwrap_or(layout.header_last_row + 1);
+    let tail = if recognized {
+        sheet_lines(grid, tail_first..=limit, caps)
+    } else {
+        Vec::new()
+    };
+    let mut text_in_number = Vec::new();
+    for field in &layout.fields {
+        let cells: Vec<(u32, u32)> = layout
+            .records
+            .iter()
+            .filter(|record| field.row_offset < record.rows)
+            .map(|record| (record.row, record.row + field.row_offset))
+            .collect();
+        let mut numbers = 0;
+        let mut texts = Vec::new();
+        for &(record_row, row) in &cells {
+            let Some(cell) = grid.cell(row, field.column) else {
+                continue;
+            };
+            match cell.kind {
+                workbook::CellKind::Number => numbers += 1,
+                workbook::CellKind::Text
+                    if cell.number.is_none()
+                        && !cell.text.trim().is_empty()
+                        && !is_placeholder(&cell.text) =>
+                {
+                    texts.push((record_row, row, cell));
+                }
+                _ => {}
+            }
+        }
+        if field.kind != FieldKind::Number && (numbers == 0 || numbers < texts.len()) {
+            continue;
+        }
+        text_in_number.extend(
+            texts
+                .into_iter()
+                .map(|(record_row, row, cell)| TextInNumberCell {
+                    reference: xlsx_patch::cell_reference(row, field.column),
+                    row,
+                    column: field.column,
+                    record_row,
+                    field_id: field.id.clone(),
+                    label: field.label.clone(),
+                    text: clip(&cell.text, caps.text_chars),
+                }),
+        );
+    }
+    text_in_number.sort_by_key(|cell| (cell.row, cell.column));
+    let formulas: Vec<FormulaCell> = grid
+        .formulas
+        .iter()
+        .map(|(&(row, column), formula)| FormulaCell {
+            reference: xlsx_patch::cell_reference(row, column),
+            row,
+            column,
+            formula: clip(formula, caps.text_chars),
+        })
+        .collect();
+    CheckExtras {
+        file_name: file_name.to_owned(),
+        sheet: layout.sheet.clone(),
+        kind: layout.kind,
+        reader_revision: layout.reader_revision,
+        header_first_row: layout.header_first_row,
+        header_last_row: layout.header_last_row,
+        hidden_total: hidden.len(),
+        hidden_values: hidden.into_iter().take(caps.hidden_values).collect(),
+        title_total: title.len(),
+        title_lines: title.into_iter().take(caps.title_lines).collect(),
+        tail_total: tail.len(),
+        tail_lines: tail.into_iter().take(caps.tail_lines).collect(),
+        text_in_number_total: text_in_number.len(),
+        text_in_number_cells: text_in_number
+            .into_iter()
+            .take(caps.text_in_number_cells)
+            .collect(),
+        formula_total: formulas.len(),
+        formula_cells: formulas.into_iter().take(caps.formula_cells).collect(),
+    }
+}
+
+/// Додаткові клітинки одного аркуша для «Перевірки заповнення» (лише читання).
+pub fn check_extras(path: &Path, sheet: &str) -> Result<CheckExtras, ExcelFormError> {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let format = RepoFormat::from_name(&name).ok_or(ExcelFormError::InvalidFileName)?;
+    if matches!(format, RepoFormat::Docx | RepoFormat::Doc) {
+        return Err(ExcelFormError::ReadOnlyFormat(
+            "це документ Word, а не книга Excel".to_owned(),
+        ));
+    }
+    let bytes = read_bytes(path)?;
+    let (grid, layout) = detect_sheet(&bytes, format, sheet)?;
+    let limit = print_limit(&bytes, format, sheet)
+        .unwrap_or(grid.max_row)
+        .min(grid.max_row.max(1));
+    Ok(collect_extras(&name, &grid, &layout, limit, &EXTRAS_CAPS))
+}
+
 /// Запит на запис у один запис форми.
 #[derive(Clone, Debug, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -525,6 +814,11 @@ fn int_of(text: &str) -> Option<i64> {
     (value.fract() == 0.0 && value.abs() < 1e9).then_some(value as i64)
 }
 
+/// Номер зразка для нового запису: ціле «N» або N із «N/M».
+fn leading_number(text: &str) -> Option<i64> {
+    int_of(text).or_else(|| layout::n_m_parts(text).map(|(number, _)| number))
+}
+
 /// Новий запис після запису-зразка: вставка рядків, «№ з/п» (з перенумерацією
 /// наступних записів, якщо нумерація суцільна), ключові графи, далі — звичайний план.
 fn prepare_new_record(
@@ -585,7 +879,9 @@ fn prepare_new_record(
     let mut first_edits = Vec::new();
     if let Some(num_col) = layout.number_column {
         let grid = workbook::read_sheet(&bytes, &request.sheet)?;
-        let mut number = int_of(grid.text(template.row, num_col)).unwrap_or(0) + 1;
+        // Зразок «N/M»: новий запис отримує N + 1, частина «/M» не переноситься
+        // (питання власника Q1, типове рішення).
+        let mut number = leading_number(grid.text(template.row, num_col)).unwrap_or(0) + 1;
         first_edits.push((new_row, num_col, number, String::new()));
         // Суцільна нумерація: наступні записи з тим самим номером зсуваються на +1.
         for record in &layout.records[index + 1..] {
@@ -1664,5 +1960,387 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    fn frame_rows(layout: &FormLayout) -> Vec<(u32, u32)> {
+        layout
+            .records
+            .iter()
+            .map(|record| (record.row, record.rows))
+            .collect()
+    }
+
+    #[test]
+    fn new_record_after_n_m_template() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("БР.xlsx");
+        fs::write(&path, synthetic::roster_n_m_workbook()).unwrap();
+        let view = read_form(&path, "БР").unwrap();
+        let template = view
+            .layout
+            .records
+            .iter()
+            .find(|record| record.row == 10)
+            .unwrap()
+            .clone();
+        assert_eq!(template.values["A"], "17/15");
+        let mut add = request(
+            &view.layout,
+            &view.digest,
+            template.row,
+            &template.key,
+            &[("E", "Новенко Олег Олегович"), ("G", "5")],
+        );
+        add.new_record = true;
+        let preview = preview_write(&path, &add).unwrap();
+        let numbers: Vec<_> = preview
+            .cells
+            .iter()
+            .filter(|cell| cell.label == "№ з/п")
+            .collect();
+        // N + 1 після «17/15»; «/15» не переноситься (Q1), а «3» нижче не перенумеровується.
+        assert_eq!(numbers.len(), 1);
+        assert_eq!(numbers[0].reference, "A12");
+        assert_eq!(numbers[0].after, "18");
+        assert_eq!(numbers[0].written_as, "number");
+        write_form(&path, &add).unwrap();
+        let after = read_form(&path, "БР").unwrap();
+        let rows: Vec<_> = after
+            .layout
+            .records
+            .iter()
+            .map(|record| (record.row, record.key.as_str(), record.values["A"].as_str()))
+            .collect();
+        assert_eq!(
+            rows,
+            vec![
+                (8, "Зразковий Захар Захарович", "1"),
+                (10, "Умовний Устим Устимович", "17/15"),
+                (12, "Новенко Олег Олегович", "18"),
+                (14, "Вигаданий Віктор Вікторович", "3"),
+            ]
+        );
+        assert_eq!(after.layout.records[2].section, template.section);
+        assert_eq!(after.layout.records[2].values["G"], "5");
+        assert_eq!(after.layout.fingerprint, view.layout.fingerprint);
+    }
+
+    #[test]
+    fn n_m_record_edit_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("БР.xlsx");
+        fs::write(&path, synthetic::roster_n_m_workbook()).unwrap();
+        let view = read_form(&path, "БР").unwrap();
+        let person = view.layout.records[1].clone();
+        assert_eq!((person.row, person.values["A"].as_str()), (10, "17/15"));
+        let edit = request(
+            &view.layout,
+            &view.digest,
+            10,
+            &person.key,
+            &[("G", "21"), ("F", "01.02.1991")],
+        );
+        let preview = preview_write(&path, &edit).unwrap();
+        let references: Vec<_> = preview
+            .cells
+            .iter()
+            .map(|cell| cell.reference.as_str())
+            .collect();
+        assert_eq!(references, vec!["G10", "F10"]);
+        write_form(&path, &edit).unwrap();
+        let after = read_form(&path, "БР").unwrap();
+        assert_ne!(after.digest, view.digest);
+        assert_eq!(frame_rows(&after.layout), vec![(8, 2), (10, 2), (12, 2)]);
+        let edited = &after.layout.records[1];
+        assert_eq!(edited.key, person.key);
+        assert_eq!(edited.values["A"], "17/15");
+        assert_eq!(edited.values["G"], "21");
+        assert_eq!(edited.values["F"], "01.02.1991");
+        for index in [0, 2] {
+            assert_eq!(after.layout.records[index], view.layout.records[index]);
+        }
+        // Наступний запис у той самий рядок — за новим дайджестом.
+        let again = request(
+            &after.layout,
+            &after.digest,
+            10,
+            &person.key,
+            &[("G", "22")],
+        );
+        write_form(&path, &again).unwrap();
+        let last = read_form(&path, "БР").unwrap();
+        assert_eq!(last.layout.records[1].values["G"], "22");
+        assert_eq!(last.layout.records[1].values["A"], "17/15");
+    }
+
+    #[test]
+    fn merged_record_round_trip_after_hidden_fix() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ТрАЕ.xlsx");
+        fs::write(&path, synthetic::training_hidden_workbook()).unwrap();
+        let view = read_form(&path, "ТрАЕ").unwrap();
+        assert_eq!(frame_rows(&view.layout), vec![(8, 2), (10, 2)]);
+        assert!(view
+            .layout
+            .notes
+            .iter()
+            .any(|note| note.contains("приховані значення (3)")));
+        let edit = request(
+            &view.layout,
+            &view.digest,
+            10,
+            "ПРОБНИЙ П.П.",
+            &[("F", "21"), ("B", "Заст.")],
+        );
+        write_form(&path, &edit).unwrap();
+        let after = read_form(&path, "ТрАЕ").unwrap();
+        assert_eq!(frame_rows(&after.layout), vec![(8, 2), (10, 2)]);
+        assert_eq!(after.layout.records[0], view.layout.records[0]);
+        assert_eq!(after.layout.records[1].values["F"], "21");
+        assert_eq!(after.layout.records[1].values["B"], "Заст.");
+        assert_eq!(after.layout.fingerprint, view.layout.fingerprint);
+        // Значення під об'єднаннями лишилися у файлі як були: EasyWAR їх не змінює.
+        let grid = workbook::read_sheet(&fs::read(&path).unwrap(), "ТрАЕ").unwrap();
+        assert_eq!(grid.hidden[&(11, 1)].number, Some(6.0));
+        assert_eq!(grid.hidden[&(11, 4)].text, "ЗАЛИШКОВИЙ З.З.");
+        assert_eq!(grid.hidden[&(11, 6)].number, Some(7.0));
+        let hidden_write = request(
+            &after.layout,
+            &after.digest,
+            10,
+            "ПРОБНИЙ П.П.",
+            &[("F+1", "1")],
+        );
+        assert!(matches!(
+            preview_write(&path, &hidden_write),
+            Err(ExcelFormError::ProtectedCell(_))
+        ));
+    }
+
+    #[test]
+    fn check_extras_caps_and_content() {
+        let caps = &EXTRAS_CAPS;
+        assert_eq!(
+            (
+                caps.hidden_values,
+                caps.title_lines,
+                caps.tail_lines,
+                caps.line_cells,
+                caps.text_in_number_cells,
+                caps.formula_cells,
+                caps.text_chars,
+            ),
+            (200, 20, 30, 40, 500, 500, 512)
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let line = |line: &SheetLine| -> (u32, Vec<String>) {
+            (
+                line.row,
+                line.cells
+                    .iter()
+                    .map(|cell| format!("{}={}", cell.reference, cell.text))
+                    .collect(),
+            )
+        };
+
+        // Значення під об'єднаннями, рядки над шапкою й під записами, формули.
+        let path = dir.path().join("ТрАЕ.xlsx");
+        fs::write(&path, synthetic::training_hidden_workbook()).unwrap();
+        let extras = check_extras(&path, "ТрАЕ").unwrap();
+        assert_eq!(
+            (extras.file_name.as_str(), extras.sheet.as_str()),
+            ("ТрАЕ.xlsx", "ТрАЕ")
+        );
+        assert_eq!(extras.reader_revision, READER_REVISION);
+        assert_eq!((extras.header_first_row, extras.header_last_row), (2, 4));
+        let hidden: Vec<_> = extras
+            .hidden_values
+            .iter()
+            .map(|value| {
+                (
+                    value.reference.as_str(),
+                    value.text.as_str(),
+                    value.merge.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            hidden,
+            vec![
+                ("A11", "6", "A10:A11"),
+                ("D11", "ЗАЛИШКОВИЙ З.З.", "D10:D11"),
+                ("F11", "7", "F10:F11"),
+            ]
+        );
+        assert_eq!(extras.hidden_total, 3);
+        assert_eq!(
+            extras.title_lines.iter().map(line).collect::<Vec<_>>(),
+            vec![(
+                1,
+                vec!["A1=Досягнутий рівень підготовки (синтетичний)".to_owned()]
+            )]
+        );
+        assert_eq!(
+            extras.tail_lines.iter().map(line).collect::<Vec<_>>(),
+            vec![
+                (
+                    12,
+                    vec![
+                        "A12=Підготовлено до початку року".to_owned(),
+                        "G12=1".to_owned()
+                    ]
+                ),
+                (13, vec!["G13=2".to_owned()]),
+                (14, vec!["A14=ПРИМІТКА: синтетичні дані".to_owned()]),
+            ]
+        );
+        assert_eq!((extras.title_total, extras.tail_total), (1, 3));
+        assert_eq!(extras.formula_total, 1);
+        assert_eq!(extras.formula_cells[0].reference, "G13");
+        assert!(
+            extras.formula_cells[0].formula.contains("SUM(G12,1)"),
+            "{}",
+            extras.formula_cells[0].formula
+        );
+        assert!(extras.text_in_number_cells.is_empty());
+        let json = serde_json::to_value(&extras).unwrap();
+        assert_eq!(json["readerRevision"], 2);
+        assert_eq!(json["kind"], serde_json::to_value(extras.kind).unwrap());
+        assert_eq!(json["hiddenValues"][0]["merge"], "A10:A11");
+        assert_eq!(json["tailLines"][0]["cells"][0]["reference"], "A12");
+        assert_eq!(json["textInNumberTotal"], 0);
+        assert_eq!(
+            json["formulaCells"][0]["formula"],
+            extras.formula_cells[0].formula
+        );
+
+        // Текст у числовій графі: «55т» серед тонн пального, «17/15» у «№».
+        let fuel = dir.path().join("Пальне.xlsx");
+        fs::write(&fuel, synthetic::fuel_workbook()).unwrap();
+        let extras = check_extras(&fuel, "Лист1").unwrap();
+        let texts: Vec<_> = extras
+            .text_in_number_cells
+            .iter()
+            .map(|cell| {
+                (
+                    cell.reference.as_str(),
+                    cell.record_row,
+                    cell.field_id.as_str(),
+                    cell.text.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(texts, vec![("D8", 8, "D", "55т")]);
+        assert!(extras.text_in_number_cells[0].label.contains("Отримано"));
+        assert_eq!(
+            extras.tail_lines.iter().map(line).collect::<Vec<_>>(),
+            vec![(
+                11,
+                vec!["B11=Командир частини (синтетичний підпис)".to_owned()]
+            )]
+        );
+        let roster = dir.path().join("БР.xlsx");
+        fs::write(&roster, synthetic::roster_n_m_workbook()).unwrap();
+        let extras = check_extras(&roster, "БР").unwrap();
+        let texts: Vec<_> = extras
+            .text_in_number_cells
+            .iter()
+            .map(|cell| {
+                (
+                    cell.reference.as_str(),
+                    cell.field_id.as_str(),
+                    cell.text.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(texts, vec![("A10", "A", "17/15")]);
+        assert!(extras.hidden_values.is_empty());
+
+        // Обмеження: перелік урізано, а `…Total` — повна кількість.
+        let small = ExtrasCaps {
+            hidden_values: 2,
+            title_lines: 0,
+            tail_lines: 2,
+            line_cells: 1,
+            text_in_number_cells: 1,
+            formula_cells: 0,
+            text_chars: 6,
+        };
+        let bytes = synthetic::training_hidden_workbook();
+        let grid = workbook::read_sheet(&bytes, "ТрАЕ").unwrap();
+        let form = layout::detect(&grid, None);
+        let capped = collect_extras("ТрАЕ.xlsx", &grid, &form, grid.max_row, &small);
+        let hidden: Vec<_> = capped
+            .hidden_values
+            .iter()
+            .map(|value| (value.reference.as_str(), value.text.as_str()))
+            .collect();
+        assert_eq!(hidden, vec![("A11", "6"), ("D11", "ЗАЛИШ…")]);
+        assert_eq!(capped.hidden_total, 3);
+        assert!(capped.title_lines.is_empty());
+        assert_eq!(capped.title_total, 1);
+        assert_eq!(
+            capped.tail_lines.iter().map(line).collect::<Vec<_>>(),
+            vec![
+                (12, vec!["A12=Підго…".to_owned()]),
+                (13, vec!["G13=2".to_owned()]),
+            ]
+        );
+        assert_eq!(capped.tail_total, 3);
+        assert!(capped.formula_cells.is_empty());
+        assert_eq!(capped.formula_total, 1);
+        let bytes = synthetic::fuel_workbook();
+        let mut grid = workbook::read_sheet(&bytes, "Лист1").unwrap();
+        let text = |text: &str| workbook::GridCell {
+            text: text.to_owned(),
+            kind: workbook::CellKind::Text,
+            number: None,
+        };
+        grid.cells.insert((10, 4), text("2т"));
+        // «-» у числовій графі — звичний запис порожнього значення, не текст.
+        grid.cells.insert((8, 5), text("-"));
+        let form = layout::detect(&grid, None);
+        let capped = collect_extras("Пальне.xlsx", &grid, &form, grid.max_row, &small);
+        assert_eq!(capped.text_in_number_total, 2);
+        assert_eq!(capped.text_in_number_cells.len(), 1);
+        assert_eq!(capped.text_in_number_cells[0].reference, "D8");
+
+        // Справжнє обмеження: 250 клітинок під одним об'єднанням — у відповіді 200.
+        let mut cells = Vec::new();
+        for row in 1..=25 {
+            for col in 'A'..='J' {
+                cells.push(synthetic::SynthCell::text(
+                    &format!("{col}{row}"),
+                    &format!("Значення {col}{row}"),
+                ));
+            }
+        }
+        let path = dir.path().join("Багато.xlsx");
+        fs::write(
+            &path,
+            synthetic::workbook(&[synthetic::SynthSheet {
+                name: "Аркуш",
+                cells,
+                merges: vec!["A1:J25"],
+                print_area: None,
+            }]),
+        )
+        .unwrap();
+        let extras = check_extras(&path, "Аркуш").unwrap();
+        assert_eq!(extras.hidden_total, 249);
+        assert_eq!(extras.hidden_values.len(), 200);
+        assert_eq!(extras.hidden_values[0].reference, "B1");
+        assert!(extras
+            .hidden_values
+            .iter()
+            .all(|value| value.merge == "A1:J25"));
+
+        // Документ Word перевірці таблиць не підлягає.
+        let word = dir.path().join("Довідка.docx");
+        fs::write(&word, b"not a docx").unwrap();
+        assert!(matches!(
+            check_extras(&word, "Документ"),
+            Err(ExcelFormError::ReadOnlyFormat(_))
+        ));
     }
 }
