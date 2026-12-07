@@ -894,6 +894,26 @@ test('модулі з доданими графами й ГКП: з аркуші
   assert.equal(doc.place(doc.defaultState(), 'gkp-break').notice.tone, 'warn', 'недоступний модуль на дашборд не ставиться');
 });
 
+test('«Зв’язки»: розбіжність нальоту за рік рахується і тоді, коли у Ф-21 наліт за рік — лише графи «<тип> / Наліт у <рік>»', () => {
+  const training = {
+    fileName: 'Ф-21 навчальна.xlsx', digest: 'синтетичний', writable: true, readOnlyReason: null,
+    layout: {
+      sheet: 'Навчальна ланка', kind: 'training', kindLabel: 'Рівень підготовки', headerFirstRow: 2, headerLastRow: 3, notes: [],
+      fields: [field('B', 'Військове звання'), field('C', 'Прізвище та ініціали', { key: true }), field('D', 'Дата народження'),
+        field('F', 'Ан-26 / Наліт у 2031 році'), field('G', 'Ан-24 / Наліт у 2031 році')],
+      records: [
+        { row: 5, rows: 1, key: 'ТЕСТЕНКО І.П.', section: [], vacant: false, values: { B: 'м-р', C: 'ТЕСТЕНКО І.П.', D: '01.02.1990', F: '80', G: '10' } },
+        { row: 6, rows: 1, key: 'ПРОБНИЙ П.І.', section: [], vacant: false, values: { B: 'к-н', C: 'ПРОБНИЙ П.І.', D: '02.03.1991', F: '50', G: '20' } },
+      ],
+    },
+  };
+  const dataset = handDataset([handRoster([2030, 2031]), training], '2031-03-01');
+  assert.deepEqual(dataset.links.conflicts.map(item => [item.kind, item.left, item.right]), [['hoursYear', 95, 90]]);
+  const core = createEasybaseCore(dataset);
+  const links = core.viewFor('kpi-links', core.defaultState()).view;
+  assert.deepEqual([links.valueText, links.note, links.tone], ['2', 'розбіжностей 1 · з 2 осіб', 'warn']);
+});
+
 test('рік керівництв ГКП — із заголовка графи, а не з «сьогодні»: торішня таблиця не стає цьогорічною', () => {
   const withLabel = (label, today) => {
     const views = structuredClone(moduleSheetViews());

@@ -425,6 +425,19 @@ test('копії, прийнятий зв’язок і примітка про 
   assert.equal(C.contextOf(fuel, {}).has(pmmTable.id, 'unit'), false);
   assert.equal(C.contextOf(fuel, { decisions: { links: { accepted: [LINK_UNIT] } } }).has(pmmTable.id, 'unit'), true);
   assert.equal(C.contextOf(fuel, { decisions: { links: { declined: [LINK_UNIT] } } }).has(pmmTable.id, 'unit'), false);
+  // Наліт за рік без своєї графи: «<тип> / Наліт у <рік>» (yearRole) дає таблиці «Наліт за рік» — як у наборі даних;
+  // своя графа ролі є — міст не потрібен; графу типу відхилено — ролі немає.
+  const f21 = tableRow('Ф-21 Модельна.xlsx', 'Ланка', 'training');
+  const typed = (label, yearRole, extra = {}) => colRow(f21, label, 'typeHours', { year: 2026, yearRole, ...extra });
+  const typeOnly = handDataset({ tables: [f21], columns: [typed('Ан-26 / Наліт у 2026 році', 'hoursYear'), typed('Ан-26 / Наліт у 2025 році', 'hoursYearPrev')] });
+  assert.deepEqual(['hoursYear', 'hoursYearPrev'].map(role => C.contextOf(typeOnly, {}).has(f21.id, role)), [true, true]);
+  const rejected = { decisions: { roles: { [typeOnly.columns[0].id]: 'rejected' } } };
+  assert.deepEqual(['hoursYear', 'hoursYearPrev'].map(role => C.contextOf(typeOnly, rejected).has(f21.id, role)), [false, true]);
+  const ownColumn = handDataset({ tables: [f21], columns: [typed('Ан-26 / Наліт у 2026 році', 'hoursYear'), colRow(f21, 'Наліт за 2026', 'hoursYear')] });
+  const hidden = { decisions: { hiddenColumns: [ownColumn.columns[1].id] } };
+  assert.equal(C.contextOf(ownColumn, {}).has(f21.id, 'hoursYear'), true);
+  assert.equal(C.contextOf(ownColumn, hidden).has(f21.id, 'hoursYear'), false, 'свою графу приховано — набір даних бере її, а не типи');
+  assert.equal(C.contextOf(handDataset({ tables: [f21], columns: [typed('Ан-26 / Наліт', undefined)] }), {}).has(f21.id, 'hoursYear'), false);
   assert.deepEqual(C.LINKS.map(link => [link.id, link.title, link.text]),
     [[LINK_UNIT, 'Підрозділ ↔ Військова частина', 'У таблиці ПММ немає «Підрозділу», але є «Військова частина». Зв’язати, щоб фільтр за підрозділом діяв і тут?']]);
   // Відпустки без тривалості: модуль стоїть, але картка заздалегідь каже, чому він буде порожній.

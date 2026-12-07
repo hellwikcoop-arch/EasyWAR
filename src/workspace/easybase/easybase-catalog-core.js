@@ -489,6 +489,16 @@ export function contextOf(dataset, state) {
     set.add(column.role);
     for (const role of arr(column.provides)) set.add(role);
   }
+  // Наліт за рік без власної графи: набір даних сумує графи «<тип> / Наліт у <рік>» (`yearRole`), тож таблиця дає
+  // і «Наліт за рік» — так само, як у наборі даних: лише коли на аркуші немає своєї графи цієї ролі.
+  const ownYear = (tableId, role) => arr(dataset?.columns).some(col => isObject(col) && col.table === tableId && col.role === role
+    && carries({ role: col.role, personal: col.personal, excluded: col.excluded, state: col.roleState }));
+  for (const column of columns) {
+    if (column.role !== 'typeHours' || !column.yearRole) continue;
+    const set = carried.get(column.table);
+    if (!set || set.has(column.yearRole) || ownYear(column.table, column.yearRole)) continue;
+    if (carries({ role: column.role, personal: column.personal, excluded: column.excluded, state: column.roleState })) set.add(column.yearRole);
+  }
   const links = isObject(decisions.links) ? decisions.links : {};
   const accepted = new Set(arr(links.accepted).filter(id => typeof id === 'string'));
   const declined = new Set(arr(links.declined).filter(id => typeof id === 'string' && !accepted.has(id)));
