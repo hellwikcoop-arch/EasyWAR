@@ -206,8 +206,12 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
     const person = pos.personId ? PERSON_BY_ID.get(pos.personId) : null;
     return Boolean(person) && matchPerson(c, person, filter);
   }
+  // Рядок Ф-21 чи таблиці ГКП — завжди особа (вакантні рядки набір даних не бере): «вакантні» його
+  // відкидають, «зайняті» лишають — фільтр, що діє, ніколи не лишає вид таким, як без нього.
+  const matchOccupied = filter => filter.value === 'occupied';
   function matchF21(c, record, filter) {
     if (filter.role === 'unit') return (record.subunit || record.sheet) === filter.value;
+    if (filter.role === 'vacant') return matchOccupied(filter);
     if (filter.role === 'rank') return c.has(record.table, 'rank') && record.rank === filter.value;
     if (filter.role === 'klass') return c.has(record.table, 'klass') && record.klass === filter.value;
     if (filter.role === 'acType') return c.has(record.table, 'acType') && arr(record.acTypes).includes(filter.value);
@@ -220,13 +224,13 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
   }
   // Запис Ф-21 без пари в Д-02 рахується як окрема особа: посади й ЛЛК у нього немає.
   function matchF21Only(c, record, filter) {
-    if (filter.role === 'vacant') return filter.value === 'occupied';
     if (filter.role === 'medicalStatus' || filter.role === 'crewRole') return false;
     return matchF21(c, record, filter);
   }
   const f21OnlyOf = env => env.c.f21Only.filter(record => env.applied.every(filter => matchF21Only(env.c, record, filter)));
   const f21Of = env => F21.filter(record => env.c.has(record.table, 'person') && env.applied.every(filter => matchF21(env.c, record, filter)));
   function matchGkp(c, row, filter) {
+    if (filter.role === 'vacant') return matchOccupied(filter);
     if (filter.role === 'rank') return c.has(row.table, 'rank') && row.rank === filter.value;
     if (filter.role === 'klass') return c.has(row.table, 'klass') && row.klass === filter.value;
     if (filter.role === 'medicalStatus') { const med = c.has(row.table, 'medicalDate') ? medicalAt(row.llk) : null; return Boolean(med) && med.status === filter.value; }
@@ -259,7 +263,18 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
   // Модуль побудовано, але частини даних у таблицях немає: про це каже смужка «Бракує: …» над модулем.
   const gapped = (result, text) => { if (text) result.gap = text; return result; };
   const none = (hint, sub) => ({ view: null, sub: sub || null, hint: hint || null });
-  const noFuel = env => none(env.applied.length ? 'За цим фільтром у ПММ записів немає.' : MSG.noFuelPeriod);
+  // Порожньо за фільтром за підрозділом, а номерів частин у підрозділу немає (ні в карті зв'язку, ні в
+  // таблицях): це не «записів немає», а «немає з чим зіставити» — так і кажемо, з назвою підрозділу.
+  function fuelEmptyText(env) {
+    if (!env.applied.length) return MSG.noFuelPeriod;
+    const blind = env.applied.filter(filter => filter.role === 'unit' && !env.c.codesOf(filter.value).length);
+    if (blind.length) {
+      return `${blind.length === 1 ? 'У підрозділу' : 'У підрозділів'} ${blind.map(filter => quote(filter.label || filter.value)).join(', ')} не вказано `
+        + 'номерів частин: зв’язку «Підрозділ ↔ Військова частина» немає з чим зіставити рядки ПММ. Вкажіть номери в зв’язку.';
+    }
+    return 'За цим фільтром у ПММ записів немає.';
+  }
+  const noFuel = env => none(fuelEmptyText(env));
   const fuelYear = rows => (rows.length && rows[0].period ? `${rows[0].period} рік` : 'рік');
   // Осіб немає або через фільтр, або тому, що з таблиць Д-02 прибрано стовпець з іменами.
   const missingHint = roles => `Бракує стовпців: ${roles.map(role => quote(roleLabelOf(years, role))).join(', ')}.`;
@@ -543,7 +558,7 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
         rows: left.map((row, i) => ({ key: keys[i], label: pairLabel(row), value: Math.max(0, row.left), valueText: tons(row.left) })),
       }, `За ПММ${DOT}підсумок за ${fuelYear(rows)}`), without ? `Без залишку в книзі: ${count(without, ['рядок', 'рядки', 'рядків'])} ПММ; їх не показано.` : null);
     }
-    if (!rows.length) return none(env.applied.length ? 'За цим фільтром у ПММ записів немає.' : MSG.noFuelPeriod, 'За записом ПММ');
+    if (!rows.length) return none(fuelEmptyText(env), 'За записом ПММ');
     const list = months(rows);
     const latest = rows.filter(row => row.month === list[list.length - 1] && isNum(row.left)).sort((a, b) => b.left - a.left);
     if (!latest.length) return none('Бракує: залишку пального — у графі залишку немає чисел.', 'За записом ПММ');
@@ -585,7 +600,7 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
         categories: codes.map(code => ({ key: code || '—', label: code ? unitText(code) : '—', longLabel: code ? unitText(code) : '—' })), series,
       }, `Пальне за ПММ${DOT}підсумок за ${fuelYear(rows)}`), [skipped, MSG.fuelMonthly].filter(Boolean).join(' '));
     }
-    if (!rows.length) return none(env.applied.length ? 'За цим фільтром у ПММ записів немає.' : MSG.noFuelPeriod, 'Пальне за записом ПММ');
+    if (!rows.length) return none(fuelEmptyText(env), 'Пальне за записом ПММ');
     const data = fuelSeries(rows, ['received', 'used']);
     return ok({
       kind: 'columns', dimLabel: 'Місяць', measureLabel: 'Пальне, т',
@@ -1242,8 +1257,12 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
         return item;
       }),
       ignoredFilters: env.ignored.map(filter => ({ role: filter.role, label: LABELS.filterColumns[filter.role] })),
-      opensTab: module.opensTab, copiesUsed: copiesOf(state, module.id), table: tableLabelOf(c, env.source),
-      instanceId: inst.virtual ? null : inst.id, moduleId: module.id, kind: module.kind, group: module.group,
+      // Звідки дані — як у прототипі: модулі персоналізації, крім «розумного», — «Персоналізація»; тексти
+      // «не потрібна» й «та, з якої обрано показник» — лише для карток каталогу (`catalogFor`).
+      opensTab: module.opensTab, copiesUsed: copiesOf(state, module.id),
+      table: env.source.group === 'personal' && env.source.id !== 'p-smart' ? LABELS.groups.personal : tableLabelOf(c, env.source),
+      // Слайд каруселі й прев'ю каталогу (модуль за id) мають сталий ключ `slide:<модуль>`, як у прототипі.
+      instanceId: inst.id, moduleId: module.id, kind: module.kind, group: module.group,
       levelLabel: LABELS.levels[module.level], statusText: LABELS.statuses[status],
       hint, variant: inst.variant ?? module.views[0], views: module.views.slice(), typeBadges: arr(module.typeBadges).slice(),
       ignoredTexts: env.ignored.map(filter => `${MSG.filterIgnored} ${quote(LABELS.filterColumns[filter.role])}`),
