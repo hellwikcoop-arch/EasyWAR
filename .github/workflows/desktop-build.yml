@@ -303,6 +303,17 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Ангар і гараж (hangar/, ≈270 МБ) не входять в інсталятор: окремий zip із маніфестом,
+      # який користувач завантажує зі сторінки випуску й обирає в застосунку (docs/UPDATES.md).
+      - name: Build the easyWIKI package
+        run: |
+          npm run build:easywiki
+          cat dist-easywiki/*.sha256
       - name: Collect installers and update packages
         env:
           GH_TOKEN: ${{ github.token }}
@@ -355,10 +366,12 @@ jobs:
           shopt -s failglob
           gh release create "$GITHUB_REF_NAME" --repo "$RELEASES_REPO" --draft \
             --title "EasyWAR ${GITHUB_REF_NAME#v}" \
-            --notes "Технічна збірка EasyWAR ${GITHUB_REF_NAME#v}: macOS з ad-hoc підписом (без Developer ID і нотаризації), Windows без підпису Authenticode. Перше встановлення покаже попередження Gatekeeper/SmartScreen. Пакети оновлення підписані ключем EasyWAR і перевіряються застосунком. Встановлені копії оновлюються через «Резервна копія» → «Перевірити оновлення». Публікація — лише за письмовим рішенням-винятком (docs/UPDATES.md)." \
+            --notes "Технічна збірка EasyWAR ${GITHUB_REF_NAME#v}: macOS з ad-hoc підписом (без Developer ID і нотаризації), Windows без підпису Authenticode. Перше встановлення покаже попередження Gatekeeper/SmartScreen. Пакети оновлення підписані ключем EasyWAR і перевіряються застосунком. Встановлені копії оновлюються через «Резервна копія» → «Перевірити оновлення». Ангар і гараж (easyWIKI) — окремий файл EasyWAR-easyWIKI-${GITHUB_REF_NAME#v}.zip нижче: завантажте його і оберіть у застосунку (easyWIKI → «Вибрати завантажений пакет…»). Публікація — лише за письмовим рішенням-винятком (docs/UPDATES.md)." \
             release/latest.json \
             release/EasyWAR-macOS/*.dmg \
             release/EasyWAR-macOS-update/EasyWAR.app.tar.gz \
             release/EasyWAR-macOS-update/EasyWAR.app.tar.gz.sig \
             release/EasyWAR-Windows/nsis/* \
-            release/EasyWAR-Windows/msi/*
+            release/EasyWAR-Windows/msi/* \
+            dist-easywiki/*.zip \
+            dist-easywiki/*.zip.sha256

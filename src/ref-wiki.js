@@ -5,6 +5,7 @@
 // Решта моделей — aircraft-viewer.html або сценарій ref-sim.js: зліт, пуск, залп, постріл.
 import * as AIR_DATA from './ref-data.js';
 import { hangarHref, hangarTarget } from './hangar-catalog-core.js';
+import { canOpenHangar, easywikiStatus, hangarBaseFor, renderPackagePanel } from './easywiki-runtime.js';
 import { thumbOf } from './ref-thumbs.js';
 import { simOf } from './ref-sim-data.js';
 
@@ -300,18 +301,30 @@ export function mount(host, options = {}) {
 
   // Стаття, зіставлена з ангаром: без вкладеного кадру — кнопка одразу відкриває easyWIKI на повне вікно
   // (накладка лаунчера window.EW_GUIDES; поза лаунчером — та сама сторінка в цьому вікні). Власник, 2026-12-05.
+  // У застосунку сторінка ангара — окремий пакет easyWIKI; без нього замість кнопки стоїть панель встановлення.
   function hangarBox(entry) {
     const target = hangarTarget(entry.id);
-    const href = hangarHref(target);
+    let href = hangarHref(target);
     const open = () => {
       let guides = null;
       try { guides = window.parent && window.parent !== window ? window.parent.EW_GUIDES : null; } catch { guides = null; }
       if (guides?.open) guides.open(href); else window.location.assign(href);
     };
     const note = target.note ? ' ' + target.note : '';
-    return h('div', { class: 'rw-hangar' },
-      h('button', { type: 'button', class: 'rw-wiki-btn', onclick: open, title: entry.name + ': відкрити в ангарі або гаражі easyWIKI' },
-        h('span', { class: 'rw-wiki-mark', text: 'easyWIKI' }), h('span', { text: target.mode === 'garage' || target.mode === 'enemy' ? 'Відкрити в гаражі' : 'Відкрити в ангарі' })),
+    const panel = h('div', { class: 'rw-hangar-package' });
+    const button = h('button', { type: 'button', class: 'rw-wiki-btn', onclick: open, title: entry.name + ': відкрити в ангарі або гаражі easyWIKI' },
+      h('span', { class: 'rw-wiki-mark', text: 'easyWIKI' }), h('span', { text: target.mode === 'garage' || target.mode === 'enemy' ? 'Відкрити в гаражі' : 'Відкрити в ангарі' }));
+    const apply = (status) => {
+      if (canOpenHangar(status)) {
+        href = hangarHref(target, hangarBaseFor(status, './'));
+        button.hidden = false;
+      } else {
+        button.hidden = true;
+      }
+      renderPackagePanel(panel, status, { onChange: apply });
+    };
+    easywikiStatus().then(apply).catch(() => apply(null));
+    return h('div', { class: 'rw-hangar' }, panel, button,
       h('p', { class: 'rw-fine', text: '3D-модель, ТТХ і озброєння відкриваються в easyWIKI на повне вікно. Назва статті, пошук і розділ «У вашій базі» лишаються тут.' + note }));
   }
 

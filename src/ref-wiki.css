@@ -167,6 +167,7 @@ button.rw-weak[aria-pressed="true"] { border-color: var(--accent); background: v
 .rw-wiki-btn { display: inline-flex; align-items: center; gap: 12px; padding: 14px 22px; border: 1px solid var(--line); border-radius: 12px; background: var(--card, rgba(255,255,255,.04)); color: var(--ink); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
 .rw-wiki-btn:hover { border-color: var(--acc, #4b8ef5); }
 .rw-wiki-mark { padding: 4px 10px; border-radius: 999px; background: var(--acc, #4b8ef5); color: #fff; font-size: 12px; letter-spacing: .04em; }
+.rw-hangar-package:not(:empty) { margin-bottom: 10px; }
 .rw-credit-head { margin: 0 0 4px; }
 .rw-credit ul { margin: 0; padding-left: 18px; display: grid; gap: 3px; }
 /* «Силует і контур»: чорні зображення на прозорому тлі; у темній темі інвертуються */
