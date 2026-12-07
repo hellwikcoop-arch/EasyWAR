@@ -84,7 +84,7 @@ test('«Офіс» (EasyDoc, EasyGreen, EasySlide) шар не змінює: р�
 
 test('РВ/УДШВ: банер «Ракетні удари», картки KPI і рядки «Тип цілі» без фото й кольорових рамок (rocket.html не змінено)', () => {
   assert.match(css, /#p-kpis \.kh\.kh::before[\s\S]*?\{[^}]*background:\s*none\s*!important/);
-  assert.match(css, /#p-kpis \.kc\.ewr-kc\.ewr-kc\.ewr-kc, \.tt-row\.ewr-tt\.ewr-tt\) \{[^}]*background:\s*var\(--tp-surface-card\)\s*!important[^}]*border-color:\s*var\(--tp-line-quiet\)/);
+  assert.match(css, /#p-kpis \.kc\.ewr-kc\.ewr-kc\.ewr-kc, \.tt-row\.ewr-tt\.ewr-tt\) \{[^}]*background:\s*var\(--tp-card-fill\)\s*!important[^}]*border-color:\s*var\(--tp-card-edge\)/);
   assert.match(css, /\.kc-t\.kc-t \{[^}]*box-shadow:\s*none/);
 });
 
@@ -92,19 +92,23 @@ test('РВ/УДШВ: картку-постер із QR у бічному мен�
   assert.match(css, /:root\.rocket-ref24:not\(\[data-ds="legacy"\]\) body \.side \.side-foot\.side-foot \{\s*display:\s*none\s*!important/);
 });
 
-test('тонування поверхонь родом військ: значення як у DESIGN_TOKENS.json, контраст не нижчий за затверджену тему', async () => {
-  const { contrastRatio, deltaE2000 } = await import('../script/design-system/color-metrics.mjs');
+test('легкий салатовий відтінок: значення як у DESIGN_TOKENS.json, контраст не нижчий за затверджену тему', async () => {
+  const { contrastRatio, deltaE2000, hexToRgb, rgbToHex } = await import('../script/design-system/color-metrics.mjs');
   const dark = tokens.themes.dark.color;
-  const val = (name) => (dark[name]?.value ?? dark[name]);
-  const text = { primary: val('text-primary'), secondary: val('text-secondary'), border: val('border-control') };
-  for (const [id, b] of Object.entries(tokens.branchTints.branches)) {
-    for (const name of ['background', 'surface-navigation', 'surface-card', 'surface-input']) {
-      assert.ok(css.includes(`--tp-${name}: ${b[name]}`), `${id}: --tp-${name} ${b[name]} немає в шарі`);
-    }
-    assert.ok(contrastRatio(text.primary, b['surface-card']) >= 4.5, `${id}: текст на картці`);
-    assert.ok(contrastRatio(text.secondary, b['surface-input']) >= 4.5, `${id}: вторинний текст на полі`);
-    assert.ok(contrastRatio(text.border, b['surface-input']) >= 3, `${id}: рамка поля`);
-    assert.ok(deltaE2000(b['surface-navigation'], b['surface-card']) >= 2, `${id}: навігація ≠ картка`);
-    assert.ok(deltaE2000(b['surface-card'], b['surface-input']) >= 2, `${id}: картка ≠ поле`);
+  const t = tokens.tint;
+  for (const name of ['background', 'surface-navigation', 'surface-card', 'surface-input']) {
+    assert.ok(css.includes(`--tp-${name}: ${t[name]}`), `--tp-${name} ${t[name]} немає в шарі`);
   }
+  assert.ok(css.includes(`--tp-tint: ${t.tint}`));
+  assert.match(css, new RegExp(`--tp-card-fill: linear-gradient\\(180deg, color-mix\\(in srgb, var\\(--tp-tint\\) ${t.cardTopMix * 100}%`));
+  const mix = (a, b, p) => rgbToHex(hexToRgb(a).map((v, i) => Math.round(v * p + hexToRgb(b)[i] * (1 - p))));
+  const top = mix(t.tint, t['surface-card'], t.cardTopMix);
+  for (const bg of [t['surface-card'], top]) {
+    assert.ok(contrastRatio(dark['text-primary'].value, bg) >= 4.5, `текст на ${bg}`);
+    assert.ok(contrastRatio(dark['text-secondary'].value, bg) >= 4.5, `вторинний текст на ${bg}`);
+  }
+  assert.ok(contrastRatio(dark['text-secondary'].value, t['surface-input']) >= 4.5, 'вторинний текст на полі');
+  assert.ok(contrastRatio(dark['border-control'].value, t['surface-input']) >= 3, 'рамка поля');
+  assert.ok(deltaE2000(t['surface-navigation'], t['surface-card']) >= 2, 'навігація ≠ картка');
+  assert.ok(deltaE2000(t['surface-card'], t['surface-input']) >= 2, 'картка ≠ поле');
 });

@@ -23,27 +23,16 @@
   --tp-depth-2: 0 4px 12px rgba(0, 0, 0, .4);
 }
 
-/* ---------- 0. Тонування поверхонь відтінком роду військ (DESIGN_TOKENS.json → branchTints) ----------
-   Яскравість та сама, що в затвердженій темі: контраст тексту й рамок не змінюється. Акцент і статуси не чіпаємо. */
-:root:not([data-ds="legacy"]) { /* ПС, ПВК, лаунчер і Робоче середовище (типово) */
-  --tp-background: #101D2C; --tp-surface-navigation: #1A2838;
-  --tp-surface-card: #223040; --tp-surface-input: #2B394A;
-}
-:root.rocket-ref24:not([data-ds="legacy"]) { /* РВ */
-  --tp-background: #201B0E; --tp-surface-navigation: #2B2619;
-  --tp-surface-card: #342E20; --tp-surface-input: #3D3729;
-}
-:root[data-command="dshv"]:not([data-ds="legacy"]):not(#ds) { /* УДШВ */
-  --tp-background: #261718; --tp-surface-navigation: #322223;
-  --tp-surface-card: #3B2A2B; --tp-surface-input: #443333;
-}
-:root[data-ew-module="artillery"]:not([data-ds="legacy"]) { /* Артилерія */
-  --tp-background: #221A0E; --tp-surface-navigation: #2E2519;
-  --tp-surface-card: #362D21; --tp-surface-input: #3F3629;
-}
-:root[data-module="army"]:not([data-ds="legacy"]):not(#ds) { /* Армійська авіація */
-  --tp-background: #181E12; --tp-surface-navigation: #22291D;
-  --tp-surface-card: #2A3224; --tp-surface-input: #333B2D;
+/* ---------- 0. Легкий салатовий відтінок (DESIGN_TOKENS.json → tint) ----------
+   Як картка EasyGREEN в «Офісі», але без світіння. Яскравість поверхонь та сама, що в затвердженій темі,
+   тому контраст тексту й рамок не змінюється. Статуси й значення KPI не тонуються (DS-006). */
+:root:not([data-ds="legacy"]) {
+  --tp-background: #191E14; --tp-surface-navigation: #24291E;
+  --tp-surface-card: #2C3126; --tp-surface-input: #353A2F;
+  --tp-tint: #A8D85A;
+  /* картка: зверху трохи салатового, донизу суцільна поверхня (непрозора, DS-001) */
+  --tp-card-fill: linear-gradient(180deg, color-mix(in srgb, var(--tp-tint) 10%, var(--tp-surface-card)), var(--tp-surface-card) 60%);
+  --tp-card-edge: color-mix(in srgb, var(--tp-tint) 26%, var(--tp-line-quiet));
 }
 
 /* ---------- 1. Токени модулів → токени 3.0 (акцент роду військ --accent не чіпаємо, DS-006) ---------- */
@@ -144,8 +133,8 @@
 }
 /* картки «Робочого середовища»: суцільна поверхня замість кольорового ореолу застосунку */
 :root:not([data-ds="legacy"]):not([data-theme="light"]) :is(.ws-card:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"])), .ws-card:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"])):hover, .ws-card:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"])):active) {
-  background: var(--tp-surface-card) !important;
-  border-color: var(--tp-line-quiet) !important;
+  background: var(--tp-card-fill) !important;
+  border-color: var(--tp-card-edge) !important;
 }
 :root:not([data-ds="legacy"]):not([data-theme="light"]) .ws-card:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"])):is(:hover, :focus-visible) {
   border-color: var(--tp-border-control) !important;
@@ -159,8 +148,8 @@
   background: none !important;
 }
 :root:not([data-ds="legacy"]):not([data-theme="light"]) body :is(#p-kpis .kc.ewr-kc.ewr-kc.ewr-kc, .tt-row.ewr-tt.ewr-tt) {
-  background: var(--tp-surface-card) !important;
-  border-color: var(--tp-line-quiet) !important;
+  background: var(--tp-card-fill) !important;
+  border-color: var(--tp-card-edge) !important;
   box-shadow: none !important;
 }
 :root:not([data-ds="legacy"]):not([data-theme="light"]) body :is(#p-kpis .kc.ewr-kc.ewr-kc.ewr-kc, .tt-row.ewr-tt.ewr-tt):is(:hover, :focus-visible, .on, .sel, .active) {
@@ -175,8 +164,13 @@
   box-shadow: none !important;
 }
 :root:not([data-ds="legacy"]):not([data-theme="light"]) body #p-kpis.kpipanel {
-  background: var(--tp-surface-card) !important;
+  background: var(--tp-card-fill) !important;
   box-shadow: none !important;
+}
+/* панелі дашбордів і KPI-картки ПС: той самий легкий салатовий верх */
+:root:not([data-ds="legacy"]):not([data-theme="light"]) body :is(section.dpanel.dpanel, #p-kpis .kc.kc) {
+  background: var(--tp-card-fill) !important;
+  border-color: var(--tp-card-edge) !important;
 }
 /* РВ/УДШВ: картку-постер «Ракетні війська» з QR у низу бічного меню прибрано (рішення власника
    07.12.2026, брендинг не робоча поверхня). Діє і у світлій темі; вимикається лише data-ds="legacy". */

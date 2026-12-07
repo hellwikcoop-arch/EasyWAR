@@ -114,56 +114,16 @@
     "Акценти модулів (ПС, РВ, УДШВ, артилерія, армійська авіація, ССО) у стандарт не входять; DS-006 вимагає відокремити їх від статусів. Поточні кольори родів військ: src/design-depth.css.",
     "Світла й висококонтрастна теми не задані."
   ],
-  "branchTints": {
+  "tint": {
     "status": "candidate",
-    "note": "Тонування нейтральних поверхонь відтінком роду військ (07.12.2026, після слова власника «не обов'язково тупо сірим»). Яскравість кожної поверхні та сама, що в затвердженій темній темі (OKLab L збережено, змінено лише відтінок, хрома C), тому контраст тексту й рамок той самий. Колір стану й значень KPI не тонується (DS-006).",
-    "method": "oklab: L з dark.<surface>, a/b = C·(cos h, sin h), де h — відтінок акценту роду військ",
-    "branches": {
-      "pvk-air": {
-        "label": "ПС, ПВК, лаунчер і Робоче середовище (типово)",
-        "accentHue": "#3d9bff",
-        "chroma": 0.035,
-        "background": "#101D2C",
-        "surface-navigation": "#1A2838",
-        "surface-card": "#223040",
-        "surface-input": "#2B394A"
-      },
-      "rocket": {
-        "label": "РВ",
-        "accentHue": "#d9b650",
-        "chroma": 0.025,
-        "background": "#201B0E",
-        "surface-navigation": "#2B2619",
-        "surface-card": "#342E20",
-        "surface-input": "#3D3729"
-      },
-      "dshv": {
-        "label": "УДШВ",
-        "accentHue": "#b0414f",
-        "chroma": 0.025,
-        "background": "#261718",
-        "surface-navigation": "#322223",
-        "surface-card": "#3B2A2B",
-        "surface-input": "#443333"
-      },
-      "artillery": {
-        "label": "Артилерія",
-        "accentHue": "#e0a53a",
-        "chroma": 0.025,
-        "background": "#221A0E",
-        "surface-navigation": "#2E2519",
-        "surface-card": "#362D21",
-        "surface-input": "#3F3629"
-      },
-      "army": {
-        "label": "Армійська авіація",
-        "accentHue": "#8fcf4a",
-        "chroma": 0.025,
-        "background": "#181E12",
-        "surface-navigation": "#22291D",
-        "surface-card": "#2A3224",
-        "surface-input": "#333B2D"
-      }
-    }
+    "note": "Легкий салатовий відтінок робочих поверхонь (07.12.2026, власник: «чуть-чуть салатовим, легким кольором, як офіс»). Яскравість кожної поверхні та сама, що в затвердженій темній темі (OKLab L збережено, змінено відтінок і хрому), тому контраст той самий. Верх картки — 10 % салатового, донизу суцільна поверхня. Статуси й значення KPI не тонуються (DS-006).",
+    "method": "oklab: L з dark.<surface>, C = 0.02, h — відтінок tint",
+    "tint": "#A8D85A",
+    "chroma": 0.02,
+    "cardTopMix": 0.1,
+    "background": "#191E14",
+    "surface-navigation": "#24291E",
+    "surface-card": "#2C3126",
+    "surface-input": "#353A2F"
   }
 }
