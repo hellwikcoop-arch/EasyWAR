@@ -138,9 +138,28 @@ export function validateRecoveryStep({ code, password, confirm }) {
 export function recoveryFailure(text) {
   const raw = String(text ?? '').trim();
   if (/у профілю немає захищеної бібліотеки/i.test(raw)) {
-    return 'У цього профілю немає бібліотеки «Робочого середовища», тож і коду відновлення немає: пароль не відновити.';
+    return 'У цього профілю ще немає коду відновлення, тож пароль не відновити. Код створюють після входу (EasyWAR пропонує його одразу) або в «Робоче середовище» → «Бібліотека».';
   }
   return `Не вдалося відновити доступ: ${raw}`;
+}
+
+/**
+ * Пропозиція коду відновлення після реєстрації чи входу (стан бібліотеки з library_status):
+ * 'create' — бібліотеки ще немає, тож немає й коду; 'reissue' — бібліотека відкрита, але
+ * створена без коду; null — код уже є або бібліотека закрита (пропонувати нічого).
+ */
+export function recoveryOffer(status) {
+  if (!status || typeof status !== 'object') return null;
+  if (status.state === 'none') return 'create';
+  if (status.state === 'unlocked' && !status.hasRecovery) return 'reissue';
+  return null;
+}
+
+/** Відмова ядра у створенні коду відновлення → текст на екрані пропозиції. */
+export function recoveryOfferFailure(text) {
+  const raw = String(text ?? '').trim();
+  if (/неправильний пароль/i.test(raw)) return 'Пароль не підійшов. Створіть код пізніше в «Робоче середовище» → «Бібліотека».';
+  return `Не вдалося створити код відновлення: ${raw}. Спробуйте пізніше в «Робоче середовище» → «Бібліотека».`;
 }
 
 /** Другий крок: щонайменше один відомий модуль. */

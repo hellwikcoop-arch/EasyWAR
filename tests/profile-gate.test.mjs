@@ -19,6 +19,8 @@ import {
   normalizeModules,
   passwordError,
   recoveryFailure,
+  recoveryOffer,
+  recoveryOfferFailure,
   rowChosen,
   SOON_MODULES,
   slotsForModules,
@@ -180,7 +182,7 @@ test('«Забули пароль?»: code and the new password twice are checke
   assert.deepEqual(validateRecoveryStep({ code: 'КОД', password: '12345', confirm: '12345' }), { password: passwordError('12345') });
   assert.deepEqual(validateRecoveryStep({ code: 'КОД', password: 'пароль-1', confirm: 'пароль-2' }), { confirm: 'Паролі не збігаються.' });
   assert.deepEqual(validateRecoveryStep({ code: 'КОД', password: 'пароль-1', confirm: 'пароль-1' }), {});
-  assert.match(recoveryFailure('у профілю немає захищеної бібліотеки'), /^У цього профілю немає бібліотеки «Робочого середовища»/);
+  assert.match(recoveryFailure('у профілю немає захищеної бібліотеки'), /^У цього профілю ще немає коду відновлення, тож пароль не відновити\./);
   assert.equal(recoveryFailure('код відновлення не підходить до бібліотеки цього профілю'), 'Не вдалося відновити доступ: код відновлення не підходить до бібліотеки цього профілю');
 });
 
@@ -192,6 +194,29 @@ test('sign-in screen offers «Забули пароль?» for a protected profi
   assert.match(code, /showNewRecoveryCode\(recovered, \(\) => resolve\('signed-in'\)\)/);
   assert.match(code, /'Я записав код — далі'/);
   assert.match(code, /Код показується лише зараз: EasyWAR його не зберігає й більше не покаже\./);
+});
+
+test('recovery code offer: no library → create, library without code → reissue, otherwise nothing', () => {
+  assert.equal(recoveryOffer({ state: 'none', hasRecovery: false }), 'create');
+  assert.equal(recoveryOffer({ state: 'unlocked', hasRecovery: false }), 'reissue');
+  assert.equal(recoveryOffer({ state: 'unlocked', hasRecovery: true }), null);
+  assert.equal(recoveryOffer({ state: 'locked', hasRecovery: false }), null);
+  assert.equal(recoveryOffer({ state: 'no_password' }), null);
+  assert.equal(recoveryOffer({ state: 'no_profile' }), null);
+  assert.equal(recoveryOffer(null), null);
+  assert.match(recoveryOfferFailure('неправильний пароль'), /^Пароль не підійшов\./);
+  assert.match(recoveryOfferFailure('диск зайнятий'), /^Не вдалося створити код відновлення: диск зайнятий\./);
+});
+
+test('registration and sign-in offer a recovery code with the password just typed (P2-11)', async () => {
+  const code = await read('profile-gate.js');
+  assert.match(code, /const steps = \['Профіль', 'Модулі', 'Код відновлення', 'Таблиці'\];/);
+  assert.match(code, /await offerRecoveryCode\(typed, \[stepper\(2\)\]\);\s*stepTables\(\);/);
+  assert.match(code, /await signInLocalProfile\(selected\.id, password\.value\);\s*const typed = password\.value;[\s\S]{0,120}await offerRecoveryCode\(typed\);\s*resolve\('signed-in'\);/);
+  assert.match(code, /kind = recoveryOffer\(await getLibraryStatus\(\)\);/);
+  assert.match(code, /await createRecoveryCode\(kind, password\)/);
+  assert.match(code, /text: 'Пізніше'/);
+  assert.match(code, /text: 'Створити код'/);
 });
 
 test('gate code stays local: no network, no storage of passwords', async () => {

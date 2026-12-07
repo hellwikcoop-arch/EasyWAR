@@ -14,6 +14,8 @@ import {
   isLibraryDeleteBlocked,
   LIBRARY_DELETE_BLOCKED_PREFIX,
   purgeConfirmationMatches,
+  createRecoveryCode,
+  getLibraryStatus,
   recoverProfileWithCode,
   renameLocalProfile,
 } from '../src/local-profiles-core.js';
@@ -286,6 +288,24 @@ test('forgotten password on the sign-in screen goes through library_recover with
   });
   assert.deepEqual(calls, [['library_recover', { code: 'СИНТЕТИЧНИЙ-КОД', newPassword: 'новий-пароль', profileId: 'profile-000000000000000000000000' }]]);
   assert.equal(result.recoveryCode, 'AAAAA-BBBBB');
+});
+
+test('recovery code offer creates the library with a code or reissues the code of a library without one', async () => {
+  const calls = [];
+  const invoke = async (command, payload) => {
+    calls.push([command, payload]);
+    return { recoveryCode: 'AAAAA-BBBBB' };
+  };
+  await getLibraryStatus(invoke);
+  await createRecoveryCode('create', 'пароль-123', invoke);
+  await createRecoveryCode('reissue', 'пароль-123', invoke);
+  assert.deepEqual(calls, [
+    ['library_status', undefined],
+    ['library_create', { password: 'пароль-123', withRecovery: true }],
+    ['library_reissue_recovery', { password: 'пароль-123' }],
+  ]);
+  await assert.rejects(createRecoveryCode('other', 'пароль-123', invoke), /невідомий вид/);
+  assert.equal(calls.length, 3);
 });
 
 test('sign-out keeps the profile open and shows why when Rust refuses (editor window open)', async () => {
