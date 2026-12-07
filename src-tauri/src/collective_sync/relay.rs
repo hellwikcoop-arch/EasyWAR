@@ -2170,6 +2170,70 @@ mod tests {
         assert_eq!(lan_outbox(&guest, GUEST, &collective).await, 0);
     }
 
+    /// Увесь фоновий шлях на справжніх сокетах (loopback): два застосунки оголошують себе
+    /// маяками UDP, знаходять одне одного за міткою колективу й обмінюються через свої вузли
+    /// HTTP. Жодних адрес ніхто не задає, крім цілі маяка (у застосунку — широкомовна).
+    #[tokio::test]
+    async fn lan_services_find_each_other_by_beacon_and_exchange() {
+        use crate::collective_lan::{tick, Service};
+        let (owner, guest, _dirs, collective, table) = owner_guest_table().await;
+        let loopback: std::net::SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let (dir_a, dir_b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let a = Service::start(dir_a.path(), owner.lan.clone(), loopback)
+            .await
+            .unwrap();
+        let b = Service::start(dir_b.path(), guest.lan.clone(), loopback)
+            .await
+            .unwrap();
+        a.set_targets(vec![b.beacon_addr().unwrap()]);
+        b.set_targets(vec![a.beacon_addr().unwrap()]);
+        report_via(
+            &guest,
+            GUEST,
+            &collective,
+            &table,
+            "lan",
+            &change("знайшлися самі"),
+            real_now(),
+        )
+        .await;
+        let (mut keys_a, mut keys_b) = (Default::default(), Default::default());
+        let mut delivered = false;
+        for _ in 0..40 {
+            tick(&guest, GUEST, &password(), &b, &mut keys_b, real_now()).await;
+            tick(&owner, OWNER, &password(), &a, &mut keys_a, real_now()).await;
+            let got = owner
+                .read_table(OWNER, password(), &collective, &table)
+                .await
+                .unwrap();
+            if got.changes.len() == 1 && lan_outbox(&guest, GUEST, &collective).await == 0 {
+                assert_eq!(
+                    got.changes[0].rows[0]
+                        .values
+                        .get("Стан")
+                        .map(String::as_str),
+                    Some("знайшлися самі")
+                );
+                delivered = true;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        assert!(delivered, "зміна не дійшла локальною мережею");
+        // Обидва бачать одне одного поруч, і учасник знає, що поруч саме засновник.
+        let (collective_id, _) = owner.find_collective(OWNER, &collective).await.unwrap();
+        assert_eq!(owner.lan.nearby(&collective_id, real_now()), 1);
+        assert_eq!(guest.lan.nearby(&collective_id, real_now()), 1);
+        let status = guest
+            .lan_status(GUEST, 1, &collective, real_now())
+            .await
+            .unwrap();
+        assert_eq!(
+            status.nearby_members,
+            vec![founder_fingerprint(&owner, &collective).await]
+        );
+    }
+
     /// Зміна засновника адресована всім: учасник забирає її з вузла засновника; щойно всі
     /// інші учасники дочитали вузол після появи конверта, він зникає з черги відправки.
     #[tokio::test]
