@@ -1585,4 +1585,3 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
     VIEW_MODULES,
   });
 }
-
