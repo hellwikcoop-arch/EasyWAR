@@ -1,4 +1,4 @@
-/* Вигляд «Колонки» стартового екрана (launcher-columns.js). Змінні --hud-* — з launcher-hud.css.
+/* Стартовий екран «Колонки» (launcher-columns.js). Змінні --hud-* — з launcher-hud.css.
    Рух вимикається html[data-motion="off"] і системним «зменшити рух». */
 
 /* Oswald (OFL; файли й ліцензія — src/guides/fonts/) під власною назвою, щоб решта сторінки не змінилась.
@@ -8,15 +8,7 @@
 @font-face { font-family: "EW Columns"; font-style: normal; font-weight: 600; font-display: swap; src: url("./guides/fonts/oswald-cyrillic-600-normal.woff2") format("woff2"); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
 @font-face { font-family: "EW Columns"; font-style: normal; font-weight: 600; font-display: swap; src: url("./guides/fonts/oswald-latin-600-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 
-.hud-view-seg { display: inline-flex; padding: 2px; border: 1px solid rgba(148, 163, 184, .28); border-radius: 999px; background: rgba(8, 16, 30, .72); }
-.hud-view-btn {
-  appearance: none; cursor: pointer; border: 0; background: none; color: var(--hud-muted);
-  border-radius: 999px; padding: 5px 12px; font: 600 12px/1.2 var(--hud-sans); letter-spacing: .02em;
-}
-.hud-view-btn[aria-pressed="true"] { background: rgba(56, 189, 248, .18); color: var(--hud-text); }
-.hud-view-btn:focus-visible { outline: 2px solid var(--hud-cyan); outline-offset: 1px; }
-
-/* У вигляді «Колонки» радар із картками сховано; його розмітка лишається джерелом стану. */
+/* Радар із картками сховано (вигляд прибирається); його розмітка поки лишається джерелом стану. */
 #view-start.hud-ready.hud-view-columns > .start-box { display: none !important; }
 #view-start.hud-view-columns .hud-space svg { display: none; }
 

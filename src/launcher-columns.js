@@ -1,10 +1,10 @@
-// Вигляд «Колонки» стартового екрана: роди військ вертикальними смугами з фото, клік розгортає
+// Стартовий екран «Колонки»: роди військ вертикальними смугами з фото, клік розгортає
 // колонку на весь екран. Нових дій немає: стан і назви беруться з карток HUD (launcher-hud.js),
 // відкриття — window.EW_LAUNCHER.openBranch, прив'язка — панель захоплення HUD.
 // Шапка колонки — лише текст (номер, риска, скорочення, назва, стан): емблем-піктограм тут немає.
 import './launcher-columns.css';
 import { HUD_CARDS, REVEAL_CARDS, START_CARDS, hudCard } from './launcher-hud-core.js';
-import { columnNumber, insetFromRect, readStartView, stageEyebrow, tileRowSize, writeStartView } from './launcher-columns-core.js';
+import { columnNumber, insetFromRect, stageEyebrow, tileRowSize } from './launcher-columns-core.js';
 
 // Лише через new URL(..., import.meta.url): так Vite кладе файли у dist/assets.
 const PHOTO_SRC = {
@@ -44,29 +44,12 @@ const dock = view?.querySelector('.hud-dock');
 if (view && topRight && dock) {
   const motionOff = () => document.documentElement.dataset.motion === 'off';
   const hudButton = id => view.querySelector(`[data-hud="${id}"]`);
-  const storage = (() => { try { return window.localStorage; } catch { return null; } })();
   let openId = '';
   let lastFocus = null;
-
-  // Перемикач «Радар / Колонки» у верхній смузі.
-  const seg = el('div', 'hud-view-seg');
-  seg.setAttribute('role', 'group');
-  seg.setAttribute('aria-label', 'Вигляд стартового екрана');
-  const segButtons = {};
-  for (const [id, label] of [['radar', 'Радар'], ['columns', 'Колонки']]) {
-    const button = el('button', 'hud-view-btn', label);
-    button.type = 'button';
-    button.dataset.startView = id;
-    button.addEventListener('click', () => setView(id, true));
-    segButtons[id] = button;
-    seg.append(button);
-  }
-  topRight.prepend(seg);
 
   const strip = el('div', 'ew-cols');
   strip.setAttribute('role', 'group');
   strip.setAttribute('aria-label', 'Роди військ');
-  strip.hidden = true;
   const columns = new Map();
   // Ті самі картки, що й у радарі: шість постійних і ВЛАСН (видно лише за станом профілю, як і в радарі).
   // Сховану ССО радар не позначає data-hud, тож колонки для неї немає.
@@ -214,7 +197,7 @@ if (view && topRight && dock) {
       stage.classList.remove('is-open', 'is-closing');
       stage.style.clipPath = '';
     };
-    if (motionOff() || !entry || strip.hidden || entry.column.hidden) done(); // схована колонка: згортатись нікуди
+    if (motionOff() || !entry || entry.column.hidden) done(); // схована колонка: згортатись нікуди
     else {
       stage.classList.add('is-closing');
       stage.classList.remove('is-open');
@@ -222,17 +205,6 @@ if (view && topRight && dock) {
       setTimeout(() => { if (!openId) done(); }, 460);
     }
     if (restoreFocus) lastFocus?.focus({ preventScroll: true });
-  }
-
-  function setView(id, save) {
-    const columnsOn = id === 'columns';
-    if (!columnsOn) collapse(false);
-    view.classList.toggle('hud-view-columns', columnsOn);
-    strip.hidden = !columnsOn;
-    for (const [key, button] of Object.entries(segButtons)) button.setAttribute('aria-pressed', String(key === id));
-    if (save) writeStartView(storage, id);
-    if (columnsOn) sync();
-    window.dispatchEvent(new Event('resize')); // HUD переміряє чекліст і промінь
   }
 
   backBtn.addEventListener('click', (event) => { if (event.detail > 1) return; collapse(); });
@@ -268,11 +240,16 @@ if (view && topRight && dock) {
   const orbital = view.querySelector('.orbital');
   if (orbital && typeof MutationObserver === 'function') {
     new MutationObserver(() => {
-      if (queued || strip.hidden) return; // у «Радарі» смуга схована; setView('columns') сам викликає sync()
+      if (queued) return;
       queued = true;
       requestAnimationFrame(() => { queued = false; sync(); });
     }).observe(orbital, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'data-tone'] });
   }
 
-  setView(readStartView(storage), false);
+  // Радар прибрано (рішення власника 07.12.2026): стартовий екран — лише колонки. Старий вибір вигляду
+  // більше ніхто не читає, тож ключ тихо прибираємо.
+  try { window.localStorage.removeItem('ew.startView'); } catch { /* сховища немає: прибирати нічого */ }
+  view.classList.add('hud-view-columns');
+  sync();
+  window.dispatchEvent(new Event('resize')); // fitStart у index.html переміряє екран
 }

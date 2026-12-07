@@ -1,21 +1,5 @@
-// Чиста логіка вигляду «Колонки» стартового екрана (launcher-columns.js): вибір вигляду,
-// збереження, номер колонки, геометрія розгортання колонки. Без DOM і без вигаданих чисел.
-
-export const START_VIEW_KEY = 'ew.startView';
-export const START_VIEWS = Object.freeze(['radar', 'columns']);
-
-/** Збережене значення → вигляд; усе невідоме — «Радар» (поточний вигляд за замовчуванням). */
-export function normalizeStartView(value) {
-  return value === 'columns' ? 'columns' : 'radar';
-}
-
-export function readStartView(storage) {
-  try { return normalizeStartView(storage?.getItem(START_VIEW_KEY)); } catch { return 'radar'; }
-}
-
-export function writeStartView(storage, view) {
-  try { storage?.setItem(START_VIEW_KEY, normalizeStartView(view)); } catch { /* приватний режим: лишається до перезапуску */ }
-}
+// Чиста логіка стартового екрана «Колонки» (launcher-columns.js): номер колонки, ряди плиток,
+// геометрія розгортання колонки. Без DOM і без вигаданих чисел.
 
 /**
  * Сталий двозначний номер колонки за місцем картки в переліку HUD: шість карток стартового

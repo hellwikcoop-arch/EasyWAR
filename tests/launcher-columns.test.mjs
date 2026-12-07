@@ -1,9 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, stat } from 'node:fs/promises';
-import {
-  START_VIEW_KEY, columnNumber, insetFromRect, normalizeStartView, readStartView, stageEyebrow, tileRowSize, writeStartView,
-} from '../src/launcher-columns-core.js';
+import * as columnsCore from '../src/launcher-columns-core.js';
+import { columnNumber, insetFromRect, stageEyebrow, tileRowSize } from '../src/launcher-columns-core.js';
 import { HUD_CARDS, REVEAL_CARDS, START_CARDS } from '../src/launcher-hud-core.js';
 
 const read = path => readFile(new URL(`../src/${path}`, import.meta.url), 'utf8');
@@ -19,21 +18,18 @@ const webpSize = buf => {
   throw new Error(`невідомий WebP: ${kind}`);
 };
 
-test('вигляд стартового екрана: за замовчуванням радар, зберігається лише відоме значення', () => {
-  assert.equal(normalizeStartView('columns'), 'columns');
-  for (const value of ['radar', '', null, undefined, 'grid']) assert.equal(normalizeStartView(value), 'radar');
-  const data = new Map();
-  const storage = { getItem: k => data.get(k) ?? null, setItem: (k, v) => data.set(k, v) };
-  assert.equal(readStartView(storage), 'radar');
-  writeStartView(storage, 'columns');
-  assert.equal(data.get(START_VIEW_KEY), 'columns');
-  assert.equal(readStartView(storage), 'columns');
-  writeStartView(storage, 'щось');
-  assert.equal(readStartView(storage), 'radar');
-  const broken = { getItem() { throw new Error('x'); }, setItem() { throw new Error('x'); } };
-  assert.equal(readStartView(broken), 'radar');
-  assert.doesNotThrow(() => writeStartView(broken, 'columns'));
-  assert.equal(readStartView(null), 'radar');
+test('радар прибрано: стартовий екран — лише колонки, без перемикача і збереженого вигляду', async () => {
+  for (const name of ['START_VIEW_KEY', 'START_VIEWS', 'normalizeStartView', 'readStartView', 'writeStartView']) {
+    assert.equal(name in columnsCore, false, `${name} прибрано`);
+  }
+  const js = await read('launcher-columns.js');
+  assert.doesNotMatch(js, /data-start-view|startView =|StartView\(|hud-view-seg|hud-view-btn|setView|'Радар'/);
+  assert.doesNotMatch(await read('launcher-columns.css'), /hud-view-seg|hud-view-btn/);
+  // Старий вибір вигляду ніхто не читає: ключ один раз тихо прибирається.
+  assert.match(js, /try \{ window\.localStorage\.removeItem\('ew\.startView'\); \} catch/);
+  assert.equal(js.match(/ew\.startView/g).length, 1, 'ключ згадано лише в рядку видалення');
+  assert.match(js, /view\.classList\.add\('hud-view-columns'\);\n  sync\(\);/);
+  assert.doesNotMatch(js, /strip\.hidden/, 'смуга колонок завжди показана');
 });
 
 test('insetFromRect: вирізає прямокутник колонки з екрана, без від’ємних значень', () => {
@@ -110,7 +106,6 @@ test('колонки: фото на кожен рід військ, підклю
   assert.match(await read('launcher-tools.js'), /import '\.\/launcher-hud\.js';\nimport '\.\/start-dust\.js';\nimport '\.\/launcher-columns\.js';/);
   assert.match(js, /window\.EW_LAUNCHER\?\.openBranch\(id\)/);
   assert.match(js, /if \(card\.soon\) \{ entry\.source\.click\(\); return; \}/);
-  assert.match(js, /\['radar', 'Радар'\], \['columns', 'Колонки'\]/);
   assert.match(js, /stage\.setAttribute\('aria-modal', 'true'\)/);
   assert.doesNotMatch(js, /innerHTML|fetch\(|https?:\/\//);
   const css = await read('launcher-columns.css');
@@ -134,7 +129,7 @@ test('колонки: розгорнута колонка закриває тл�
   // Тло під розгорнутою колонкою неактивне; знімається до повернення фокуса.
   assert.match(js, /const setBackdropInert = \(on\) => \{ for \(const node of view\.children\) if \(node !== stage\) node\.inert = on; \};/);
   assert.match(js, /view\.classList\.add\('ew-col-opened'\);\n    setBackdropInert\(true\);\n    openBtn\.focus/);
-  const collapse = js.slice(js.indexOf('function collapse('), js.indexOf('function setView('));
+  const collapse = js.slice(js.indexOf('function collapse('), js.indexOf("backBtn.addEventListener('click'"));
   assert.ok(collapse.indexOf('setBackdropInert(false)') > 0 && collapse.indexOf('setBackdropInert(false)') < collapse.indexOf('lastFocus?.focus'));
   // Другий клік подвійного натискання не доходить ні до колонки, ні до кнопок сцени.
   assert.equal(js.match(/if \(event\.detail > 1\) return;/g).length, 4);
@@ -142,8 +137,8 @@ test('колонки: розгорнута колонка закриває тл�
   // Модуль, відкритий повз кнопку сцени, скидає її стан.
   const reset = js.slice(js.indexOf("window.addEventListener('ew:branch-open'"), js.indexOf('// Стан карток HUD'));
   for (const part of ["openId = '';", 'setBackdropInert(false);', 'stage.hidden = true;']) assert.ok(reset.includes(part), part);
-  // У «Радарі» схована смуга не переписується щокадру.
-  assert.match(js, /if \(queued \|\| strip\.hidden\) return;/);
+  // Зміни стану переносяться в колонки не частіше за кадр.
+  assert.match(js, /if \(queued\) return;\n      queued = true;/);
 });
 
 test('колонки: шапка без емблем — сталий номер, скорочення, назва у два рядки і стан із лампочкою', async () => {
