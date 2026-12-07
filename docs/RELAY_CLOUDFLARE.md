@@ -116,8 +116,26 @@ Cloudflare. Код — у `relay-worker/` (опис будови й версій
 - Після вивантаження об'єкта відкриті скриньки зникають: сторони бачать «код не знайдено», і
   запрошувач створює новий код.
 
-**Розгорнути:** повторіть крок 4 «Розгортання» з тим самим `--var RELAY_COLLECTIVES:…` (або
-`*`). `wrangler` сам застосує міграцію `v2`. Перевірити, що маршрут з'явився:
+**Розгорнути з телефона, без комп'ютера (GitHub Actions, `.github/workflows/relay-deploy.yml`).**
+
+1. У панелі Cloudflare (dash.cloudflare.com → My Profile → API Tokens → Create Token) створіть
+   токен за шаблоном **«Edit Cloudflare Workers»** для облікового запису, де живе
+   `easywar-relay`. Скопіюйте його.
+2. На GitHub: репозиторій → Settings → Secrets and variables → Actions → New repository secret,
+   ім'я `CLOUDFLARE_API_TOKEN`, значення — токен. Якщо в Cloudflare кілька облікових записів,
+   додайте ще `CLOUDFLARE_ACCOUNT_ID` (Workers & Pages → праворуч «Account ID»).
+3. Якщо вузол обслуговує не всіх (`*`), а список колективів — додайте змінну (вкладка
+   «Variables») `RELAY_COLLECTIVES` зі списком через кому. Без неї розгортання ставить `*`.
+4. Actions → «Relay deploy» → останній запуск → **Re-run jobs** (або «Run workflow»). Процес
+   перевіряє Worker, збирає його, розгортає (`wrangler` сам застосує міграцію `v2`) і в кінці
+   перевіряє `POST /v1/relay/node` і `POST /v1/pair/open` — обидва мають дати `200`. Секрет
+   `RELAY_NODE_KEY` у Cloudflare лишається тим самим, відбиток вузла не змінюється.
+
+Далі кожен пуш змін Worker у `main` (або робочу гілку колективів) розгортає його сам. Токен
+можна відкликати в тій самій панелі Cloudflare будь-коли.
+
+**Розгорнути з комп'ютера:** повторіть крок 4 «Розгортання» з тим самим
+`--var RELAY_COLLECTIVES:…` (або `*`). `wrangler` сам застосує міграцію `v2`. Перевірити, що маршрут з'явився:
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' -X POST https://easywar-relay.<піддомен>.workers.dev/v1/pair/open
