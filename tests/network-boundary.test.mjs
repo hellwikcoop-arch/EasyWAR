@@ -27,6 +27,7 @@ const JS_NETWORK_ALLOWLIST = new Set([
   'src/map-app.js',                     // map-assets через ASSET(src) (fetch і XMLHttpRequest)
   'src/phone-export.js',                // шаблони телефону (phoneAssetUrl)
   'src/presentation-art.js',            // зображення презентації з власних ресурсів
+  'src/startup-splash.js',              // відео заставки (VIDEO_URL)
   'src/workspace/easyfly/views/route-board.js', // контур регіонів map-assets/regions.json для схеми маршруту (на телефоні не викликається)
   'src/assistant/assistant-cloud.js', // явний онлайн-канал через fetchImpl, перевірка chatEndpoint
 ]);
