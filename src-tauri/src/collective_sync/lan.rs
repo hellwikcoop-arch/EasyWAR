@@ -55,6 +55,10 @@ pub struct LanStatus {
     pub active: bool,
     /// Скільки застосунків учасників колективу зараз поруч.
     pub nearby: usize,
+    /// Відбитки учасників, чиї застосунки щойно зверталися до вузла цього комп'ютера: про них
+    /// точно відомо, що вони поруч. Може бути менше за `nearby` (системний брандмауер не
+    /// пускає вхідні з'єднання — тоді сусідів видно, але не видно, хто вони).
+    pub nearby_members: Vec<String>,
 }
 
 /// Учасники журналу (усі `Join`).
@@ -125,9 +129,19 @@ impl CollectiveStore {
         now_unix: i64,
     ) -> Result<LanStatus> {
         let (collective_id, _) = self.find_collective(profile_id, collective).await?;
+        let me = self.me(profile_id).await?;
+        let (membership, _) = self.load_journal(profile_id, &collective_id).await?;
+        let nearby_members = bound_members(&collective_id, &membership)
+            .into_iter()
+            .filter(|member| {
+                *member != me.member_id && self.lan.member_nearby(&collective_id, member, now_unix)
+            })
+            .map(|member| crate::collective::fingerprint(&member))
+            .collect();
         Ok(LanStatus {
             active: self.lan.held(profile_id, session).is_some(),
             nearby: self.lan.nearby(&collective_id, now_unix),
+            nearby_members,
         })
     }
 

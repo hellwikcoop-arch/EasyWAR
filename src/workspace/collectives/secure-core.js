@@ -304,6 +304,56 @@ export function lanStatusLine(status) {
   return { state: 'near', text: `Локальна мережа: поруч ${nearby} ${word}. Зміни доходять самі, без сервера.` };
 }
 
+/** Найбільше учасників, для яких дерево малює лінії до кожної картки (один ряд). */
+export const ROSTER_RAIL_MAX = 4;
+
+/**
+ * «Дерево складу»: засновник угорі, решта учасників під ним, у кожного — як до нього доходять
+ * зміни. `near` — застосунок учасника щойно звертався до вузла цього комп'ютера (точно поруч);
+ * `relay` — не поруч, але для колективу ввімкнено сервер; `off` — ні мережі, ні сервера.
+ * Чи учасник зараз у мережі через сервер, застосунок не знає і не вдає, що знає.
+ */
+export function rosterTree(detail, lan, relay) {
+  const members = detail?.members ?? [];
+  const near = new Set(lan?.nearbyMembers ?? []);
+  const relayOn = Boolean(relay?.url);
+  const link = member => {
+    if (member.me) return { state: 'me', text: 'Цей комп’ютер' };
+    if (near.has(member.fingerprint)) return { state: 'near', text: 'Поруч у мережі' };
+    if (relayOn) return { state: 'relay', text: 'Через сервер' };
+    return { state: 'off', text: 'Не на зв’язку' };
+  };
+  const card = member => ({
+    fingerprint: member.fingerprint,
+    name: member.name || 'Учасник без імені',
+    initials: memberInitials(member.name),
+    me: Boolean(member.me),
+    founder: Boolean(member.founder),
+    role: memberRoleLabel(member),
+    link: link(member),
+  });
+  const founder = members.find(member => member.founder) ?? null;
+  const order = { me: 0, near: 1, relay: 2, off: 3 };
+  const others = members.filter(member => member !== founder).map(card)
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => order[a.item.link.state] - order[b.item.link.state] || a.index - b.index)
+    .map(entry => entry.item);
+  const nearby = Number(lan?.nearby) || 0;
+  const lanText = !lan?.active ? 'локальна мережа — після пароля профілю'
+    : nearby > 0 ? `локальна мережа, поруч: ${nearby}` : 'локальна мережа, поруч нікого';
+  const relayText = !relayOn ? 'сервер вимкнено' : relay.builtin ? 'сервер EasyWAR' : 'власний сервер';
+  return {
+    founder: founder ? card(founder) : null,
+    members: others,
+    rail: others.length > 0 && others.length <= ROSTER_RAIL_MAX,
+    strip: [
+      { label: 'Обмін', value: `${lanText}; ${relayText}` },
+      { label: 'Останній обмін через сервер', value: relayOn ? relayTime(relay.lastSyncAt) ?? 'ще не було' : '—' },
+      { label: 'У черзі на відправку', value: String(Number(detail?.outbox) || 0) },
+    ],
+  };
+}
+
 /** Транспорт «Доповісти»: `relay`, коли ретранслятор увімкнено (рішення все одно за Rust). */
 export function relayTransport(status) {
   return status?.url ? 'relay' : 'lan';

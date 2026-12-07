@@ -15,9 +15,9 @@ import {
   assignMemberRole, canAssignRole, canCreateCollective, canCreateIdentity, checkHours,
   checkPassword, createCollectiveWorkspace, deleteWorkspaceFile, detailLine, expectText,
   formatAuditLine, formatInviteCode, isRelayShareText, issueInviteCode, keyStoreText, memberInitials,
-  memberLine, memberRoleLabel, membersWord, mergeWorkspaceStates, parseInviteCode,
+  memberLine, membersWord, mergeWorkspaceStates, parseInviteCode,
   lanStatusLine, pickCollective, preparedText, redeemInviteCode, relayEnableResult, relaySwitch, relaySyncText, shareView,
-  relayTransport, removeWorkspaceMember, reportText,
+  relayTransport, removeWorkspaceMember, reportText, rosterTree,
   roleLabel, rolePermissions, saveWorkspaceFile, syncExportText, syncImportText, tableLine,
 } from './secure-core.js';
 import {
@@ -953,12 +953,20 @@ export async function mount(container, host) {
   let lan = null;
   // Рядок «Локальна мережа» оновлюється сам, без перемальовування форм (у них може бути текст).
   let lanNoteEl = null;
+  let rosterEl = null;
   setInterval(async () => {
-    if (!exchangeFp || !host.collectives.lanStatus || !lanNoteEl?.isConnected) return;
+    if (!exchangeFp || !host.collectives.lanStatus || !(lanNoteEl?.isConnected || rosterEl?.isConnected)) return;
     lan = await host.collectives.lanStatus(exchangeFp).catch(() => lan);
-    const line = lanStatusLine(lan);
-    lanNoteEl.textContent = line.text;
-    lanNoteEl.dataset.state = line.state;
+    if (lanNoteEl?.isConnected) {
+      const line = lanStatusLine(lan);
+      lanNoteEl.textContent = line.text;
+      lanNoteEl.dataset.state = line.state;
+    }
+    if (rosterEl?.isConnected && detail) {
+      const next = renderRoster();
+      rosterEl.replaceWith(next);
+      rosterEl = next;
+    }
   }, 10000);
   let relayProbed = null;
   let relayResult = '';
@@ -1222,6 +1230,50 @@ export async function mount(container, host) {
     wrap.append(form, ...errorAt(at));
     return wrap;
   }
+  // «Дерево складу»: засновник угорі, учасники під ним, у кожного — стан зв'язку. Полів уводу
+  // тут немає, тож блок безпечно перемальовувати окремо, коли змінюється стан локальної мережі.
+  function rosterCard(item, tag) {
+    const card = $(tag, 'ec-tree-card');
+    if (item.me) card.dataset.me = 'true';
+    card.dataset.link = item.link.state;
+    const text = $('div', 'ec-person-text');
+    const nameLine = $('p', 'ec-person-name');
+    nameLine.append($('span', '', item.name));
+    if (item.me) nameLine.append($('span', 'ec-badge ec-badge-me', 'Ви'));
+    nameLine.append($('span', 'ec-badge', item.founder ? ROLES.leader : item.role));
+    const chip = $('span', 'ec-link', item.link.text);
+    chip.dataset.state = item.link.state;
+    text.append(nameLine, $('code', 'ec-person-fp', item.fingerprint), chip);
+    card.append(avatar(item.name === 'Учасник без імені' ? '' : item.name, item.me), text);
+    return card;
+  }
+  function renderRoster() {
+    const tree = rosterTree(detail, lan, relay);
+    const root = $('div', 'ec-tree');
+    root.dataset.rail = String(tree.rail);
+    const strip = $('dl', 'ec-tree-strip');
+    for (const cell of tree.strip) {
+      const box = $('div', '');
+      box.append($('dt', '', cell.label), $('dd', '', cell.value));
+      strip.append(box);
+    }
+    root.append(strip);
+    if (tree.founder) {
+      const top = $('div', 'ec-tree-top');
+      if (tree.members.length) top.dataset.stem = 'true';
+      const card = rosterCard(tree.founder, 'div');
+      card.prepend($('span', 'ec-tree-kicker', 'ЗАСНОВНИК'));
+      top.append(card);
+      root.append(top);
+    }
+    if (tree.members.length) {
+      const list = $('ul', 'ec-tree-members');
+      list.style.setProperty('--cols', String(tree.members.length));
+      for (const item of tree.members) list.append(rosterCard(item, 'li'));
+      root.append(list);
+    }
+    return root;
+  }
   function renderDetail() {
     const panel = $('section', 'ec-coll-panel');
     panel.setAttribute('aria-label', `Склад колективу «${detail.name}»`);
@@ -1233,20 +1285,10 @@ export async function mount(container, host) {
     head.append(title, big);
     panel.append(head);
 
-    const people = $('ul', 'ec-people');
-    for (const member of detail.members) {
-      const row = $('li', 'ec-person-card');
-      if (member.me) row.dataset.me = 'true';
-      const text = $('div', 'ec-person-text');
-      const nameLine = $('p', 'ec-person-name');
-      nameLine.append($('span', '', member.name || 'Учасник без імені'));
-      if (member.me) nameLine.append($('span', 'ec-badge ec-badge-me', 'Ви'));
-      nameLine.append($('span', 'ec-badge', member.founder ? ROLES.leader : memberRoleLabel(member)));
-      text.append(nameLine, $('code', 'ec-person-fp', member.fingerprint));
-      row.append(avatar(member.name, member.me), text);
-      people.append(row);
-    }
-    panel.append(people, $('p', 'ec-caption', 'Ім’я кожен учасник вказує сам; особу підтверджує відбиток — звіряйте його особисто, при зустрічі.'));
+    rosterEl = renderRoster();
+    panel.append(rosterEl,
+      $('p', 'ec-caption', 'Ім’я кожен учасник вказує сам; особу підтверджує відбиток — звіряйте його особисто, при зустрічі.'),
+      $('p', 'ec-caption', '«Поруч у мережі» — застосунок учасника зараз у вашій локальній мережі. «Через сервер» — зміни йдуть йому через сервер EasyWAR; чи він зараз у мережі, застосунок не знає.'));
 
     const hours = input('24');
     hours.value = '24';
