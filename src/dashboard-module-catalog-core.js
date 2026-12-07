@@ -1,7 +1,7 @@
 // «custom» — «Власний модуль» (custom.html): модулі без роду військ, той самий каталог і «Мій дашборд».
 const BRANCHES = new Set(['air', 'rocket', 'army', 'pvk', 'dshv', 'custom']);
 const VISUAL_KINDS = new Set([
-  'kpi', 'line', 'area', 'columns', 'horizontal-bar', 'grouped-columns', 'donut',
+  'kpi', 'metrics', 'line', 'area', 'columns', 'horizontal-bar', 'grouped-columns', 'donut',
   'radial-progress', 'multi-ring', 'radar', 'gauge', 'progress-bars', 'calendar',
   'table', 'funnel', 'map', 'cohort', 'activity', 'waveform',
   'combo', 'stacked-columns', 'diverging-bars', 'leaderboard', 'ridgeline', 'weather',

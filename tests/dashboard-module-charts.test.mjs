@@ -16,6 +16,7 @@ import {
   parseMoment,
   RIDGE_LIMIT,
   hourOf,
+  metricsWindow,
   takeoffHoursModel,
   tickerItems,
 } from '../src/dashboard-module-charts-core.js';
@@ -348,6 +349,51 @@ test('a leaderboard ranks by value with initials, group and delta', () => {
     [3, '3 ескадрилья', '3Е', '', 30 / 61, ''],
   ]);
   assert.equal(initialsOf(''), '—');
+});
+
+test('a metrics panel aggregates each metric per day and compares periods of equal length', () => {
+  // 20 днів поспіль, по два записи на день: «Показник 1» — сума за день, другий показник — одне значення.
+  const rows = [];
+  for (let day = 0; day < 20; day += 1) {
+    const period = new Date(Date.UTC(2026, 9, 1 + day)).toISOString().slice(0, 10);
+    rows.push({ period, value: day < 10 ? 1 : 2, secondary_value: 5 });
+    rows.push({ period, value: day < 10 ? 1 : 2 });
+  }
+  const model = modelOf('metrics', rows);
+  assert.equal(model.kind, 'metrics');
+  assert.equal(model.points.length, 20);
+  assert.deepEqual(model.metrics.map(metric => metric.label), ['Показник 1', 'Показник 2', 'Показник 3']);
+  assert.deepEqual(model.periods.map(period => period.id), ['all', '7'], 'періоди довші за дані не пропонуються');
+  assert.equal(model.points[0].values.value, 2, 'записи одного дня додаються');
+
+  const week = metricsWindow(model, '7');
+  assert.equal(week.points.length, 7);
+  const [first, second, third] = week.cards;
+  assert.equal(first.value, 28, '7 днів по 4');
+  assert.equal(plain(first.deltaText), '+40 %', 'проти попередніх 7 днів: 3 дні по 2 і 4 дні по 4');
+  assert.equal(first.tone, 'good');
+  assert.match(first.deltaNote, /^Проти попередніх 7 днів: 20 → 28$/u);
+  assert.equal(second.value, 35);
+  assert.equal(second.deltaText, '0 %', 'нульова зміна теж показується');
+  assert.equal(second.tone, 'neutral');
+  assert.equal(third.value, null, 'порожній показник');
+  assert.equal(third.valueText, '—');
+
+  const all = metricsWindow(model, 'all');
+  assert.equal(all.points.length, 20);
+  assert.equal(all.cards[0].value, 4, '«Усе»: останній день');
+  assert.equal(all.cards[0].deltaText, '0 %', 'останній день проти попереднього');
+  assert.equal(metricsWindow(model, 'невідомий').period.id, 'all');
+  assert.match(chartSummary(model), /^Панель показників: 40 записів, 3 показники$/u);
+});
+
+test('a metrics panel without a date treats every row as a point and offers only «Усе»', () => {
+  const model = chartModel({ visualKind: 'metrics', fields: [{ key: 'a', label: 'А', dataType: 'real', role: 'metric', aggregation: 'sum' }] }, [{ a: 10 }, { a: 15 }]);
+  assert.deepEqual(model.periods.map(period => period.id), ['all']);
+  const view = metricsWindow(model);
+  assert.equal(view.cards[0].value, 15);
+  assert.equal(plain(view.cards[0].deltaText), '+50 %');
+  assert.equal(chartModel({ visualKind: 'metrics', fields: [] }, []).empty, true);
 });
 
 test('the flight journal is always drawn as airborne and total hours per aircraft type', () => {

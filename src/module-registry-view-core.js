@@ -13,7 +13,7 @@ export const SOURCE_LABELS = Object.freeze({
 });
 
 export const VISUAL_LABELS = Object.freeze({
-  kpi: 'Показник', line: 'Лінія', area: 'Площа', columns: 'Стовпчики', 'horizontal-bar': 'Горизонтальні смуги',
+  kpi: 'Показник', metrics: 'Панель показників', line: 'Лінія', area: 'Площа', columns: 'Стовпчики', 'horizontal-bar': 'Горизонтальні смуги',
   'grouped-columns': 'Згруповані стовпчики', donut: 'Кільцева діаграма', 'radial-progress': 'Радіальний прогрес',
   'multi-ring': 'Кілька шкал', radar: 'Радар', gauge: 'Шкала', 'progress-bars': 'Смуги виконання', calendar: 'Календар',
   table: 'Таблиця', funnel: 'Воронка', map: 'Карта', weather: 'Метеоумови', cohort: 'Когорти', activity: 'Стрічка активності',

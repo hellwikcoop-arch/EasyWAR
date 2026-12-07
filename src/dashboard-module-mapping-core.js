@@ -257,7 +257,7 @@ export function compatibility(field, column) {
 
 /** Види діаграм, що самі підсумовують однакові категорії: тільки для них записи можна рахувати як «кількість». */
 export const COUNTABLE_KINDS = new Set([
-  'line', 'area', 'columns', 'stacked-columns', 'grouped-columns', 'horizontal-bar', 'donut', 'radar', 'calendar', 'leaderboard', 'combo',
+  'line', 'area', 'columns', 'stacked-columns', 'grouped-columns', 'horizontal-bar', 'donut', 'radar', 'calendar', 'leaderboard', 'combo', 'metrics',
 ]);
 
 /**

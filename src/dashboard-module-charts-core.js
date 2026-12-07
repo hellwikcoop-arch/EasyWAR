@@ -861,8 +861,126 @@ export function initialsOf(label) {
   return words.slice(0, 2).map(word => word[0].toLocaleUpperCase('uk')).join('');
 }
 
+// ---------------------------------------------------------------------------------------------
+// Панель показників: кілька показників картками зі спарклайном і зміною, вибраний — графіком.
+
+const DAY_MS = 86_400_000;
+const METRICS_LIMIT = 6;
+export const METRICS_PERIODS = Object.freeze([
+  { id: 'all', label: 'Усе', days: null },
+  { id: '7', label: '7 днів', days: 7 },
+  { id: '30', label: '30 днів', days: 30 },
+  { id: '90', label: '90 днів', days: 90 },
+]);
+
+/**
+ * Модель панелі: точки (момент або запис) з агрегованими значеннями кожного показника. Без поля дати
+ * кожен запис — окрема точка і лишається тільки період «Усе». Періоди, що не відтинають жодної точки,
+ * не пропонуються. Вибір картки й періоду живе в моделі (`selected`, `period`), рахує їх `metricsWindow`.
+ */
+function metricsPanel(module, rows, info) {
+  const metrics = info.metrics.slice(0, METRICS_LIMIT).map(field => ({ key: field.key, label: field.label ?? field.key, aggregation: field.aggregation, field }));
+  const points = [];
+  if (info.timeField) {
+    const byKey = new Map();
+    for (const row of rows) {
+      const moment = parseMoment(row?.[info.timeField.key]);
+      if (!moment) continue;
+      if (!byKey.has(moment.key)) byKey.set(moment.key, { moment, rows: [] });
+      byKey.get(moment.key).rows.push(row);
+    }
+    const sorted = [...byKey.values()].sort((left, right) => left.moment.time - right.moment.time || left.moment.key.localeCompare(right.moment.key));
+    const years = new Set(sorted.map(item => item.moment.year));
+    const withTime = sorted.some(item => item.moment.hasTime);
+    for (const { moment, rows: group } of sorted) {
+      points.push({
+        key: moment.key,
+        label: momentLabel(moment, { withYear: years.size > 1, withTime }),
+        time: moment.time,
+        rows: group,
+      });
+    }
+  } else {
+    rows.forEach((row, index) => points.push({ key: String(index), label: String(index + 1), time: null, rows: [row] }));
+  }
+  for (const point of points) {
+    point.values = Object.fromEntries(metrics.map(metric => [metric.key, aggregate(point.rows.map(row => row?.[metric.key]).filter(finite), metric.aggregation)]));
+    delete point.rows;
+  }
+  const first = points[0]?.time;
+  const last = points.at(-1)?.time;
+  const periods = METRICS_PERIODS.filter(period => period.days == null || (first != null && last != null && last - first >= period.days * DAY_MS));
+  return {
+    kind: 'metrics',
+    empty: !rows.length,
+    rowCount: rows.length,
+    timed: Boolean(info.timeField),
+    metrics: metrics.map(({ key, label, aggregation, field }) => ({ key, label, aggregation, duration: fieldKind(field) === 'duration' })),
+    points,
+    periods: periods.map(({ id, label, days }) => ({ id, label, days })),
+    period: 'all',
+    selected: 0,
+  };
+}
+
+const metricText = (metric, value) => (value == null ? '—' : metric.duration ? formatDuration(value) : new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 2 }).format(value));
+const percentText = delta => `${delta > 0 ? '+' : delta < 0 ? '−' : ''}${new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 1 }).format(Math.abs(delta))} %`;
+
+/**
+ * Вікно панелі за періодом: точки вікна й картки показників. Значення картки — агрегат показника за вікно
+ * (як агрегує поле: сума, середнє…). Зміна: за періоду в днях — проти попереднього вікна такої ж довжини;
+ * для «Усе» — остання точка проти попередньої. Від нуля або без попереднього значення зміни немає.
+ */
+export function metricsWindow(model, periodId = model?.period) {
+  const points = Array.isArray(model?.points) ? model.points : [];
+  const period = model?.periods?.find(item => item.id === periodId) ?? { id: 'all', label: 'Усе', days: null };
+  const anchor = points.at(-1)?.time;
+  let inWindow = points;
+  let before = [];
+  if (period.days != null && anchor != null) {
+    const start = anchor - period.days * DAY_MS;
+    inWindow = points.filter(point => point.time > start);
+    before = points.filter(point => point.time <= start && point.time > start - period.days * DAY_MS);
+  }
+  const valuesOf = (list, metric) => list.map(point => point.values?.[metric.key]).filter(finite);
+  const cards = (model?.metrics ?? []).map(metric => {
+    const current = valuesOf(inWindow, metric);
+    let value;
+    let previous;
+    let note;
+    if (period.days != null) {
+      value = aggregate(current, metric.aggregation);
+      previous = aggregate(valuesOf(before, metric), metric.aggregation);
+      note = `Проти попередніх ${period.label}`;
+    } else {
+      value = current.length ? current.at(-1) : null;
+      previous = current.length > 1 ? current.at(-2) : null;
+      note = 'Останній запис проти попереднього';
+    }
+    const delta = finite(value) && finite(previous) && previous !== 0 ? (value - previous) / Math.abs(previous) * 100 : null;
+    const history = inWindow.map(point => point.values?.[metric.key] ?? null);
+    const known = history.filter(finite);
+    return {
+      key: metric.key,
+      label: metric.label,
+      value: finite(value) ? value : null,
+      valueText: metricText(metric, finite(value) ? value : null),
+      delta,
+      deltaText: delta == null ? '' : percentText(delta),
+      deltaNote: delta == null ? '' : `${note}: ${metricText(metric, previous)} → ${metricText(metric, value)}`,
+      tone: delta == null ? '' : delta > 0 ? 'good' : delta < 0 ? 'bad' : 'neutral',
+      history,
+      min: known.length ? Math.min(...known) : 0,
+      max: known.length ? Math.max(...known) : 0,
+      format: number => metricText(metric, number),
+    };
+  });
+  return { period, points: inWindow, cards };
+}
+
 const BUILDERS = {
   kpi,
+  metrics: metricsPanel,
   line: (module, rows, info) => seriesChart('line', module, rows, info),
   area: (module, rows, info) => seriesChart('area', module, rows, info),
   columns: (module, rows, info) => seriesChart('columns', module, rows, info),
@@ -914,7 +1032,7 @@ export function chartModel(module, rows) {
 export function chartSummary(model) {
   const rows = count => `${count} ${pluralForm(count, 'запис', 'записи', 'записів')}`;
   const names = {
-    kpi: 'Ключовий показник', line: 'Лінійний графік', area: 'Графік із площею', columns: 'Стовпчики', 'stacked-columns': 'Накопичені стовпчики',
+    kpi: 'Ключовий показник', metrics: 'Панель показників', line: 'Лінійний графік', area: 'Графік із площею', columns: 'Стовпчики', 'stacked-columns': 'Накопичені стовпчики',
     'horizontal-bar': 'Горизонтальні смуги', 'grouped-columns': 'Згруповані стовпчики', 'diverging-bars': 'Приріст і втрати', combo: 'Стовпчики з лінією',
     donut: 'Кільцева діаграма', 'radial-progress': 'Радіальний прогрес', 'multi-ring': 'Кілька радіальних шкал', radar: 'Радар', gauge: 'Шкала',
     'progress-bars': 'Смуги виконання', calendar: 'Календар', table: 'Таблиця', funnel: 'Воронка', map: 'Карта', cohort: 'Когорти',
@@ -925,6 +1043,7 @@ export function chartSummary(model) {
   const parts = [rows(model.rowCount ?? 0)];
   if (model.series?.length > 1) parts.push(`${model.series.length} ${pluralForm(model.series.length, 'ряд', 'ряди', 'рядів')}`);
   if (model.kind === 'kpi' && model.valueText) parts.push(`${model.label}: ${model.valueText}${model.unit ? ` ${model.unit}` : ''}`);
+  if (model.kind === 'metrics') parts.push(`${model.metrics.length} ${pluralForm(model.metrics.length, 'показник', 'показники', 'показників')}`);
   if (model.kind === 'gauge') parts.push(`${model.label}: ${model.valueText} з ${model.maxText}`);
   if (model.kind === 'ridgeline') parts.push(...model.series.slice(0, 3).map(item => `пік ${item.name} о ${item.peakText}`));
   if (model.kind === 'weather') {

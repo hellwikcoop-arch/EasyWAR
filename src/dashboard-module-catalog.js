@@ -2214,6 +2214,14 @@ function sampleRows(item) {
     ['Наліт', 'Вправи', 'Стрільби', 'Готовність'].slice(0, kind === 'radial-progress' ? 3 : 4).forEach((label, index) => push({ label, current_value: values[index], target_value: 100, ring_order: index + 1 }));
   } else if (kind === 'gauge') {
     push({ label: 'Готовність', value: 72, minimum: 0, maximum: 100 });
+  } else if (kind === 'metrics') {
+    // 40 днів поспіль: вистачає на періоди «7 днів» і «30 днів».
+    Array.from({ length: 40 }, (_, index) => index).forEach(index => push({
+      period: new Date(Date.UTC(2026, 8, 1 + index)).toISOString().slice(0, 10),
+      value: values[index % values.length] / 10 + Math.floor(index / 8),
+      secondary_value: 3 + (index * 7) % 5,
+      tertiary_value: Math.round(values[(index + 4) % values.length] * 0.6) / 10,
+    }));
   } else if (kind === 'kpi') {
     values.slice(0, 8).forEach((value, index) => push({ label: 'Наліт за місяць', value: value * 3, delta: index === 7 ? 6.4 : 1, unit: 'год' }));
   } else if (kind === 'radar') {
@@ -2287,6 +2295,7 @@ function visual(moduleOrTemplate, rows, compact = false) {
 
 /** Висота діаграми картки. Погодна вища: під картою ще шкала часу й рядок показників. */
 function chartHeight(kind, compact) {
+  if (kind === 'metrics') return compact ? 120 : 300;
   return kind === 'weather' ? (compact ? 150 : 360) : (compact ? 120 : 168);
 }
 

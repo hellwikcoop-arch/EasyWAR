@@ -502,6 +502,34 @@ pub fn catalog() -> Vec<DashboardModuleTemplate> {
             ],
         ),
         template(
+            "metrics",
+            "Панель показників",
+            "Показники",
+            "Кілька показників картками зі зміною та спарклайном; вибраний показник — графіком за обраний період.",
+            "metrics",
+            2,
+            vec![
+                field("period", "Період", "date", "dimension", "none", true),
+                metric("value", "Показник 1"),
+                field(
+                    "secondary_value",
+                    "Показник 2",
+                    "real",
+                    "metric",
+                    "sum",
+                    false,
+                ),
+                field(
+                    "tertiary_value",
+                    "Показник 3",
+                    "real",
+                    "metric",
+                    "sum",
+                    false,
+                ),
+            ],
+        ),
+        template(
             "line",
             "Лінійний графік",
             "Динаміка",
@@ -2549,9 +2577,10 @@ mod tests {
     #[test]
     fn catalog_covers_reference_visualizations_and_flight_hours() {
         let items = catalog();
-        assert_eq!(items.len(), 26);
+        assert_eq!(items.len(), 27);
         for kind in [
             "kpi",
+            "metrics",
             "line",
             "area",
             "columns",

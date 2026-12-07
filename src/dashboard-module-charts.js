@@ -5,7 +5,7 @@
 // змінюється її ширина.
 
 import { UKRAINE_BOUNDS, UKRAINE_OUTLINE } from './dashboard-module-geo.js';
-import { chartSummary } from './dashboard-module-charts-core.js';
+import { chartSummary, metricsWindow, niceTicks } from './dashboard-module-charts-core.js';
 import { pluralForm } from './dashboard-module-catalog-core.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -19,6 +19,8 @@ function el(tag, attrs = {}, ...children) {
     if (value == null || value === false) continue;
     if (key === 'class') node.className = value;
     else if (key === 'text') node.textContent = value;
+    // Обробник подій — справжній слухач, а не атрибут-рядок (його не виконає і CSP без 'unsafe-inline').
+    else if (key.startsWith('on') && typeof value === 'function') node.addEventListener(key.slice(2), value);
     else if (key === 'style' && typeof value === 'object') Object.assign(node.style, value);
     else node.setAttribute(key, value === true ? '' : String(value));
   }
@@ -843,8 +845,111 @@ function weatherChart(model, width, height, { compact }) {
   return root;
 }
 
+/** Спарклайн картки: лінія значень вікна й точка останнього значення; порожні точки розривають лінію. */
+function metricSpark(card, w, h) {
+  const count = card.history.length;
+  if (count < 2 || card.history.filter(value => value != null).length < 2) return null;
+  const span = (card.max - card.min) || 1;
+  const runs = [];
+  let current = [];
+  card.history.forEach((value, index) => {
+    if (value == null) { if (current.length) runs.push(current); current = []; return; }
+    current.push({ x: 3 + index * ((w - 6) / (count - 1)), y: h - 3 - (value - card.min) / span * (h - 6) });
+  });
+  if (current.length) runs.push(current);
+  const last = runs.at(-1).at(-1);
+  return svg('svg', { viewBox: `0 0 ${w} ${h}`, width: w, height: h, class: 'ewmc-svg ewmc-spark', 'aria-hidden': 'true' },
+    runs.map(run => svg('polyline', { points: run.map(point => `${fixed(point.x)},${fixed(point.y)}`).join(' '), class: 'ewmc-line ewmc-spark-line' })),
+    svg('circle', { cx: fixed(last.x), cy: fixed(last.y), r: 3, class: 'ewmc-marker ewmc-spark-dot' }));
+}
+
+/** Графік вибраного показника за вікно: сітка, монотонна лінія, позначки точок, якщо їх небагато. */
+function metricTrend(card, points, width, height) {
+  const values = card.history.filter(value => value != null);
+  if (values.length < 2) return el('p', { class: 'ewmc-chart-foot', text: values.length ? 'Для графіка потрібно щонайменше дві точки.' : 'За цей період значень немає.' });
+  const scale = niceTicks(Math.min(0, ...values), Math.max(0, ...values));
+  const frame = cartesian(width, height, { ...scale, ticks: scale.ticks.map(tick => card.format(tick)) });
+  const yOf = value => frame.plot.y + frame.plot.h - (value - scale.min) / (scale.max - scale.min || 1) * frame.plot.h;
+  const count = points.length;
+  const step = count > 1 ? frame.plot.w / (count - 1) : 0;
+  const runs = [];
+  let current = [];
+  card.history.forEach((value, index) => {
+    if (value == null) { if (current.length) runs.push(current); current = []; return; }
+    current.push({ x: frame.plot.x + index * step, y: yOf(value), value, label: points[index].label });
+  });
+  if (current.length) runs.push(current);
+  const grid = svg('g', {}, scale.ticks.map(tick => [
+    svg('line', { x1: frame.plot.x, x2: frame.plot.x + frame.plot.w, y1: fixed(yOf(tick)), y2: fixed(yOf(tick)), class: tick === 0 ? 'ewmc-axis' : 'ewmc-grid' }),
+    svg('text', { x: frame.plot.x - 6, y: fixed(yOf(tick) + 3.5), class: 'ewmc-tick', 'text-anchor': 'end', text: card.format(tick) }),
+  ]));
+  return svg('svg', { viewBox: `0 0 ${width} ${height}`, width, height, class: 'ewmc-svg ewmc-metrics-trend', role: 'img', 'aria-label': `${card.label}: графік за період` },
+    grid,
+    xLabels({ plot: frame.plot }, points.map(point => point.label), step, { centered: false }),
+    runs.map(run => svg('path', { d: monotonePath(run), class: 'ewmc-line', stroke: slotColor(1) })),
+    count <= 24 ? runs.flat().map(point => svg('circle', { cx: fixed(point.x), cy: fixed(point.y), r: 3, class: 'ewmc-marker', fill: slotColor(1), title: `${point.label}: ${card.format(point.value)}` })) : null);
+}
+
+/**
+ * Панель показників: перемикач періоду, картки (кнопки; стрілки ← → переходять між ними) і графік
+ * вибраної картки. Вибір зберігається в моделі, тож перемальовування за шириною його не скидає.
+ */
+function metricsPanel(model, width, height, { compact }) {
+  const root = el('figure', { class: `ewmc-chart ewmc-chart-metrics${compact ? ' compact' : ''}`, 'aria-label': chartSummary(model) });
+  if (!model.metrics.length || model.empty) {
+    root.append(el('p', { class: 'ewmc-chart-foot', text: model.metrics.length ? 'Записів ще немає.' : 'У модулі немає числових показників.' }));
+    return root;
+  }
+  const paint = focusKey => {
+    const view = metricsWindow(model);
+    const selected = Math.min(model.selected, view.cards.length - 1);
+    const periods = !compact && model.periods.length > 1 ? el('div', { class: 'ewmc-metrics-periods', role: 'group', 'aria-label': 'Період' },
+      model.periods.map(period => el('button', {
+        type: 'button',
+        class: `ewmc-metrics-period${period.id === view.period.id ? ' active' : ''}`,
+        'aria-pressed': period.id === view.period.id ? 'true' : 'false',
+        'data-period': period.id,
+        text: period.label,
+        onclick: () => { model.period = period.id; paint(`period:${period.id}`); },
+      }))) : null;
+    const cards = el('div', { class: 'ewmc-metrics-cards', role: 'group', 'aria-label': 'Показники' },
+      view.cards.map((card, index) => el('button', {
+        type: 'button',
+        class: `ewmc-metric-card${index === selected ? ' active' : ''}`,
+        'aria-pressed': index === selected ? 'true' : 'false',
+        'data-metric': card.key,
+        'aria-label': `${card.label}: ${card.valueText}${card.deltaText ? `, ${card.deltaText}` : ''}`,
+        onclick: () => { model.selected = index; paint(`metric:${card.key}`); },
+        onkeydown: event => {
+          const move = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+          if (!move) return;
+          event.preventDefault();
+          model.selected = (index + move + view.cards.length) % view.cards.length;
+          paint(`metric:${view.cards[model.selected].key}`);
+        },
+      },
+      el('span', { class: 'ewmc-metric-label', text: card.label }),
+      el('span', { class: 'ewmc-metric-row' },
+        el('strong', { class: 'ewmc-metric-value', text: card.valueText }),
+        card.deltaText ? el('span', { class: `ewmc-delta ${card.tone}`, text: card.deltaText, title: card.deltaNote }) : null),
+      compact ? null : metricSpark(card, 96, 26))));
+    const card = view.cards[selected];
+    const trendHeight = Math.max(90, height - (compact ? 70 : 120));
+    const trend = compact ? null : metricTrend(card, view.points, width, trendHeight);
+    const note = !compact && model.timed && view.period.days != null ? el('p', { class: 'ewmc-chart-foot', text: `За ${view.period.label} до останнього запису; зміна — проти попередніх ${view.period.label}.` }) : null;
+    root.replaceChildren(...[periods, cards, trend, note].filter(Boolean));
+    if (focusKey) {
+      const [type, key] = focusKey.split(':');
+      root.querySelector(type === 'period' ? `[data-period="${key}"]` : `[data-metric="${CSS.escape(key)}"]`)?.focus();
+    }
+  };
+  paint();
+  return root;
+}
+
 const RENDERERS = {
   kpi,
+  metrics: metricsPanel,
   line: seriesLines,
   area: seriesLines,
   columns,
