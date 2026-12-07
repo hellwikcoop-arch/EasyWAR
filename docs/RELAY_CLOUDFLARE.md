@@ -122,8 +122,9 @@ Cloudflare. Код — у `relay-worker/` (опис будови й версій
    токен за шаблоном **«Edit Cloudflare Workers»** для облікового запису, де живе
    `easywar-relay`. Скопіюйте його.
 2. На GitHub: репозиторій → Settings → Secrets and variables → Actions → New repository secret,
-   ім'я `CLOUDFLARE_API_TOKEN`, значення — токен. Якщо в Cloudflare кілька облікових записів,
-   додайте ще `CLOUDFLARE_ACCOUNT_ID` (Workers & Pages → праворуч «Account ID»).
+   ім'я `CLOUDFLARE_API_TOKEN`, значення — токен. Якщо токен бачить кілька облікових записів,
+   процес сам обирає той, чий піддомен workers.dev — `easywar`; секрет `CLOUDFLARE_ACCOUNT_ID`
+   (Workers & Pages → праворуч «Account ID») потрібен, лише щоб задати акаунт вручну.
 3. Якщо вузол обслуговує не всіх (`*`), а список колективів — додайте змінну (вкладка
    «Variables») `RELAY_COLLECTIVES` зі списком через кому. Без неї розгортання ставить `*`.
 4. Actions → «Relay deploy» → останній запуск → **Re-run jobs** (або «Run workflow»). Процес
