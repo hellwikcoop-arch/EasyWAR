@@ -14,7 +14,8 @@ import {
 } from './fixtures/easybase-synthetic.mjs';
 import { cargoAvailable, readBooks } from './helpers/easybase-reader.mjs';
 import {
-  FILE_STATES, FILE_TILES, GAP_TEXTS, GKP_MISSING_REASON, XLS_HINT, buildDataset, gkpReason, monthOfText, subunitShort,
+  FILE_STATES, FILE_TILES, GAP_TEXTS, GKP_MISSING_REASON, LINK_UNIT, RANGE_FUTURE_MONTHS, RANGE_PAST_MONTHS, XLS_HINT,
+  buildDataset, gkpReason, monthOfText, subunitShort,
 } from '../src/workspace/easybase/easybase-data-core.js';
 import { tableKey } from '../src/workspace/tables-label-core.js';
 
@@ -300,8 +301,9 @@ test('весь доступний період: від найранішої до
     ...data.fuel.map(row => row.date), ...data.journal.map(entry => entry.date),
     ...data.people.flatMap(person => [person.parachute === 'звільн' ? null : person.parachute, person.leave?.start, person.llkDue, person.pmoDue]),
   ].filter(Boolean).sort();
-  assert.deepEqual(data.range, { from: dates[0], to: dates[dates.length - 1], outside: 0 });
-  assert.ok(data.range.from >= addMonths(TODAY, -36) && data.range.to <= addMonths(TODAY, 24));
+  assert.deepEqual(data.range, { from: dates[0], to: dates[dates.length - 1], outside: 0, outliers: [] });
+  assert.deepEqual([RANGE_PAST_MONTHS, RANGE_FUTURE_MONTHS], [180, 36], 'вікно плану: −15 років … +3 роки');
+  assert.ok(data.range.from >= addMonths(TODAY, -180) && data.range.to <= addMonths(TODAY, 36));
 });
 
 test('графи: справжні підписи без грифа, особисті без значень, телефонів немає', async (t) => {
@@ -550,7 +552,7 @@ test('Ф-21: неоднозначний збіг не зв’язується; �
   assert.equal(data.positions.length, 3);
 });
 
-test('ПММ: рядок з отриманим без використаного й залишку — прогалина «Отримано й використано»; одна частина — номер підрозділів', () => {
+test('ПММ: рядок з отриманим без використаного й залишку — прогалина «Отримано й використано»', () => {
   const fuelFields = [
     field('B', 'Військова частина', { key: true }), field('C', 'Дислокація', { key: true }), field('D', 'Отримано, т', { kind: 'number' }),
     field('E', 'Використано, т', { kind: 'number' }), field('F', 'Залишок, т', { kind: 'number' }),
@@ -567,9 +569,7 @@ test('ПММ: рядок з отриманим без використаного
   const gap = data.gaps.find(item => item.id === 'fuel-flow');
   assert.deepEqual(gap.rows, [data.fuel[1].id]);
   assert.match(gap.text, /А0001 — Аеродром Східний/u);
-  assert.equal(data.subunits[0].unitCode, 'А0001');
-  const mapped = buildDataset(raw([roster, fuel]), { today: TODAY, decisions: { unitCodes: { 'навчальна ланка': 'А0002' } } });
-  assert.equal(mapped.subunits[0].unitCode, 'А0002', 'карта зв’язку переважає');
+  assert.deepEqual(data.problems, []);
 });
 
 test('рішення користувача: відхилена роль не читається; неможлива дата — null і проблема', () => {
@@ -597,12 +597,215 @@ test('період: дати поза вікном не розширюють й�
     { id: 1, fileName: 'А.xlsx', sheet: 'БР', recordKey: 'x', cells: '[]', writtenAt: null },
   ];
   const data = buildDataset({ ...raw([roster]), journal }, { today: TODAY });
-  assert.deepEqual(data.range, { from: '2026-11-05', to: '2026-12-02', outside: 1 });
+  const outlier = { date: '2001-10-10', source: 'person', id: data.people[0].id, field: 'parachute' };
+  assert.deepEqual(data.range, { from: '2026-11-05', to: '2026-12-02', outside: 1, outliers: [outlier] });
   assert.deepEqual(data.journal.map(entry => [entry.id, entry.cells]), [['w2', 0], ['w3', 1]]);
   const empty = buildDataset(raw([]), { today: TODAY });
-  assert.deepEqual(empty.range, { from: TODAY, to: TODAY, outside: 0 });
+  assert.deepEqual(empty.range, { from: TODAY, to: TODAY, outside: 0, outliers: [] });
   assert.deepEqual(empty.people, []);
   assert.equal(empty.gaps.find(gap => gap.id === 'gkp').text, GKP_MISSING_REASON);
+});
+
+test('весь доступний період: вікно −15 років … +3 роки; дати поза ним названо (R13)', () => {
+  const roster = view('А.xlsx', 'БР', 'roster', [...ROSTER_FIELDS, field('G', 'Стрибки з парашутом'), field('H', 'Відпустка')], [
+    record(4, 'Тестенко Іван Петрович', ['Навчальна ланка', 'Екіпажі'], { F: '01.02.1990', G: '01.03.2012', H: '01.06.2011' }),
+  ]);
+  const journal = [
+    { id: 1, fileName: 'А.xlsx', sheet: 'БР', recordKey: 'Тестенко Іван Петрович', cells: '["G4"]', writtenAt: '2022-03-01T08:00:00Z' },
+    { id: 2, fileName: 'А.xlsx', sheet: 'БР', recordKey: 'Тестенко Іван Петрович', cells: '["G4"]', writtenAt: '2010-01-15T08:00:00Z' },
+    { id: 3, fileName: 'А.xlsx', sheet: 'БР', recordKey: 'Тестенко Іван Петрович', cells: '["G4"]', writtenAt: '2030-02-01T08:00:00Z' },
+  ];
+  const data = buildDataset({ ...raw([roster]), journal }, { today: TODAY });
+  const personId = data.people[0].id;
+  assert.deepEqual(data.range, {
+    from: '2012-03-01', to: '2022-03-01', outside: 3,
+    outliers: [
+      { date: '2010-01-15', source: 'journal', id: 'w2', field: 'time' },
+      { date: '2011-06-01', source: 'person', id: personId, field: 'leave' },
+      { date: '2030-02-01', source: 'journal', id: 'w3', field: 'time' },
+    ],
+  });
+});
+
+test('дата народження з пробілом чи переносом — та сама дата для особи: інша дата — інша особа', () => {
+  const book = (fileName, birth) => view(fileName, 'БР', 'roster', ROSTER_FIELDS, [
+    record(4, 'Тестенко Іван Іванович', ['Навчальна ланка', 'Екіпажі'], { F: birth }),
+  ]);
+  for (const spaced of ['11.06. 1970', '11 .06.1970', '11.06.\n1970']) {
+    const data = buildDataset(raw([book('А.xlsx', spaced), book('Б.xlsx', '05.03.1985')]), { today: TODAY });
+    assert.deepEqual(data.people.map(person => [person.id, person.birthDate]),
+      [['тестенко і і|1970-06-11', '1970-06-11'], ['тестенко і і|1985-03-05', '1985-03-05']], JSON.stringify(spaced));
+  }
+  const same = buildDataset(raw([book('А.xlsx', '11.06.\n1970'), book('Б.xlsx', '11.06.1970')]), { today: TODAY });
+  assert.deepEqual(same.people.map(person => [person.id, person.positionIds.length]), [['тестенко і і|1970-06-11', 2]]);
+});
+
+test('Ф-21: за ПІБ, навіть коли дата народження інша (розбіжність окремо); тезок розрізняє дата; латинські ініціали', () => {
+  const roster = view('А.xlsx', 'БР', 'roster', ROSTER_FIELDS, [
+    record(4, 'Тестенко Іван Петрович', ['Навчальна ланка', 'Екіпажі'], { F: '01.02.1990' }),
+    record(5, 'Пробний Петро Іванович', ['Навчальна ланка', 'Екіпажі'], { F: '02.03.1991' }),
+    record(6, 'Зразковий Олег Петрович', ['Навчальна ланка', 'Екіпажі'], { F: '03.04.1992' }),
+    record(7, 'Зразковий Остап Павлович', ['Навчальна ланка', 'Екіпажі'], { F: '04.05.1993' }),
+    record(8, 'Умовний Андрій Іванович', ['Навчальна ланка', 'Екіпажі'], { F: '05.06.1994' }),
+  ]);
+  const row = (number, name, birth) => ({ row: number, rows: 1, key: name, section: [], vacant: false, values: { C: name, D: birth } });
+  const training = view('Ф.xlsx', 'Навчальна ланка', 'training', TRAINING_FIELDS, [
+    row(5, 'ТЕСТЕНКО І.П.', '01.02.1991'),
+    row(6, 'ЗРАЗКОВИЙ О.П.', '04.05.1993'),
+    row(7, 'ЗРАЗКОВИЙ О.П.', ''),
+    row(8, 'ЗРАЗКОВИЙ О.П.', '01.01.1980'),
+    row(9, 'УМОВНИЙ A.I.', '05.06.1994'),
+    row(10, 'УМОВНИХ A.І.', '05.06.1994'),
+    row(11, 'ПРОБНИЙ П.І.', '02.03.1991'),
+  ]);
+  const data = buildDataset(raw([roster, training]), { today: TODAY });
+  const idOf = name => data.people.find(person => person.name === name).id;
+  assert.deepEqual(data.f21.map(item => [item.row, item.match, item.personId]), [
+    [5, 'name', idOf('Тестенко Іван Петрович')],
+    [6, 'name', idOf('Зразковий Остап Павлович')],
+    [7, null, null],
+    [8, null, null],
+    [9, 'name', idOf('Умовний Андрій Іванович')],
+    [10, 'birth', idOf('Умовний Андрій Іванович')],
+    [11, 'name', idOf('Пробний Петро Іванович')],
+  ]);
+  assert.deepEqual(data.links.birthMismatch, [
+    { personId: idOf('Тестенко Іван Петрович'), recordId: data.f21[0].id, left: '1990-02-01', right: '1991-02-01' },
+  ]);
+  assert.deepEqual(data.links.conflicts, [], 'розбіжність дати — не конфлікт значень');
+  const twins = [idOf('Зразковий Олег Петрович'), idOf('Зразковий Остап Павлович')];
+  assert.deepEqual(data.links.ambiguous, [{ recordId: data.f21[2].id, candidates: twins }, { recordId: data.f21[3].id, candidates: twins }]);
+  assert.deepEqual(data.links.unmatched, [data.f21[2].id, data.f21[3].id]);
+});
+
+test('номер частини: прийнятий зв’язок, та сама назва, «в/ч» у заголовку аркуша чи в посаді; інакше — немає', () => {
+  const fuelFields = [field('B', 'Військова частина', { key: true }), field('C', 'Дислокація', { key: true }), field('D', 'Отримано, т', { kind: 'number' })];
+  const fuel = view('П.xlsx', 'Червень 2026', 'fuel', fuelFields, ['А0001', 'А0002', 'А0003', 'Тренувальна група'].map((code, index) => ({
+    row: 7 + index, rows: 1, key: code, section: [], vacant: false, values: { B: code, C: 'Аеродром Північний', D: '1' },
+  })));
+  const titled = view('А.xlsx', 'БР', 'roster', ROSTER_FIELDS, [
+    record(4, 'Тестенко Іван Петрович', ['Навчальна ланка', 'Екіпажі'], { B: 'Командир ланки', F: '01.02.1990' }),
+  ]);
+  const plain = view('Б.xlsx', 'БР', 'roster', ROSTER_FIELDS, [
+    record(4, 'Пробний Петро Іванович', ['Управління'], { B: 'Начальник штабу в\\ч А0002', F: '02.03.1991' }),
+    record(5, 'Умовний Андрій Іванович', ['Тренувальна група'], { B: 'Штурман', F: '03.04.1992' }),
+    record(6, 'Макетенко Сергій Олегович', ['Вертолітна ланка'], { B: 'Командир (в/ч А0001)', F: '04.05.1993' }),
+    record(7, 'Шаблонний Тарас Іванович', ['Вертолітна ланка'], { B: 'Технік в.ч. А0003', F: '05.06.1994' }),
+    record(8, 'Вигаданко Олег Петрович', ['Група керівництва польотами'], { B: 'Керівник польотів А0003', F: '06.07.1995' }),
+  ]);
+  const extras = [{ fileName: 'А.xlsx', sheet: 'БР', titleLines: [{ row: 1, cells: [{ text: 'Бойовий розрахунок' }, { text: 'військової частини А0001' }] }] }];
+  const input = { ...raw([titled, plain, fuel]), extras };
+  const codes = data => data.subunits.map(item => [item.name, item.unitCode, item.unitCodeSource, item.unitCodes, item.unitCodeCandidates]);
+  const derived = [
+    ['Навчальна ланка', 'А0001', 'title', ['А0001'], ['А0001']],
+    ['Управління', 'А0002', 'text', ['А0002'], ['А0002']],
+    ['Тренувальна група', 'Тренувальна група', 'name', ['Тренувальна група'], ['Тренувальна група']],
+    ['Вертолітна ланка', null, null, [], ['А0001', 'А0003']],
+    ['Група керівництва польотами', null, null, [], []],
+  ];
+  const data = buildDataset(input, { today: TODAY });
+  assert.deepEqual(data.unitCodes, ['А0001', 'А0002', 'А0003', 'Тренувальна група']);
+  assert.deepEqual(codes(data), derived, 'кілька різних номерів чи жодного доказу — номера немає');
+  assert.deepEqual(data.links.unit, { id: LINK_UNIT, state: 'none' });
+
+  const maps = { [LINK_UNIT]: { 'вертолітна ланка': ['А0003'], 'Група керівництва польотами': ['А0001', 'А0002'], 'навчальна ланка': [] } };
+  const accepted = buildDataset(input, { today: TODAY, decisions: { links: { accepted: [LINK_UNIT], declined: [], maps } } });
+  assert.deepEqual(codes(accepted), [
+    derived[0], derived[1], derived[2],
+    ['Вертолітна ланка', 'А0003', 'decision', ['А0003'], ['А0001', 'А0003']],
+    ['Група керівництва польотами', 'А0001', 'decision', ['А0001', 'А0002'], []],
+  ], 'карта прийнятого зв’язку переважає; порожній список — як немає');
+  assert.deepEqual(accepted.links.unit, { id: LINK_UNIT, state: 'accepted' });
+  const declined = buildDataset(input, { today: TODAY, decisions: { links: { accepted: [], declined: [LINK_UNIT], maps } } });
+  assert.deepEqual(codes(declined), derived, 'карта відхиленого зв’язку не читається');
+  assert.deepEqual(declined.links.unit, { id: LINK_UNIT, state: 'declined' });
+  assert.deepEqual(codes(buildDataset(input, { today: TODAY, decisions: { links: { maps } } })), derived, 'без рішення карта не читається');
+  assert.deepEqual(codes(buildDataset(input, { today: TODAY, decisions: { unitCodes: { 'вертолітна ланка': 'А0003' } } })), derived, 'ключа unitCodes у документі теки немає');
+
+  const single = view('П.xlsx', 'Червень 2026', 'fuel', fuelFields, [
+    { row: 7, rows: 1, key: 'А0001', section: [], vacant: false, values: { B: 'А0001', C: 'Аеродром Північний', D: '1' } },
+  ]);
+  const quiet = buildDataset(raw([view('В.xlsx', 'БР', 'roster', ROSTER_FIELDS, [record(4, 'Тестенко Іван Петрович', ['Навчальна ланка'], { F: '01.02.1990' })]), single]), { today: TODAY });
+  assert.equal(quiet.subunits[0].unitCode, null, 'єдиний номер у книзі ПММ мовчки не приписується');
+});
+
+test('ПММ: наліт кількох частин в одній клітинці розподілено за частиною й аеродромом', () => {
+  const fields = [
+    field('B', 'Військова частина', { key: true }), field('C', 'Дислокація', { key: true }), field('D', 'Отримано, т', { kind: 'number' }),
+    field('G', 'Інформація про наліт членів екіпажу / Середній наліт на 1 члена екіпажу'),
+    field('H', 'Інформація про наліт членів екіпажу / Загальний наліт за в/ч'),
+  ];
+  const row = (number, code, place, values) => ({ row: number, rows: 1, key: `${code} — ${place}`, section: [], vacant: false, values: { B: code, C: place, D: '1', ...values } });
+  // Об'єднані клітинки: значення лише у верхньому рядку; середній записано по частинах, загальний — по аеродромах.
+  const fuel = view('П.xlsx', 'Лист1', 'fuel', fields, [
+    row(7, 'А0001', 'Аеродром Північний', { G: 'А0001 - 40:00/10:00', H: 'А0001 -12:30 , А0002-4:10' }),
+    row(8, 'А0002', 'Аеродром Північний', { G: '', H: '' }),
+    row(9, 'А0001', 'Аеродром Східний', { G: 'А0002 - 20:30/5:00', H: 'А0001 - 27:30, А0002 - 16:20' }),
+    row(10, 'А0002', 'Аеродром Східний', {}),
+    row(11, 'А0003', 'Аеродром Північний', { G: 'уточнюється', H: '6:15' }),
+  ]);
+  const data = buildDataset(raw([fuel]), { today: TODAY });
+  const expected = [[12.5, 10], [4 + 10 / 60, 5], [27.5, 10], [16 + 20 / 60, 5], [6.25, null]];
+  data.fuel.forEach((item, index) => {
+    close(item.totalHours, expected[index][0], `рядок ${item.row}: загальний`);
+    if (expected[index][1] == null) assert.equal(item.avgHours, null, `рядок ${item.row}: середній`);
+    else close(item.avgHours, expected[index][1], `рядок ${item.row}: середній`);
+  });
+  assert.deepEqual(data.problems.map(item => [item.row, item.problem]), [[11, 'not-a-number']], '«не число» — лише для клітинки без частин');
+});
+
+test('наліт за рік із граф «<тип> / Наліт у <рік>»; типи — без годин у графі нальоту лише відомі, одна назва на тип', () => {
+  const roster = view('А.xlsx', 'БР', 'roster', [...ROSTER_FIELDS, field('G', 'Наліт за 2026'), field('H', 'Наліт по типах')], [
+    record(4, 'Тестенко Іван Петрович', ['Навчальна ланка', 'Екіпажі'], { F: '01.02.1990', G: '15', H: 'Ан-26 – 800, Тип-1, Ан-24' }),
+    record(5, 'Пробний Петро Іванович', ['Навчальна ланка', 'Екіпажі'], { F: '02.03.1991', G: '', H: 'Тип-1 - 40; ТИП 1 – 30' }),
+  ]);
+  const training = view('Ф.xlsx', 'Навчальна ланка', 'training', [...TRAINING_FIELDS, field('E', 'Тип літака'),
+    field('F', 'Ан-26 / Наліт у 2026 році'), field('G', 'Ан-24, Мі-8 / Наліт у 2026 році'), field('H', 'Ан-26 / Наліт у 2025 році'),
+    field('I', 'Загальний наліт')], [
+    { row: 5, rows: 1, key: 'ТЕСТЕНКО І.П.', section: [], vacant: false, values: { C: 'ТЕСТЕНКО І.П.', D: '01.02.1990', E: 'Ан-26', F: '12,5', G: '7', H: '30', I: '900' } },
+    { row: 6, rows: 1, key: 'ПРОБНИЙ П.І.', section: [], vacant: false, values: { C: 'ПРОБНИЙ П.І.', D: '02.03.1991', E: 'тип 1', F: '', G: '-', H: '', I: '100' } },
+  ]);
+  const data = buildDataset(raw([roster, training]), { today: TODAY });
+  assert.deepEqual(data.years, { hoursYear: 2026, hoursYearPrev: 2025, current: 2026 });
+  assert.deepEqual(data.columns.filter(column => column.role === 'typeHours').map(column => [column.label, column.yearRole]), [
+    ['Ан-26 / Наліт у 2026 році', 'hoursYear'], ['Ан-24, Мі-8 / Наліт у 2026 році', 'hoursYear'], ['Ан-26 / Наліт у 2025 році', 'hoursYearPrev'],
+  ]);
+  const [first, second] = data.f21;
+  assert.deepEqual([first.hoursYear, first.hoursYearPrev, first.hoursTotal], [19.5, 30, 900], 'сума граф типів за рік; загальний — окремо');
+  assert.deepEqual(first.acTypes, ['Ан-26', 'Ан-24', 'Мі-8'], 'група в шапці — кожен тип окремо');
+  assert.deepEqual([second.hoursYear, second.hoursYearPrev], [null, null], 'порожні графи — null, не 0');
+  assert.deepEqual(second.acTypes, ['Тип-1'], 'назва невідомого типу — як уперше написано в теці');
+  const [main, other] = data.people;
+  assert.equal(main.hoursYear, 15, 'є графа «Наліт за рік» — графи типів не додаються');
+  assert.deepEqual(main.hoursByType, [{ type: 'Ан-26', hours: 800 }, { type: 'Ан-24', hours: null }],
+    'у графі нальоту відомий тип без годин лишається, невідомий — ні');
+  assert.deepEqual(other.hoursByType, [{ type: 'Тип-1', hours: 40 }], 'одне написання на тип, більший наліт');
+  assert.deepEqual(data.links.conflicts.filter(item => item.kind === 'hoursYear').map(item => [item.left, item.right]), [[15, 19.5]]);
+});
+
+test('файли: .xlsm — книга Excel без розширення в назві таблиці; «gkp» латиницею — таблиця ГКП; порожні аркуші не перелічено', () => {
+  const roster = view('Книга.xlsm', 'БР', 'roster', ROSTER_FIELDS, [record(4, 'Тестенко Іван Петрович', ['Навчальна ланка', 'Екіпажі'], { F: '01.02.1990' })]);
+  const input = {
+    ...raw([roster]),
+    files: [{ name: 'Книга.xlsm', format: 'xlsx', writable: true }, { name: 'gkp.doc', format: 'doc', writable: false }],
+    books: [{
+      fileName: 'Книга.xlsm', format: 'xlsx', writable: true,
+      sheets: [{ name: 'БР', kind: 'roster', kindLabel: 'Бойовий розрахунок', records: 1, vacant: 0 }, { name: 'Лист2', kind: 'unknown', records: 0, vacant: 0 }],
+    }],
+  };
+  const data = buildDataset(input, { today: TODAY });
+  assert.deepEqual([data.tables[0].label, data.tables[0].short], ['Книга', 'Книга']);
+  const book = data.files.find(item => item.name === 'Книга.xlsm');
+  assert.deepEqual([book.kind, book.format, book.state], ['xlsx', 'Excel', FILE_STATES.writable]);
+  assert.deepEqual(book.sheets.map(sheet => sheet.name), ['БР'], 'аркуш без записів і таблиці не перелічено');
+  assert.equal(data.gaps.find(gap => gap.id === 'gkp').text, gkpReason('gkp.doc'));
+  const bare = buildDataset(raw([roster]), { today: TODAY });
+  assert.deepEqual([bare.files[0].kind, bare.files[0].state, bare.tables[0].label], ['xlsx', FILE_STATES.writable, 'Книга'], 'формат — з розширення');
+  const gkpOf = name => buildDataset({ ...raw([]), files: [{ name, format: 'doc' }] }, { today: TODAY }).gaps.find(gap => gap.id === 'gkp').text;
+  assert.equal(gkpOf('Таблиця GKP 2026.doc'), gkpReason('Таблиця GKP 2026.doc'));
+  assert.equal(gkpOf('ГКП.doc'), gkpReason('ГКП.doc'));
+  assert.equal(gkpOf('Журнал польотів.doc'), GKP_MISSING_REASON);
+  assert.equal(gkpOf('Ugkpx.doc'), GKP_MISSING_REASON, '«gkp» — лише окремим словом');
 });
 
 test('«сьогодні» обов’язкове; допоміжні: місяць із назви аркуша, скорочення підрозділу', () => {

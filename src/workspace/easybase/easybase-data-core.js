@@ -5,17 +5,22 @@
 // років: таблиці — за файлом і аркушем, вид форми — з читача, роки нальоту — з підписів
 // «Наліт за <рік>», «сьогодні» — з аргументу.
 //
-// Правила (docs/WORKSPACE.md, «easyBASE: шар даних»):
+// Правила (docs/WORKSPACE.md, «Дані easyBASE: набір даних і читання теки»):
 // - значення беруться лише з граф, що дають роль (`carries`): телефонів немає зовсім, особисті графи
 //   лишаються графами без значень, відхилені користувачем ролі не читаються;
 // - кожен підпис, назва аркуша й рядок заголовка проходять `cleanLabel` (гриф «ДСК» не потрапляє нікуди);
-// - особи Д-02 об'єднуються між книгами за `personIdentity` (ключ «прізвище й ініціали» + дата
-//   народження): той самий ключ і різні дати — дві людини зі спільним ключем; запис бере значення
-//   першої книги, порожні графи доповнює наступний рядок (`filledFrom`);
+// - особи Д-02 об'єднуються між книгами за ключем «прізвище й ініціали» (`personIdentity`) і датою
+//   народження, прочитаною так само, як `birthDate` (`dateOf`, пробіли й переноси не заважають): той
+//   самий ключ і різні дати — дві людини зі спільним ключем; запис бере значення першої книги,
+//   порожні графи доповнює наступний рядок (`filledFrom`);
 // - підрозділ — розділ таблиці; категорія, що збігається з назвою підрозділу в іншій книзі, — цей
 //   підрозділ; запис без підрозділу отримує підрозділ більшості свого аркуша;
-// - Ф-21 зв'язується з особою за прізвищем та ініціалами (`name`) або, якщо прізвище написане інакше,
-//   за ініціалами й датою народження (`birth`); одна особа може мати кілька записів Ф-21;
+// - Ф-21 зв'язується з особою за прізвищем та ініціалами (`name`; тезок розрізняє дата народження,
+//   інша дата в єдиної особи з цим ключем — `links.birthMismatch`, а не відмова) або, якщо прізвище
+//   написане інакше, за ініціалами й датою народження (`birth`); одна особа може мати кілька записів;
+// - номер частини підрозділу — з прийнятого зв'язку `decisions.links` (LINK_UNIT) або виведений: та
+//   сама назва в графі «Військова частина», «в/ч <номер>» у заголовку аркуша підрозділу чи в його
+//   графах «Посада» / «Підрозділ»; кілька різних номерів — номера немає (вирішує діалог зв'язку);
 // - штат рахується лише за посадами Д-02 (вакантні рядки Ф-21 — не посади).
 // Чиста логіка без DOM, без «зараз», без сховищ і мережі. Перевірка — tests/easybase-data-core.test.mjs.
 import { cleanLabel, foldLookalikes, tableKey } from '../tables-label-core.js';
@@ -23,7 +28,7 @@ import { personKey } from '../tables-dashboard-core.js';
 import { identityId, personIdentity, sameIdentity, sameName } from '../person-identity-core.js';
 import {
   acTypesOf, dateOf, isEmptyCell, klassOf, markOf, matchText, medicalDateOf, normRank, parachuteOf, parseHours,
-  parseNumber,
+  parseNumber, unitHoursOf,
 } from './easybase-text-core.js';
 import { ROLE_BY_ID, columnsByRole, detectFolder, roleLabel } from './easybase-roles-core.js';
 
@@ -42,6 +47,8 @@ export const FORMAT_LABELS = Object.freeze({ xlsx: 'Excel', xls: 'Excel 97–200
 export const XLS_HINT = 'Excel 97–2003 (.xls): EasyWAR може лише показати файл. Щоб вносити дані, збережіть його як «Книга Excel (.xlsx)» у цій самій теці.';
 
 const GKP_ROLES = ['gkpDuty', 'gkpControls', 'gkpCheckDate', 'gkpLastControl'];
+/** «ГКП» у назві файла — окремим словом, кирилицею чи латиницею («gkp.doc»). */
+const GKP_NAME = /(?:^|[^\p{L}])(?:гкп|gkp)(?![\p{L}])/u;
 
 /** Причина недоступності модулів ГКП, коли таблиця ГКП — документ Word 97–2003 (E1). */
 export function gkpReason(fileName) {
@@ -65,9 +72,14 @@ const STRUCTURE_LABELS = Object.freeze({
 /** ЛЛК дійсна 12 місяців, ПМО — через 6 (правило прототипу). */
 export const LLK_MONTHS = 12;
 export const PMO_MONTHS = 6;
-/** «Весь доступний період»: дати поза вікном (−3 роки … +2 роки від сьогодні) його не розширюють. */
-export const RANGE_PAST_MONTHS = 36;
-export const RANGE_FUTURE_MONTHS = 24;
+/**
+ * «Весь доступний період»: дати поза вікном (−15 років … +3 роки від сьогодні) його не розширюють;
+ * їх названо в `range.outliers` для «Перевірки заповнення» (R13).
+ */
+export const RANGE_PAST_MONTHS = 180;
+export const RANGE_FUTURE_MONTHS = 36;
+/** Зв'язок «Військова частина» (ПММ) ↔ «Підрозділ»: його id у `decisions.links` (LINK_UNIT прототипу). */
+export const LINK_UNIT = 'unit-unitCode';
 
 /* ------------------------------------------------------------------ дати */
 
@@ -135,8 +147,9 @@ function titleFacts(lines) {
 
 const text = value => String(value ?? '').replace(/\s+/gu, ' ').trim();
 const fileKeyOf = name => text(name).toLocaleLowerCase('uk');
-const fileBase = name => cleanLabel(String(name ?? '').replace(/\.(xlsx|xls|docx|doc)$/iu, ''));
-const formatKind = format => (format === 'doc' ? 'doc97' : String(format ?? ''));
+const FILE_EXT = /\.(xlsx|xlsm|xls|docx|doc)$/iu;
+const fileBase = name => cleanLabel(String(name ?? '').replace(FILE_EXT, ''));
+const formatKind = format => ({ doc: 'doc97', xlsm: 'xlsx' }[format] ?? String(format ?? ''));
 
 function majority(values) {
   const counts = new Map();
@@ -232,6 +245,45 @@ function numberField(get, role, problems, where, { hours = false } = {}) {
   return value;
 }
 
+/**
+ * Наліт у графі ПММ: число чи «Г:ХХ»; якщо там кілька частин («<код> - Г:ХХ, <код> - Г:ХХ», коди з
+ * графи «Військова частина» аркуша) — `parts` для розподілу по рядках, без «не число».
+ */
+function fuelHours(get, role, codes, problems, where) {
+  if (!get.has(role)) return { value: null, parts: [] };
+  const raw = get.one(role);
+  if (isEmptyCell(raw)) return { value: null, parts: [] };
+  const value = parseHours(raw);
+  if (value != null) return { value, parts: [] };
+  const parts = unitHoursOf(raw, codes);
+  if (!parts.length) noteProblem(problems, where, get.all(role)[0].column, 'not-a-number');
+  return { value: null, parts };
+}
+
+const UNIT_MARKER = /(?:^|[^\p{L}])(?:в\s*[/\\.]\s*ч|військов\S*\s+частин)/u;
+
+/** Номери частин із `codes`, написані в тексті після «в/ч» («в\ч», «в.ч») чи «військової частини». */
+function unitCodesIn(value, codes) {
+  const line = matchText(value);
+  const marker = UNIT_MARKER.exec(line);
+  if (!marker) return [];
+  const tail = line.slice(marker.index);
+  return codes.filter(code => tokenIn(tail, matchText(code)));
+}
+
+/** Чи є `token` у `line` окремим словом. */
+function tokenIn(line, token) {
+  if (!token) return false;
+  let from = 0;
+  for (let at = line.indexOf(token, from); at >= 0; at = line.indexOf(token, from)) {
+    const before = at > 0 ? line[at - 1] : '';
+    const after = line[at + token.length] ?? '';
+    if (!/[\p{L}\p{N}]/u.test(before) && !/[\p{L}\p{N}]/u.test(after)) return true;
+    from = at + 1;
+  }
+  return false;
+}
+
 /** Сітка позначок ролі: { [markKey]: true | false } і місяці з римських чисел; без граф — null. */
 function marksOf(get, role) {
   const cells = get.all(role).filter(item => item.column.markKey);
@@ -248,23 +300,45 @@ function marksOf(get, role) {
   return { marks, months, filled };
 }
 
-/** Наліт по типах: «Наліт по типах» / «Тип літака» (усі рядки) і графи «<тип> / Наліт». */
-function typesOf(get) {
+/**
+ * Наліт по типах: графи «Наліт по типах» / «Тип літака» (усі рядки) і графи «<тип> / Наліт».
+ * - У графі нальоту по типах шматок без годин — тип, лише якщо він відомий (AIRCRAFT); у графі
+ *   «Тип літака» тип — будь-яка назва.
+ * - Тип рахується за ключем (`id` відомого типу, `typeKey` невідомого); назва — та, що першою
+ *   трапилась у теці (`names`, спільний на весь набір), тож один тип не має двох написань.
+ * - Група в шапці «Ан-26, Ан-24 / Наліт» — кожен тип окремо (години — лише коли тип один); графа
+ *   «<тип> / Наліт у <рік>» — річний, а не загальний наліт: тип із неї береться без годин.
+ */
+function typesOf(get, names) {
   const found = new Map();
-  const add = (name, hours) => {
-    const key = matchText(name);
+  const add = (key, name, hours) => {
     if (!key) return;
+    if (!names.has(key)) names.set(key, name);
     const prev = found.get(key);
-    if (!prev) found.set(key, { type: name, hours });
+    if (!prev) found.set(key, { type: names.get(key), hours });
     else if (hours != null && (prev.hours == null || hours > prev.hours)) prev.hours = hours;
   };
-  const listed = get.all('acType').map(item => item.value).join('\n');
-  for (const item of acTypesOf(listed)) add(item.name, item.hours);
+  for (const { column, value } of get.all('acType')) {
+    const hoursColumn = /наліт/u.test(matchText(column.label));
+    for (const item of acTypesOf(value)) {
+      if (!hoursColumn || item.known || item.hours != null) add(item.key, item.name, item.hours);
+    }
+  }
   for (const { column, value } of get.all('typeHours')) {
     const hours = parseNumber(value);
-    if (column.acType && hours != null) add(cleanLabel(column.acType), hours);
+    if (!column.acType || hours == null) continue;
+    const listed = acTypesOf(cleanLabel(column.acType));
+    for (const item of listed) add(item.key, item.name, column.year == null && listed.length === 1 ? hours : null);
   }
   return [...found.values()];
+}
+
+/** Наліт за рік: графа «Наліт за <рік>»; якщо такої на аркуші немає — сума граф «<тип> / Наліт у <рік>». */
+function yearHours(get, role, problems, where) {
+  if (get.has(role)) return numberField(get, role, problems, where);
+  const values = get.all('typeHours').filter(item => item.column.yearRole === role)
+    .map(item => parseNumber(item.value)).filter(value => value != null);
+  return values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) * 1e6) / 1e6 : null;
 }
 
 const YEAR_IN_TEXT = /(?:^|\D)((?:19|20)\d\d)(?!\d)/gu;
@@ -280,7 +354,7 @@ function educationOf(get) {
 }
 
 /** Значення особи з одного рядка Д-02 (лише графи, що дають роль). */
-function personValues(get, problems, where) {
+function personValues(get, problems, where, names) {
   const parachute = get.has('parachuteDate') ? parachuteOf(get.one('parachuteDate')) : null;
   if (parachute?.status === 'invalid') noteProblem(problems, where, get.all('parachuteDate')[0].column, parachute.problem);
   const medical = get.has('medicalDate') ? medicalDateOf(get.one('medicalDate')) : null;
@@ -294,9 +368,9 @@ function personValues(get, problems, where) {
     education: educationOf(get),
     klass: get.has('klass') ? klassOf(get.one('klass')) : null,
     hoursTotal: numberField(get, 'hoursTotal', problems, where),
-    hoursYear: numberField(get, 'hoursYear', problems, where),
-    hoursYearPrev: numberField(get, 'hoursYearPrev', problems, where),
-    hoursByType: typesOf(get),
+    hoursYear: yearHours(get, 'hoursYear', problems, where),
+    hoursYearPrev: yearHours(get, 'hoursYearPrev', problems, where),
+    hoursByType: typesOf(get, names),
     combat: combat.marks,
     instructor: instructor.filled ? instructor.marks : null,
     parachute: parachute?.status === 'exempt' ? 'звільн' : parachute?.value ?? null,
@@ -335,8 +409,9 @@ function placeRecord(record, get, depth) {
 /**
  * Набір даних easyBASE з відповідей читача.
  * `raw` — { files, books, views, extras?, errors?, journal?, folder? } (див. шапку файла);
- * `options.today` — 'рррр-мм-дд' (обов'язково), `options.decisions` — документ теки:
- *   { roles: { [columnKey]: 'confirmed' | 'rejected' }, unitCodes: { [subunit id | назва]: 'А0000' } }.
+ * `options.today` — 'рррр-мм-дд' (обов'язково), `options.decisions` — документ теки (його частини, які
+ *   читає набір): { roles: { [columnKey]: 'confirmed' | 'rejected' }, links: { accepted: [linkId],
+ *   declined: [linkId], maps: { [linkId]: { [subunit id | назва]: [unitCode] } } } }.
  * → { today, folder, years, unitCodes, locations, subunits, tables, files, columns, positions, people,
  *     f21, links, fuel, fuelMode, journal, range, gaps, problems }.
  */
@@ -375,6 +450,7 @@ export function buildDataset(raw = {}, { today = '', decisions = null, folder = 
   })), { today, decisions });
   const years = detected.years;
   const problems = [];
+  const typeNames = new Map();
 
   const titleOf = (fileName, sheet) => {
     const extra = extras.find(item => fileKeyOf(item.fileName) === fileKeyOf(fileName) && item.sheet === sheet);
@@ -406,7 +482,7 @@ export function buildDataset(raw = {}, { today = '', decisions = null, folder = 
         provides: [...(column.provides ?? [])], decided: column.decided ?? null,
       };
       if (column.personal) entry.personal = true;
-      for (const key of ['markKey', 'klassLevel', 'acType', 'year', 'ambiguity', 'note']) {
+      for (const key of ['markKey', 'klassLevel', 'acType', 'year', 'yearRole', 'ambiguity', 'note']) {
         if (column[key] != null) entry[key] = typeof column[key] === 'string' ? cleanLabel(column[key]) : column[key];
       }
       columns.push(entry);
@@ -474,10 +550,10 @@ export function buildDataset(raw = {}, { today = '', decisions = null, folder = 
     if (position.vacant) continue;
     const { record, get } = entry;
     const name = text(get.has('person') ? get.one('person') : record.key) || text(record.key);
-    const birthColumn = item.byRole.birthDate?.[0]?.id ?? null;
-    const identity = personIdentity({ key: name, values: record.values }, birthColumn ? { birth: birthColumn } : null);
     const where = { table: item.id, row: record.row };
-    const values = personValues(get, problems, where);
+    const values = personValues(get, problems, where, typeNames);
+    // Дата народження особи — та сама, що `birthDate` (одне правило читання дати для обох).
+    const identity = { ...personIdentity({ key: name }), birth: values.birthDate };
     const source = { table: item.id, fileName: item.fileName, sheet: item.sheet, row: record.row };
     const candidates = identity.key ? people.filter(person => sameIdentity(person.identity, identity)) : [];
     if (candidates.length === 1) {
@@ -511,6 +587,8 @@ export function buildDataset(raw = {}, { today = '', decisions = null, folder = 
   const trainings = sheets.filter(item => item.kind === 'training');
   const f21 = [];
   const ambiguous = [];
+  const birthMismatch = [];
+  const f21Cells = new Map();
   for (const item of trainings) {
     for (const record of item.records) {
       if (record.vacant) continue;
@@ -521,15 +599,22 @@ export function buildDataset(raw = {}, { today = '', decisions = null, folder = 
       const folded = foldKey(name);
       const birthDate = dateField(get, 'birthDate', problems, where, { birth: true });
       let match = null;
-      let candidates = people.filter(person => foldKey(person.name) === folded && sameName(foldLookalikes(person.name), foldLookalikes(name))
-        && !(birthDate && person.values.birthDate && birthDate !== person.values.birthDate));
+      // Прізвище й ініціали (латинські двійники згорнуто); тезок розрізняє дата народження.
+      let candidates = people.filter(person => foldKey(person.name) === folded && sameName(foldLookalikes(person.name), foldLookalikes(name)));
+      if (candidates.length > 1 && birthDate) {
+        const sameBirth = candidates.filter(person => person.values.birthDate === birthDate);
+        if (sameBirth.length) candidates = sameBirth;
+      }
       if (candidates.length === 1) match = 'name';
       else if (!candidates.length && birthDate) {
-        candidates = people.filter(person => initialsOf(person.identity.key) === initialsOf(key) && person.values.birthDate === birthDate);
+        candidates = people.filter(person => initialsOf(foldKey(person.name)) === initialsOf(folded) && person.values.birthDate === birthDate);
         if (candidates.length === 1) match = 'birth';
       }
       const id = `${item.id}|r${record.row}`;
       if (candidates.length > 1) ambiguous.push({ recordId: id, candidates: candidates.map(person => person.id) });
+      const linkedBirth = match ? candidates[0].values.birthDate : null;
+      if (linkedBirth && birthDate && linkedBirth !== birthDate) birthMismatch.push({ personId: candidates[0].id, recordId: id, left: linkedBirth, right: birthDate });
+      f21Cells.set(id, ['position', 'unit'].flatMap(role => get.all(role).map(cell => cell.value)));
       const klassCells = get.all('klass');
       let klass = null;
       let klassMonth = null;
@@ -540,7 +625,7 @@ export function buildDataset(raw = {}, { today = '', decisions = null, folder = 
         } else if (!klass) klass = klassOf(value);
       }
       const meteo = marksOf(get, 'meteoLevel');
-      const types = typesOf(get);
+      const types = typesOf(get, typeNames);
       f21.push({
         id, table: item.id, fileName: item.fileName, sheet: item.sheet, row: record.row,
         personId: match ? candidates[0].id : null, name: displayName(name).short || name, key, birthDate,
@@ -548,8 +633,8 @@ export function buildDataset(raw = {}, { today = '', decisions = null, folder = 
         acType: types[0]?.type ?? null, acTypes: types.map(type => type.type),
         klass, klassMonth,
         hoursTotal: numberField(get, 'hoursTotal', problems, where),
-        hoursYear: numberField(get, 'hoursYear', problems, where),
-        hoursYearPrev: numberField(get, 'hoursYearPrev', problems, where),
+        hoursYear: yearHours(get, 'hoursYear', problems, where),
+        hoursYearPrev: yearHours(get, 'hoursYearPrev', problems, where),
         meteo: meteo.marks, meteoMonths: meteo.months,
         planFlights: numberField(get, 'planFlights', problems, where),
         planHours: numberField(get, 'planHours', problems, where, { hours: true }),
@@ -617,9 +702,10 @@ export function buildDataset(raw = {}, { today = '', decisions = null, folder = 
   for (const item of fuelSheets) {
     const sheetMonth = monthOfText(item.view.layout.sheet);
     const title = titleFacts(item.titles);
-    for (const record of item.records) {
-      if (record.vacant) continue;
-      const get = accessor(record, item.byRole);
+    const own = item.records.filter(record => !record.vacant).map(record => ({ record, get: accessor(record, item.byRole) }));
+    const sheetCodes = [...new Set(own.map(({ get }) => (get.has('unitCode') ? nonEmpty(get.one('unitCode')) : null)).filter(Boolean))];
+    const split = { total: [], average: [] };
+    for (const { record, get } of own) {
       const where = { table: item.id, row: record.row };
       let date = dateField(get, 'reportDate', problems, where);
       let month = date ? date.slice(0, 7) : null;
@@ -627,28 +713,82 @@ export function buildDataset(raw = {}, { today = '', decisions = null, folder = 
       if (!month && title.date) { date = title.date; month = date.slice(0, 7); }
       if (!month && title.month) month = title.month;
       if (month && !date) date = monthEnd(month);
+      const location = get.has('location') ? nonEmpty(get.one('location')) : null;
+      const average = fuelHours(get, 'avgHours', sheetCodes, problems, where);
+      const total = fuelHours(get, 'unitHours', sheetCodes, problems, where);
+      for (const part of average.parts) split.average.push({ code: part.code, location, hours: part.second ?? part.first });
+      for (const part of total.parts) split.total.push({ code: part.code, location, hours: part.first });
       fuel.push({
         id: `${item.id}|r${record.row}`, table: item.id, fileName: item.fileName, sheet: item.sheet, row: record.row,
         key: text(record.key), unitCode: get.has('unitCode') ? nonEmpty(get.one('unitCode')) : null,
-        location: get.has('location') ? nonEmpty(get.one('location')) : null,
+        location,
         date, month, period: month ?? (title.year != null ? String(title.year) : null),
         received: numberField(get, 'fuelReceived', problems, where),
         used: numberField(get, 'fuelUsed', problems, where),
         left: numberField(get, 'fuelLeft', problems, where),
         start: numberField(get, 'fuelStart', problems, where),
-        avgHours: numberField(get, 'avgHours', problems, where, { hours: true }),
-        totalHours: numberField(get, 'unitHours', problems, where, { hours: true }),
+        avgHours: average.value,
+        totalHours: total.value,
         crew: null,
       });
+    }
+    // Наліт кількох частин в одній клітинці: загальний — частини на аеродромі рядка, де він записаний
+    // (без аеродрому — частини взагалі); середній — частини (на аеродромі, якщо записано по-різному).
+    const sameText = (a, b) => a != null && b != null && matchText(a) === matchText(b);
+    const only = list => (new Set(list.map(entry => entry.hours)).size === 1 ? list[0].hours : null);
+    for (const row of fuel.filter(entry => entry.table === item.id && entry.unitCode)) {
+      const totals = split.total.filter(entry => sameText(entry.code, row.unitCode) && entry.hours != null);
+      const averages = split.average.filter(entry => sameText(entry.code, row.unitCode) && entry.hours != null);
+      if (row.totalHours == null && totals.length) {
+        const here = totals.filter(entry => sameText(entry.location, row.location));
+        const anywhere = totals.filter(entry => entry.location == null);
+        row.totalHours = here.length ? only(here) : anywhere.length ? only(anywhere) : null;
+      }
+      if (row.avgHours == null && averages.length) {
+        const here = averages.filter(entry => sameText(entry.location, row.location));
+        row.avgHours = only(averages) ?? (here.length ? only(here) : null);
+      }
     }
   }
   const unitCodes = [...new Set(fuel.map(row => row.unitCode).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'uk'));
   const locations = [...new Set(fuel.map(row => row.location).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'uk'));
-  const linkMap = isPlainObject(decisions?.unitCodes) ? decisions.unitCodes : {};
+  /* --- номери частин підрозділів (зв'язок LINK_UNIT) --- */
+  const linkDecisions = isPlainObject(decisions?.links) ? decisions.links : {};
+  const unitLinkState = arr(linkDecisions.accepted).includes(LINK_UNIT) ? 'accepted'
+    : arr(linkDecisions.declined).includes(LINK_UNIT) ? 'declined' : 'none';
+  const unitMap = unitLinkState === 'accepted' && isPlainObject(linkDecisions.maps?.[LINK_UNIT]) ? linkDecisions.maps[LINK_UNIT] : {};
+  // Доказ номера: та сама назва (`name`), «в/ч <номер>» у заголовку аркуша (`title`) чи в графах
+  // «Посада» / «Підрозділ» запису (`text`). Беруться лише номери, що є в графі «Військова частина».
+  const evidence = new Map();
+  const addEvidence = (subunit, codes, source) => {
+    if (!subunit || !codes.length) return;
+    const id = matchText(subunit);
+    const byCode = evidence.get(id) ?? new Map();
+    for (const code of codes) byCode.set(code, (byCode.get(code) ?? new Set()).add(source));
+    evidence.set(id, byCode);
+  };
+  for (const code of unitCodes) addEvidence(code, [code], 'name');
+  for (const item of sheets.filter(entry => entry.kind === 'roster' || entry.kind === 'training')) {
+    const codes = [...new Set(item.titles.flatMap(line => unitCodesIn(line, unitCodes)))];
+    const owners = [...positions.filter(position => position.table === item.id).map(position => position.subunit),
+      ...f21.filter(record => record.table === item.id).map(record => record.subunit)];
+    for (const subunit of new Set(owners)) addEvidence(subunit, codes, 'title');
+  }
+  for (const { entry, position } of placed) {
+    const cells = ['position', 'unit'].flatMap(role => entry.get.all(role).map(cell => cell.value));
+    addEvidence(position.subunit, [...new Set(cells.flatMap(value => unitCodesIn(value, unitCodes)))], 'text');
+  }
+  for (const record of f21) addEvidence(record.subunit, [...new Set(arr(f21Cells.get(record.id)).flatMap(value => unitCodesIn(value, unitCodes)))], 'text');
+  const SOURCES = ['name', 'title', 'text'];
   const codeOf = (id, name) => {
-    const mapped = [linkMap[id], linkMap[name]].find(value => typeof value === 'string' && value.trim());
-    if (mapped) return text(mapped);
-    return unitCodes.length === 1 ? unitCodes[0] : null;
+    const decided = [unitMap[id], unitMap[name]].map(value => (Array.isArray(value) ? value : [value]))
+      .map(list => [...new Set(list.filter(code => typeof code === 'string' && code.trim()).map(text))]).find(list => list.length);
+    const found = evidence.get(id) ?? new Map();
+    const candidates = [...found.keys()].sort((a, b) => a.localeCompare(b, 'uk'));
+    if (decided) return { unitCode: decided[0], unitCodes: decided, unitCodeSource: 'decision', unitCodeCandidates: candidates };
+    if (candidates.length !== 1) return { unitCode: null, unitCodes: [], unitCodeSource: null, unitCodeCandidates: candidates };
+    const source = SOURCES.find(item => found.get(candidates[0]).has(item));
+    return { unitCode: candidates[0], unitCodes: [candidates[0]], unitCodeSource: source, unitCodeCandidates: candidates };
   };
   /* --- підрозділи --- */
   const subunitNames = [];
@@ -659,7 +799,7 @@ export function buildDataset(raw = {}, { today = '', decisions = null, folder = 
     const id = matchText(name);
     const own = positions.filter(position => position.subunit && matchText(position.subunit) === id);
     return {
-      id, name, ...subunitShort(name), unitCode: codeOf(id, name), positions: own.length,
+      id, name, ...subunitShort(name), ...codeOf(id, name), positions: own.length,
       occupied: own.filter(position => !position.vacant).length, vacant: own.filter(position => position.vacant).length,
       tables: [...new Set([...own.map(position => position.table),
         ...f21.filter(record => record.subunit && matchText(record.subunit) === id).map(record => record.table)])],
@@ -692,7 +832,7 @@ export function buildDataset(raw = {}, { today = '', decisions = null, folder = 
   const files = fileNames.map(name => {
     const repo = repoOf.get(fileKeyOf(name));
     const book = bookOf.get(fileKeyOf(name));
-    const ext = /\.(xlsx|xls|docx|doc)$/iu.exec(name)?.[1]?.toLowerCase() ?? '';
+    const ext = FILE_EXT.exec(name)?.[1]?.toLowerCase() ?? '';
     const kind = formatKind(repo?.format ?? book?.format ?? ext);
     const writable = kind === 'xlsx' && (repo?.writable ?? book?.writable ?? true) === true;
     const reason = nonEmpty(repo?.readOnlyReason ?? book?.readOnlyReason);
@@ -709,7 +849,7 @@ export function buildDataset(raw = {}, { today = '', decisions = null, folder = 
       const table = own.find(item => item.id === tableKey(name, sheet?.name ?? ''));
       const records = Number(sheet?.records ?? 0) + Number(sheet?.vacant ?? 0);
       return { name: sheetName, kind: sheet?.kind ?? 'unknown', records, vacant: Number(sheet?.vacant ?? 0), table: table?.id ?? null };
-    });
+    }).filter(sheet => sheet.records > 0 || sheet.table);
     const fileErrors = errors.filter(error => fileKeyOf(error.fileName) === fileKeyOf(name));
     const form = arr(book?.sheets).map(sheet => cleanLabel(sheet?.kindLabel ?? '')).find(label => label) ?? null;
     return {
@@ -754,21 +894,29 @@ export function buildDataset(raw = {}, { today = '', decisions = null, folder = 
   }
   const gkpReady = sheets.some(item => item.det.roles.some(role => GKP_ROLES.includes(role)));
   if (!gkpReady) {
-    const doc = files.find(file => file.kind === 'doc97' && /гкп/iu.test(file.name));
+    const doc = files.find(file => file.kind === 'doc97' && [file.name.toLocaleLowerCase('uk'), matchText(file.name)].some(name => GKP_NAME.test(name)));
     gaps.push({ id: 'gkp', modules: [], text: doc ? gkpReason(doc.name) : GKP_MISSING_REASON, fileId: doc?.id ?? null });
   }
 
   /* --- весь доступний період --- */
   const from = addMonths(today, -RANGE_PAST_MONTHS);
   const to = addMonths(today, RANGE_FUTURE_MONTHS);
-  const dates = [
-    ...fuel.map(row => row.date), ...journal.map(entry => entry.date),
-    ...personOut.flatMap(person => [isIso(person.parachute) ? person.parachute : null, person.leave?.start, person.llkDue, person.pmoDue]),
-  ].filter(isIso);
-  const inside = dates.filter(date => date >= from && date <= to).sort();
+  const stamps = [
+    ...fuel.map(row => ({ date: row.date, source: 'fuel', id: row.id, field: 'date' })),
+    ...journal.map(entry => ({ date: entry.date, source: 'journal', id: entry.id, field: 'time' })),
+    ...personOut.flatMap(person => [
+      { date: isIso(person.parachute) ? person.parachute : null, field: 'parachute' },
+      { date: person.leave?.start ?? null, field: 'leave' }, { date: person.llkDue, field: 'llkDue' }, { date: person.pmoDue, field: 'pmoDue' },
+    ].map(stamp => ({ ...stamp, source: 'person', id: person.id }))),
+  ].filter(stamp => isIso(stamp.date));
+  const inside = stamps.filter(stamp => stamp.date >= from && stamp.date <= to).map(stamp => stamp.date).sort();
+  // Дати поза вікном (R13): названі для «Перевірки заповнення» — дата, джерело, запис і поле.
+  const outliers = stamps.filter(stamp => stamp.date < from || stamp.date > to)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.source.localeCompare(b.source)
+      || a.id.localeCompare(b.id, 'uk', { numeric: true }) || a.field.localeCompare(b.field));
   const range = inside.length
-    ? { from: inside[0], to: inside[inside.length - 1], outside: dates.length - inside.length }
-    : { from: today, to: today, outside: dates.length };
+    ? { from: inside[0], to: inside[inside.length - 1], outside: outliers.length, outliers }
+    : { from: today, to: today, outside: outliers.length, outliers };
 
   const multiPosition = personOut.filter(person => person.positionIds.length > 1)
     .map(person => ({ personId: person.id, positionIds: [...person.positionIds] }));
@@ -790,7 +938,7 @@ export function buildDataset(raw = {}, { today = '', decisions = null, folder = 
     f21,
     links: {
       linked, conflicts, ambiguous, unmatched: f21.filter(record => !record.personId).map(record => record.id),
-      multiPosition, multiRecord, ambiguousPeople,
+      multiPosition, multiRecord, ambiguousPeople, birthMismatch, unit: { id: LINK_UNIT, state: unitLinkState },
     },
     fuel,
     fuelMode,
