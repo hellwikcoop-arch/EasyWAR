@@ -198,7 +198,9 @@ export function createHost({
   // простір імен свого застосунку (Rust). Див. profile-store.js.
   const profile = createProfileStore({ invoke, storage: invoke ? null : profileStorage });
 
-  const collectives = invoke && appEntry.id === 'collectives'
+  // Дві картки одного екрана: «Колективи (WAN)» і «Колективи (LAN)» (лише локальна мережа).
+  const collectivesMode = appEntry.id === 'collectives-lan' ? 'lan' : appEntry.id === 'collectives' ? 'wan' : null;
+  const collectives = invoke && collectivesMode
     ? Object.freeze({
       status: () => invoke('collective_status'),
       createIdentity: password => invoke('collective_create_identity', { password: String(password ?? '') }),
@@ -302,7 +304,7 @@ export function createHost({
 
   // Сервер файлового середовища: лише якщо користувач сам увів адресу. Жетон іде в Rust
   // заголовком, у спільний знімок колективу не потрапляє.
-  const workspaceSync = invoke && appEntry.id === 'collectives'
+  const workspaceSync = invoke && collectivesMode === 'wan'
     ? Object.freeze({
       call: (url, operation, token, body) => invoke('collective_workspace_call', {
         url: String(url ?? ''),

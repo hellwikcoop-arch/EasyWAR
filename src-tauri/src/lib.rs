@@ -171,7 +171,7 @@ async fn collective_workspace_call(
     token: Option<String>,
     body: Option<serde_json::Value>,
 ) -> Result<serde_json::Value, String> {
-    office_files::ensure_collectives_editor(webview.label(), &handles)
+    office_files::ensure_collectives_wan(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     collective_workspace_net::exchange(url, operation, token, body).await
 }
@@ -2348,7 +2348,7 @@ async fn collective_table_read(
     // вже була в `collective_sync_import`): один раз на дію, спершу автоперевірка вбудованого
     // сервера, щоб нові конверти вже були в таблиці. Перезбирання після «Доповісти» чи
     // «Прийняти пакет» передає `false` і в мережу не йде.
-    if refresh == Some(true) {
+    if refresh == Some(true) && !office_files::collectives_lan_only(&handles) {
         collective_relay_auto(&collectives, &profile_id, &collective, &password).await;
     }
     collectives
@@ -2464,13 +2464,15 @@ async fn collective_join_accept(
         .join_accept(&profile_id, password.clone(), &keys, &library_now())
         .await
         .map_err(|error| error.to_string())?;
-    collective_relay_auto(
-        &collectives,
-        &profile_id,
-        &joined.collective.fingerprint,
-        &password,
-    )
-    .await;
+    if !office_files::collectives_lan_only(&handles) {
+        collective_relay_auto(
+            &collectives,
+            &profile_id,
+            &joined.collective.fingerprint,
+            &password,
+        )
+        .await;
+    }
     Ok(joined)
 }
 
@@ -2491,6 +2493,10 @@ async fn collective_report_prepare(
 ) -> Result<collective_sync::PrepareOutcome, String> {
     office_files::ensure_collectives_editor(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
+    // Картка «Колективи (LAN)» доповідає лише локальною мережею.
+    if office_files::collectives_lan_only(&handles) && transport != "lan" {
+        return Err(office_files::OfficeFileError::LanOnly.to_string());
+    }
     let profile_id = active_profile_id(&session)?;
     collectives
         .report_prepare(
@@ -2573,7 +2579,9 @@ async fn collective_sync_import(
         .sync_import(&profile_id, password.clone(), &text, Utc::now().timestamp())
         .await
         .map_err(|error| error.to_string())?;
-    collective_relay_auto(&collectives, &profile_id, &outcome.collective, &password).await;
+    if !office_files::collectives_lan_only(&handles) {
+        collective_relay_auto(&collectives, &profile_id, &outcome.collective, &password).await;
+    }
     Ok(outcome)
 }
 
@@ -2591,7 +2599,7 @@ async fn collective_relay_probe(
     collectives: tauri::State<'_, CollectiveStore>,
     url: String,
 ) -> Result<collective_sync::RelayProbe, String> {
-    office_files::ensure_collectives_editor(webview.label(), &handles)
+    office_files::ensure_collectives_wan(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     active_profile_id(&session)?;
     collectives
@@ -2611,7 +2619,7 @@ async fn collective_relay_connect(
     url: String,
     node_fingerprint: String,
 ) -> Result<collective_sync::RelayStatus, String> {
-    office_files::ensure_collectives_editor(webview.label(), &handles)
+    office_files::ensure_collectives_wan(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     collectives
@@ -2629,7 +2637,7 @@ async fn collective_relay_share(
     collectives: tauri::State<'_, CollectiveStore>,
     collective: String,
 ) -> Result<String, String> {
-    office_files::ensure_collectives_editor(webview.label(), &handles)
+    office_files::ensure_collectives_wan(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     collectives
@@ -2648,7 +2656,7 @@ async fn collective_relay_join(
     collective: String,
     text: String,
 ) -> Result<collective_sync::RelayStatus, String> {
-    office_files::ensure_collectives_editor(webview.label(), &handles)
+    office_files::ensure_collectives_wan(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     collectives
@@ -2727,7 +2735,7 @@ async fn collective_relay_enable_builtin(
     password: String,
     collective: String,
 ) -> Result<collective_sync::RelaySyncOutcome, String> {
-    office_files::ensure_collectives_editor(webview.label(), &handles)
+    office_files::ensure_collectives_wan(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     let password =
@@ -2772,7 +2780,11 @@ async fn collective_share_state(
     collectives: tauri::State<'_, CollectiveStore>,
     collective: String,
 ) -> Result<collective_sync::ShareState, String> {
-    ensure_editor_app(webview.label(), &handles, &["collectives", "easyfly"])?;
+    ensure_editor_app(
+        webview.label(),
+        &handles,
+        &["collectives", "collectives-lan", "easyfly"],
+    )?;
     let (profile_id, number) = active_profile_session(&session)?;
     collectives
         .share_state(&profile_id, &collective, number)
@@ -2929,7 +2941,7 @@ async fn collective_relay_sync(
     password: String,
     collective: String,
 ) -> Result<collective_sync::RelaySyncOutcome, String> {
-    office_files::ensure_collectives_editor(webview.label(), &handles)
+    office_files::ensure_collectives_wan(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     let password =
@@ -4031,6 +4043,11 @@ fn profile_data_window_allows(
     }
     if office_files::ensure_editor_window(window_label).is_ok() {
         let namespace = profile_data::namespace_of(key.strip_suffix('.').unwrap_or(key));
+        // Обидві картки колективів — один екран і одні дані профілю.
+        let editor_app = match editor_app {
+            Some(office_files::COLLECTIVES_LAN_APP) => Some(office_files::COLLECTIVES_APP),
+            other => other,
+        };
         if !key.is_empty() && editor_app == Some(namespace) {
             return Ok(());
         }

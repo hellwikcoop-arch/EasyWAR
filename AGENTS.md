@@ -81,7 +81,11 @@ See also `docs/PROJECT_CONTEXT.md` (project brief, glossary), `docs/WORKFLOW.md`
   beacon is sent before the password is entered or when the profile has no collectives. «LAN
   first, WAN as reserve»: while a member is nearby an envelope waits up to 3 minutes for local
   delivery before going to the EasyWAR relay, and one delivered locally is not uploaded at all.
-  Stated in `docs/USER_GUIDE.md` and shown in the UI («Локальна мережа»). Owner's words:
+  Stated in `docs/USER_GUIDE.md` and shown in the UI («Локальна мережа»). Two cards open the same
+  screen and the same collectives (owner decision, same day: «Дві справжні картки»): «Колективи
+  (WAN)» uses the local network and the EasyWAR relay; «Колективи (LAN)» uses the local network
+  only, and while it is open the app makes no relay or workspace-server call (enforced in Rust by
+  `office_files::ensure_collectives_wan`, not only hidden in the UI). Owner's words:
   «Користувач не робить технічні дії, все автоматично в залежності від дій»; «Вони просто є у
   колективі, дані кружляють і оновлюється самі»; «LAN спершу, WAN запасний».
 - Ukrainian UI only.

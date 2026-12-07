@@ -27,6 +27,9 @@ const EDITOR_COMMANDS = ['office_open_file', 'office_save_file', 'office_save_fi
   'collective_relay_enable_builtin', 'collective_share_state', 'collective_share_consent_set',
   'collective_share_recipients_set', 'collective_share_recipients_refresh', 'collective_share_push',
   'collective_workspace_call'];
+// Команди, що ходять на сервер: дозволені лише картці «Колективи (WAN)».
+const WAN_ONLY = ['collective_workspace_call', 'collective_relay_probe', 'collective_relay_connect', 'collective_relay_share',
+  'collective_relay_join', 'collective_relay_sync', 'collective_relay_enable_builtin'];
 // Команди, які, крім «Колективів», відкриває й вікно EasyFLY (згода й автоматична передача даних пілота).
 const SHARED_WITH_EASYFLY = ['collective_share_state', 'collective_share_push'];
 // Дані профілю: вікно редактора бачить лише простір імен свого застосунку (Rust: profile_data_window_allows).
@@ -116,7 +119,10 @@ test('команди редактора перевіряють мітку Tauri,
     const body = lib.slice(lib.indexOf(`fn ${command}(`)).split('\n#[tauri::command]')[0];
     if (SHARED_WITH_EASYFLY.includes(command)) {
       // Згоду бачать і «Колективи», і EasyFLY; надсилає зміни лише EasyFLY (ensure_editor_app).
-      assert.match(body, /ensure_editor_app\(webview\.label\(\), &handles, &\[("collectives", )?"easyfly"\]\)/, command);
+      assert.match(body, /ensure_editor_app\(\s*webview\.label\(\),\s*&handles,\s*&\[("collectives", "collectives-lan", )?"easyfly"\],?\s*\)/, command);
+    } else if (WAN_ONLY.includes(command)) {
+      // Команди, що ходять на сервер: лише картка «Колективи (WAN)», з картки LAN — відмова.
+      assert.match(body, /office_files::ensure_collectives_wan\(webview\.label\(\), &handles\)/, command);
     } else if (command.startsWith('collective_')) {
       assert.match(body, /office_files::ensure_collectives_editor\(webview\.label\(\), &handles\)/, command);
     } else {
@@ -142,7 +148,12 @@ test('команди редактора перевіряють мітку Tauri,
   assert.match(files, /pub const EDITOR_WINDOW_LABEL: &str = "office-editor";/);
   assert.match(files, /pub fn ensure_collectives_editor\(/);
   assert.match(files, /ensure_editor_window\(label\)\?/);
-  assert.match(files, /handles\.editor_window_app\(\) == Some\("collectives"\)/);
+  assert.match(files, /Some\(COLLECTIVES_APP \| COLLECTIVES_LAN_APP\) => Ok\(\(\)\)/);
+  assert.match(files, /pub fn ensure_collectives_wan\(/);
+  assert.match(files, /Some\(COLLECTIVES_LAN_APP\) => Err\(OfficeFileError::LanOnly\)/);
+  // Автоперевірка сервера й «Доповісти» не через LAN з картки LAN не виконуються.
+  assert.equal((lib.match(/!office_files::collectives_lan_only\(&handles\)/g) || []).length, 3);
+  assert.match(lib, /collectives_lan_only\(&handles\) && transport != "lan"/);
 });
 
 test('оболонка відкриває застосунок в окремому вікні, а не в iframe головного вікна', async () => {
@@ -188,14 +199,14 @@ test('вікно редактора відкриває всі підключен
   const files = await read('src-tauri/src/office_files.rs');
   const list = files.match(/pub const EDITOR_APPS: \[&str; (\d+)\] = \[([^\]]*)\];/);
   assert.ok(list, 'EDITOR_APPS в office_files.rs');
-  const allowed = [...list[2].matchAll(/"([a-z0-9]+)"/g)].map(match => match[1]);
+  const allowed = [...list[2].matchAll(/"([a-z0-9-]+)"/g)].map(match => match[1]);
   assert.equal(Number(list[1]), allowed.length, 'довжина масиву збігається зі списком');
   const connected = [];
-  // easyBASE (команди таблиць) і застосунки без файлів («Обстановка», «Колектив (демо)») лишаються в головному вікні й у вікно
+  // easyBASE (команди таблиць) і застосунки без файлів («Обстановка») лишаються в головному вікні й у вікно
   // редактора не потрапляють — те саме правило, що й в оболонці (opensInEditorWindow).
   // Явний перелік застосунків головного вікна: якщо opensInEditorWindow помилково виключить застосунок
   // «Офісу», тест це помітить (зауваження C3 до PR #196).
-  const MAIN_WINDOW_APPS = ['easybase', 'weather', 'sun', 'collective-demo'];
+  const MAIN_WINDOW_APPS = ['easybase', 'weather', 'sun'];
   for (const entry of WORKSPACE_APPS) assert.equal(opensInEditorWindow(entry.id), !MAIN_WINDOW_APPS.includes(entry.id), `${entry.id}: вікно`);
   for (const app of WORKSPACE_APPS.filter(entry => !MAIN_WINDOW_APPS.includes(entry.id))) {
     const present = await access(new URL(`src/workspace/${app.id}/app.js`, root)).then(() => true, () => false);

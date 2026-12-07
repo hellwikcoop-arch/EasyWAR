@@ -30,14 +30,21 @@ pub const EDITOR_WINDOW_LABEL: &str = "office-editor";
 /// редактора. easyPay теж тут: його файл `.easypay` ходить лише через команди `office_*`, а вони
 /// приймають тільки це вікно. Збіг зі списком підключених застосунків перевіряє
 /// `tests/office-isolation.test.mjs`.
-pub const EDITOR_APPS: [&str; 6] = [
+pub const EDITOR_APPS: [&str; 7] = [
     "easygreen",
     "easydoc",
     "easyslide",
     "easypay",
     "easyfly",
     "collectives",
+    "collectives-lan",
 ];
+
+/// Картка «Колективи (WAN)»: локальна мережа і сервер EasyWAR.
+pub const COLLECTIVES_APP: &str = "collectives";
+/// Картка «Колективи (LAN)»: той самий екран і ті самі колективи, але лише локальна мережа —
+/// команди, що ходять на сервер, для неї закриті (рішення власника 07.12.2026).
+pub const COLLECTIVES_LAN_APP: &str = "collectives-lan";
 
 /// Найбільший файл, який застосунок може відкрити або зберегти.
 pub const MAX_FILE_BYTES: usize = 256 * 1024 * 1024;
@@ -66,6 +73,10 @@ pub enum OfficeFileError {
     NotEditorWindow,
     #[error("команди захищених колективів доступні лише в застосунку «Колективи»")]
     NotCollectivesApp,
+    #[error(
+        "картка «Колективи (LAN)» працює лише в локальній мережі; сервер — у «Колективи (WAN)»"
+    )]
+    LanOnly,
     #[error("невідомий застосунок «Офісу»")]
     UnknownApp,
     #[error("вміст не відповідає формату «.{0}»; збережіть документ через «Зберегти як…»")]
@@ -150,11 +161,29 @@ pub fn ensure_collectives_editor(
     handles: &OfficeFileHandles,
 ) -> Result<(), OfficeFileError> {
     ensure_editor_window(label)?;
-    if handles.editor_window_app() == Some("collectives") {
-        Ok(())
-    } else {
-        Err(OfficeFileError::NotCollectivesApp)
+    match handles.editor_window_app() {
+        Some(COLLECTIVES_APP | COLLECTIVES_LAN_APP) => Ok(()),
+        _ => Err(OfficeFileError::NotCollectivesApp),
     }
+}
+
+/// Команди, що ходять на сервер (ретранслятор, сервер файлового середовища): лише картка
+/// «Колективи (WAN)». З картки «Колективи (LAN)» — відмова.
+pub fn ensure_collectives_wan(
+    label: &str,
+    handles: &OfficeFileHandles,
+) -> Result<(), OfficeFileError> {
+    ensure_editor_window(label)?;
+    match handles.editor_window_app() {
+        Some(COLLECTIVES_APP) => Ok(()),
+        Some(COLLECTIVES_LAN_APP) => Err(OfficeFileError::LanOnly),
+        _ => Err(OfficeFileError::NotCollectivesApp),
+    }
+}
+
+/// Чи відкрито картку «Колективи (LAN)»: тоді застосунок сам на сервер не ходить.
+pub fn collectives_lan_only(handles: &OfficeFileHandles) -> bool {
+    handles.editor_window_app() == Some(COLLECTIVES_LAN_APP)
 }
 
 /// Перевірений ідентифікатор застосунку для вікна редактора.
@@ -693,6 +722,32 @@ mod tests {
             ensure_collectives_editor(EDITOR_WINDOW_LABEL, &handles),
             Ok(())
         );
+        assert_eq!(
+            ensure_collectives_wan(EDITOR_WINDOW_LABEL, &handles),
+            Ok(())
+        );
+        assert!(!collectives_lan_only(&handles));
+        // Картка «Колективи (LAN)»: той самий екран, але команди сервера закриті.
+        handles.set_editor_window_app(Some(COLLECTIVES_LAN_APP));
+        assert_eq!(
+            ensure_collectives_editor(EDITOR_WINDOW_LABEL, &handles),
+            Ok(())
+        );
+        assert_eq!(
+            ensure_collectives_wan(EDITOR_WINDOW_LABEL, &handles),
+            Err(OfficeFileError::LanOnly)
+        );
+        assert!(collectives_lan_only(&handles));
+        assert_eq!(
+            ensure_collectives_wan("main", &handles),
+            Err(OfficeFileError::NotEditorWindow)
+        );
+        handles.set_editor_window_app(Some("easyfly"));
+        assert_eq!(
+            ensure_collectives_wan(EDITOR_WINDOW_LABEL, &handles),
+            Err(OfficeFileError::NotCollectivesApp)
+        );
+        handles.set_editor_window_app(Some("collectives"));
         assert_eq!(
             ensure_collectives_editor("main", &handles),
             Err(OfficeFileError::NotEditorWindow)
