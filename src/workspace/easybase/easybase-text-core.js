@@ -229,6 +229,40 @@ export function acTypesOf(text) {
   return [...found.values()];
 }
 
+/* ------------------------------------------------------------------ наліт кількох частин */
+
+const HOURS_PIECE = '(\\d{1,5}:[0-5]\\d(?::[0-5]\\d)?|\\d+(?:[.,]\\d+)?)';
+const CODE_VALUE = new RegExp(`^\\s*[-‐-―:]?\\s*${HOURS_PIECE}(?:\\s*\\/\\s*${HOURS_PIECE})?`, 'u');
+const escapeRe = value => value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+
+/**
+ * Наліт кількох частин в одній клітинці (об'єднані клітинки книги ПММ): «А0001 -12:30 , А0002-4:10»
+ * чи «А0001 - 40:00/10:00». `codes` — номери частин, написані в графі «Військова частина» того самого
+ * аркуша; інші слова не беруться. Латинські двійники й регістр не заважають.
+ * → [{ code (як у `codes`), first: години до «/», second: години після «/» | null }].
+ */
+export function unitHoursOf(text, codes = []) {
+  const value = matchText(text);
+  const hits = [];
+  for (const code of [...new Set(codes.filter(Boolean))]) {
+    const folded = matchText(code);
+    if (!folded) continue;
+    const re = new RegExp(`(^|[^\\p{L}\\p{N}])(${escapeRe(folded)})(?![\\p{L}\\p{N}])`, 'gu');
+    for (const match of value.matchAll(re)) {
+      const start = match.index + match[1].length;
+      hits.push({ code, start, end: start + match[2].length });
+    }
+  }
+  hits.sort((a, b) => a.start - b.start);
+  const parts = [];
+  hits.forEach((hit, index) => {
+    const found = CODE_VALUE.exec(value.slice(hit.end, hits[index + 1]?.start ?? value.length));
+    if (!found) return;
+    parts.push({ code: hit.code, first: parseHours(found[1]), second: found[2] == null ? null : parseHours(found[2]) });
+  });
+  return parts;
+}
+
 /* ------------------------------------------------------------------ ЛЛК, стрибки */
 
 /** «амбул. 06.01.26» → { text: '06.01.26', ambulatory: true }; переноси рядків згорнуто. */

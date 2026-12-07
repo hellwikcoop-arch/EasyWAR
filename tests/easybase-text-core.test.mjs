@@ -5,7 +5,7 @@ import test from 'node:test';
 import {
   KLASSES, RANK_CODES, acTypesOf, dateOf, foldLookalikes, isEmptyCell, klassOf, markOf, matchText,
   medicalDateOf, normRank, parachuteOf, parseDate, parseHours, parseNumber, rankWords, romanMonth,
-  stripAmbulatory, typeKey,
+  stripAmbulatory, typeKey, unitHoursOf,
 } from '../src/workspace/easybase/easybase-text-core.js';
 import { BIRTH_PIVOT, parseBirth } from '../src/workspace/person-identity-core.js';
 import { rankFull } from '../src/workspace/tables-people-core.js';
@@ -50,6 +50,12 @@ test('двозначний рік народження: до BIRTH_PIVOT вкл�
 test('дата народження читається так само, як parseBirth (одне правило BIRTH_PIVOT)', () => {
   for (const value of ['05.03.10', '05.03.11', '05.03.87', '5.3.05', '11.06.1970', '29.02.1988', '29.02.1989', '31.04.90', '01.01.1899', 'невідомо']) {
     assert.equal(parseDate(value, { birth: true }), parseBirth(value), value);
+  }
+  // Де parseBirth (EasyFLY, строгий) дату не бачить, easyBASE бачить ту саму дату з пробілами чи
+  // переносом; ідентичність особи в easyBASE береться саме з цієї дати (easybase-data-core.js).
+  for (const value of ['11.06. 1970', '11.06.\n1970', '11 .06.1970', ' 11 . 06 . 70 ']) {
+    assert.equal(parseBirth(value), null, JSON.stringify(value));
+    assert.equal(parseDate(value, { birth: true }), '1970-06-11', JSON.stringify(value));
   }
 });
 
@@ -187,6 +193,22 @@ test('типи ПС: невідомі — за ключем без різниц�
   assert.deepEqual(acTypesOf('Тип-1 – 12,5'), [{ key: 'ТИП1', name: 'Тип-1', hours: 12.5, known: false }]);
   assert.deepEqual(acTypesOf('-'), []);
   assert.deepEqual(acTypesOf(''), []);
+});
+
+test('наліт кількох частин в одній клітинці: за номерами частин аркуша', () => {
+  const codes = ['А0001', 'А0002', 'А0003'];
+  assert.deepEqual(unitHoursOf('А0001 -12:30 , А0002-4:10', codes), [
+    { code: 'А0001', first: 12.5, second: null }, { code: 'А0002', first: 4 + 10 / 60, second: null },
+  ]);
+  assert.deepEqual(unitHoursOf('А0003 - 40:00/10:00', codes), [{ code: 'А0003', first: 40, second: 10 }]);
+  assert.deepEqual(unitHoursOf('a0002 – 12,5 / 2,5', codes), [{ code: 'А0002', first: 12.5, second: 2.5 }], 'латинська «a», десяткова кома');
+  assert.deepEqual(unitHoursOf('А0001 —\n7', codes), [{ code: 'А0001', first: 7, second: null }]);
+  assert.deepEqual(unitHoursOf('А00011 - 5, ХА0001 - 6', codes), [], 'номер — лише окремим словом');
+  assert.deepEqual(unitHoursOf('А0004 - 5', codes), [], 'номер, якого немає в графі «Військова частина», — ні');
+  assert.deepEqual(unitHoursOf('А0001 уточнюється', codes), []);
+  assert.deepEqual(unitHoursOf('12:30', codes), []);
+  assert.deepEqual(unitHoursOf('', codes), []);
+  assert.deepEqual(unitHoursOf('А0001 - 5'), []);
 });
 
 test('ЛЛК: «амбул.» знімається, дата всередині тексту знаходиться', () => {
