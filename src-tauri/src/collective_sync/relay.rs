@@ -1891,6 +1891,64 @@ mod tests {
         }
     }
 
+    /// Живий WAN: дві бази, справжній вбудований сервер EasyWAR (Cloudflare). Засновник вмикає
+    /// обмін, застосунок учасника вмикає його сам автоперевіркою, звіт учасника доходить
+    /// засновнику. Синтетичний колектив; запуск лише явно:
+    /// `EASYWAR_LIVE_RELAY=1 cargo test --locked live_builtin_relay -- --ignored`.
+    #[tokio::test]
+    #[ignore = "мережа: справжній сервер EasyWAR"]
+    async fn live_builtin_relay_member_report_reaches_founder() {
+        if std::env::var("EASYWAR_LIVE_RELAY").as_deref() != Ok("1") {
+            return;
+        }
+        let (owner, guest, _dirs, collective, table) = owner_guest_table().await;
+        let enabled = owner
+            .relay_enable_builtin(OWNER, &collective, password(), real_now())
+            .await
+            .unwrap();
+        assert_eq!(
+            (enabled.allowed, enabled.code),
+            (true, "ok"),
+            "{}",
+            enabled.message
+        );
+        let auto = guest
+            .relay_auto_check(GUEST, &collective, password(), real_now())
+            .await
+            .unwrap();
+        assert!(matches!(auto, RelayAutoOutcome::Enabled(_)), "{auto:?}");
+        report_via(
+            &guest,
+            GUEST,
+            &collective,
+            &table,
+            "relay",
+            &change("живий WAN"),
+            real_now(),
+        )
+        .await;
+        let sent = sync(&guest, GUEST, &collective).await;
+        assert_eq!((sent.code, sent.sent), ("ok", 1), "{}", sent.message);
+        let got = sync(&owner, OWNER, &collective).await;
+        assert_eq!(
+            (got.code, got.received, got.rejected),
+            ("ok", 1, 0),
+            "{}",
+            got.message
+        );
+        let data = owner
+            .read_table(OWNER, password(), &collective, &table)
+            .await
+            .unwrap();
+        assert_eq!(
+            data.changes[0].rows[0]
+                .values
+                .get("Стан")
+                .map(String::as_str),
+            Some("живий WAN")
+        );
+    }
+
     #[tokio::test]
     async fn report_scope_is_table_owner_and_owner_changes_go_to_everyone() {
         let (owner, guest, _dirs, collective, table) = owner_guest_table().await;
