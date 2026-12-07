@@ -8,8 +8,8 @@
  */
 
 :root {
-  --ew-r: 16px;
-  --ew-r-sm: 10px;
+  --ew-r: var(--ds-radius-2xl);
+  --ew-r-sm: var(--ds-radius-lg);
   --ew-accent: var(--accent, #3d9bff);
   --ew-card: color-mix(in srgb, var(--surface, #0e1a2e) 90%, #050a14 10%);
   --ew-card-hi: color-mix(in srgb, var(--surface-2, #122340) 76%, var(--surface, #0e1a2e));
@@ -18,11 +18,11 @@
   --ew-glow: color-mix(in srgb, var(--ew-accent) 28%, transparent);
   --ew-shadow: 0 1px 0 rgba(255, 255, 255, .055) inset, 0 12px 32px rgba(0, 0, 0, .24);
   --ew-shadow-hi: 0 1px 0 rgba(255, 255, 255, .085) inset, 0 20px 48px rgba(0, 0, 0, .38), 0 0 24px color-mix(in srgb, var(--ew-accent) 10%, transparent);
-  --ew-ease: cubic-bezier(.22, 1, .36, 1);
-  --ew-ease-io: cubic-bezier(.65, 0, .35, 1);
-  --ew-t-fast: .18s;
-  --ew-t: .38s;
-  --ew-t-slow: .8s;
+  --ew-ease: var(--ds-ease-out);
+  --ew-ease-io: var(--ds-ease-in-out);
+  --ew-t-fast: var(--ds-dur-fast);
+  --ew-t: var(--ds-dur-base);
+  --ew-t-slow: var(--ds-dur-slow);
 }
 :root[data-theme="light"] {
   --ew-card: color-mix(in srgb, var(--surface, #fff) 94%, #f4f7fa 6%);
