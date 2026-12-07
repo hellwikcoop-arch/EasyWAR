@@ -756,6 +756,27 @@ test('ПММ: наліт кількох частин в одній клітин�
   assert.deepEqual(data.problems.map(item => [item.row, item.problem]), [[11, 'not-a-number']], '«не число» — лише для клітинки без частин');
 });
 
+test('метеоумови у Ф-21: порожні графи — даних немає (null), «0» — заповнено без допуску, «+» і місяць — допуск', () => {
+  const METEO = [['F', 'День / ПМУ'], ['G', 'День / СМУ'], ['H', 'День / ВМП'], ['I', 'Ніч / ПМУ'], ['J', 'Ніч / СМУ'], ['K', 'Ніч / ВМП']];
+  const meteo = cells => Object.fromEntries(METEO.map(([id], index) => [id, cells[index] ?? '']));
+  const row = (number, key, birth, cells) => ({ row: number, rows: 1, key, section: [], vacant: false, values: { C: key, D: birth, ...meteo(cells) } });
+  const training = view('Ф.xlsx', 'Навчальна ланка', 'training',
+    [...TRAINING_FIELDS, ...METEO.map(([id, tail]) => field(id, `Рівень підготовки за метеоумовами / ${tail}`))], [
+      row(5, 'ТЕСТЕНКО І.П.', '01.02.1990', ['+', 'IV']),
+      row(6, 'ПРОБНИЙ П.І.', '02.03.1991', ['0', '0', '0', '0', '0', '0']),
+      row(7, 'ЗРАЗКОВИЙ С.О.', '03.04.1992', []),
+      row(8, 'МОДЕЛЬНИЙ А.В.', '04.05.1993', ['-', '–', '-', '', '', '']),
+    ]);
+  const data = buildDataset(raw([training]), { today: TODAY });
+  const none = { dayPmu: false, daySmu: false, dayMin: false, nightPmu: false, nightSmu: false, nightMin: false };
+  assert.deepEqual(data.f21.map(record => [record.meteo, record.meteoMonths]), [
+    [{ ...none, dayPmu: true, daySmu: true }, { daySmu: 4 }],
+    [none, {}],
+    [null, null],
+    [null, null],
+  ], 'як «Інструктор» у Д-02: без жодної заповненої клітинки — null, а не «без допуску»');
+});
+
 test('наліт за рік із граф «<тип> / Наліт у <рік>»; у графі нальоту тип — лише з годинами, одна назва на тип', () => {
   const roster = view('А.xlsx', 'БР', 'roster', [...ROSTER_FIELDS, field('G', 'Наліт за 2026'), field('H', 'Наліт по типах')], [
     record(4, 'Тестенко Іван Петрович', ['Навчальна ланка', 'Екіпажі'], { F: '01.02.1990', G: '15', H: 'Ан-26 – 800, Тип-1, Ан-24' }),

@@ -635,7 +635,8 @@ export function buildDataset(raw = {}, { today = '', decisions = null, folder = 
         hoursTotal: numberField(get, 'hoursTotal', problems, where),
         hoursYear: yearHours(get, 'hoursYear', problems, where),
         hoursYearPrev: yearHours(get, 'hoursYearPrev', problems, where),
-        meteo: meteo.marks, meteoMonths: meteo.months,
+        // Як «Інструктор» у Д-02: графи є, але жодна клітинка не заповнена — даних немає (null), а не «без допуску».
+        meteo: meteo.filled ? meteo.marks : null, meteoMonths: meteo.filled ? meteo.months : null,
         planFlights: numberField(get, 'planFlights', problems, where),
         planHours: numberField(get, 'planHours', problems, where, { hours: true }),
         match,

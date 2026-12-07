@@ -914,6 +914,42 @@ test('«Зв’язки»: розбіжність нальоту за рік р�
   assert.deepEqual([links.valueText, links.note, links.tone], ['2', 'розбіжностей 1 · з 2 осіб', 'warn']);
 });
 
+test('метеоумови: запис Ф-21 з порожніми графами — «даних немає», а не «Без допуску»; «0» у графах — без допуску', () => {
+  const roster = handRoster([2025, 2026]);
+  roster.layout.fields.push(field('K', 'Відпустка', { kind: 'date' }));
+  const METEO = [['F', 'День / ПМУ'], ['G', 'День / СМУ'], ['H', 'День / ВМП'], ['I', 'Ніч / ПМУ'], ['J', 'Ніч / СМУ'], ['K', 'Ніч / ВМП']];
+  const row = (number, key, birth, cells) => ({ row: number, rows: 1, key, section: [], vacant: false,
+    values: { C: key, D: birth, ...Object.fromEntries(METEO.map(([id], index) => [id, cells[index] ?? ''])) } });
+  const training = second => ({
+    fileName: 'Ф-21 навчальна.xlsx', digest: 'синтетичний', writable: true, readOnlyReason: null,
+    layout: {
+      sheet: 'Навчальна ланка', kind: 'training', kindLabel: 'Рівень підготовки', headerFirstRow: 2, headerLastRow: 3, notes: [],
+      fields: [field('B', 'Військове звання'), field('C', 'Прізвище та ініціали', { key: true }), field('D', 'Дата народження'),
+        ...METEO.map(([id, tail]) => field(id, `Рівень підготовки за метеоумовами / ${tail}`))],
+      records: [row(5, 'ТЕСТЕНКО І.П.', '01.02.1990', ['+', 'IV']), row(6, 'ПРОБНИЙ П.І.', '02.03.1991', second)],
+    },
+  });
+  const viewsOf = second => {
+    const core = createEasybaseCore(handDataset([roster, training(second)], '2026-12-07'));
+    const state = core.defaultState();
+    return { meteo: core.viewFor('meteo', state), ready: core.viewFor('crew-ready', state) };
+  };
+  // «0» у кожній графі — заповнено, але без жодного допуску.
+  const zero = viewsOf(['0', '0', '0', '0', '0', '0']);
+  assert.deepEqual([zero.meteo.meta.sub, 'gap' in zero.meteo.meta], ['Ф-21: 2 особи · допуски за метеоумовами', false]);
+  assert.deepEqual(zero.meteo.view.rows.map(item => item.values), [[1, 1, 0], [0, 0, 0]]);
+  assert.equal(zero.ready.view.items[1].sub, 'ЛЛК 0 · без допуску 1 · відпустка 0');
+  assert.deepEqual(zero.ready.view.rows.map(item => [item.primary, item.chip.text]), [['ПРОБНИЙ П.І.', 'Без допуску']]);
+  assert.doesNotMatch(zero.ready.meta.gap.text, /допусків за метеоумовами/u);
+  // Порожні графи — даних немає: у зведенні допусків запису немає, у готовності — не «Без допуску», а смужка «Бракує».
+  const empty = viewsOf([]);
+  assert.equal(empty.meteo.meta.sub, 'Ф-21: 1 особа · допуски за метеоумовами');
+  assert.equal(empty.meteo.meta.gap.text, 'Графи метеоумов заповнено лише в 1 з 2 записи Ф-21; решту не враховано.'
+    + ' У графах — місяць отримання допуску; він рахується як допуск.');
+  assert.deepEqual([empty.ready.view.items[0].valueText, empty.ready.view.items[1].sub], ['2', 'ЛЛК 0 · без допуску 0 · відпустка 0']);
+  assert.match(empty.ready.meta.gap.text, /допусків за метеоумовами \(графи заповнено лише в 1 з 2 записи Ф-21; серед осіб цього списку без них 1\)/u);
+});
+
 test('рік керівництв ГКП — із заголовка графи, а не з «сьогодні»: торішня таблиця не стає цьогорічною', () => {
   const withLabel = (label, today) => {
     const views = structuredClone(moduleSheetViews());

@@ -786,9 +786,12 @@ function trainingSheet(sub) {
     }
     put(TRAINING.hoursTotal, r => cell.number(r, record.hoursTotal));
     put(TRAINING.hoursYear, r => cell.number(r, record.hours2026));
+    // Без жодного допуску — «0» у кожній графі: заповнено, але без позначки (порожні графи — «даних немає»).
+    const blocked = !MARK_KEYS.some(key => record.meteo[key]);
     MARK_KEYS.forEach((key, offset) => {
       const month = record.meteoMonths?.[key];
       if (record.meteo[key]) cells.push(cell.text(ref(TRAINING.meteo + offset, row), month ? ROMAN[month - 1] : '+'));
+      else if (blocked) cells.push(cell.text(ref(TRAINING.meteo + offset, row), '0'));
     });
     put(TRAINING.planFlights, r => cell.number(r, record.planFlights));
     put(TRAINING.planHours, r => cell.text(r, hhmm(record.planHours)));
