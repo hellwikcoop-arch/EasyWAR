@@ -35,11 +35,16 @@
   --tp-card-edge: color-mix(in srgb, var(--tp-tint) 26%, var(--tp-line-quiet));
 }
 
-/* Легка фонова картинка сторінки (слово власника 07.12.2026: «не вистачає фонової легкої картинки»).
-   Лише тло сторінки між картками: картки непрозорі (DS-001), тож на читання цифр картинка не впливає.
-   Заміна картинки: поклади файл у src/design-art/ і зміни url нижче. */
+/* Фонова картинка сторінки від власника (07.12.2026): лише тло між картками, картки непрозорі (DS-001),
+   тож на читання цифр вона не впливає. Картинка чорно-біла; шар «color» фарбує її в салатовий (--tp-tint),
+   темний шар зверху приглушує блиск. Заміна: інший файл у src/design-art/ і url нижче. */
 :root:not([data-ds="legacy"]):not([data-theme="light"]):not(#ds) body:not(#ds) {
-  background: url("./design-art/topo-lime.svg") center top / 1600px auto repeat fixed, var(--tp-background) !important;
+  background:
+    linear-gradient(rgba(14, 17, 11, .35), rgba(14, 17, 11, .35)),
+    linear-gradient(#A8D85A, #A8D85A),
+    url("./design-art/bg-owner.webp") center / cover no-repeat fixed,
+    var(--tp-background) !important;
+  background-blend-mode: normal, color, normal !important;
 }
 
 /* ---------- 1. Токени модулів → токени 3.0 (акцент роду військ --accent не чіпаємо, DS-006) ---------- */

@@ -114,7 +114,8 @@ test('легкий салатовий відтінок: значення як у
 });
 
 test('легка фонова картинка лише на тлі сторінки (body), картки лишаються непрозорими', () => {
-  assert.match(css, /body:not\(#ds\) \{\s*background: url\("\.\/design-art\/topo-lime\.svg"\)[^;]*var\(--tp-background\) !important/);
-  assert.ok(readFileSync('src/design-art/topo-lime.svg', 'utf8').startsWith('<svg'));
+  assert.match(css, /body:not\(#ds\) \{\s*background:[^;]*url\("\.\/design-art\/bg-owner\.webp"\)[^;]*var\(--tp-background\) !important/);
+  assert.match(css, /background-blend-mode: normal, color, normal !important/);
+  assert.ok(readFileSync('src/design-art/bg-owner.webp').length > 1000);
   assert.match(css, /\.ws-screen \{\s*background: transparent !important/);
 });
