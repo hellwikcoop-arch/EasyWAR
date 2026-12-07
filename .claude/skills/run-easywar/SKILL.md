@@ -55,9 +55,12 @@ One representative flow: launcher → ПС module → load a table (the module s
 ```bash
 node .claude/skills/run-easywar/driver.mjs --reduced-motion <<'EOF'
 open index.html
-wait-for .branch-card[data-branch=air]
+wait-for #view-start.hud-ready .ew-col[data-col=air]
 ss launcher
-click .branch-card[data-branch=air]
+click text=Не зараз
+click .ew-col[data-col=air]
+wait-for .ew-col-stage .ew-col-open
+click .ew-col-open
 frame air
 load /tmp/easywar-fixtures/air.xlsx
 wait 1500
@@ -181,7 +184,7 @@ npm run build
 
 ## Gotchas
 
-- **Launcher modules are iframes.** After clicking `.branch-card[data-branch=air]`, selectors and `load` only work after `frame air`. Alternatively, `open air.html` skips the launcher.
+- **Launcher modules are iframes.** The start screen shows only «Колонки»: a click on `.ew-col[data-col=air]` expands the column, `.ew-col-open` opens the module, and selectors and `load` only work after `frame air`. Alternatively, `open air.html` skips the launcher.
 - **The browser build hides desktop-only UI.** The launcher's «Профілі / Резервна копія / Оновлення / Signal» buttons only render in the Tauri shell. The SQLite dashboard source says «Доступно лише в десктоп-застосунку». To see or test them, use `desktop.sh`.
 - **3D runs on software WebGL, and it is slow.** The driver passes `--use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist` so WebGL does not depend on a GPU; in this container WebGL2 and the 3D stage worked even without those flags. Frames lag, so screenshots taken during the wing-deploy animation land on arbitrary frames. Use `--reduced-motion` (static pose, wings open) and `drag` for other angles.
 - **`ss-el` clips by bounding box** instead of using Playwright's element screenshot. That is instant; an element screenshot of the 3D stage waited ~3.3 s for the running render loop to look "stable".
