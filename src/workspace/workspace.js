@@ -34,6 +34,7 @@ import { findInvoke, findPendingFile } from './workspace-host.js';
 import { easybaseQuery, tablesDeepLink } from './tables-mine-core.js';
 import { appCover, appIcon, arrowIcon, element as make, hasAppMark, isAppArt } from './workspace-dom.js';
 import { isConnected } from './workspace-registry.js';
+import { attachSpotlight } from './cursor-spotlight.js';
 
 // Акцент роду військ, з якого відкрили модуль (?branch=<id>, див. workspace-core.js).
 // Окреме вікно редактора (настільний застосунок) відкривається без параметра: там типовий рід.
@@ -144,6 +145,7 @@ function renderSections() {
     block.append(heading, cards);
     sections.append(block);
   }
+  attachSpotlight(sections);
 }
 
 // Вкладки «Розділи» і «Бібліотека» (шаблон WAI-ARIA tabs: стрілки, Home, End); схована кнопка
