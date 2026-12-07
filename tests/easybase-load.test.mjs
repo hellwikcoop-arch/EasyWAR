@@ -167,6 +167,28 @@ test('loadFolder: помилки журналу й рядків заголовк
   assert.equal(named(all.calls, 'checkExtras').length, 3);
 });
 
+test('loadFolder: рядки заголовка, які минулого разу не прочиталися, просять знову (книгу не перечитують)', async () => {
+  const first = await loadFolder(fakeApi({ failExtras: true }), FOLDER);
+  assert.equal(first.extras.length, 0);
+  assert.ok(first.errors.some(error => error.sheet === 'Лист1' && error.error === 'Немає доступу'));
+  const retry = fakeApi();
+  const again = await loadFolder(retry, FOLDER, first);
+  assert.deepEqual(named(retry.calls, 'checkExtras').map(call => [call[1], call[2]]), [['Додаток по ПММ.xlsx', 'Лист1']], 'лише аркуш, що не прочитався');
+  assert.deepEqual(named(retry.calls, 'inspect').map(call => call[1]), ['Зіпсована книга.xlsx'], 'незмінену книгу не перечитано');
+  assert.equal(named(retry.calls, 'read').length, 0);
+  assert.equal(again.extras.length, 1);
+  assert.deepEqual(again.errors, [{ fileName: 'Зіпсована книга.xlsx', error: 'Книга пошкоджена' }], 'стара помилка не лишається');
+  assert.equal(again.reads.find(read => read.file.name === 'Додаток по ПММ.xlsx').reused, true);
+  assert.equal(buildDataset(again, { today: '2026-12-07' }).fuel[0].period, '2026', 'рік звіту — з рядка заголовка');
+  const still = fakeApi({ failExtras: true });
+  const third = await loadFolder(still, FOLDER, first);
+  assert.equal(named(still.calls, 'checkExtras').length, 1);
+  assert.equal(third.errors.filter(error => error.sheet === 'Лист1').length, 1, 'помилка одна, не подвоєна');
+  const quiet = fakeApi();
+  await loadFolder(quiet, FOLDER, again);
+  assert.equal(named(quiet.calls, 'checkExtras').length, 0, 'прочитані рядки заголовка не просять удруге');
+});
+
 test('stale і changedFiles: додано, прибрано, змінено (час чи розмір)', () => {
   assert.equal(stale(SCAN, SCAN.map(item => ({ ...item }))), false);
   const next = [

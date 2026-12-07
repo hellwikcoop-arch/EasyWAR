@@ -4,7 +4,8 @@
 // (`excel_form_check_extras`, з них рік звіту) → журнал внесеного по теці (`excel_form_folder_journal`).
 // Документи Word (.doc, .docx) лише перелічуються: їхні форми читач не читає. Помилка одного файла
 // лишається з цим файлом і не зупиняє інші. Файл, у якого ті самі «змінено» й розмір, що й
-// минулого разу, повторно не читається: береться попереднє прочитане.
+// минулого разу, повторно не читається: береться попереднє прочитане; файл із помилкою читається
+// знову, а для аркушів, рядки заголовка яких минулого разу не прочиталися, їх просять ще раз.
 // Лише читання: нічого не записує. Перевірка — tests/easybase-load.test.mjs (несправжній api).
 import { loadDashboardBooks } from '../tables-dashboard-core.js';
 
@@ -49,10 +50,20 @@ export async function loadFolder(api, folderId, prev = null, { extras = 'fuel', 
     history: async () => null,
   };
   const reads = [];
+  const askExtras = async (read, sheet) => {
+    try {
+      read.extras.push(await api.checkExtras(folderId, read.file.name, sheet));
+    } catch (error) {
+      read.extrasErrors.push({ fileName: read.file.name, sheet, error: message(error) });
+    }
+  };
   for (const file of scan) {
     const old = previous.find(item => sameFile(item.file, file) && !item.error);
     if (old) {
-      reads.push({ ...old, file, reused: true });
+      const failed = list(old.extrasErrors);
+      const read = { ...old, file, extras: [...list(old.extras)], extrasErrors: [], reused: true };
+      for (const { sheet } of failed) await askExtras(read, sheet);
+      reads.push(read);
       continue;
     }
     if (!BOOK_FORMATS.has(file.format)) {
@@ -65,11 +76,7 @@ export async function loadFolder(api, folderId, prev = null, { extras = 'fuel', 
       for (const view of read.views) {
         const sheet = view?.layout?.sheet;
         if (typeof sheet !== 'string' || (extras !== 'all' && view.layout.kind !== 'fuel')) continue;
-        try {
-          read.extras.push(await api.checkExtras(folderId, file.name, sheet));
-        } catch (error) {
-          read.extrasErrors.push({ fileName: file.name, sheet, error: message(error) });
-        }
+        await askExtras(read, sheet);
       }
     }
     reads.push(read);
