@@ -2,7 +2,8 @@ name: Relay deploy
 
 # Розгортання ретранслятора EasyWAR (relay-worker/) на Cloudflare без комп'ютера власника.
 # Власник один раз додає секрет репозиторію CLOUDFLARE_API_TOKEN (шаблон токена «Edit Cloudflare
-# Workers» у панелі Cloudflare) і, якщо в обліковому записі кілька акаунтів, CLOUDFLARE_ACCOUNT_ID.
+# Workers» у панелі Cloudflare). Якщо токен бачить кілька акаунтів, процес сам бере той, чий піддомен
+# workers.dev — «easywar» (там, де вже працює ретранслятор); секрет CLOUDFLARE_ACCOUNT_ID — лише щоб задати вручну.
 # Далі розгортання запускається пушем змін Worker у main чи робочу гілку колективів або кнопкою
 # «Run workflow» / «Re-run jobs». Секрет вузла RELAY_NODE_KEY уже лежить у Cloudflare і цим
 # процесом не змінюється. Список колективів — змінна репозиторію RELAY_COLLECTIVES (без неї —
@@ -63,6 +64,26 @@ jobs:
           cargo test --locked --manifest-path relay-worker/Cargo.toml
       - name: Install worker-build
         run: cargo install worker-build --version 0.9.0 --locked
+      - name: Account
+        run: |
+          set -euo pipefail
+          if [ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then echo "Акаунт задано секретом."; exit 0; fi
+          api() { curl -sS --fail-with-body -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4$1"; }
+          ids=$(api "/accounts?per_page=50" | jq -r '.result[].id')
+          count=$(printf '%s\n' "$ids" | grep -c . || true)
+          chosen=""
+          for id in $ids; do
+            sub=$(api "/accounts/$id/workers/subdomain" 2>/dev/null | jq -r '.result.subdomain // empty' || true)
+            echo "Акаунт $id: піддомен workers.dev «${sub:-немає}»"
+            if [ "$sub" = "easywar" ]; then chosen="$id"; fi
+          done
+          if [ -z "$chosen" ] && [ "$count" = 1 ]; then chosen="$ids"; fi
+          if [ -z "$chosen" ]; then
+            echo "::error::Не знайдено акаунта з піддоменом easywar.workers.dev. Додайте секрет CLOUDFLARE_ACCOUNT_ID."
+            exit 1
+          fi
+          echo "CLOUDFLARE_ACCOUNT_ID=$chosen" >> "$GITHUB_ENV"
+          echo "Розгортання в акаунт $chosen"
       - name: Deploy
         working-directory: relay-worker
         run: |
