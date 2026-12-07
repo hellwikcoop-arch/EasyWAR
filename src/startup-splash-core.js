@@ -1,10 +1,11 @@
 // Чиста логіка заставки easyWAR: таймінги, склад модулів, прогрес завантаження.
 // Без DOM, щоб її можна було перевірити в node --test. Інтерфейс — у startup-splash.js.
-import { HUD_CARDS } from './launcher-hud-core.js';
+import { HUD_CARDS, START_CARDS } from './launcher-hud-core.js';
+import { columnNumber, readStartView } from './launcher-columns-core.js';
 
-// Мілісекунди від старту заставки. Інтро збирає той самий кадр, що й стартовий екран:
-// кільця радара → монограма EW → напис easyWAR → «Обери свій рід військ» → вісім модулів по
-// своїх колонках → слоган. Далі смужка завантаження і плавний перехід на стартовий екран.
+// Мілісекунди від старту заставки, вигляд «Радар». Інтро збирає той самий кадр, що й стартовий екран:
+// кільця радара → монограма EW → напис easyWAR → «Обери свій рід військ» → модулі стартового
+// екрана по своїх колонках → слоган. Далі смужка завантаження і плавний перехід на стартовий екран.
 export const SPLASH = Object.freeze({
   introMs: 4600,
   ringInMs: 150,
@@ -32,26 +33,63 @@ const LABELS = Object.freeze({
   sso: 'Сили спеціальних операцій',
 });
 
-// Модулі стартового екрана з тим самим кодом, кольором і колонкою, що в лаунчері (HUD_CARDS).
-// Порядок появи — рядками навхрест (лівий, правий, лівий…), щоб кадр наповнювався рівно.
-// Лише підписи, без посилань: заставка не є навігацією.
+// Модулі стартового екрана (START_CARDS: без схованих ССО й ВЛАСН) з тим самим кодом, кольором і
+// колонкою, що в лаунчері. У «Радарі» поява йде рядками навхрест (лівий, правий, лівий…), щоб кадр
+// наповнювався рівно. Лише підписи, без посилань: заставка не є навігацією.
+const tileOf = card => Object.freeze({
+  id: card.id,
+  code: card.code,
+  side: card.side,
+  accent: card.accent,
+  soon: Boolean(card.soon),
+  label: LABELS[card.id] || card.code,
+  number: columnNumber(HUD_CARDS, card.id),
+});
+
 export const SPLASH_TILES = Object.freeze((() => {
-  const left = HUD_CARDS.filter(card => card.side === 'left');
-  const right = HUD_CARDS.filter(card => card.side === 'right');
+  const left = START_CARDS.filter(card => card.side === 'left');
+  const right = START_CARDS.filter(card => card.side === 'right');
   const order = [];
   for (let row = 0; row < Math.max(left.length, right.length); row += 1) {
     if (left[row]) order.push(left[row]);
     if (right[row]) order.push(right[row]);
   }
-  return order.map(card => Object.freeze({
-    id: card.id,
-    code: card.code,
-    side: card.side,
-    accent: card.accent,
-    soon: Boolean(card.soon),
-    label: LABELS[card.id] || card.code,
-  }));
+  return order.map(tileOf);
 })());
+
+// «Колонки»: ті самі модулі зліва направо в порядку лаунчера, з номером колонки (01…06).
+export const SPLASH_COLUMN_TILES = Object.freeze(START_CARDS.map(tileOf));
+
+/**
+ * Вигляд стартового екрана, під який грає інтро: той, що збережено в лаунчері («Радар» за замовчуванням).
+ * Лише читає вибір лаунчера; заставка нічого не зберігає.
+ */
+export function splashView(storage = defaultStorage()) {
+  return readStartView(storage);
+}
+
+function defaultStorage() {
+  try { return globalThis.localStorage ?? null; } catch { return null; }
+}
+
+// Таймінги інтро для «Колонок»: логотип по центру → панель → колонки по черзі зліва направо
+// (фото проявляється знизу вгору) → слоган. Смужка завантаження — з того самого моменту, що й у «Радарі».
+export const SPLASH_COLUMNS = Object.freeze({
+  introMs: 4600,
+  ringInMs: 0,
+  markInMs: 300,
+  wordInMs: 850,
+  subtitleInMs: 1200,
+  sweepInMs: 0,
+  brandOutMs: 1950,
+  panelInMs: 1850,
+  tilesStartMs: 2100,
+  tileStaggerMs: 170,
+  sloganInMs: 3500,
+  progressMinMs: 1300,
+  holdMs: 250,
+  fadeOutMs: 550,
+});
 
 // Слоган під логотипом. Змінити текст можна тут, більше ніде.
 export const SPLASH_SLOGAN = 'Аналітика, Контроль, Ефективність';
@@ -68,7 +106,7 @@ export function visibleTileCount(clockMs, count = SPLASH_TILES.length, plan = SP
 }
 
 // Які частини сцени вже показано в момент clockMs (класи is-in вмикає startup-splash.js).
-export function introStage(clockMs, plan = SPLASH) {
+export function introStage(clockMs, plan = SPLASH, count = SPLASH_TILES.length) {
   return {
     ring: clockMs >= plan.ringInMs,
     mark: clockMs >= plan.markInMs,
@@ -76,7 +114,9 @@ export function introStage(clockMs, plan = SPLASH) {
     subtitle: clockMs >= plan.subtitleInMs,
     sweep: clockMs >= plan.sweepInMs,
     slogan: clockMs >= plan.sloganInMs,
-    tiles: visibleTileCount(clockMs, SPLASH_TILES.length, plan),
+    brandOut: plan.brandOutMs !== undefined && clockMs >= plan.brandOutMs,
+    panel: plan.panelInMs !== undefined && clockMs >= plan.panelInMs,
+    tiles: visibleTileCount(clockMs, count, plan),
   };
 }
 

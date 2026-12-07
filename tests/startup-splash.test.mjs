@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { HUD_CARDS } from '../src/launcher-hud-core.js';
+import { HUD_CARDS, START_CARDS } from '../src/launcher-hud-core.js';
+import { START_VIEW_KEY, columnNumber } from '../src/launcher-columns-core.js';
 import {
   SPLASH,
+  SPLASH_COLUMNS,
+  SPLASH_COLUMN_TILES,
   SPLASH_SLOGAN,
   SPLASH_TILES,
   introStage,
@@ -11,15 +14,17 @@ import {
   shouldRunSplash,
   splashClockMs,
   splashFinished,
+  splashView,
   tileDelayMs,
   visibleTileCount,
 } from '../src/startup-splash-core.js';
 
 const read = (name) => readFile(new URL(`../src/${name}`, import.meta.url), 'utf8');
 
-test('інтро показує ті самі вісім модулів, що й стартовий екран: код, колір, колонка, назва картки', async () => {
-  assert.equal(SPLASH_TILES.length, HUD_CARDS.length);
-  assert.deepEqual([...SPLASH_TILES.map(t => t.id)].sort(), HUD_CARDS.map(c => c.id).sort());
+test('інтро показує ті самі модулі, що й стартовий екран: код, колір, колонка, назва картки', async () => {
+  assert.equal(SPLASH_TILES.length, START_CARDS.length);
+  assert.deepEqual([...SPLASH_TILES.map(t => t.id)].sort(), START_CARDS.map(c => c.id).sort());
+  assert.ok(!SPLASH_TILES.some(t => t.id === 'sso' || t.id === 'custom'), 'сховані ССО й ВЛАСН в інтро не з’являються');
   const html = await read('index.html');
   for (const tile of SPLASH_TILES) {
     const card = HUD_CARDS.find(c => c.id === tile.id);
@@ -31,9 +36,50 @@ test('інтро показує ті самі вісім модулів, що й
     assert.match(tile.label, /^[А-ЯІЇЄҐа-яіїєґ’' ]+$/, `${tile.id}: назва українською`);
   }
   // Поява рядками навхрест: лівий, правий, лівий…, у порядку колонок лаунчера.
-  const left = HUD_CARDS.filter(c => c.side === 'left').map(c => c.id);
-  const right = HUD_CARDS.filter(c => c.side === 'right').map(c => c.id);
+  const left = START_CARDS.filter(c => c.side === 'left').map(c => c.id);
+  const right = START_CARDS.filter(c => c.side === 'right').map(c => c.id);
   assert.deepEqual(SPLASH_TILES.map(t => t.id), left.flatMap((id, i) => [id, right[i]]).filter(Boolean));
+});
+
+test('«Колонки»: ті самі колонки зліва направо, з номером і кодом, як у лаунчері', () => {
+  assert.deepEqual(SPLASH_COLUMN_TILES.map(t => t.id), START_CARDS.map(c => c.id));
+  for (const tile of SPLASH_COLUMN_TILES) {
+    assert.equal(tile.number, columnNumber(HUD_CARDS, tile.id), `${tile.id}: номер колонки як у лаунчері`);
+    assert.equal(tile.code, HUD_CARDS.find(c => c.id === tile.id).code);
+  }
+  assert.deepEqual(SPLASH_COLUMN_TILES.map(t => t.number), ['01', '02', '03', '04', '05', '06']);
+});
+
+test('вигляд інтро — той, що обрано в лаунчері; без вибору — «Радар»', () => {
+  const store = value => ({ getItem: key => (key === START_VIEW_KEY ? value : null), setItem() { throw new Error('заставка нічого не зберігає'); } });
+  assert.equal(splashView(store('columns')), 'columns');
+  assert.equal(splashView(store('radar')), 'radar');
+  assert.equal(splashView(store(null)), 'radar');
+  assert.equal(splashView(store('щось інше')), 'radar');
+  assert.equal(splashView(null), 'radar');
+  assert.equal(splashView({ getItem() { throw new Error('приватний режим'); } }), 'radar');
+});
+
+test('«Колонки» збираються по черзі: логотип → панель → колонки зліва направо → слоган → смужка', () => {
+  const plan = SPLASH_COLUMNS;
+  const n = SPLASH_COLUMN_TILES.length;
+  assert.ok(plan.markInMs < plan.wordInMs && plan.wordInMs < plan.subtitleInMs, 'логотип збирається як у «Радарі»');
+  assert.ok(plan.subtitleInMs < plan.panelInMs, 'панель після підпису');
+  assert.ok(plan.panelInMs < plan.tilesStartMs, 'колонки після панелі');
+  assert.ok(plan.brandOutMs <= plan.tilesStartMs, 'логотип іде до першої колонки й не перекриває фото');
+  assert.ok(tileDelayMs(n - 1, plan) < plan.sloganInMs, 'слоган після останньої колонки');
+  assert.ok(plan.sloganInMs < plan.introMs);
+  assert.ok(plan.introMs + plan.progressMinMs <= 7000, 'не довше за «Радар»');
+  const start = introStage(0, plan, n);
+  assert.equal(start.tiles, 0);
+  assert.equal(start.panel, false);
+  assert.equal(start.ring, true, 'кілець у «Колонках» немає: крок одразу вважається пройденим');
+  const mid = introStage(plan.tilesStartMs, plan, n);
+  assert.equal(mid.panel && mid.brandOut, true);
+  assert.equal(mid.tiles, 1);
+  const end = introStage(plan.introMs, plan, n);
+  assert.equal(end.tiles, n);
+  assert.equal(end.slogan, true);
 });
 
 test('сцена збирається по черзі: кільця → EW → easyWAR → підпис → модулі → слоган → смужка', () => {
@@ -43,7 +89,7 @@ test('сцена збирається по черзі: кільця → EW → e
   assert.ok(lastTile < SPLASH.sloganInMs, 'слоган після останнього модуля');
   assert.ok(SPLASH.sloganInMs < SPLASH.introMs, 'слоган до смужки завантаження');
   assert.ok(SPLASH.introMs + SPLASH.progressMinMs <= 7000, 'уся заставка коротка: не довше ≈7 с');
-  assert.deepEqual(introStage(0), { ring: false, mark: false, word: false, subtitle: false, sweep: false, slogan: false, tiles: 0 });
+  assert.deepEqual(introStage(0), { ring: false, mark: false, word: false, subtitle: false, sweep: false, slogan: false, brandOut: false, panel: false, tiles: 0 });
   const mid = introStage(SPLASH.tilesStartMs);
   assert.equal(mid.mark && mid.word && mid.subtitle && mid.ring, true);
   assert.equal(mid.tiles, 1);
@@ -103,10 +149,14 @@ test('заставка локальна, без відео й мережі, і �
   assert.doesNotMatch(js, /https?:\/\//, 'no network addresses');
   assert.doesNotMatch(js, /\bfetch\s*\(|<video|createElement\('video'\)|\.mp4/, 'жодного відео й запитів');
   assert.doesNotMatch(js, /localStorage|sessionStorage|indexedDB/, 'splash stores nothing');
+  const core = await read('startup-splash-core.js');
+  assert.doesNotMatch(core, /writeStartView|localStorage\??\.setItem|indexedDB/, 'ядро заставки лише читає вибір вигляду');
   assert.match(js, /new URL\('\.\/brand-art\/easywar-ew\.svg', import\.meta\.url\)/, 'монограма EW — та сама, що в лаунчері');
   for (const card of HUD_CARDS) {
     assert.match(js, new RegExp(`new URL\\('\\./brand-art/emblems/${card.id}\\.webp', import\\.meta\\.url\\)`), `${card.id}: емблема лаунчера`);
+    assert.match(js, new RegExp(`new URL\\('\\./brand-art/columns/${card.id}\\.webp', import\\.meta\\.url\\)`), `${card.id}: фото колонки лаунчера`);
   }
+  assert.match(js, /#view-start \.ew-cols \.ew-col:not\(\[hidden\]\)/, '«Колонки» беруть рівно ті колонки, що показує лаунчер');
   assert.match(js, /e\.key === 'Escape'|event\.key === 'Escape'/, 'Escape skips');
   assert.match(js, /prefers-reduced-motion: reduce/, 'respects reduced motion');
   assert.match(js, /launcher\.inert = true[\s\S]*launcher\.inert = false/, 'launcher is not focusable under the splash and is released afterwards');
