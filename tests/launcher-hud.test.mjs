@@ -57,7 +57,9 @@ test('панель: сховану картку не відкриває, ста�
   assert.match(js, /START_CARDS\.filter\(card => !card\.soon\)/, 'рядок запуску без ССО і ВЛАСН');
   // Сховану картку (вимкнена в профілі, ВЛАСН без таблиць) панель не відкриває, а відкриту — закриває.
   assert.match(js, /if \(!startCards\.card\(id\)\?\.shown\) return;/);
-  assert.match(js, /function refresh\(\) \{\n[^\n]*\n    if \(lockedId && !startCards\.card\(lockedId\)\?\.shown\) release\(false\);\n    else if \(lockedId\) fillPanel\(lockedId\);/);
+  assert.match(js, /function refresh\(\) \{\n[^\n]*\n[^\n]*\n    if \(lockedId && !startCards\.card\(lockedId\)\?\.shown\) release\(\{ restoreFocus: false, fallback: firstShownColumn \}\);\n    else if \(lockedId\) fillPanel\(lockedId\);/);
+  // Фокус із закритої панелі — на першу колонку, яку модель лишає видимою (DOM колонок оновлюється на кадр пізніше).
+  assert.match(js, /const card = startCards\.cards\(\)\.find\(item => item\.shown\);\n    return card \? view\.querySelector\(`\.ew-col\[data-col="\$\{card\.id\}"\]`\) : null;/);
   // Лічильник ВЛАСН читає лише спільний стан (launcher-start-state.js), HUD власного читання не має.
   assert.match(js, /const startCards = startState\(\);/);
   assert.doesNotMatch(js, /loadCustom|customSeq|customProfile|list_dashboard_modules/);
@@ -66,7 +68,7 @@ test('панель: сховану картку не відкриває, ста�
 test('стартовий екран: зміна профілю й повернення з модуля оновлюють панель, фон і лічильник ВЛАСН', async () => {
   const js = await read('launcher-hud.js');
   // Після повернення з модуля спільний стан сповіщає підписників: фон знову рухається.
-  assert.match(js, /function refresh\(\) \{[\s\S]{0,400}\n    schedule\(\);\n  \}/);
+  assert.match(js, /function refresh\(\) \{[\s\S]{0,600}\n    schedule\(\);\n  \}/);
   const html = await read('index.html');
   assert.match(html, /window\.addEventListener\('resize', fitStart\);/, 'fitStart слухає resize');
   // Зміна профілю, прив'язка таблиці, лічильник ВЛАСН — HUD перемальовується зі спільного стану.
@@ -250,7 +252,7 @@ test('запасний шлях: hud-ready ставлять колонки, бе
 
 test('панель захоплення відкривається за id картки: «Таблиця й файли…» не клікає по чужих кнопках', async () => {
   const hud = await read('launcher-hud.js');
-  assert.match(hud, /openPanel\(id, \{ returnFocus: opener = null \} = \{\}\) \{\n      if \(lockedId !== id\) \{ lock\(id, opener\); return; \}\n      fillPanel\(id\);\n      if \(opener\) returnFocus = opener;\n    \},\n    toast,/);
+  assert.match(hud, /openPanel\(id, \{ returnFocus: opener = null \} = \{\}\) \{\n      if \(lockedId !== id\) \{ lock\(id, opener\); return; \}\n      fillPanel\(id\);\n      if \(opener\) modal\.show\(opener\);\n    \},\n    toast,/);
   assert.match(hud, /headName\.textContent = card\.name;/);
   const columns = await read('launcher-columns.js');
   assert.match(columns, /window\.EW_HUD\?\.openPanel\?\.\(id, \{ returnFocus: columns\.get\(id\)\?\.column \}\);/);
@@ -269,24 +271,33 @@ test('панель: шапка без емблем, прапорець «Вбу�
   // .hud-lock .ct-embed { display: flex } сильніший за [hidden] браузера: окреме правило для схованого.
   assert.match(css, /\.hud-lock \.ct-embed \{ display: flex;[^}]*\}\n[\s\S]{0,240}\.hud-lock \.ct-embed\[hidden\] \{ display: none; \}/);
   assert.match(css, /\.hud-lock:not\(\[hidden\]\) \{ animation: hud-lock-in/);
-  // Після закриття фокус повертається туди, звідки панель відкрили (колонка), якщо вона ще видима.
-  assert.match(hud, /if \(restoreFocus && target\?\.isConnected && !target\.hidden && !target\.inert\) target\.focus\(\{ preventScroll: true \}\);/);
+  // Показ і схов панелі разом із тлом, повернення фокуса й Tab по колу — launcher-focus-core.js; поведінку
+  // перевіряє tests/launcher-focus-core.test.mjs, тут — лише проводка.
+  assert.match(hud, /import \{ createModal, trapTab \} from '\.\/launcher-focus-core\.js';/);
+  assert.match(hud, /const modal = createModal\(\{ panel, back, doc: document \}\);/);
+  assert.match(hud, /lockedId = id;\n    fillPanel\(id\);\n    modal\.show\(opener\);\n    openBtn\.focus\(\);/);
+  assert.match(hud, /function release\(options\) \{\n    if \(!lockedId\) return;\n    lockedId = '';\n    modal\.hide\(options\);\n  \}/);
+  assert.doesNotMatch(hud.slice(hud.indexOf('const modal = createModal')), /\b(panel|back)\.hidden =/, 'після створення панель і тло ховає й показує лише createModal');
   assert.match(hud, /closeBtn\.addEventListener\('click', \(\) => release\(\)\);/);
+  assert.match(hud, /back\.addEventListener\('click', \(\) => release\(\)\);/);
   // «Відкрити дашборд» фокус не повертає: на екрані вже модуль.
-  assert.match(hud, /openBtn\.addEventListener\('click', \(\) => \{\n    const id = lockedId;\n    release\(false\);/);
-  // Діалог модальний: Tab і Shift+Tab ходять по колу лише видимими кнопками панелі.
-  assert.match(hud, /if \(event\.key !== 'Tab'\) return;\n    const items = \[\.\.\.panel\.querySelectorAll\(FOCUSABLE\)\]\.filter\(node => node\.getClientRects\(\)\.length > 0\);/);
-  assert.match(hud, /else if \(event\.shiftKey && document\.activeElement === first\) \{ event\.preventDefault\(\); last\.focus\(\); \}/);
-  assert.match(hud, /else if \(!event\.shiftKey && document\.activeElement === last\) \{ event\.preventDefault\(\); first\.focus\(\); \}/);
+  assert.match(hud, /openBtn\.addEventListener\('click', \(\) => \{\n    const id = lockedId;\n    release\(\{ restoreFocus: false \}\);/);
+  // Діалог модальний: Escape закриває, Tab і Shift+Tab ходять по колу лише видимими кнопками панелі.
+  assert.match(hud, /if \(event\.key === 'Escape'\) \{ release\(\); return; \}\n[^\n]*\n    trapTab\(event, panel, document\);/);
 });
 
 test('повернення з модуля: фокус стає на колонку відкритого модуля, а не на початок сторінки', async () => {
   const columns = await read('launcher-columns.js');
   assert.match(columns, /window\.addEventListener\('ew:branch-open', \(event\) => \{\n    leftBranch = event\?\.detail\?\.branch \|\| '';/);
   assert.match(columns, /if \(document\.body\.dataset\.activeBranch \|\| !leftBranch\) return;/);
-  // Лише коли фокус нікому не належить: не перехоплюємо його в діалогу чи поля, що вже його взяли.
-  assert.match(columns, /if \(column && !column\.hidden && !column\.inert && \(!active \|\| active === document\.body\)\) column\.focus\(\{ preventScroll: true \}\);/);
+  // Лише коли фокус загублено (body, схований iframe модуля з кнопкою «додому», схована кнопка): не
+  // перехоплюємо його в діалогу чи поля, що вже його взяли. Поведінка focusLost — у launcher-focus-core.test.mjs.
+  assert.match(columns, /if \(canFocus\(column\) && focusLost\(document\.activeElement, document\.body\)\) column\.focus\(\{ preventScroll: true \}\);/);
+  // Запасний екран (hud-failed): showBranches ставить фокус на картку щойно закритого модуля.
   const html = await read('index.html');
+  const inline = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  assert.match(inline, /function showBranches\(\) \{\n    const left = activeBranch;/);
+  assert.match(inline, /if \(left && start\.classList\.contains\('hud-failed'\)\) \{\n      const a = document\.activeElement;\n      if \(!a \|\| a === document\.body \|\| a\.tagName === 'IFRAME' \|\| !a\.getClientRects\(\)\.length\) \{/);
   assert.match(html, /window\.dispatchEvent\(new CustomEvent\('ew:branch-open', \{ detail: \{ branch \} \}\)\);/);
 });
 

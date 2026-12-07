@@ -3,6 +3,7 @@
 // «Зв’язок», КОМБАТ), панель захоплення картки й підказки. Радар прибрано (рішення власника 07.12.2026).
 // Панель лише викликає вже наявні дії лаунчера: openBranch, прив’язку профілю, файл для телефона.
 import { clockText } from './start-tech-core.js';
+import { createModal, trapTab } from './launcher-focus-core.js';
 import { START_CARDS, bindLabel, hudCard, lockLines } from './launcher-hud-core.js';
 import { startState } from './launcher-start-state.js';
 
@@ -42,14 +43,11 @@ function el(tag, className, text) {
   return node;
 }
 
-const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
-
 if (view) {
   const profiles = () => window.EWProfiles || null;
   // Стан карток (профіль, таблиці, лічильник ВЛАСН) — спільний з «Колонками» (launcher-start-state.js).
   const startCards = startState();
   let lockedId = '';
-  let returnFocus = null; // що відкрило панель: туди повертається фокус після закриття
   let frame = 0;
   let toastTimer = 0;
   const stars = [];
@@ -193,6 +191,8 @@ if (view) {
   const toastEl = el('div', 'hud-toast');
   toastEl.hidden = true;
   toastEl.setAttribute('role', 'status');
+  // Показ і схов панелі разом із тлом, куди повернути фокус і Tab по колу — launcher-focus-core.js (є тести).
+  const modal = createModal({ panel, back, doc: document });
 
   view.prepend(canvas, corners);
   view.append(dock, tray, back, panel, toastEl);
@@ -206,9 +206,16 @@ if (view) {
     return { ...profileState(card.slot), customKnown: custom.known, customCount: custom.count };
   }
 
+  // Перша колонка, яку модель лишає видимою: DOM колонок оновлюється на кадр пізніше за модель.
+  function firstShownColumn() {
+    const card = startCards.cards().find(item => item.shown);
+    return card ? view.querySelector(`.ew-col[data-col="${card.id}"]`) : null;
+  }
+
   function refresh() {
-    // Картку, панель якої відкрито, щойно сховано (профіль вимкнув модуль, ВЛАСН без таблиць): панель закриваємо.
-    if (lockedId && !startCards.card(lockedId)?.shown) release(false);
+    // Картку, панель якої відкрито, щойно сховано (профіль вимкнув модуль, ВЛАСН без таблиць): панель закриваємо,
+    // а фокус, якщо він був у панелі, ставимо на першу видиму колонку, не на body.
+    if (lockedId && !startCards.card(lockedId)?.shown) release({ restoreFocus: false, fallback: firstShownColumn });
     else if (lockedId) fillPanel(lockedId);
     // Спільний стан сповіщає й після повернення з модуля (зник data-active-branch): тоді фон знову рухається.
     schedule();
@@ -276,15 +283,11 @@ if (view) {
     syncPhone(id);
   }
 
-  /** Закриває панель; restoreFocus — повернути фокус туди, звідки її відкрили (колонка). */
-  function release(restoreFocus = true) {
+  /** Закриває панель і тло; без параметрів фокус повертається туди, звідки панель відкрили (колонка). */
+  function release(options) {
     if (!lockedId) return;
     lockedId = '';
-    panel.hidden = true;
-    back.hidden = true;
-    const target = returnFocus;
-    returnFocus = null;
-    if (restoreFocus && target?.isConnected && !target.hidden && !target.inert) target.focus({ preventScroll: true });
+    modal.hide(options);
   }
 
   function lock(id, opener = null) {
@@ -296,10 +299,8 @@ if (view) {
     }
     if (!startCards.card(id)?.shown) return; // сховану картку (профіль, ВЛАСН без таблиць) панель не відкриває
     lockedId = id;
-    returnFocus = opener || (document.activeElement !== document.body ? document.activeElement : null);
     fillPanel(id);
-    panel.hidden = false;
-    back.hidden = false;
+    modal.show(opener);
     openBtn.focus();
   }
 
@@ -415,7 +416,7 @@ if (view) {
 
   openBtn.addEventListener('click', () => {
     const id = lockedId;
-    release(false);
+    release({ restoreFocus: false });
     window.EW_LAUNCHER?.openBranch(id);
   });
   bindBtn.addEventListener('click', () => {
@@ -440,14 +441,7 @@ if (view) {
     if (!lockedId) return;
     if (event.key === 'Escape') { release(); return; }
     // Діалог модальний: Tab ходить лише по видимих кнопках панелі.
-    if (event.key !== 'Tab') return;
-    const items = [...panel.querySelectorAll(FOCUSABLE)].filter(node => node.getClientRects().length > 0);
-    if (!items.length) return;
-    const first = items[0];
-    const last = items[items.length - 1];
-    if (!panel.contains(document.activeElement)) { event.preventDefault(); first.focus(); }
-    else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    trapTab(event, panel, document);
   });
 
   window.EW_HUD = {
@@ -464,7 +458,7 @@ if (view) {
     openPanel(id, { returnFocus: opener = null } = {}) {
       if (lockedId !== id) { lock(id, opener); return; }
       fillPanel(id);
-      if (opener) returnFocus = opener;
+      if (opener) modal.show(opener);
     },
     toast,
   };

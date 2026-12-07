@@ -1121,6 +1121,7 @@ html[data-motion="off"] #view-start .branch-cards .branch-card .bc-icon {
   }
 
   function showBranches() {
+    const left = activeBranch;
     activeBranch = null;
     delete document.body.dataset.activeBranch;
     delete document.body.dataset.controlsAdopted;
@@ -1131,6 +1132,14 @@ html[data-motion="off"] #view-start .branch-cards .branch-card .bc-icon {
     fitStart();
     label.style.display='none';
     document.title='easyWAR — Рід військ';
+    // Fallback screen (hud-failed): focus left on the hidden module iframe goes to the card of that module.
+    if (left && start.classList.contains('hud-failed')) {
+      const a = document.activeElement;
+      if (!a || a === document.body || a.tagName === 'IFRAME' || !a.getClientRects().length) {
+        const card = start.querySelector(`.branch-card[data-branch="${left}"], .branch-card[aria-controls="${left}-tile"]`);
+        if (card && card.getClientRects().length) card.focus({ preventScroll: true });
+      }
+    }
   }
 
   document.querySelectorAll('.branch-card[data-branch]').forEach(btn => {

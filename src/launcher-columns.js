@@ -6,6 +6,7 @@
 import './launcher-columns.css';
 import { hudCard } from './launcher-hud-core.js';
 import { insetFromRect, stageEyebrow, tileRowSize } from './launcher-columns-core.js';
+import { canFocus, focusLost, trapTab } from './launcher-focus-core.js';
 import { PHOTO_SRC, stripPhoto } from './launcher-photos.js';
 import { startState } from './launcher-start-state.js';
 
@@ -115,8 +116,8 @@ if (view && topRight && dock) {
     // а у вузькому вікні від неї залежить, скільки плиток у ряду (шість — 3 + 3).
     strip.style.setProperty('--ew-col-n', String(Math.max(1, shown)));
     strip.dataset.tileRow = String(tileRowSize(shown));
-    // Розгорнуту колонку сховано (змінився профіль): згортаємо сцену.
-    if (openId && columns.get(openId)?.column.hidden) collapse(false);
+    // Розгорнуту колонку сховано (змінився профіль): згортаємо сцену; фокус зі сцени — на першу видиму колонку.
+    if (openId && columns.get(openId)?.column.hidden) collapse();
     if (openId) fillStage(openId);
   }
 
@@ -165,9 +166,17 @@ if (view && topRight && dock) {
     openBtn.focus({ preventScroll: true });
   }
 
+  const firstVisible = () => [...columns.values()].map(item => item.column).find(column => !column.hidden) || null;
+
+  /**
+   * restoreFocus — повернути фокус на колонку, з якої розгорнули сцену; якщо її вже сховано (профіль),
+   * фокус, що був у сцені, іде на першу видиму колонку, а не на body.
+   */
   function collapse(restoreFocus = true) {
     if (!openId) return;
     const entry = columns.get(openId);
+    const active = document.activeElement;
+    const hadFocus = focusLost(active, document.body) || stage.contains(active);
     openId = '';
     view.classList.remove('ew-col-opened');
     setBackdropInert(false); // до повернення фокуса на колонку й до відкриття панелі HUD
@@ -183,7 +192,9 @@ if (view && topRight && dock) {
       stage.style.clipPath = insetFromRect(entry.column.getBoundingClientRect(), { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight });
       setTimeout(() => { if (!openId) done(); }, 460);
     }
-    if (restoreFocus) lastFocus?.focus({ preventScroll: true });
+    if (!restoreFocus) return;
+    const target = canFocus(lastFocus) ? lastFocus : hadFocus ? firstVisible() : null;
+    if (canFocus(target)) target.focus({ preventScroll: true });
   }
 
   backBtn.addEventListener('click', (event) => { if (event.detail > 1) return; collapse(); });
@@ -201,7 +212,10 @@ if (view && topRight && dock) {
     window.EW_HUD?.openPanel?.(id, { returnFocus: columns.get(id)?.column });
   });
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && openId) { event.stopPropagation(); collapse(); }
+    if (!openId) return;
+    if (event.key === 'Escape') { event.stopPropagation(); collapse(); return; }
+    // Сцена модальна: Tab і Shift+Tab ходять по колу її кнопками, не виходячи на body.
+    trapTab(event, stage, document);
   }, true);
   let leftBranch = ''; // модуль, відкритий зі стартового екрана: після повернення фокус стає на його колонку
   // Модуль відкрито не кнопкою сцени (наприклад, з КОМБАТа): сцену прибираємо одразу,
@@ -217,15 +231,15 @@ if (view && topRight && dock) {
     stage.style.clipPath = '';
   });
 
-  // Повернення з модуля (showBranches знімає data-active-branch): фокус, що лишився на схованому iframe
-  // чи кнопці «додому», падає на body, і Tab почав би з початку сторінки. Ставимо його на колонку модуля.
+  // Повернення з модуля (showBranches знімає data-active-branch): фокус лишається на схованому iframe
+  // (кнопка «додому» живе в шапці модуля), на схованій кнопці або на body, і Tab почав би з початку
+  // сторінки. Ставимо його на колонку модуля; фокус, який уже взяв видимий діалог чи поле, не чіпаємо.
   new MutationObserver(() => {
     if (document.body.dataset.activeBranch || !leftBranch) return;
     const column = columns.get(leftBranch)?.column;
     leftBranch = '';
     requestAnimationFrame(() => {
-      const active = document.activeElement;
-      if (column && !column.hidden && !column.inert && (!active || active === document.body)) column.focus({ preventScroll: true });
+      if (canFocus(column) && focusLost(document.activeElement, document.body)) column.focus({ preventScroll: true });
     });
   }).observe(document.body, { attributes: true, attributeFilter: ['data-active-branch'] });
 

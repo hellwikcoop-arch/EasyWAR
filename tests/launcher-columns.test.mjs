@@ -65,9 +65,9 @@ test('колонки: шість постійних номерів 01–06, ВЛ
   // Колонки будуються з моделі карток (START_CARDS + REVEAL_CARDS, без ССО).
   assert.match(js, /for \(const card of state\.cards\(\)\) \{/);
   // Вимкнена в профілі й схована за станом профілю картка однаково ховає колонку (shown моделі);
-  // розгорнута — згортається.
+  // розгорнута — згортається, і фокус зі сцени йде на першу видиму колонку (collapse() з поверненням).
   assert.match(js, /column\.hidden = !card\?\.shown;/);
-  assert.match(js, /if \(openId && columns\.get\(openId\)\?\.column\.hidden\) collapse\(false\);/);
+  assert.match(js, /if \(openId && columns\.get\(openId\)\?\.column\.hidden\) collapse\(\);/);
 });
 
 test('tileRowSize: шість плиток — по три в ряд, сім-вісім — по чотири', () => {
@@ -138,7 +138,12 @@ test('колонки: розгорнута колонка закриває тл�
   assert.match(js, /const setBackdropInert = \(on\) => \{ for \(const node of view\.children\) if \(node !== stage\) node\.inert = on; \};/);
   assert.match(js, /view\.classList\.add\('ew-col-opened'\);\n    setBackdropInert\(true\);\n    openBtn\.focus/);
   const collapse = js.slice(js.indexOf('function collapse('), js.indexOf("backBtn.addEventListener('click'"));
-  assert.ok(collapse.indexOf('setBackdropInert(false)') > 0 && collapse.indexOf('setBackdropInert(false)') < collapse.indexOf('lastFocus?.focus'));
+  assert.ok(collapse.indexOf('setBackdropInert(false)') > 0 && collapse.indexOf('setBackdropInert(false)') < collapse.indexOf('target.focus('));
+  // Колонку, з якої розгорнули, сховано (профіль): фокус, що був у сцені, — на першу видиму колонку.
+  assert.match(collapse, /const hadFocus = focusLost\(active, document\.body\) \|\| stage\.contains\(active\);/);
+  assert.match(collapse, /const target = canFocus\(lastFocus\) \? lastFocus : hadFocus \? firstVisible\(\) : null;/);
+  // Сцена модальна: Tab ходить по колу її кнопками (trapTab), Escape згортає.
+  assert.match(js, /if \(event\.key === 'Escape'\) \{ event\.stopPropagation\(\); collapse\(\); return; \}\n[^\n]*\n    trapTab\(event, stage, document\);/);
   // Другий клік подвійного натискання не доходить ні до колонки, ні до кнопок сцени.
   assert.equal(js.match(/if \(event\.detail > 1\) return;/g).length, 4);
   assert.match(js, /stage\.classList\.remove\('is-open', 'is-closing'\);\n    if \(motionOff\(\)\)/);
