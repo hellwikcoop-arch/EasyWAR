@@ -107,6 +107,25 @@ See also `docs/PROJECT_CONTEXT.md` (project brief, glossary), `docs/WORKFLOW.md`
   checked in Rust both on a received beacon and before a connection, and an empty list restores
   the default. No range wider than /8, so «the whole internet» cannot be added. Owner's words:
   «Стандартно залиш приватні, але десь в налаштуваннях має бути пункт де це можна змінити».
+- Owner decision (2026-12-07, joining by a 6-digit code): a new member joins with **only a
+  6-digit code**, in both cards, instead of the three texts passed by hand. The inviter presses
+  «Запросити за кодом» and says the code; the new member types it in «Вступити в колектив»; the
+  apps do the rest over the existing pairing session (PAKE on the code, key confirmation, then the
+  same invitation, request and key package inside the encrypted channel, then the update package
+  with the collective's tables). **No voice check of the control number** (owner's words: «Зроби
+  тільки код 6-ти значний і там і там»); the inviter is shown the name and fingerprint of whoever
+  joined. Implemented for the **local network only**: for the 10 minutes of an invitation the
+  inviter's app opens one HTTP port serving `/v1/pair/*` only and broadcasts an invitation beacon
+  (`EWPAIR1` + port, no code, names or keys) on UDP 47913; the new member's app, which has no
+  collective yet, listens on that UDP port for up to 10 seconds after the profile password is
+  entered (it opens no HTTP port and sends no beacon). Both commands need the profile password.
+  The code is single-use: one attempt with a wrong code closes the invitation. Accepted risk:
+  someone on the same local network during those 10 minutes can guess the code with probability
+  1 in 10 000 per invitation (the slot digits are visible on the wire, four digits are secret) and
+  would then become a member. **Not through the internet:** `PairServer` to the EasyWAR server
+  stays closed (`GatePolicy.wan_transport_accepted` = false) until the server has `/v1/pair/*`
+  and the owner separately accepts the same risk for the open internet; the three texts remain
+  for members who are not on one network.
 - Ukrainian UI only.
 
 ## Source-of-truth rule

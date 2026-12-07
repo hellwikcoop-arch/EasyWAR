@@ -4,6 +4,7 @@ pub mod backup;
 pub mod base_tables;
 pub mod collective;
 pub mod collective_lan;
+pub mod collective_pair;
 pub mod collective_store;
 pub mod collective_sync;
 mod collective_workspace_net;
@@ -2507,6 +2508,115 @@ async fn collective_join_accept(
         .join_accept(&profile_id, password.clone(), &keys, &library_now())
         .await
         .map_err(|error| error.to_string())?;
+    if !office_files::collectives_lan_only(&handles) {
+        collective_relay_auto(
+            &collectives,
+            &profile_id,
+            &joined.collective.fingerprint,
+            &password,
+        )
+        .await;
+    }
+    Ok(joined)
+}
+
+/// Запросити за 6-значним кодом (рішення власника 07.12.2026): відкриває запрошення на
+/// 10 хвилин у локальній мережі й повертає код. Новий учасник вводить код у себе
+/// (`collective_pair_join`); решту застосунки роблять самі. Одне запрошення на профіль.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn collective_pair_start(
+    app: tauri::AppHandle,
+    webview: tauri::Webview,
+    profiles: tauri::State<'_, LocalProfileStore>,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    pairs: tauri::State<'_, collective_pair::PairSessions>,
+    password: String,
+    collective: String,
+) -> Result<collective_pair::PairStatus, String> {
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
+    let profile_id = active_profile_id(&session)?;
+    let password =
+        collective_password_held(&profiles, &session, &collectives, &profile_id, password).await?;
+    // Колектив має існувати в цьому профілі ще до відкриття порту.
+    let collective = collectives
+        .detail(&profile_id, &collective, Utc::now().timestamp())
+        .await
+        .map_err(|error| error.to_string())?
+        .fingerprint;
+    let open = collective_pair::host_open().await?;
+    let id = pairs.begin(&profile_id, &collective, open.code(), open.expires_at());
+    let sessions = pairs.inner().clone();
+    let (profile, target) = (profile_id.clone(), collective.clone());
+    let task = tokio::spawn(async move {
+        let store = app.state::<CollectiveStore>();
+        let targets = collective_pair::PairLan::default().targets;
+        let outcome =
+            collective_pair::host_run(&store, &profile, password, &target, open, &targets).await;
+        sessions.finish(&profile, id, outcome);
+    });
+    pairs.attach(&profile_id, id, task.abort_handle());
+    Ok(pairs.status(&profile_id))
+}
+
+/// Стан запрошення за кодом: чекає, вступив (ім'я й відбиток) чи не вдалося.
+#[tauri::command]
+async fn collective_pair_status(
+    webview: tauri::Webview,
+    session: tauri::State<'_, ProfileSession>,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    pairs: tauri::State<'_, collective_pair::PairSessions>,
+) -> Result<collective_pair::PairStatus, String> {
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
+    Ok(pairs.status(&active_profile_id(&session)?))
+}
+
+/// Скасувати запрошення за кодом: порт закривається, код більше не діє.
+#[tauri::command]
+async fn collective_pair_cancel(
+    webview: tauri::Webview,
+    session: tauri::State<'_, ProfileSession>,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    pairs: tauri::State<'_, collective_pair::PairSessions>,
+) -> Result<(), String> {
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
+    pairs.cancel(&active_profile_id(&session)?);
+    Ok(())
+}
+
+/// Вступити за 6-значним кодом: знайти запрошувача в локальній мережі й пройти вступ.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn collective_pair_join(
+    webview: tauri::Webview,
+    profiles: tauri::State<'_, LocalProfileStore>,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    password: String,
+    code: String,
+    member_name: String,
+) -> Result<collective_sync::JoinedCollective, String> {
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
+    let profile_id = active_profile_id(&session)?;
+    let password =
+        collective_password_held(&profiles, &session, &collectives, &profile_id, password).await?;
+    let joined = collective_pair::guest_join(
+        &collectives,
+        &profile_id,
+        password.clone(),
+        &code,
+        &member_name,
+        &collective_pair::PairLan::default(),
+        collective_pair::PAIR_DISCOVER,
+    )
+    .await?;
     if !office_files::collectives_lan_only(&handles) {
         collective_relay_auto(
             &collectives,
@@ -5818,6 +5928,7 @@ pub fn run() {
             .join("collective-keys");
             let collective_lan_dir = collective_keys_dir.with_file_name("collective-lan-node");
             app.manage(CollectiveStore::new(pool.clone(), collective_keys_dir));
+            app.manage(collective_pair::PairSessions::default());
             tauri::async_runtime::spawn(collective_lan::run(
                 app.handle().clone(),
                 collective_lan_dir,
@@ -5952,6 +6063,10 @@ pub fn run() {
             collective_lan_status,
             collective_lan_ranges,
             collective_lan_ranges_save,
+            collective_pair_start,
+            collective_pair_status,
+            collective_pair_cancel,
+            collective_pair_join,
             collective_relay_sync,
             collective_relay_enable_builtin,
             collective_share_state,

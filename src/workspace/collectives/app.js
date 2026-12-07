@@ -16,7 +16,7 @@ import {
   checkPassword, createCollectiveWorkspace, deleteWorkspaceFile, detailLine, expectText,
   formatAuditLine, formatInviteCode, isRelayShareText, issueInviteCode, keyStoreText, memberInitials,
   memberLine, membersWord, mergeWorkspaceStates, parseInviteCode,
-  lanRangesLine, lanStatusLine, parseLanRanges, pickCollective, preparedText, redeemInviteCode, relayEnableResult, relaySwitch, relaySyncText, shareView,
+  lanRangesLine, lanStatusLine, pairCodeDigits, pairInviteView, parseLanRanges, pickCollective, preparedText, redeemInviteCode, relayEnableResult, relaySwitch, relaySyncText, shareView,
   relayTransport, removeWorkspaceMember, reportText, rosterTree,
   roleLabel, rolePermissions, saveWorkspaceFile, syncExportText, syncImportText, tableLine,
 } from './secure-core.js';
@@ -961,6 +961,24 @@ export async function mount(container, host, options = {}) {
   // Адреси локальної мережі (стандартні й додані вручну) — з Rust; тут лише показ і поле вводу.
   let lanRanges = null;
   let lanRangesNote = '';
+  // Запрошення за кодом: стан тримає Rust; тут — показ коду, відлік і опитування, поки чекаємо.
+  let pair = null;
+  let pairTextEl = null;
+  setInterval(async () => {
+    if (pair?.state !== 'waiting' || !host.collectives.pairStatus) return;
+    const next = await host.collectives.pairStatus().catch(() => null);
+    if (!next) return;
+    if (next.state === 'waiting') {
+      pair = next;
+      const view = pairInviteView(pair, Date.now() / 1000);
+      if (view && pairTextEl?.isConnected) pairTextEl.textContent = view.text;
+      return;
+    }
+    pair = next.state === 'none' ? null : next;
+    // Хтось вступив або запрошення закрилось: оновити склад і картку запрошення.
+    if (!secureBusy) secureAction(async () => {});
+    else renderSecure();
+  }, 1000);
   // Рядок «Локальна мережа» оновлюється сам, без перемальовування форм (у них може бути текст).
   let lanNoteEl = null;
   let rosterEl = null;
@@ -1180,31 +1198,88 @@ export async function mount(container, host, options = {}) {
     const invitation = area('EWINV1.…');
     const me = memberNameInput();
     const keys = area('EWKEYS1.…');
-    more.append(section('join-request', 'Вступити в колектив за запрошенням', [
-      $('p', 'ec-caption', 'Крок 1. Вставте запрошення й вкажіть своє ім’я: з’явиться відповідь для запрошувача.'),
-      withError(passwordForm('Підготувати відповідь', [field('Текст запрошення', invitation), field('Ваше ім’я в колективі', me)], async password => {
-        expectText(invitation.value, 'invitation');
-        const made = await host.collectives.joinRequest(password, invitation.value, me.value);
-        shared = { title: 'ВІДПОВІДЬ НА ЗАПРОШЕННЯ', text: made.text,
-          hint: `Колектив ${made.collectiveFingerprint}, запросив ${made.inviterFingerprint}. Звірте відбиток із запрошувачем особисто, при зустрічі, й передайте йому цей текст.` };
-      }, 'join-request'), 'join-request'),
-      $('p', 'ec-caption', 'Крок 2. Вставте пакет ключів, який повернув запрошувач.'),
-      withError(passwordForm('Прийняти й вступити', [field('Пакет ключів', keys)], async password => {
-        expectText(keys.value, 'keys');
-        const joined = await host.collectives.joinAccept(password, keys.value);
-        exchangeFp = joined.collective.fingerprint;
-        shared = { title: 'ВИ В КОЛЕКТИВІ', text: joined.members.map(memberLine).join('\n'),
-          hint: `«${joined.collective.name}»: відбитки учасників за перевіреним журналом. Звірте їх із запрошувачем.` };
-        keys.value = '';
-      }, 'join-accept'), 'join-accept'),
-    ], { open: secureErrorAt === 'join-accept' }));
+    const pairCode = input('482 731');
+    pairCode.inputMode = 'numeric';
+    pairCode.autocomplete = 'off';
+    pairCode.maxLength = 11;
+    const pairName = memberNameInput();
+    more.append(section('join-request', 'Вступити в колектив', [
+      ...(host.collectives.pairJoin ? [
+        $('p', 'ec-caption', 'Запрошувач поруч, у тій самій локальній мережі? Введіть 6 цифр, які він назвав, і своє ім’я. Пошук запрошувача триває до 10 секунд.'),
+        withError(passwordForm('Вступити за кодом', [field('Код запрошення', pairCode), field('Ваше ім’я в колективі', pairName)], async password => {
+          const code = pairCodeDigits(pairCode.value);
+          if (!code) throw new Error('Код запрошення — це 6 цифр, наприклад 482 731.');
+          const joined = await host.collectives.pairJoin(password, code, pairName.value);
+          exchangeFp = joined.collective.fingerprint;
+          shared = { title: 'ВИ В КОЛЕКТИВІ', text: joined.members.map(memberLine).join('\n'),
+            hint: `«${joined.collective.name}»: учасники за перевіреним журналом. Таблиці колективу вже у вас.` };
+          pairCode.value = '';
+        }, 'pair-join'), 'pair-join'),
+      ] : []),
+      textWay('join-text', ['join-request', 'join-accept'], [
+        $('p', 'ec-caption', 'Крок 1. Вставте запрошення й вкажіть своє ім’я: з’явиться відповідь для запрошувача.'),
+        withError(passwordForm('Підготувати відповідь', [field('Текст запрошення', invitation), field('Ваше ім’я в колективі', me)], async password => {
+          expectText(invitation.value, 'invitation');
+          const made = await host.collectives.joinRequest(password, invitation.value, me.value);
+          shared = { title: 'ВІДПОВІДЬ НА ЗАПРОШЕННЯ', text: made.text,
+            hint: `Колектив ${made.collectiveFingerprint}, запросив ${made.inviterFingerprint}. Звірте відбиток із запрошувачем особисто, при зустрічі, й передайте йому цей текст.` };
+        }, 'join-request'), 'join-request'),
+        $('p', 'ec-caption', 'Крок 2. Вставте пакет ключів, який повернув запрошувач.'),
+        withError(passwordForm('Прийняти й вступити', [field('Пакет ключів', keys)], async password => {
+          expectText(keys.value, 'keys');
+          const joined = await host.collectives.joinAccept(password, keys.value);
+          exchangeFp = joined.collective.fingerprint;
+          shared = { title: 'ВИ В КОЛЕКТИВІ', text: joined.members.map(memberLine).join('\n'),
+            hint: `«${joined.collective.name}»: відбитки учасників за перевіреним журналом. Звірте їх із запрошувачем.` };
+          keys.value = '';
+        }, 'join-accept'), 'join-accept'),
+      ]),
+    ], { open: ['join-accept', 'pair-join'].includes(secureErrorAt) }));
     secure.append(more);
     secure.append($('p', 'ec-caption', lanOnly
-      ? 'Зміни таблиць доходять учасникам поруч локальною мережею; запрошення й пакети оновлення ви передаєте самі.'
-      : 'Зміни таблиць доходять учасникам поруч локальною мережею, решті — через сервер EasyWAR; запрошення ви передаєте самі.'));
+      ? 'Зміни таблиць доходять учасникам поруч локальною мережею. Новий учасник поруч вступає за 6-значним кодом; тому, хто не поруч, запрошення й пакети оновлення ви передаєте самі.'
+      : 'Зміни таблиць доходять учасникам поруч локальною мережею, решті — через сервер EasyWAR. Новий учасник поруч вступає за 6-значним кодом; тому, хто не поруч, запрошення ви передаєте самі.'));
   }
 
   // Обмін у колективі: склад, таблиці з класом, запрошення, вступ і «Доповісти».
+  // Картка запрошення за кодом: великий код і відлік, або хто вступив, або чому не вдалося.
+  function pairBox() {
+    const view = pairInviteView(pair, Date.now() / 1000);
+    if (!view) return [];
+    const box = $('div', 'ec-pair');
+    box.dataset.state = view.state;
+    if (view.code) {
+      const code = $('p', 'ec-pair-code', view.code);
+      code.setAttribute('aria-label', `Код запрошення ${view.code.split('').join(' ')}`);
+      box.append(code);
+    }
+    const text = $('p', 'ec-status', view.text);
+    if (view.state === 'failed') text.dataset.error = 'true';
+    pairTextEl = view.state === 'waiting' ? text : null;
+    box.append(text);
+    if (view.hint) box.append($('p', 'ec-caption', view.hint));
+    const close = button(view.cancel ? 'Скасувати запрошення' : 'Сховати');
+    close.addEventListener('click', async () => {
+      await host.collectives.pairCancel?.().catch(() => {});
+      pair = null;
+      renderSecure();
+    });
+    box.append(close);
+    return [box];
+  }
+  // Старий спосіб (три тексти, які люди передають самі) — для тих, хто не в одній мережі.
+  function textWay(key, errorKeys, body) {
+    const box = $('details', 'ec-textway');
+    box.dataset.section = key;
+    const summary = $('summary', 'ec-textway-head', 'Не поруч? Запрошення текстом');
+    box.append(summary, ...body);
+    box.open = openSections.has(key) || errorKeys.includes(secureErrorAt);
+    box.addEventListener('toggle', event => {
+      event.stopPropagation();
+      if (box.open) openSections.add(key); else openSections.delete(key);
+    });
+    return box;
+  }
   function sharedBox() {
     if (!shared) return null;
     const box = $('div', 'ec-recovery');
@@ -1323,21 +1398,31 @@ export async function mount(container, host, options = {}) {
     const request = area('EWJOIN1.…');
     const actions = $('div', 'ec-sections');
     actions.append(section('invite', 'Запросити учасника', [
-      $('p', 'ec-caption', 'Крок 1. Створіть одноразове запрошення й передайте його поза EasyWAR.'),
-      withError(passwordForm('Створити запрошення', [field('Строк, годин', hours)], async password => {
-        const made = await host.collectives.inviteCreate(password, exchangeFp, checkHours(hours.value));
-        shared = { title: 'ЗАПРОШЕННЯ', text: made.text,
-          hint: 'Одноразове. Передайте текст запрошеному поза EasyWAR; він поверне відповідь, яку ви вставите в «Запросити учасника» → крок 2.' };
-      }, 'invite'), 'invite'),
-      $('p', 'ec-caption', 'Крок 2. Вставте відповідь запрошеного, щоб впустити його.'),
-      withError(passwordForm('Впустити', [field('Відповідь запрошеного', request)], async password => {
-        expectText(request.value, 'request');
-        const admitted = await host.collectives.inviteAdmit(password, exchangeFp, request.value);
-        shared = { title: 'ПАКЕТ КЛЮЧІВ ДЛЯ НОВОГО УЧАСНИКА', text: admitted.text,
-          hint: `Учасник ${admitted.memberName ? `«${admitted.memberName}» ` : ''}${admitted.memberFingerprint} у журналі. Ім’я учасник вказав сам: звірте відбиток. Передайте йому цей текст; відкритих ключів у ньому немає.` };
-        request.value = '';
-      }, 'admit'), 'admit'),
-    ], { open: secureErrorAt === 'admit' }));
+      ...(host.collectives.pairStart ? [
+        $('p', 'ec-caption', 'Новий учасник поруч, у тій самій локальній мережі? Натисніть «Запросити за кодом» і назвіть йому 6 цифр. Більше нічого передавати не треба: решту застосунки зроблять самі.'),
+        withError(passwordForm('Запросити за кодом', [], async password => {
+          pair = await host.collectives.pairStart(password, exchangeFp);
+          openSections.add('invite');
+        }, 'pair-start'), 'pair-start'),
+        ...pairBox(),
+      ] : []),
+      textWay('invite-text', ['invite', 'admit'], [
+        $('p', 'ec-caption', 'Крок 1. Створіть одноразове запрошення й передайте його поза EasyWAR.'),
+        withError(passwordForm('Створити запрошення', [field('Строк, годин', hours)], async password => {
+          const made = await host.collectives.inviteCreate(password, exchangeFp, checkHours(hours.value));
+          shared = { title: 'ЗАПРОШЕННЯ', text: made.text,
+            hint: 'Одноразове. Передайте текст запрошеному поза EasyWAR; він поверне відповідь, яку ви вставите в «Запросити учасника» → крок 2.' };
+        }, 'invite'), 'invite'),
+        $('p', 'ec-caption', 'Крок 2. Вставте відповідь запрошеного, щоб впустити його.'),
+        withError(passwordForm('Впустити', [field('Відповідь запрошеного', request)], async password => {
+          expectText(request.value, 'request');
+          const admitted = await host.collectives.inviteAdmit(password, exchangeFp, request.value);
+          shared = { title: 'ПАКЕТ КЛЮЧІВ ДЛЯ НОВОГО УЧАСНИКА', text: admitted.text,
+            hint: `Учасник ${admitted.memberName ? `«${admitted.memberName}» ` : ''}${admitted.memberFingerprint} у журналі. Ім’я учасник вказав сам: звірте відбиток. Передайте йому цей текст; відкритих ключів у ньому немає.` };
+          request.value = '';
+        }, 'admit'), 'admit'),
+      ]),
+    ], { open: ['admit', 'pair-start'].includes(secureErrorAt) || Boolean(pair) }));
 
     const tables = $('div', 'ec-list');
     for (const table of detail.tables) {

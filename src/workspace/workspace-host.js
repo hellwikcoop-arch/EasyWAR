@@ -266,6 +266,16 @@ export function createHost({
       relayStatus: collective => invoke('collective_relay_status', { collective: String(collective ?? '') }),
       // Обмін у локальній мережі: Rust сам знаходить учасників поруч; JS лише показує стан.
       lanStatus: collective => invoke('collective_lan_status', { collective: String(collective ?? '') }),
+      // Вступ за 6-значним кодом у локальній мережі: код створює й перевіряє Rust, JS його
+      // лише показує та передає введене.
+      pairStart: (password, collective) => invoke('collective_pair_start', {
+        password: String(password ?? ''), collective: String(collective ?? ''),
+      }),
+      pairStatus: () => invoke('collective_pair_status'),
+      pairCancel: () => invoke('collective_pair_cancel'),
+      pairJoin: (password, code, memberName) => invoke('collective_pair_join', {
+        password: String(password ?? ''), code: String(code ?? ''), memberName: String(memberName ?? ''),
+      }),
       // Адреси локальної мережі: стандартні межі й перевірку додаткових діапазонів тримає Rust.
       lanRanges: () => invoke('collective_lan_ranges'),
       lanRangesSave: (password, ranges) => invoke('collective_lan_ranges_save', {

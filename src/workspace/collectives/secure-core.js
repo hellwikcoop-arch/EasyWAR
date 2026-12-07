@@ -306,6 +306,39 @@ export function lanStatusLine(status, { lanOnly = false } = {}) {
   return { state: 'near', text: `Локальна мережа: поруч ${nearby} ${word}. Зміни доходять самі, без сервера.` };
 }
 
+/** Шість цифр коду запрошення з того, що ввела людина («482 731», «482-731»), або null. */
+export function pairCodeDigits(text) {
+  const raw = String(text ?? '');
+  if (/[^0-9\s\u00a0-]/u.test(raw)) return null;
+  const digits = raw.replace(/[^0-9]/gu, '');
+  return digits.length === 6 ? digits : null;
+}
+
+/**
+ * Що показати запрошувачу про запрошення за кодом. Код і підсумок приходять із Rust; тут
+ * лише слова й відлік часу.
+ */
+export function pairInviteView(status, nowSec) {
+  const state = status?.state;
+  if (state === 'waiting' && status.code) {
+    const left = Math.max(0, Math.floor(Number(status.expiresAt) - Number(nowSec)) || 0);
+    const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+    return { state, code: String(status.code), cancel: true,
+      text: left > 0 ? `Чекаю нового учасника. Код діє ще ${clock}.` : 'Строк коду минає.',
+      hint: 'Назвіть цей код новому учасникові. Він вводить його у себе в «Вступити в колектив». Ви обоє маєте бути в одній локальній мережі. Код одноразовий: якщо хтось введе не той код, запрошення закриється.' };
+  }
+  if (state === 'joined') {
+    const who = status.memberName ? `«${status.memberName}»` : 'учасник без імені';
+    return { state, code: null, cancel: false,
+      text: `Вступив ${who}, відбиток ${status.memberFingerprint ?? '—'}.`,
+      hint: 'Ім’я учасник вказав сам. Якщо це не та людина, якій ви називали код, одразу скажіть власникові колективу.' };
+  }
+  if (state === 'failed') {
+    return { state, code: null, cancel: false, text: String(status.message || 'Запрошення не вдалося.'), hint: '' };
+  }
+  return null;
+}
+
 /**
  * Додаткові діапазони адрес локальної мережі з поля налаштувань: по одному в рядку або через
  * кому чи пробіл. Тут лише розбір тексту; чи діапазон придатний, вирішує Rust.

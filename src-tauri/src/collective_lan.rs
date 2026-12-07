@@ -50,6 +50,23 @@ const TAG_LABEL: &[u8] = b"EasyWAR LAN beacon v1";
 
 type HmacSha256 = Hmac<Sha256>;
 
+/// Маяк запрошення за кодом: `EWPAIR1 ‖ порт (2)`. Каже лише «на цій адресі зараз хтось
+/// запрошує»; коду, колективу й імен у ньому немає, а справжність перевіряє сам код (PAKE).
+const PAIR_MAGIC: &[u8; 7] = b"EWPAIR1";
+/// Скільки запрошувач, від якого не було маяка, ще вважається присутнім.
+pub const PAIR_HOST_TTL_SECONDS: i64 = 12;
+
+pub fn encode_pair_beacon(port: u16) -> Vec<u8> {
+    [PAIR_MAGIC.as_slice(), &port.to_be_bytes()].concat()
+}
+
+pub fn parse_pair_beacon(bytes: &[u8]) -> Option<u16> {
+    match bytes.strip_prefix(PAIR_MAGIC.as_slice())? {
+        [high, low] => Some(u16::from_be_bytes([*high, *low])).filter(|port| *port != 0),
+        _ => None,
+    }
+}
+
 /// Ключ міток маяка для колективу з ключа епохи.
 pub fn beacon_key(epoch_key: &[u8; KEY_LEN], collective_id: &CollectiveId) -> [u8; KEY_LEN] {
     *hkdf(epoch_key, collective_id, KEY_INFO)
@@ -153,9 +170,35 @@ pub struct LanShared {
     put_at: Mutex<HashMap<[u8; ID_LEN], i64>>,
     /// Додаткові діапазони адрес локальної мережі з налаштувань (стандартні — приватні).
     ranges: Mutex<Vec<crate::pair_relay::LanRange>>,
+    /// Адреси, з яких щойно чути маяк запрошення за кодом, і коли.
+    pair_hosts: Mutex<HashMap<SocketAddr, i64>>,
 }
 
 impl LanShared {
+    /// Почути маяк запрошення за кодом (адреса вже перевірена на дозволені межі).
+    pub fn note_pair_host(&self, addr: SocketAddr, now: i64) {
+        if let Ok(mut hosts) = self.pair_hosts.lock() {
+            hosts.retain(|_, at| now - *at < PAIR_HOST_TTL_SECONDS && *at <= now);
+            if hosts.len() < 64 {
+                hosts.insert(addr, now);
+            }
+        }
+    }
+
+    /// Хто зараз запрошує поруч (чуті за останні [`PAIR_HOST_TTL_SECONDS`]).
+    pub fn pair_hosts(&self, now: i64) -> Vec<SocketAddr> {
+        let Ok(hosts) = self.pair_hosts.lock() else {
+            return Vec::new();
+        };
+        let mut found: Vec<SocketAddr> = hosts
+            .iter()
+            .filter(|(_, at)| now - **at < PAIR_HOST_TTL_SECONDS && **at <= now)
+            .map(|(addr, _)| *addr)
+            .collect();
+        found.sort_unstable();
+        found
+    }
+
     /// Задати додаткові діапазони адрес (з налаштувань).
     pub fn set_ranges(&self, ranges: Vec<crate::pair_relay::LanRange>) {
         if let Ok(mut current) = self.ranges.lock() {
@@ -440,6 +483,32 @@ impl Service {
     }
 }
 
+/// Маяк запрошення за кодом із дозволеної адреси — запам'ятати, хто запрошує.
+fn hear_pair_beacon(bytes: &[u8], from: SocketAddr, shared: &LanShared) -> bool {
+    let Some(port) = parse_pair_beacon(bytes) else {
+        return false;
+    };
+    let addr = SocketAddr::new(from.ip(), port);
+    if crate::pair_relay::lan_address_allowed(&addr, &shared.ranges()) {
+        shared.note_pair_host(addr, now_unix());
+    }
+    true
+}
+
+/// Слухати лише маяки запрошень за кодом (новий учасник ще не має колективів, тож вузла
+/// обміну в нього немає): працює, поки триває пошук запрошувача.
+pub(crate) async fn listen_pair_only(socket: tokio::net::UdpSocket, shared: Arc<LanShared>) {
+    let mut buffer = [0u8; 64];
+    loop {
+        match socket.recv_from(&mut buffer).await {
+            Ok((length, from)) => {
+                hear_pair_beacon(&buffer[..length], from, &shared);
+            }
+            Err(_) => tokio::time::sleep(Duration::from_secs(1)).await,
+        }
+    }
+}
+
 /// Слухати маяки: розпізнані (наш колектив, не наш вузол, приватна адреса) стають сусідами.
 async fn listen(
     socket: tokio::net::UdpSocket,
@@ -453,6 +522,9 @@ async fn listen(
             tokio::time::sleep(Duration::from_secs(1)).await;
             continue;
         };
+        if hear_pair_beacon(&buffer[..length], from, &shared) {
+            continue;
+        }
         let known = mine.lock().map(|mine| mine.clone()).unwrap_or_default();
         let Some(heard) = match_beacon(&buffer[..length], &known) else {
             continue;
@@ -494,8 +566,15 @@ pub async fn run(app: tauri::AppHandle, data_dir: std::path::PathBuf) {
         let held = current
             .as_ref()
             .and_then(|(profile, number)| store.lan.held(profile, *number));
+        let logged_out = current.is_none();
         let (Some((profile, _)), Some(password)) = (current, held) else {
-            // Вихід із профілю: паролі й ключі з пам'яті прибираються, маяки стихають.
+            // Вихід із профілю: паролі й ключі з пам'яті прибираються, маяки стихають,
+            // запрошення за кодом закриваються.
+            if logged_out {
+                if let Some(pairs) = app.try_state::<crate::collective_pair::PairSessions>() {
+                    pairs.cancel_all();
+                }
+            }
             store.lan.forget();
             secrets.clear();
             if let Some(service) = &service {

@@ -339,6 +339,11 @@ struct SealPlan {
 }
 
 impl CollectiveStore {
+    /// Ідентифікатор учасника цього профілю (для сеансу вступу за кодом).
+    pub async fn member_id(&self, profile_id: &str) -> Result<MemberId> {
+        Ok(self.me(profile_id).await?.member_id)
+    }
+
     async fn me(&self, profile_id: &str) -> Result<Me> {
         let row = sqlx::query(
             "SELECT member_id, device_pub FROM collective_identities WHERE profile_id = ?",
@@ -1542,6 +1547,25 @@ fn parse_change(bytes: &[u8], columns: &[String]) -> Result<TableChange> {
         }
     }
     Ok(change)
+}
+
+/// Хто запрошує (з тексту запрошення `EWINV1`) — для сеансу вступу за кодом.
+pub fn invitation_inviter(invitation_text: &str) -> Result<MemberId> {
+    Invitation::from_bytes(&decode(INVITE_PREFIX, invitation_text)?)
+        .map(|invitation| invitation.inviter)
+        .map_err(|_| CollectiveStoreError::InvalidText)
+}
+
+/// Сторони заявки на вступ `EWJOIN1`: (запрошувач, новий учасник).
+pub fn join_request_parties(request_text: &str) -> Result<(MemberId, MemberId)> {
+    let request = JoinRequest::from_bytes(&decode(JOIN_PREFIX, request_text)?)
+        .map_err(|_| CollectiveStoreError::InvalidText)?;
+    let guest = request
+        .binding
+        .verify(&request.invitation.collective_id)
+        .map_err(|_| CollectiveStoreError::InvalidText)?
+        .member_id();
+    Ok((request.invitation.inviter, guest))
 }
 
 fn unix_text(unix: i64) -> String {

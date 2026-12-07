@@ -24,7 +24,8 @@ const EDITOR_COMMANDS = ['office_open_file', 'office_save_file', 'office_save_fi
   'collective_table_read', 'collective_sync_export', 'collective_sync_import',
   'collective_relay_probe', 'collective_relay_connect', 'collective_relay_share', 'collective_relay_join',
   'collective_relay_disable', 'collective_relay_status', 'collective_lan_status', 'collective_lan_ranges',
-  'collective_lan_ranges_save', 'collective_relay_sync',
+  'collective_lan_ranges_save', 'collective_pair_start', 'collective_pair_status', 'collective_pair_cancel',
+  'collective_pair_join', 'collective_relay_sync',
   'collective_relay_enable_builtin', 'collective_share_state', 'collective_share_consent_set',
   'collective_share_recipients_set', 'collective_share_recipients_refresh', 'collective_share_push',
   'collective_workspace_call'];
@@ -153,7 +154,8 @@ test('команди редактора перевіряють мітку Tauri,
   assert.match(files, /pub fn ensure_collectives_wan\(/);
   assert.match(files, /Some\(COLLECTIVES_LAN_APP\) => Err\(OfficeFileError::LanOnly\)/);
   // Автоперевірка сервера й «Доповісти» не через LAN з картки LAN не виконуються.
-  assert.equal((lib.match(/!office_files::collectives_lan_only\(&handles\)/g) || []).length, 3);
+  // Три наявні місця й вступ за кодом (після нього сервер теж не вмикається з картки LAN).
+  assert.equal((lib.match(/!office_files::collectives_lan_only\(&handles\)/g) || []).length, 4);
   assert.match(lib, /collectives_lan_only\(&handles\) && transport != "lan"/);
 });
 

@@ -302,6 +302,22 @@ pub async fn serve_relay_only(
     accept_loop(listener, state, LAN_MAX_CONNECTIONS, shutdown).await
 }
 
+/// Сервер зустрічі в застосунку того, хто запрошує за кодом у локальній мережі: лише
+/// `/v1/pair/*`, стан у пам'яті, не більше [`LAN_MAX_CONNECTIONS`] з'єднань, живе до
+/// `shutdown` (кінець запрошення).
+pub async fn serve_pair_only(
+    listener: TcpListener,
+    shutdown: impl std::future::Future<Output = ()>,
+) -> std::io::Result<()> {
+    let state = Arc::new(Hub {
+        pair: Mutex::new(Rendezvous::new()),
+        pair_enabled: true,
+        relay: None,
+        observer: None,
+    });
+    accept_loop(listener, state, LAN_MAX_CONNECTIONS, shutdown).await
+}
+
 async fn accept_loop(
     listener: TcpListener,
     state: Arc<Hub>,
@@ -599,6 +615,25 @@ impl PairServer {
         Err(denied_from_code(code)
             .map(PairClientError::Denied)
             .unwrap_or(PairClientError::BadResponse))
+    }
+
+    /// Клієнт сервера зустрічі в локальній мережі (вступ за кодом поруч): `http://` лише на
+    /// адресу, дозволену [`lan_address_allowed`], без проксі, короткий час очікування.
+    pub fn new_lan(address: SocketAddr, extra: &[LanRange]) -> Result<Self, PairClientError> {
+        if !lan_address_allowed(&address, extra) {
+            return Err(PairClientError::InsecureAddress);
+        }
+        let base = reqwest::Url::parse(&format!("http://{address}/"))
+            .map_err(|_| PairClientError::InsecureAddress)?;
+        crate::install_tls_provider();
+        let client = reqwest::Client::builder()
+            .timeout(LAN_CLIENT_TIMEOUT)
+            .user_agent(USER_AGENT)
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|_| PairClientError::Unreachable)?;
+        Ok(Self { base, client })
     }
 
     pub async fn open(&self) -> Result<(u8, SlotToken), PairClientError> {

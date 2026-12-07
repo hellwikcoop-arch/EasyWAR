@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  isRelayShareText, lanRangesLine, lanStatusLine, parseLanRanges, relayCodeText, rosterTree, relayEnableResult, relaySummary, relaySwitch, relaySyncText, relayTransport,
+  isRelayShareText, lanRangesLine, lanStatusLine, pairCodeDigits, pairInviteView, parseLanRanges, relayCodeText, rosterTree, relayEnableResult, relaySummary, relaySwitch, relaySyncText, relayTransport,
 } from '../src/workspace/collectives/secure-core.js';
 
 test('relaySummary: без налаштування — вимкнено', () => {
@@ -279,4 +279,50 @@ test('адреси локальної мережі: розбір поля і п�
   const save = lib.slice(lib.indexOf('async fn collective_lan_ranges_save('), lib.indexOf('async fn collective_detail('));
   assert.match(save, /ensure_collectives_editor/);
   assert.match(save, /collective_password_held\(/, 'зміна адрес — лише з паролем профілю');
+});
+
+test('вступ за кодом: розбір введеного коду й слова для запрошувача; код створює й перевіряє Rust', async () => {
+  assert.equal(pairCodeDigits('482 731'), '482731');
+  assert.equal(pairCodeDigits(' 482-731 '), '482731');
+  assert.equal(pairCodeDigits('48273'), null);
+  assert.equal(pairCodeDigits('4827311'), null);
+  assert.equal(pairCodeDigits('48a731'), null);
+  assert.equal(pairCodeDigits(null), null);
+
+  assert.equal(pairInviteView(null, 0), null);
+  assert.equal(pairInviteView({ state: 'none' }, 0), null);
+  const waiting = pairInviteView({ state: 'waiting', code: '482 731', expiresAt: 1000 }, 1000 - 125);
+  assert.equal(waiting.code, '482 731');
+  assert.match(waiting.text, /Код діє ще 2:05/);
+  assert.match(waiting.hint, /одній локальній мережі/);
+  assert.equal(waiting.cancel, true);
+  assert.match(pairInviteView({ state: 'waiting', code: '482 731', expiresAt: 10 }, 99).text, /минає/);
+  const joined = pairInviteView({ state: 'joined', memberName: 'Синтетик', memberFingerprint: 'AAAAA-BBBBB' }, 0);
+  assert.match(joined.text, /Вступив «Синтетик», відбиток AAAAA-BBBBB/);
+  assert.equal(joined.code, null);
+  assert.match(pairInviteView({ state: 'joined', memberFingerprint: 'AAAAA-BBBBB' }, 0).text, /учасник без імені/);
+  const failed = pairInviteView({ state: 'failed', message: 'Хтось увів не той код.' }, 0);
+  assert.equal(failed.text, 'Хтось увів не той код.');
+
+  const read = async path => (await import('node:fs/promises')).readFile(new URL(`../${path}`, import.meta.url), 'utf8');
+  const app = await read('src/workspace/collectives/app.js');
+  assert.match(app, /passwordForm\('Запросити за кодом'/);
+  assert.match(app, /passwordForm\('Вступити за кодом'/);
+  assert.match(app, /pairJoin\(password, code, pairName\.value\)/);
+  assert.match(app, /'Не поруч\? Запрошення текстом'/, 'три тексти лишаються запасним способом');
+  // Rust: код одноразовий, контрольний номер не питається (рішення власника), сервер зустрічі —
+  // лише в локальній мережі й лише на час запрошення; обидві команди вимагають пароль.
+  const pairing = await read('src-tauri/src/collective_pair.rs');
+  assert.match(pairing, /serve_pair_only\(listener/);
+  assert.match(pairing, /PairServer::new_lan\(addr, &ranges\)/);
+  assert.doesNotMatch(pairing, /PairServer::new\(/, 'через інтернет цей шлях не ходить');
+  assert.match(pairing, /async fn confirm\(&self, _safety: &str\) -> bool \{\s*true/);
+  const lib = await read('src-tauri/src/lib.rs');
+  for (const name of ['collective_pair_start', 'collective_pair_join']) {
+    const from = lib.indexOf(`async fn ${name}(`);
+    const body = lib.slice(from, lib.indexOf('#[tauri::command]', from));
+    assert.match(body, /ensure_collectives_editor/, name);
+    assert.match(body, /collective_password_held\(/, name);
+  }
+  assert.match(await read('src-tauri/src/collective_lan.rs'), /pairs\.cancel_all\(\)/, 'вихід із профілю закриває запрошення');
 });

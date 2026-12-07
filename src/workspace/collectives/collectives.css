@@ -146,3 +146,10 @@
 .ec-link[data-state="relay"],.ec-link[data-state="me"]{color:var(--text)}
 .ec-link[data-state="me"]::before{background:var(--accent)}
 @media(max-width:720px){.ec-tree-strip{grid-template-columns:1fr}.ec-tree-strip>div+div{border-left:0;border-top:1px solid var(--line-2)}.ec-tree .ec-tree-members,.ec-tree[data-rail="true"] .ec-tree-members{grid-template-columns:1fr;margin-top:var(--tree-gap)}.ec-tree-top::after,.ec-tree-members::before,.ec-tree-members>li::before{display:none}}
+/* Запрошення за 6-значним кодом: великий код, який диктують голосом. */
+.ec-pair{display:grid;gap:8px;justify-items:start;padding:16px;border:1px solid var(--line,rgba(255,255,255,.14));border-radius:12px;background:var(--panel-2,rgba(255,255,255,.04))}
+.ec-pair-code{margin:0;font-family:var(--mono,ui-monospace,monospace);font-size:40px;font-weight:700;letter-spacing:.08em;line-height:1.1;font-variant-numeric:tabular-nums}
+.ec-pair[data-state="joined"]{border-color:var(--ok,#3fb27f)}
+.ec-textway{margin-top:12px}
+.ec-textway-head{cursor:pointer;font-size:13px;opacity:.8}
+.ec-textway[open]>.ec-textway-head{margin-bottom:8px}
