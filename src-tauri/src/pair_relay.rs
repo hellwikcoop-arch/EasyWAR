@@ -213,8 +213,15 @@ pub fn handle_relay(
 /// Стан сервера: зустріч завжди, Relay — лише якщо оператор його налаштував.
 struct Hub {
     pair: Mutex<Rendezvous>,
+    /// `false` — вузол у застосунку учасника (локальна мережа): лише `/v1/relay/*`.
+    pair_enabled: bool,
     relay: Option<Arc<Mutex<RelayNode<FileNodeStore>>>>,
+    observer: Option<RelayObserver>,
 }
+
+/// Спостерігач вузла в застосунку: `(дія, тіло запиту, тіло відповіді)` після кожної успішної
+/// дії `/v1/relay/*`. Так застосунок знає, хто з учасників уже дочитав його вузол.
+pub type RelayObserver = Arc<dyn Fn(&str, &[u8], &[u8]) + Send + Sync>;
 
 async fn respond(
     hub: Arc<Hub>,
@@ -225,7 +232,7 @@ async fn respond(
         path.strip_prefix("/v1/pair/"),
         path.strip_prefix("/v1/relay/"),
     ) {
-        (Some(action), _) => Some((false, action.to_owned(), MAX_REQUEST_BODY)),
+        (Some(action), _) if hub.pair_enabled => Some((false, action.to_owned(), MAX_REQUEST_BODY)),
         (_, Some(action)) if hub.relay.is_some() => Some((true, action.to_owned(), MAX_RELAY_BODY)),
         _ => None,
     };
@@ -241,9 +248,16 @@ async fn respond(
     let (status, body) = match (relay, hub.relay.clone()) {
         // Черга пише знімок на диск: не тримати потік рушія.
         (true, Some(node)) => {
-            tokio::task::spawn_blocking(move || handle_relay(&node, &action, &body, now_unix()))
-                .await
-                .unwrap_or((StatusCode::INTERNAL_SERVER_ERROR, b"storage".to_vec()))
+            let observer = hub.observer.clone();
+            tokio::task::spawn_blocking(move || {
+                let (status, reply) = handle_relay(&node, &action, &body, now_unix());
+                if let (StatusCode::OK, Some(observer)) = (status, observer) {
+                    observer(&action, &body, &reply);
+                }
+                (status, reply)
+            })
+            .await
+            .unwrap_or((StatusCode::INTERNAL_SERVER_ERROR, b"storage".to_vec()))
         }
         _ => handle(&hub.pair, &action, &body, now_unix()),
     };
@@ -259,21 +273,75 @@ pub async fn serve(
 ) -> std::io::Result<()> {
     let state = Arc::new(Hub {
         pair: Mutex::new(Rendezvous::new()),
+        pair_enabled: true,
         relay: relay.map(|node| Arc::new(Mutex::new(node))),
+        observer: None,
     });
+    accept_loop(listener, state, usize::MAX, shutdown).await
+}
+
+/// Скільки з'єднань одночасно приймає вузол у локальній мережі.
+pub const LAN_MAX_CONNECTIONS: usize = 32;
+/// Скільки чекати відповіді вузла в локальній мережі.
+const LAN_CLIENT_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Вузол у застосунку учасника (обмін у локальній мережі): лише `/v1/relay/*` над спільним
+/// з застосунком вузлом, не більше [`LAN_MAX_CONNECTIONS`] з'єднань одночасно.
+pub async fn serve_relay_only(
+    listener: TcpListener,
+    node: Arc<Mutex<RelayNode<FileNodeStore>>>,
+    observer: Option<RelayObserver>,
+    shutdown: impl std::future::Future<Output = ()>,
+) -> std::io::Result<()> {
+    let state = Arc::new(Hub {
+        pair: Mutex::new(Rendezvous::new()),
+        pair_enabled: false,
+        relay: Some(node),
+        observer,
+    });
+    accept_loop(listener, state, LAN_MAX_CONNECTIONS, shutdown).await
+}
+
+async fn accept_loop(
+    listener: TcpListener,
+    state: Arc<Hub>,
+    max_connections: usize,
+    shutdown: impl std::future::Future<Output = ()>,
+) -> std::io::Result<()> {
+    let permits = Arc::new(tokio::sync::Semaphore::new(
+        max_connections.min(tokio::sync::Semaphore::MAX_PERMITS),
+    ));
     tokio::pin!(shutdown);
     loop {
         let (stream, _) = tokio::select! {
             accepted = listener.accept() => accepted?,
             () = &mut shutdown => return Ok(()),
         };
+        // Понад межу з'єднання закривається одразу.
+        let Ok(permit) = permits.clone().try_acquire_owned() else {
+            drop(stream);
+            continue;
+        };
         let state = state.clone();
         tokio::spawn(async move {
             let service = service_fn(move |request| respond(state.clone(), request));
-            let _ = http1::Builder::new()
-                .serve_connection(TokioIo::new(stream), service)
-                .await;
+            let _ = tokio::time::timeout(
+                Duration::from_secs(60),
+                http1::Builder::new().serve_connection(TokioIo::new(stream), service),
+            )
+            .await;
+            drop(permit);
         });
+    }
+}
+
+/// Чи можна ходити на адресу в локальній мережі звичайним HTTP: лише приватні й локальні
+/// IPv4 (10/8, 172.16/12, 192.168/16, 169.254/16) і loopback. Вміст і так наскрізно
+/// зашифрований і підписаний, а ключ вузла звіряється з підписаним маяком.
+pub fn lan_address_allowed(address: &SocketAddr) -> bool {
+    match address.ip() {
+        std::net::IpAddr::V4(ip) => ip.is_private() || ip.is_link_local() || ip.is_loopback(),
+        std::net::IpAddr::V6(ip) => ip.is_loopback(),
     }
 }
 
@@ -603,6 +671,32 @@ impl RelayClient {
         collective_id: CollectiveId,
     ) -> Result<Self, RelayClientError> {
         let (base, client) = http_client(base, policy.relay_accepted)?;
+        Ok(Self {
+            base,
+            client,
+            collective_id,
+        })
+    }
+
+    /// Клієнт вузла іншого учасника в локальній мережі: `http://` лише на приватну адресу
+    /// ([`lan_address_allowed`]), без проксі, коротший час очікування.
+    pub fn new_lan(
+        address: SocketAddr,
+        collective_id: CollectiveId,
+    ) -> Result<Self, RelayClientError> {
+        if !lan_address_allowed(&address) {
+            return Err(PairClientError::InsecureAddress.into());
+        }
+        let base = reqwest::Url::parse(&format!("http://{address}/"))
+            .map_err(|_| PairClientError::InsecureAddress)?;
+        crate::install_tls_provider();
+        let client = reqwest::Client::builder()
+            .timeout(LAN_CLIENT_TIMEOUT)
+            .user_agent(USER_AGENT)
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|_| PairClientError::Unreachable)?;
         Ok(Self {
             base,
             client,

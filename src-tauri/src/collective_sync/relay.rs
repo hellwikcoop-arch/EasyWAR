@@ -119,10 +119,10 @@ const FETCH_PAGE: u32 = 100;
 /// Запас строку на вузлі, щоб `put` не впирався в межу 7 діб через розбіжність годинників:
 /// не менший за вікно свіжості запиту, інакше годинник, що йде попереду в межах свіжості,
 /// давав би строк за межею 7 діб за годинником вузла.
-const RELAY_EXPIRY_MARGIN_SECONDS: i64 = FRESHNESS_SECONDS + 60;
+pub(super) const RELAY_EXPIRY_MARGIN_SECONDS: i64 = FRESHNESS_SECONDS + 60;
 
 /// Чому обмін зупинився: код і текст для людини.
-struct Stop {
+pub(super) struct Stop {
     code: &'static str,
     message: String,
 }
@@ -170,13 +170,13 @@ fn mailbox_io(error: MailboxError) -> CollectiveStoreError {
     CollectiveStoreError::Io(error.to_string())
 }
 
-fn join_error(error: tokio::task::JoinError) -> CollectiveStoreError {
+pub(super) fn join_error(error: tokio::task::JoinError) -> CollectiveStoreError {
     CollectiveStoreError::Io(error.to_string())
 }
 
 /// Журнал для вузла: без записів імен (рішення 3). Фільтр детермінований, тож кожен учасник
 /// надсилає той самий префікс і вузол не бачить розбіжності.
-fn journal_for_relay(membership: &InMemoryMembership) -> Vec<Vec<u8>> {
+pub(super) fn journal_for_relay(membership: &InMemoryMembership) -> Vec<Vec<u8>> {
     membership
         .records()
         .iter()
@@ -186,7 +186,11 @@ fn journal_for_relay(membership: &InMemoryMembership) -> Vec<Vec<u8>> {
 }
 
 /// Конверти локальної черги для відомих адресатів: «усі» й кожен учасник журналу.
-fn outbox_envelopes(path: PathBuf, scopes: Vec<[u8; ID_LEN]>, now: i64) -> Result<Vec<Vec<u8>>> {
+pub(super) fn outbox_envelopes(
+    path: PathBuf,
+    scopes: Vec<[u8; ID_LEN]>,
+    now: i64,
+) -> Result<Vec<Vec<u8>>> {
     if !path.exists() {
         return Ok(Vec::new());
     }
@@ -208,7 +212,7 @@ fn outbox_envelopes(path: PathBuf, scopes: Vec<[u8; ID_LEN]>, now: i64) -> Resul
 }
 
 /// Прибрати з черги конверт, на який вузол дав перевірену квитанцію.
-fn remove_from_outbox(path: PathBuf, envelope: Vec<u8>, now: i64) -> Result<()> {
+pub(super) fn remove_from_outbox(path: PathBuf, envelope: Vec<u8>, now: i64) -> Result<()> {
     let parsed = crate::collective::envelope::Envelope::from_bytes(&envelope)
         .map_err(|_| CollectiveStoreError::Io("пошкоджений конверт у черзі".into()))?;
     let mut mailbox =
@@ -225,22 +229,25 @@ fn remove_from_outbox(path: PathBuf, envelope: Vec<u8>, now: i64) -> Result<()> 
 }
 
 /// Що треба для підписаних запитів до вузла в межах одного обміну.
-struct Session {
-    client: RelayClient,
-    collective_id: CollectiveId,
-    member_id: MemberId,
-    device: DeviceIdentity,
-    node_key: [u8; KEY_LEN],
-    now: i64,
+pub(super) struct Session {
+    pub(super) client: RelayClient,
+    pub(super) collective_id: CollectiveId,
+    pub(super) member_id: MemberId,
+    pub(super) device: DeviceIdentity,
+    pub(super) node_key: [u8; KEY_LEN],
+    pub(super) now: i64,
+    /// Чи вести облік відкладених конвертів у `collective_relay_retries` (лише для вузла з
+    /// рядком у `collective_relays`; сусіди в локальній мережі його не мають).
+    pub(super) track_retries: bool,
 }
 
 #[derive(Default)]
-struct Tally {
-    sent: usize,
-    received: usize,
-    rejected: usize,
-    pending: usize,
-    skipped: usize,
+pub(super) struct Tally {
+    pub(super) sent: usize,
+    pub(super) received: usize,
+    pub(super) rejected: usize,
+    pub(super) pending: usize,
+    pub(super) skipped: usize,
 }
 
 fn io_error(error: crate::pair_relay::RelayClientError) -> CollectiveStoreError {
@@ -593,6 +600,7 @@ impl CollectiveStore {
             device: DeviceIdentity::from_secret(&device_secret),
             node_key,
             now: now_unix,
+            track_retries: true,
         };
         // Облік спроб старший за строк конверта на вузлі (і добу запасу) уже не потрібен.
         sqlx::query(
@@ -667,6 +675,7 @@ impl CollectiveStore {
             device,
             node_key,
             now,
+            ..
         } = session;
         // Вузол за тією самою адресою з іншим ключем — нічого не надсилати.
         match client.node_key().await {
@@ -708,6 +717,15 @@ impl CollectiveStore {
         };
         let expires_at = now + RELAY_MAX_TTL_SECONDS - RELAY_EXPIRY_MARGIN_SECONDS;
         for envelope in queued {
+            // LAN спершу: поки поруч є учасники колективу, конверт чекає локальної доставки.
+            if let Ok(parsed) = crate::collective::envelope::Envelope::from_bytes(&envelope) {
+                if self
+                    .lan
+                    .hold_for_lan(collective_id, &parsed.header.envelope_id, *now)
+                {
+                    continue;
+                }
+            }
             let request = PutRequest::sign(
                 collective_id,
                 *member_id,
@@ -754,7 +772,7 @@ impl CollectiveStore {
     /// пакет оновлення приносить новий журнал, таблиці чи ключі, курсори починаються спочатку
     /// (`rewind_relay`), тож пропущене, що ще лежить на вузлі, забирається знову.
     #[allow(clippy::too_many_arguments)]
-    async fn relay_pull(
+    pub(super) async fn relay_pull(
         &self,
         profile_id: &str,
         session: &Session,
@@ -817,9 +835,12 @@ impl CollectiveStore {
                     *now,
                 )
                 .await?;
-            let (held, given_up) = self
-                .count_retries(&mut tx, profile_id, collective_id, &pending, &fresh, *now)
-                .await?;
+            let (held, given_up) = if session.track_retries {
+                self.count_retries(&mut tx, profile_id, collective_id, &pending, &fresh, *now)
+                    .await?
+            } else {
+                (pending.len(), 0)
+            };
             tx.commit().await?;
             tally.received += fresh.len();
             tally.rejected += rejected;
@@ -871,6 +892,14 @@ impl CollectiveStore {
     ) -> Result<()> {
         sqlx::query(
             "UPDATE collective_relays SET cursor_member = 0, cursor_collective = 0
+             WHERE profile_id = ? AND collective_id = ?",
+        )
+        .bind(profile_id)
+        .bind(collective_id.as_slice())
+        .execute(&mut **tx)
+        .await?;
+        sqlx::query(
+            "UPDATE collective_lan_cursors SET cursor_member = 0, cursor_collective = 0
              WHERE profile_id = ? AND collective_id = ?",
         )
         .bind(profile_id)
@@ -1085,9 +1114,11 @@ mod tests {
     use super::*;
     use crate::collective::envelope::Envelope;
     use crate::collective::relay_node::{HostedCollective, RelayNode};
+    use crate::collective_lan::LanPeer;
     use crate::database::{
-        COLLECTIVES_SQL, COLLECTIVE_RELAY_ORIGIN_SQL, COLLECTIVE_RELAY_RETRIES_SQL,
-        COLLECTIVE_RELAY_SQL, COLLECTIVE_SYNC_SQL, COLLECTIVE_TABLE_DATA_SQL, LOCAL_PROFILES_SQL,
+        COLLECTIVES_SQL, COLLECTIVE_LAN_CURSORS_SQL, COLLECTIVE_RELAY_ORIGIN_SQL,
+        COLLECTIVE_RELAY_RETRIES_SQL, COLLECTIVE_RELAY_SQL, COLLECTIVE_SYNC_SQL,
+        COLLECTIVE_TABLE_DATA_SQL, LOCAL_PROFILES_SQL,
     };
     use crate::pair_relay::serve;
     use sqlx::sqlite::SqlitePoolOptions;
@@ -1121,6 +1152,7 @@ mod tests {
             COLLECTIVE_TABLE_DATA_SQL,
             COLLECTIVE_RELAY_SQL,
             COLLECTIVE_RELAY_RETRIES_SQL,
+            COLLECTIVE_LAN_CURSORS_SQL,
             COLLECTIVE_RELAY_ORIGIN_SQL,
         ] {
             if !with_origin && sql == COLLECTIVE_RELAY_ORIGIN_SQL {
@@ -1947,6 +1979,277 @@ mod tests {
                 .map(String::as_str),
             Some("живий WAN")
         );
+    }
+
+    /// Вузол застосунку учасника на loopback (як `collective_lan::Service`): вузол, сусід
+    /// для таблиці сусідів і тека даних.
+    async fn lan_node(
+        store: &CollectiveStore,
+    ) -> (crate::collective_sync::LanNode, LanPeer, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let node = RelayNode::open(dir.path(), Vec::<HostedCollective>::new(), 1 << 20).unwrap();
+        let node_key = node.node_public();
+        let node = std::sync::Arc::new(std::sync::Mutex::new(node));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let shared = store.lan.clone();
+        let observer: crate::pair_relay::RelayObserver =
+            std::sync::Arc::new(move |action, body, reply| {
+                shared.observe(action, body, reply, real_now())
+            });
+        tokio::spawn(crate::pair_relay::serve_relay_only(
+            listener,
+            node.clone(),
+            Some(observer),
+            std::future::pending(),
+        ));
+        let peer = LanPeer {
+            addr,
+            node_key,
+            seen_at: real_now(),
+        };
+        (node, peer, dir)
+    }
+
+    async fn lan_outbox(store: &CollectiveStore, profile: &str, collective: &str) -> usize {
+        store
+            .detail(profile, collective, UNIX)
+            .await
+            .unwrap()
+            .outbox
+    }
+
+    #[tokio::test]
+    async fn migration_0029_creates_lan_cursor_table_cascading_with_collective() {
+        let (store, _dir, collective) = owner_with_collective().await;
+        let columns: Vec<String> =
+            sqlx::query_scalar("SELECT name FROM pragma_table_info('collective_lan_cursors')")
+                .fetch_all(&store.pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            columns,
+            [
+                "profile_id",
+                "collective_id",
+                "node_key",
+                "cursor_member",
+                "cursor_collective",
+                "last_seen_at"
+            ]
+        );
+        let (collective_id, _) = store.find_collective(OWNER, &collective).await.unwrap();
+        sqlx::query(
+            "INSERT INTO collective_lan_cursors
+                 (profile_id, collective_id, node_key, last_seen_at)
+             VALUES (?, ?, ?, '2026-12-07T00:00:00Z')",
+        )
+        .bind(OWNER)
+        .bind(collective_id.as_slice())
+        .bind(vec![7u8; KEY_LEN])
+        .execute(&store.pool)
+        .await
+        .unwrap();
+        sqlx::query("DELETE FROM collectives WHERE profile_id = ?")
+            .bind(OWNER)
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        let left: i64 = sqlx::query_scalar("SELECT count(*) FROM collective_lan_cursors")
+            .fetch_one(&store.pool)
+            .await
+            .unwrap();
+        assert_eq!(left, 0);
+    }
+
+    /// Локальна мережа без жодного сервера: звіт учасника лягає в його власний вузол,
+    /// застосунок засновника сам забирає його звідти й підтверджує; після підтвердження
+    /// конверт зникає з черги відправки учасника.
+    #[tokio::test]
+    async fn lan_member_report_reaches_founder_without_any_server() {
+        let (owner, guest, _dirs, collective, table) = owner_guest_table().await;
+        let (collective_id, _) = owner.find_collective(OWNER, &collective).await.unwrap();
+        let (owner_node, _owner_peer, _a) = lan_node(&owner).await;
+        let (guest_node, guest_peer, _b) = lan_node(&guest).await;
+        let owner_keys = owner
+            .lan_secrets(OWNER, password(), collective_id)
+            .await
+            .unwrap();
+        let guest_keys = guest
+            .lan_secrets(GUEST, password(), collective_id)
+            .await
+            .unwrap();
+        let now = real_now();
+
+        report_via(
+            &guest,
+            GUEST,
+            &collective,
+            &table,
+            "lan",
+            &change("у локальній мережі"),
+            now,
+        )
+        .await;
+        assert_eq!(lan_outbox(&guest, GUEST, &collective).await, 1);
+        let published = guest
+            .lan_round(GUEST, collective_id, &guest_keys, &guest_node, &[], now)
+            .await
+            .unwrap();
+        assert_eq!((published.published, published.delivered), (1, 0));
+        // Повторний захід нічого не дублює.
+        let again = guest
+            .lan_round(GUEST, collective_id, &guest_keys, &guest_node, &[], now)
+            .await
+            .unwrap();
+        assert_eq!(again.published, 0);
+
+        let got = owner
+            .lan_round(
+                OWNER,
+                collective_id,
+                &owner_keys,
+                &owner_node,
+                &[guest_peer],
+                now,
+            )
+            .await
+            .unwrap();
+        assert_eq!((got.received, got.peers), (1, 1));
+        let data = owner
+            .read_table(OWNER, password(), &collective, &table)
+            .await
+            .unwrap();
+        assert_eq!(data.rejected, 0);
+        assert_eq!(
+            data.changes[0].rows[0]
+                .values
+                .get("Стан")
+                .map(String::as_str),
+            Some("у локальній мережі")
+        );
+        // Той самий сусід удруге нічого нового не приносить (курсор і підтвердження).
+        let twice = owner
+            .lan_round(
+                OWNER,
+                collective_id,
+                &owner_keys,
+                &owner_node,
+                &[guest_peer],
+                now,
+            )
+            .await
+            .unwrap();
+        assert_eq!(twice.received, 0);
+
+        // Засновник підтвердив на вузлі учасника — черга учасника порожня, WAN не потрібен.
+        let done = guest
+            .lan_round(GUEST, collective_id, &guest_keys, &guest_node, &[], now)
+            .await
+            .unwrap();
+        assert_eq!(done.delivered, 1);
+        assert_eq!(lan_outbox(&guest, GUEST, &collective).await, 0);
+    }
+
+    /// Зміна засновника адресована всім: учасник забирає її з вузла засновника; щойно всі
+    /// інші учасники дочитали вузол після появи конверта, він зникає з черги відправки.
+    #[tokio::test]
+    async fn lan_founder_change_reaches_member_and_leaves_the_queue() {
+        let (owner, guest, _dirs, collective, table) = owner_guest_table().await;
+        let (collective_id, _) = owner.find_collective(OWNER, &collective).await.unwrap();
+        let (owner_node, owner_peer, _a) = lan_node(&owner).await;
+        let (guest_node, _guest_peer, _b) = lan_node(&guest).await;
+        let owner_keys = owner
+            .lan_secrets(OWNER, password(), collective_id)
+            .await
+            .unwrap();
+        let guest_keys = guest
+            .lan_secrets(GUEST, password(), collective_id)
+            .await
+            .unwrap();
+        let now = real_now();
+        report_via(
+            &owner,
+            OWNER,
+            &collective,
+            &table,
+            "lan",
+            &change("від засновника"),
+            now,
+        )
+        .await;
+        // Конверт ліг у вузол засновника трохи раніше, ніж учасник його дочитав.
+        let first = owner
+            .lan_round(OWNER, collective_id, &owner_keys, &owner_node, &[], now - 5)
+            .await
+            .unwrap();
+        assert_eq!((first.published, first.delivered), (1, 0));
+        let got = guest
+            .lan_round(
+                GUEST,
+                collective_id,
+                &guest_keys,
+                &guest_node,
+                &[owner_peer],
+                now,
+            )
+            .await
+            .unwrap();
+        assert_eq!((got.received, got.peers), (1, 1));
+        let data = guest
+            .read_table(GUEST, password(), &collective, &table)
+            .await
+            .unwrap();
+        assert_eq!(
+            data.changes[0].rows[0]
+                .values
+                .get("Стан")
+                .map(String::as_str),
+            Some("від засновника")
+        );
+        let done = owner
+            .lan_round(OWNER, collective_id, &owner_keys, &owner_node, &[], now)
+            .await
+            .unwrap();
+        assert_eq!(done.delivered, 1);
+        assert_eq!(lan_outbox(&owner, OWNER, &collective).await, 0);
+    }
+
+    /// «LAN спершу, WAN запасний»: поки поруч є учасник колективу, конверт на сервер не йде;
+    /// сусід зник — іде одразу.
+    #[tokio::test]
+    async fn wan_waits_while_a_member_is_nearby_and_sends_when_nobody_is() {
+        let (owner, guest, _dirs, collective, table) = owner_guest_table().await;
+        let (collective_id, _) = owner.find_collective(OWNER, &collective).await.unwrap();
+        let relay = TestRelay::start(&owner, &collective).await;
+        join_relay(&owner, OWNER, &collective, &relay).await;
+        join_relay(&guest, GUEST, &collective, &relay).await;
+        sync(&owner, OWNER, &collective).await;
+        report_via(
+            &guest,
+            GUEST,
+            &collective,
+            &table,
+            "relay",
+            &change("запасний канал"),
+            real_now(),
+        )
+        .await;
+        let neighbour = |seen_at| LanPeer {
+            addr: "192.168.1.20:40000".parse().unwrap(),
+            node_key: [9; KEY_LEN],
+            seen_at,
+        };
+        guest.lan.note_peer(collective_id, neighbour(real_now()));
+        let held = sync(&guest, GUEST, &collective).await;
+        assert_eq!((held.code, held.sent, held.outbox), ("ok", 0, 1));
+        // Сусіда давно не чути: притримувати нема для кого.
+        guest.lan.note_peer(
+            collective_id,
+            neighbour(real_now() - crate::collective_lan::PEER_TTL_SECONDS - 1),
+        );
+        let sent = sync(&guest, GUEST, &collective).await;
+        assert_eq!((sent.code, sent.sent, sent.outbox), ("ok", 1, 0));
     }
 
     #[tokio::test]

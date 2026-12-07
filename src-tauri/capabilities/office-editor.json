@@ -31,6 +31,7 @@
     "allow-collective-relay-join",
     "allow-collective-relay-disable",
     "allow-collective-relay-status",
+    "allow-collective-lan-status",
     "allow-collective-relay-sync",
     "allow-collective-relay-enable-builtin",
     "allow-collective-share-state",

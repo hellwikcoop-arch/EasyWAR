@@ -78,11 +78,13 @@ const MAX_CELL_CHARS: usize = 1000;
 type Result<T> = std::result::Result<T, CollectiveStoreError>;
 
 mod easyfly;
+mod lan;
 mod relay;
 mod share;
 pub use easyfly::{
     CellChange, ShareInbox, SharePushResult, ShareSessions, ShareState, ShareUpdate,
 };
+pub use lan::{LanNode, LanRound, LanSecrets, LanStatus};
 pub use relay::{
     RelayAutoOutcome, RelayProbe, RelayStatus, RelaySyncOutcome, BUILTIN_RELAY_FINGERPRINT,
     BUILTIN_RELAY_URL,
@@ -1882,9 +1884,9 @@ fn parse_transport(text: &str) -> Result<Transport> {
 mod tests {
     use super::*;
     use crate::database::{
-        COLLECTIVES_SQL, COLLECTIVE_RELAY_ORIGIN_SQL, COLLECTIVE_RELAY_RETRIES_SQL,
-        COLLECTIVE_RELAY_SQL, COLLECTIVE_SHARE_SQL, COLLECTIVE_SYNC_SQL, COLLECTIVE_TABLE_DATA_SQL,
-        LOCAL_PROFILES_SQL,
+        COLLECTIVES_SQL, COLLECTIVE_LAN_CURSORS_SQL, COLLECTIVE_RELAY_ORIGIN_SQL,
+        COLLECTIVE_RELAY_RETRIES_SQL, COLLECTIVE_RELAY_SQL, COLLECTIVE_SHARE_SQL,
+        COLLECTIVE_SYNC_SQL, COLLECTIVE_TABLE_DATA_SQL, LOCAL_PROFILES_SQL,
     };
     use sqlx::sqlite::SqlitePoolOptions;
 
@@ -1914,6 +1916,7 @@ mod tests {
             COLLECTIVE_TABLE_DATA_SQL,
             COLLECTIVE_RELAY_SQL,
             COLLECTIVE_RELAY_RETRIES_SQL,
+            COLLECTIVE_LAN_CURSORS_SQL,
             COLLECTIVE_RELAY_ORIGIN_SQL,
             COLLECTIVE_SHARE_SQL,
         ] {
