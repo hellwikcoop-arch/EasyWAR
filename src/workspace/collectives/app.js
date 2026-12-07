@@ -361,7 +361,9 @@ export async function mount(container, host, options = {}) {
     hub.replaceChildren(
       $('p', 'ec-label', 'КОЛЕКТИВНЕ ФАЙЛОВЕ СЕРЕДОВИЩЕ / ОБМІН ДАНИМИ ЗА 6-ЗНАЧНИМ КОДОМ'),
       $('h2', '', 'Колективний робочий простір'),
-      $('p', 'ec-caption', 'Той, хто створює колектив, отримує роль «Керівник» і може призначати «Керівника», «Молодшого керівника» та «Користувача». Код запрошення вводить інша людина — і на іншому комп’ютері, якщо вказано сервер.'),
+      $('p', 'ec-caption', lanOnly
+        ? 'Той, хто створює колектив, отримує роль «Керівник» і може призначати «Керівника», «Молодшого керівника» та «Користувача». У цій картці файлове середовище працює лише на цьому комп’ютері; між комп’ютерами — у картці «Колективи (WAN)» із сервером.'
+        : 'Той, хто створює колектив, отримує роль «Керівник» і може призначати «Керівника», «Молодшого керівника» та «Користувача». Код запрошення вводить інша людина — і на іншому комп’ютері, якщо вказано сервер.'),
     );
     const mode = $('p', 'ec-status', lanOnly
       ? 'Лише локальна мережа: файлове середовище працює на цьому комп’ютері, сервер у цій картці не використовується. Сервер — у картці «Колективи (WAN)».'
@@ -1193,7 +1195,9 @@ export async function mount(container, host, options = {}) {
       }, 'join-accept'), 'join-accept'),
     ], { open: secureErrorAt === 'join-accept' }));
     secure.append(more);
-    secure.append($('p', 'ec-caption', 'Обмін іде через 6-значний код запрошення, тексти синхронізації та локальну чергу відправки.'));
+    secure.append($('p', 'ec-caption', lanOnly
+      ? 'Зміни таблиць доходять учасникам поруч локальною мережею; запрошення й пакети оновлення ви передаєте самі.'
+      : 'Зміни таблиць доходять учасникам поруч локальною мережею, решті — через сервер EasyWAR; запрошення ви передаєте самі.'));
   }
 
   // Обмін у колективі: склад, таблиці з класом, запрошення, вступ і «Доповісти».
@@ -1278,6 +1282,18 @@ export async function mount(container, host, options = {}) {
       for (const item of tree.members) list.append(rosterCard(item, 'li'));
       root.append(list);
     }
+    // «Запросити учасника» під деревом: відкриває розділ запрошення нижче й переводить туди фокус.
+    const invite = $('button', 'ec-tree-invite', 'Запросити учасника');
+    invite.type = 'button';
+    invite.addEventListener('click', () => {
+      const box = secure.querySelector('details[data-section="invite"]');
+      if (!box) return;
+      box.open = true;
+      openSections.add('invite');
+      box.scrollIntoView({ block: 'nearest' });
+      box.querySelector('summary')?.focus();
+    });
+    root.append(invite);
     return root;
   }
   function renderDetail() {

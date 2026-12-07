@@ -319,18 +319,28 @@ fn now_unix() -> i64 {
 }
 
 /// Запущений вузол застосунку: HTTP для сусідів, сокет маяків і слухач чужих маяків.
-struct Service {
+pub(crate) struct Service {
     node: crate::collective_sync::LanNode,
     port: u16,
     node_pub: [u8; KEY_LEN],
     send: tokio::net::UdpSocket,
     mine: Mine,
+    /// Куди слати маяки (у застосунку — широкомовна адреса локальної мережі).
+    targets: Mutex<Vec<SocketAddr>>,
+    /// Де цей вузол слухає чужі маяки; `None` — порт зайнятий іншим EasyWAR на цьому комп'ютері.
+    #[cfg_attr(not(test), allow(dead_code))]
+    beacon_addr: Option<SocketAddr>,
 }
 
 impl Service {
     /// Відкрити вузол і почати слухати. Викликається лише коли в профілі є колективи й пароль
     /// уже вводили: без колективів застосунок портів не відкриває.
-    async fn start(dir: &std::path::Path, shared: Arc<LanShared>) -> Result<Self, String> {
+    /// `listen_at` — де слухати маяки (у застосунку `0.0.0.0:47913`; у перевірках — loopback).
+    pub(crate) async fn start(
+        dir: &std::path::Path,
+        shared: Arc<LanShared>,
+        listen_at: SocketAddr,
+    ) -> Result<Self, String> {
         use crate::collective::relay_node::{HostedCollective, RelayNode};
         let dir = dir.join("collective-lan");
         let node = tokio::task::spawn_blocking(move || {
@@ -364,8 +374,9 @@ impl Service {
             .map_err(|error| error.to_string())?;
         let mine = Mine::default();
         // Порт маяків зайнятий (другий EasyWAR на цьому комп'ютері) — лише оголошуємо себе.
-        if let Ok(socket) = tokio::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, BEACON_PORT)).await
-        {
+        let mut beacon_addr = None;
+        if let Ok(socket) = tokio::net::UdpSocket::bind(listen_at).await {
+            beacon_addr = socket.local_addr().ok();
             tokio::spawn(listen(socket, mine.clone(), shared, node_pub));
         }
         Ok(Self {
@@ -374,7 +385,21 @@ impl Service {
             node_pub,
             send,
             mine,
+            targets: Mutex::new(broadcast_targets()),
+            beacon_addr,
         })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn beacon_addr(&self) -> Option<SocketAddr> {
+        self.beacon_addr
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_targets(&self, targets: Vec<SocketAddr>) {
+        if let Ok(mut current) = self.targets.lock() {
+            *current = targets;
+        }
     }
 
     fn set_mine(&self, mine: Vec<(CollectiveId, Vec<[u8; KEY_LEN]>)>) {
@@ -388,7 +413,12 @@ impl Service {
             return;
         }
         let beacon = encode_beacon(&beacon_nonce(), self.port, &self.node_pub, keys);
-        for target in broadcast_targets() {
+        let targets = self
+            .targets
+            .lock()
+            .map(|targets| targets.clone())
+            .unwrap_or_default();
+        for target in targets {
             let _ = self.send.send_to(&beacon, target).await;
         }
     }
@@ -457,49 +487,72 @@ pub async fn run(app: tauri::AppHandle, data_dir: std::path::PathBuf) {
             }
             continue;
         };
-        let ids = store.lan_collectives(&profile).await;
-        if ids.is_empty() {
+        if store.lan_collectives(&profile).await.is_empty() {
             continue;
         }
         if service.is_none() {
-            service = Service::start(&data_dir, store.lan.clone()).await.ok();
+            let listen_at = SocketAddr::from((Ipv4Addr::UNSPECIFIED, BEACON_PORT));
+            service = Service::start(&data_dir, store.lan.clone(), listen_at)
+                .await
+                .ok();
         }
-        let Some(service) = &service else {
-            continue;
-        };
-        secrets.retain(|(owner, id), _| *owner == profile && ids.contains(id));
-        let (mut mine, mut tags) = (Vec::new(), Vec::new());
-        for id in &ids {
-            let key = (profile.clone(), *id);
-            let epoch = store.lan_epoch(&profile, id).await.ok();
-            let fresh = matches!((secrets.get(&key), epoch), (Some(held), Some(epoch)) if held.epoch == epoch);
-            if !fresh {
-                match store.lan_secrets(&profile, password.clone(), *id).await {
-                    Ok(read) => {
-                        secrets.insert(key.clone(), read);
-                    }
-                    Err(_) => {
-                        secrets.remove(&key);
-                        continue;
-                    }
+        if let Some(service) = &service {
+            tick(
+                &store,
+                &profile,
+                &password,
+                service,
+                &mut secrets,
+                now_unix(),
+            )
+            .await;
+        }
+    }
+}
+
+/// Один крок фонового обміну для профілю з утриманим паролем: оновити ключі (раз на епоху),
+/// оголосити вузол маяком і обмінятися з кожним сусідом кожного колективу.
+pub(crate) async fn tick(
+    store: &crate::collective_store::CollectiveStore,
+    profile: &str,
+    password: &Zeroizing<String>,
+    service: &Service,
+    secrets: &mut HashMap<(String, CollectiveId), crate::collective_sync::LanSecrets>,
+    now: i64,
+) {
+    let ids = store.lan_collectives(profile).await;
+    secrets.retain(|(owner, id), _| owner == profile && ids.contains(id));
+    let (mut mine, mut tags) = (Vec::new(), Vec::new());
+    for id in &ids {
+        let key = (profile.to_owned(), *id);
+        let epoch = store.lan_epoch(profile, id).await.ok();
+        let fresh =
+            matches!((secrets.get(&key), epoch), (Some(held), Some(epoch)) if held.epoch == epoch);
+        if !fresh {
+            match store.lan_secrets(profile, password.clone(), *id).await {
+                Ok(read) => {
+                    secrets.insert(key.clone(), read);
+                }
+                Err(_) => {
+                    secrets.remove(&key);
+                    continue;
                 }
             }
-            let keys = secrets[&key].beacon_keys(id);
-            if let Some(latest) = keys.last() {
-                tags.push(*latest);
-            }
-            mine.push((*id, keys));
         }
-        service.set_mine(mine);
-        service.beacon(&tags).await;
-        let now = now_unix();
-        for id in &ids {
-            if let Some(held) = secrets.get(&(profile.clone(), *id)) {
-                let peers = store.lan.peers_for(id, now);
-                let _ = store
-                    .lan_round(&profile, *id, held, &service.node, &peers, now)
-                    .await;
-            }
+        let keys = secrets[&key].beacon_keys(id);
+        if let Some(latest) = keys.last() {
+            tags.push(*latest);
+        }
+        mine.push((*id, keys));
+    }
+    service.set_mine(mine);
+    service.beacon(&tags).await;
+    for id in &ids {
+        if let Some(held) = secrets.get(&(profile.to_owned(), *id)) {
+            let peers = store.lan.peers_for(id, now);
+            let _ = store
+                .lan_round(profile, *id, held, &service.node, &peers, now)
+                .await;
         }
     }
 }
