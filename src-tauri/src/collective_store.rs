@@ -148,6 +148,8 @@ pub struct CollectiveStore {
     /// Черга відправки: запечатування EasyFLY, відправка на вузол і прибирання після
     /// відкликання згоди не перетинаються (інакше конверт міг би піти вже після відкликання).
     pub(crate) outbox_lock: tokio::sync::Mutex<()>,
+    /// Обмін у локальній мережі: сусіди, утримані паролі, доставлене на нашому вузлі.
+    pub(crate) lan: std::sync::Arc<crate::collective_lan::LanShared>,
 }
 
 impl CollectiveStore {
@@ -159,6 +161,7 @@ impl CollectiveStore {
             intents: Default::default(),
             share_sessions: Default::default(),
             outbox_lock: Default::default(),
+            lan: Default::default(),
         }
     }
 
@@ -171,6 +174,7 @@ impl CollectiveStore {
             intents: Default::default(),
             share_sessions: Default::default(),
             outbox_lock: Default::default(),
+            lan: Default::default(),
         }
     }
 

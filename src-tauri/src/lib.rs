@@ -3,6 +3,7 @@ mod app_update;
 pub mod backup;
 pub mod base_tables;
 pub mod collective;
+pub mod collective_lan;
 pub mod collective_store;
 pub mod collective_sync;
 mod collective_workspace_net;
@@ -2235,6 +2236,44 @@ async fn collective_password(
     Ok(password)
 }
 
+/// Перевірений пароль ще й утримується в пам'яті до кінця цього сеансу входу: з ним
+/// застосунок сам обмінюється з учасниками колективу в локальній мережі
+/// (`collective_lan.rs`, рішення власника 07.12.2026).
+async fn collective_password_held(
+    profiles: &LocalProfileStore,
+    session: &ProfileSession,
+    collectives: &CollectiveStore,
+    profile_id: &str,
+    password: String,
+) -> Result<zeroize::Zeroizing<String>, String> {
+    let password = collective_password(profiles, profile_id, password).await?;
+    if let Some((current, number)) = session.current() {
+        if current == profile_id {
+            collectives.lan.hold(profile_id, number, password.clone());
+        }
+    }
+    Ok(password)
+}
+
+/// Стан обміну в локальній мережі для колективу: чи триває він у цьому сеансі й скільки
+/// застосунків учасників зараз поруч.
+#[tauri::command]
+async fn collective_lan_status(
+    webview: tauri::Webview,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    collective: String,
+) -> Result<collective_sync::LanStatus, String> {
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
+    let (profile_id, number) = active_profile_session(&session)?;
+    collectives
+        .lan_status(&profile_id, number, &collective, Utc::now().timestamp())
+        .await
+        .map_err(|error| error.to_string())
+}
+
 #[tauri::command]
 async fn collective_detail(
     webview: tauri::Webview,
@@ -2303,7 +2342,8 @@ async fn collective_table_read(
     office_files::ensure_collectives_editor(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
-    let password = collective_password(&profiles, &profile_id, password).await?;
+    let password =
+        collective_password_held(&profiles, &session, &collectives, &profile_id, password).await?;
     // `refresh` — лише натискання «Оновити таблицю» без пакета оновлення (з пакетом перевірка
     // вже була в `collective_sync_import`): один раз на дію, спершу автоперевірка вбудованого
     // сервера, щоб нові конверти вже були в таблиці. Перезбирання після «Доповісти» чи
@@ -2332,7 +2372,8 @@ async fn collective_invite_create(
     office_files::ensure_collectives_editor(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
-    let password = collective_password(&profiles, &profile_id, password).await?;
+    let password =
+        collective_password_held(&profiles, &session, &collectives, &profile_id, password).await?;
     collectives
         .create_invitation(
             &profile_id,
@@ -2360,7 +2401,8 @@ async fn collective_join_request(
     office_files::ensure_collectives_editor(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
-    let password = collective_password(&profiles, &profile_id, password).await?;
+    let password =
+        collective_password_held(&profiles, &session, &collectives, &profile_id, password).await?;
     collectives
         .join_request(
             &profile_id,
@@ -2388,7 +2430,8 @@ async fn collective_invite_admit(
     office_files::ensure_collectives_editor(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
-    let password = collective_password(&profiles, &profile_id, password).await?;
+    let password =
+        collective_password_held(&profiles, &session, &collectives, &profile_id, password).await?;
     collectives
         .admit(
             &profile_id,
@@ -2415,7 +2458,8 @@ async fn collective_join_accept(
     office_files::ensure_collectives_editor(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
-    let password = collective_password(&profiles, &profile_id, password).await?;
+    let password =
+        collective_password_held(&profiles, &session, &collectives, &profile_id, password).await?;
     let joined = collectives
         .join_accept(&profile_id, password.clone(), &keys, &library_now())
         .await
@@ -2477,7 +2521,8 @@ async fn collective_report_confirm(
     office_files::ensure_collectives_editor(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
-    let password = collective_password(&profiles, &profile_id, password).await?;
+    let password =
+        collective_password_held(&profiles, &session, &collectives, &profile_id, password).await?;
     collectives
         .report_confirm(&profile_id, password, &intent, Utc::now().timestamp())
         .await
@@ -2500,7 +2545,8 @@ async fn collective_sync_export(
     office_files::ensure_collectives_editor(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
-    let password = collective_password(&profiles, &profile_id, password).await?;
+    let password =
+        collective_password_held(&profiles, &session, &collectives, &profile_id, password).await?;
     collectives
         .sync_export(&profile_id, password, &collective, Utc::now().timestamp())
         .await
@@ -2521,7 +2567,8 @@ async fn collective_sync_import(
     office_files::ensure_collectives_editor(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
-    let password = collective_password(&profiles, &profile_id, password).await?;
+    let password =
+        collective_password_held(&profiles, &session, &collectives, &profile_id, password).await?;
     let outcome = collectives
         .sync_import(&profile_id, password.clone(), &text, Utc::now().timestamp())
         .await
@@ -2683,7 +2730,8 @@ async fn collective_relay_enable_builtin(
     office_files::ensure_collectives_editor(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
-    let password = collective_password(&profiles, &profile_id, password).await?;
+    let password =
+        collective_password_held(&profiles, &session, &collectives, &profile_id, password).await?;
     collectives
         .relay_enable_builtin(&profile_id, &collective, password, Utc::now().timestamp())
         .await
@@ -2749,9 +2797,10 @@ async fn collective_share_consent_set(
         .map_err(|error| error.to_string())?;
     let (profile_id, number) = active_profile_session(&session)?;
     let password = match (granted, password) {
-        (true, Some(password)) => {
-            Some(collective_password(&profiles, &profile_id, password).await?)
-        }
+        (true, Some(password)) => Some(
+            collective_password_held(&profiles, &session, &collectives, &profile_id, password)
+                .await?,
+        ),
         (true, None) => {
             return Err(collective_store::CollectiveStoreError::WrongPassword.to_string())
         }
@@ -2786,7 +2835,8 @@ async fn collective_share_recipients_set(
     office_files::ensure_collectives_editor(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     let (profile_id, number) = active_profile_session(&session)?;
-    let password = collective_password(&profiles, &profile_id, password).await?;
+    let password =
+        collective_password_held(&profiles, &session, &collectives, &profile_id, password).await?;
     collectives
         .share_recipients_set(
             &profile_id,
@@ -2814,7 +2864,8 @@ async fn collective_share_recipients_refresh(
     office_files::ensure_collectives_editor(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
-    let password = collective_password(&profiles, &profile_id, password).await?;
+    let password =
+        collective_password_held(&profiles, &session, &collectives, &profile_id, password).await?;
     collectives
         .share_recipients_refresh(&profile_id, &collective, password, &Utc::now().to_rfc3339())
         .await
@@ -2881,7 +2932,8 @@ async fn collective_relay_sync(
     office_files::ensure_collectives_editor(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
-    let password = collective_password(&profiles, &profile_id, password).await?;
+    let password =
+        collective_password_held(&profiles, &session, &collectives, &profile_id, password).await?;
     collectives
         .relay_sync(&profile_id, password, &collective, Utc::now().timestamp())
         .await
@@ -5704,7 +5756,12 @@ pub fn run() {
                 "Не вдалося визначити директорію даних EasyWAR",
             )
             .join("collective-keys");
+            let collective_lan_dir = collective_keys_dir.with_file_name("collective-lan-node");
             app.manage(CollectiveStore::new(pool.clone(), collective_keys_dir));
+            tauri::async_runtime::spawn(collective_lan::run(
+                app.handle().clone(),
+                collective_lan_dir,
+            ));
             app.manage(LibraryStore::new(pool.clone()));
             app.manage(LibrarySession::default());
             let profile_data_root = startup_recovery::or_exit(
@@ -5832,6 +5889,7 @@ pub fn run() {
             collective_relay_join,
             collective_relay_disable,
             collective_relay_status,
+            collective_lan_status,
             collective_relay_sync,
             collective_relay_enable_builtin,
             collective_share_state,
