@@ -100,6 +100,13 @@ See also `docs/PROJECT_CONTEXT.md` (project brief, glossary), `docs/WORKFLOW.md`
   computer that would not have it anyway; local network only, nothing extra goes to the EasyWAR
   relay; the node's disk quota (64 MB) and the 7-day term bound it. Owner's answer to «передавати
   зміни через третього учасника, коли автора вже немає поруч?»: «Так, автоматично».
+- Owner decision (2026-12-07, local network addresses): by default the app talks plain HTTP only
+  to private and loopback IPv4 addresses. The collectives screen has a setting «Адреси локальної
+  мережі» where the user may add up to 8 extra IPv4 ranges (`address/mask`, mask /8 to /32) for
+  networks with other addressing. It needs the profile password, applies to this computer, is
+  checked in Rust both on a received beacon and before a connection, and an empty list restores
+  the default. No range wider than /8, so «the whole internet» cannot be added. Owner's words:
+  «Стандартно залиш приватні, але десь в налаштуваннях має бути пункт де це можна змінити».
 - Ukrainian UI only.
 
 ## Source-of-truth rule

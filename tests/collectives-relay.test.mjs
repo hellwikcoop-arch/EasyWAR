@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  isRelayShareText, lanStatusLine, relayCodeText, rosterTree, relayEnableResult, relaySummary, relaySwitch, relaySyncText, relayTransport,
+  isRelayShareText, lanRangesLine, lanStatusLine, parseLanRanges, relayCodeText, rosterTree, relayEnableResult, relaySummary, relaySwitch, relaySyncText, relayTransport,
 } from '../src/workspace/collectives/secure-core.js';
 
 test('relaySummary: без налаштування — вимкнено', () => {
@@ -252,4 +252,31 @@ test('картка «Колективи (LAN)»: дерево й рядок ст
     { label: 'У черзі на відправку', value: '1' },
   ]);
   assert.doesNotMatch(lanStatusLine({ active: true, nearby: 0 }, { lanOnly: true }).text, /сервер/);
+});
+
+test('адреси локальної мережі: розбір поля і підпис; перевірку діапазонів робить Rust', async () => {
+  assert.deepEqual(parseLanRanges(' 100.64.0.0/10,\n203.0.113.0/24 ; 100.64.0.0/10  \n'), ['100.64.0.0/10', '203.0.113.0/24']);
+  assert.deepEqual(parseLanRanges(''), []);
+  assert.deepEqual(parseLanRanges(null), []);
+  assert.equal(parseLanRanges(Array.from({ length: 80 }, (_, n) => `10.${n}.0.0/16`).join(' ')).length, 64);
+  const builtin = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/16'];
+  assert.match(lanRangesLine({ builtin, extra: [] }), /лише в приватних мережах: 10\.0\.0\.0\/8, .*Додаткових діапазонів немає\./);
+  assert.match(lanRangesLine({ builtin, extra: ['100.64.0.0/10'] }), /Додано вручну: 100\.64\.0\.0\/10\./);
+  assert.match(lanRangesLine(null), /Додаткових діапазонів немає/);
+
+  const read = async path => (await import('node:fs/promises')).readFile(new URL(`../${path}`, import.meta.url), 'utf8');
+  const app = await read('src/workspace/collectives/app.js');
+  assert.match(app, /section\('lan-ranges', 'Адреси локальної мережі'/);
+  assert.match(app, /lanRangesSave\(password, parseLanRanges\(extra\.value\)\)/, 'зберігає лише через Rust і з паролем');
+  // Межі тримає Rust: стандартні приватні, додаткові — не ширші за /8, і та сама перевірка
+  // стоїть і на маяку, і перед з'єднанням.
+  const relay = await read('src-tauri/src/pair_relay.rs');
+  assert.match(relay, /if !\(8\.\.=32\)\.contains\(&prefix\)/);
+  assert.match(relay, /ip\.is_private\(\)\s*\|\| ip\.is_link_local\(\)\s*\|\| ip\.is_loopback\(\)\s*\|\| extra\.iter\(\)\.any/);
+  assert.match(relay, /if !lan_address_allowed\(&address, extra\)/);
+  assert.match(await read('src-tauri/src/collective_lan.rs'), /lan_address_allowed\(&addr, &shared\.ranges\(\)\)/);
+  const lib = await read('src-tauri/src/lib.rs');
+  const save = lib.slice(lib.indexOf('async fn collective_lan_ranges_save('), lib.indexOf('async fn collective_detail('));
+  assert.match(save, /ensure_collectives_editor/);
+  assert.match(save, /collective_password_held\(/, 'зміна адрес — лише з паролем профілю');
 });

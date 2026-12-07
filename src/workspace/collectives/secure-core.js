@@ -306,6 +306,29 @@ export function lanStatusLine(status, { lanOnly = false } = {}) {
   return { state: 'near', text: `Локальна мережа: поруч ${nearby} ${word}. Зміни доходять самі, без сервера.` };
 }
 
+/**
+ * Додаткові діапазони адрес локальної мережі з поля налаштувань: по одному в рядку або через
+ * кому чи пробіл. Тут лише розбір тексту; чи діапазон придатний, вирішує Rust.
+ */
+export function parseLanRanges(text) {
+  const seen = new Set();
+  return String(text ?? '').split(/[\s,;]+/u).map(part => part.trim()).filter(part => {
+    if (!part || seen.has(part)) return false;
+    seen.add(part);
+    return true;
+  }).slice(0, 64);
+}
+
+/** Підпис до налаштування адрес: що діє зараз. */
+export function lanRangesLine(ranges) {
+  const builtin = Array.isArray(ranges?.builtin) ? ranges.builtin : [];
+  const extra = Array.isArray(ranges?.extra) ? ranges.extra : [];
+  const base = `Стандартно застосунок шукає учасників лише в приватних мережах: ${builtin.join(', ')}.`;
+  return extra.length
+    ? `${base} Додано вручну: ${extra.join(', ')}.`
+    : `${base} Додаткових діапазонів немає.`;
+}
+
 /** Найбільше учасників, для яких дерево малює лінії до кожної картки (один ряд). */
 export const ROSTER_RAIL_MAX = 4;
 

@@ -16,7 +16,7 @@ import {
   checkPassword, createCollectiveWorkspace, deleteWorkspaceFile, detailLine, expectText,
   formatAuditLine, formatInviteCode, isRelayShareText, issueInviteCode, keyStoreText, memberInitials,
   memberLine, membersWord, mergeWorkspaceStates, parseInviteCode,
-  lanStatusLine, pickCollective, preparedText, redeemInviteCode, relayEnableResult, relaySwitch, relaySyncText, shareView,
+  lanRangesLine, lanStatusLine, parseLanRanges, pickCollective, preparedText, redeemInviteCode, relayEnableResult, relaySwitch, relaySyncText, shareView,
   relayTransport, removeWorkspaceMember, reportText, rosterTree,
   roleLabel, rolePermissions, saveWorkspaceFile, syncExportText, syncImportText, tableLine,
 } from './secure-core.js';
@@ -958,6 +958,9 @@ export async function mount(container, host, options = {}) {
   // «Перевірити» (адреса й відбиток, ще не закріплені) і підсумок останнього обміну.
   let relay = null;
   let lan = null;
+  // Адреси локальної мережі (стандартні й додані вручну) — з Rust; тут лише показ і поле вводу.
+  let lanRanges = null;
+  let lanRangesNote = '';
   // Рядок «Локальна мережа» оновлюється сам, без перемальовування форм (у них може бути текст).
   let lanNoteEl = null;
   let rosterEl = null;
@@ -1018,6 +1021,7 @@ export async function mount(container, host, options = {}) {
       relay = exchangeFp ? await host.collectives.relayStatus(exchangeFp).catch(() => null) : null;
       lan = exchangeFp && host.collectives.lanStatus
         ? await host.collectives.lanStatus(exchangeFp).catch(() => null) : null;
+      if (host.collectives.lanRanges) lanRanges = await host.collectives.lanRanges().catch(() => lanRanges);
       shareInfo = exchangeFp && host.collectives.shareState
         ? await host.collectives.shareState(exchangeFp).catch(() => null) : null;
     }
@@ -1386,6 +1390,11 @@ export async function mount(container, host, options = {}) {
     if (lanOnly) actions.append(section('lan', 'Локальна мережа', lanBody(), { open: true }));
     else actions.append(section('relay', 'Сервер', relayBody(), { open: secureErrorAt.startsWith('relay') || relayAsk, count: relaySwitch(relay, false).on ? 'увімкнено' : null }));
     actions.append(section('sync', 'Пакет оновлення', syncBody()));
+    if (host.collectives.lanRangesSave) {
+      actions.append(section('lan-ranges', 'Адреси локальної мережі', lanRangesBody(), {
+        open: secureErrorAt === 'lan-ranges', count: lanRanges?.extra?.length ? 'змінено' : null,
+      }));
+    }
     actions.append(section('tech', 'Технічні дані', [$('p', 'ec-caption', detailLine(detail))]));
     panel.append(actions);
     secure.append(panel);
@@ -1497,6 +1506,26 @@ export async function mount(container, host, options = {}) {
       out.push($('p', 'ec-warning', 'Для цього колективу ввімкнено сервер EasyWAR. Зміни, що не дійшли локально, підуть через нього, коли ви відкриєте картку «Колективи (WAN)» і оновите таблицю.'));
     }
     return out;
+  }
+  // Налаштування (рішення власника 07.12.2026): стандартно лише приватні адреси; тут можна
+  // додати діапазони своєї мережі. Перевіряє й застосовує Rust, потрібен пароль профілю.
+  function lanRangesBody() {
+    const extra = area('100.64.0.0/10');
+    extra.value = (lanRanges?.extra || []).join('\n');
+    extra.maxLength = 400;
+    const max = Number(lanRanges?.maxExtra) || 8;
+    return [
+      $('p', 'ec-caption', lanRangesLine(lanRanges)),
+      $('p', 'ec-caption', `Якщо у вашій мережі комп’ютери мають інші адреси (учасники в одній мережі, а «поруч» нікого не видно), додайте її діапазон у вигляді адреса/маска, по одному в рядку, не більше ${max}. Маска — від /8 до /32. Порожнє поле повертає стандартні межі. Діє на цьому комп’ютері для всіх колективів.`),
+      $('p', 'ec-warning', 'Додавайте лише мережу, якій довіряєте: у цих межах застосунок сам звертається до комп’ютерів учасників. Зміни таблиць і далі зашифровані й підписані.'),
+      withError(passwordForm('Зберегти адреси', [field('Додаткові діапазони', extra)], async password => {
+        lanRanges = await host.collectives.lanRangesSave(password, parseLanRanges(extra.value));
+        lanRangesNote = lanRanges.extra.length
+          ? `Збережено. Додаткові діапазони: ${lanRanges.extra.join(', ')}.`
+          : 'Збережено. Діють стандартні межі: лише приватні мережі.';
+      }, 'lan-ranges'), 'lan-ranges'),
+      ...(lanRangesNote ? [$('p', 'ec-status', lanRangesNote)] : []),
+    ];
   }
   function relayBody() {
     const founder = Boolean(detail?.members.some(member => member.me && member.founder));

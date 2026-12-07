@@ -84,7 +84,7 @@ mod share;
 pub use easyfly::{
     CellChange, ShareInbox, SharePushResult, ShareSessions, ShareState, ShareUpdate,
 };
-pub use lan::{LanNode, LanRound, LanSecrets, LanStatus};
+pub use lan::{LanNode, LanRanges, LanRound, LanSecrets, LanStatus};
 pub use relay::{
     RelayAutoOutcome, RelayProbe, RelayStatus, RelaySyncOutcome, BUILTIN_RELAY_FINGERPRINT,
     BUILTIN_RELAY_URL,

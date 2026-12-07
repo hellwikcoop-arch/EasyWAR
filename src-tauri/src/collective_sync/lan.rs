@@ -15,7 +15,7 @@ use crate::collective::relay_auth::{JournalRequest, PutRequest};
 use crate::collective::relay_node::RelayNode;
 use crate::collective::store::FileNodeStore;
 use crate::collective_lan::{beacon_key, LanPeer};
-use crate::pair_relay::RelayClient;
+use crate::pair_relay::{LanRange, RelayClient, LAN_BUILTIN_RANGES, LAN_MAX_EXTRA_RANGES};
 
 /// Вузол обміну в застосунку учасника.
 pub type LanNode = Arc<Mutex<RelayNode<FileNodeStore>>>;
@@ -67,6 +67,18 @@ pub struct LanStatus {
     pub nearby_members: Vec<String>,
 }
 
+/// Ключ налаштування з додатковими діапазонами адрес локальної мережі (таблиця `settings`).
+const LAN_RANGES_KEY: &str = "collectives.lan.extra_ranges";
+
+/// Діапазони адрес, у яких застосунок шукає вузли учасників: стандартні й додані вручну.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LanRanges {
+    pub builtin: Vec<String>,
+    pub extra: Vec<String>,
+    pub max_extra: usize,
+}
+
 /// Учасники журналу (усі `Join`).
 fn bound_members(collective_id: &CollectiveId, membership: &InMemoryMembership) -> Vec<MemberId> {
     membership
@@ -80,6 +92,14 @@ fn bound_members(collective_id: &CollectiveId, membership: &InMemoryMembership) 
             _ => None,
         })
         .collect()
+}
+
+fn lan_ranges_view(extra: &[LanRange]) -> LanRanges {
+    LanRanges {
+        builtin: LAN_BUILTIN_RANGES.iter().map(|r| (*r).to_owned()).collect(),
+        extra: extra.iter().map(ToString::to_string).collect(),
+        max_extra: LAN_MAX_EXTRA_RANGES,
+    }
 }
 
 impl CollectiveStore {
@@ -124,6 +144,66 @@ impl CollectiveStore {
                 .map(|key| Zeroizing::new(*key.as_bytes()))
                 .collect(),
         })
+    }
+
+    /// Діапазони адрес локальної мережі: стандартні та додані в налаштуваннях. Записане в
+    /// базі перевіряється ще раз: непридатне й зайве відкидається.
+    pub async fn lan_ranges(&self) -> Result<LanRanges> {
+        let stored: Option<String> =
+            sqlx::query_scalar("SELECT value_json FROM settings WHERE key = ?")
+                .bind(LAN_RANGES_KEY)
+                .fetch_optional(&self.pool)
+                .await?;
+        let mut extra: Vec<LanRange> = Vec::new();
+        for text in stored
+            .and_then(|json| serde_json::from_str::<Vec<String>>(&json).ok())
+            .unwrap_or_default()
+        {
+            if let Some(range) = LanRange::parse(&text) {
+                if !extra.contains(&range) && extra.len() < LAN_MAX_EXTRA_RANGES {
+                    extra.push(range);
+                }
+            }
+        }
+        self.lan.set_ranges(extra.clone());
+        Ok(lan_ranges_view(&extra))
+    }
+
+    /// Зберегти додаткові діапазони адрес локальної мережі (рішення власника 07.12.2026:
+    /// стандартно лише приватні, змінюється в налаштуваннях). Порожній список повертає
+    /// стандартні межі. Діє одразу й для всіх профілів цього комп'ютера.
+    pub async fn lan_ranges_save(&self, ranges: Vec<String>, now_unix: i64) -> Result<LanRanges> {
+        let mut extra: Vec<LanRange> = Vec::new();
+        for text in ranges
+            .iter()
+            .map(|text| text.trim())
+            .filter(|t| !t.is_empty())
+        {
+            let range = LanRange::parse(text).ok_or_else(|| {
+                CollectiveStoreError::InvalidLanRange(text.chars().take(40).collect())
+            })?;
+            if !extra.contains(&range) {
+                extra.push(range);
+            }
+        }
+        if extra.len() > LAN_MAX_EXTRA_RANGES {
+            return Err(CollectiveStoreError::TooManyLanRanges);
+        }
+        let view = lan_ranges_view(&extra);
+        let json = serde_json::to_string(&view.extra)
+            .map_err(|error| CollectiveStoreError::Io(error.to_string()))?;
+        sqlx::query(
+            "INSERT INTO settings (key, value_json, updated_at) VALUES (?, ?, ?)
+             ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json,
+                 updated_at = excluded.updated_at",
+        )
+        .bind(LAN_RANGES_KEY)
+        .bind(json)
+        .bind(unix_text(now_unix))
+        .execute(&self.pool)
+        .await?;
+        self.lan.set_ranges(extra);
+        Ok(view)
     }
 
     /// Стан локальної мережі колективу для інтерфейсу.
@@ -278,7 +358,8 @@ impl CollectiveStore {
             .collect();
         let mine = member_scope(&collective_id, &me.member_id);
         for peer in peers {
-            let Ok(client) = RelayClient::new_lan(peer.addr, collective_id) else {
+            let Ok(client) = RelayClient::new_lan(peer.addr, collective_id, &self.lan.ranges())
+            else {
                 continue;
             };
             // Вузол за цією адресою має назвати той самий ключ, що й у підписаному маяку.

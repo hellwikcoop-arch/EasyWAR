@@ -2405,6 +2405,70 @@ mod tests {
         assert_eq!(ops, 1);
     }
 
+    /// Стандартно — лише приватні адреси; додаткові діапазони зберігаються в налаштуваннях,
+    /// діють одразу, а непридатне не зберігається.
+    #[tokio::test]
+    async fn lan_ranges_default_to_private_and_extra_ones_are_validated() {
+        let (store, _dir, _collective) = owner_with_collective().await;
+        // Таблиця `settings` — з початкової схеми (у застосунку вона є завжди).
+        sqlx::raw_sql(crate::database::INITIAL_SCHEMA_SQL)
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        let start = store.lan_ranges().await.unwrap();
+        assert_eq!(start.builtin.len(), 4);
+        assert!(start.extra.is_empty() && store.lan.ranges().is_empty());
+
+        let saved = store
+            .lan_ranges_save(
+                vec![
+                    " 100.64.9.9/10 ".to_owned(),
+                    String::new(),
+                    "100.64.0.0/10".to_owned(),
+                    "203.0.113.0/24".to_owned(),
+                ],
+                UNIX,
+            )
+            .await
+            .unwrap();
+        assert_eq!(saved.extra, ["100.64.0.0/10", "203.0.113.0/24"]);
+        assert_eq!(store.lan.ranges().len(), 2);
+
+        // Помилка в одному рядку — нічого не змінюється.
+        let bad = store
+            .lan_ranges_save(vec!["10.9.0.0/16".to_owned(), "0.0.0.0/0".to_owned()], UNIX)
+            .await;
+        assert!(
+            matches!(bad, Err(CollectiveStoreError::InvalidLanRange(text)) if text == "0.0.0.0/0")
+        );
+        let many: Vec<String> = (1..=9).map(|n| format!("100.{n}.0.0/16")).collect();
+        assert!(matches!(
+            store.lan_ranges_save(many, UNIX).await,
+            Err(CollectiveStoreError::TooManyLanRanges)
+        ));
+        assert_eq!(store.lan_ranges().await.unwrap().extra, saved.extra);
+
+        // Записане в базі в обхід перевірки на читанні відсіюється.
+        sqlx::query(
+            "UPDATE settings SET value_json = ? WHERE key = 'collectives.lan.extra_ranges'",
+        )
+        .bind(r#"["0.0.0.0/0","100.64.0.0/10","не адреса"]"#)
+        .execute(&store.pool)
+        .await
+        .unwrap();
+        assert_eq!(store.lan_ranges().await.unwrap().extra, ["100.64.0.0/10"]);
+        assert_eq!(store.lan.ranges().len(), 1);
+
+        // Порожній список повертає стандартні межі.
+        assert!(store
+            .lan_ranges_save(Vec::new(), UNIX)
+            .await
+            .unwrap()
+            .extra
+            .is_empty());
+        assert!(store.lan.ranges().is_empty());
+    }
+
     /// Передаються далі лише конверти, записані тут за останні 7 діб.
     #[tokio::test]
     async fn lan_forwarding_skips_envelopes_older_than_a_week() {

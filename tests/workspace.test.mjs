@@ -567,6 +567,8 @@ test('host.collectives: команди обміну передають лише 
   await host.collectives.relayDisable('ABCDEFGHIJ');
   await host.collectives.relayStatus('ABCDEFGHIJ');
   await host.collectives.lanStatus('ABCDEFGHIJ');
+  await host.collectives.lanRanges();
+  await host.collectives.lanRangesSave('пароль-профілю', ['100.64.0.0/10', 7, null]);
   await host.collectives.relaySync('пароль-профілю', 'ABCDEFGHIJ');
   await host.collectives.relayEnableBuiltin('пароль-профілю', 'ABCDEFGHIJ');
   assert.deepEqual(calls, [
@@ -593,6 +595,8 @@ test('host.collectives: команди обміну передають лише 
     ['collective_relay_disable', { collective: 'ABCDEFGHIJ' }],
     ['collective_relay_status', { collective: 'ABCDEFGHIJ' }],
     ['collective_lan_status', { collective: 'ABCDEFGHIJ' }],
+    ['collective_lan_ranges', undefined],
+    ['collective_lan_ranges_save', { password: 'пароль-профілю', ranges: ['100.64.0.0/10', '7', ''] }],
     ['collective_relay_sync', { password: 'пароль-профілю', collective: 'ABCDEFGHIJ' }],
     ['collective_relay_enable_builtin', { password: 'пароль-профілю', collective: 'ABCDEFGHIJ' }],
   ], 'явний вибір WAN — лише true; прапорець reviewed з JS не передається (SEC-003)');

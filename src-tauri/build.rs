@@ -78,6 +78,8 @@ const COMMANDS: &[&str] = &[
     "collective_relay_disable",
     "collective_relay_status",
     "collective_lan_status",
+    "collective_lan_ranges",
+    "collective_lan_ranges_save",
     "collective_relay_sync",
     "collective_relay_enable_builtin",
     "collective_share_state",

@@ -151,9 +151,25 @@ pub struct LanShared {
     acked: Mutex<HashSet<[u8; ID_LEN]>>,
     /// Коли конверт уперше ліг у наш вузол.
     put_at: Mutex<HashMap<[u8; ID_LEN], i64>>,
+    /// Додаткові діапазони адрес локальної мережі з налаштувань (стандартні — приватні).
+    ranges: Mutex<Vec<crate::pair_relay::LanRange>>,
 }
 
 impl LanShared {
+    /// Задати додаткові діапазони адрес (з налаштувань).
+    pub fn set_ranges(&self, ranges: Vec<crate::pair_relay::LanRange>) {
+        if let Ok(mut current) = self.ranges.lock() {
+            *current = ranges;
+        }
+    }
+
+    pub fn ranges(&self) -> Vec<crate::pair_relay::LanRange> {
+        self.ranges
+            .lock()
+            .map(|ranges| ranges.clone())
+            .unwrap_or_default()
+    }
+
     /// Тримати пароль профілю для обміну в локальній мережі до кінця сеансу входу.
     pub fn hold(&self, profile_id: &str, session: u64, password: Zeroizing<String>) {
         if let Ok(mut held) = self.held.lock() {
@@ -442,7 +458,7 @@ async fn listen(
             continue;
         };
         let addr = SocketAddr::new(from.ip(), heard.port);
-        if heard.node == own || !crate::pair_relay::lan_address_allowed(&addr) {
+        if heard.node == own || !crate::pair_relay::lan_address_allowed(&addr, &shared.ranges()) {
             continue;
         }
         let now = now_unix();
@@ -491,6 +507,8 @@ pub async fn run(app: tauri::AppHandle, data_dir: std::path::PathBuf) {
             continue;
         }
         if service.is_none() {
+            // Додаткові діапазони адрес — з налаштувань (далі їх оновлює збереження).
+            let _ = store.lan_ranges().await;
             let listen_at = SocketAddr::from((Ipv4Addr::UNSPECIFIED, BEACON_PORT));
             service = Service::start(&data_dir, store.lan.clone(), listen_at)
                 .await

@@ -50,6 +50,12 @@ pub enum CollectiveStoreError {
     InvalidMemberName,
     #[error("гранична кількість захищених колективів — 20")]
     TooManyCollectives,
+    #[error(
+        "«{0}» не схоже на діапазон адрес: потрібен вигляд 100.64.0.0/10, маска від /8 до /32"
+    )]
+    InvalidLanRange(String),
+    #[error("додаткових діапазонів локальної мережі — не більше 8")]
+    TooManyLanRanges,
     #[error("колектив не знайдено в цьому профілі")]
     CollectiveNotFound,
     #[error("таблицю колективу не знайдено")]
