@@ -424,7 +424,7 @@ function addedOf(dataset, list) {
   const out = [];
   for (const raw of arr(list)) {
     if (!isObject(raw) || typeof raw.id !== 'string' || seen.has(raw.id)) continue;
-    const spec = ADD_SPEC[raw.id];
+    const spec = Object.hasOwn(ADD_SPEC, raw.id) ? ADD_SPEC[raw.id] : null;
     const place = raw.place === 'own' || raw.place === 'main' ? raw.place : null;
     if (!spec || !place) continue;
     const tableKey = place === 'own' ? `own.${spec.module.id}` : raw.tableKey;
