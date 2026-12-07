@@ -301,14 +301,34 @@ test('повернення з модуля: фокус стає на колон�
   assert.match(html, /window\.dispatchEvent\(new CustomEvent\('ew:branch-open', \{ detail: \{ branch \} \}\)\);/);
 });
 
-test('запасний екран (hud-failed): картки відкривають модуль одразу, ССО не показується', async () => {
+test('запасний екран (hud-failed): картки відкривають модуль одразу, ССО не показується, ВЛАСН — лише за моделлю', async () => {
   const hud = await read('launcher-hud.js');
   assert.match(hud, /onBranchCard\(button\) \{\n      const id = button\?\.dataset\?\.branch \|\| '';\n      if \(id === 'sso'\) \{ toast\('Модуль ССО перебуває у розробці'\); return; \}\n      window\.EW_LAUNCHER\?\.openBranch\(id\);\n    \},/);
   // Кнопки командувань (ПВК, УДШВ) на запасному екрані розгортають свою плитку index.html: HUD їх не перехоплює.
   assert.doesNotMatch(hud, /data-cmd-card/);
   const css = await read('launcher-hud.css');
-  assert.match(css, /#view-start\.hud-failed \.branch-card\[data-branch="sso"\] \{ display: none !important; \}/);
+  assert.match(css, /#view-start\.hud-failed \.branch-card\[data-branch="sso"\],\n#view-start\.hud-failed:not\(\[data-custom-shown\]\) \.branch-card\[data-branch="custom"\] \{ display: none !important; \}/);
   assert.match(css, /#view-start\.hud-ready > \.start-box \{ display: none !important; \}/);
+  // ВЛАСН на запасному екрані: атрибут ставить оболонка за моделлю (і одразу, і на кожне сповіщення моделі);
+  // без оболонки атрибута немає, тож картка схована (невідомо — сховано).
+  assert.match(hud, /function markCustom\(\) \{\n    view\.toggleAttribute\('data-custom-shown', Boolean\(startCards\.card\('custom'\)\?\.shown\)\);\n  \}/);
+  assert.match(hud, /else if \(lockedId\) fillPanel\(lockedId\);\n    markCustom\(\);/);
+  assert.match(hud, /startCards\.subscribe\(refresh\);\n  markCustom\(\);/);
+});
+
+test('оболонка (hud-shell): кнопки верхньої смуги й схов старих дублів не залежать від того, чи намалювались «Колонки»', async () => {
+  const hud = await read('launcher-hud.js');
+  const css = await read('launcher-hud.css');
+  // Клас ставиться одразу після вставлення верхньої смуги, до будь-якого коду, що може кинути виняток пізніше.
+  assert.match(hud, /else view\.prepend\(top\);\n(?:  \/\/[^\n]*\n)*  view\.classList\.add\('hud-shell'\);/);
+  for (const selector of ['.ew-start-tools .btn {', '.ew-start-tools .btn:hover,', '.ew-start-tools .btn:focus-visible {', '.ew-start-tools .btn.has-tool-ico {']) {
+    assert.ok(css.includes(`#view-start.hud-shell ${selector}`), `стиль кнопки інструментів під hud-shell: ${selector}`);
+    assert.ok(!css.includes(`#view-start.hud-ready ${selector}`), `не лише під hud-ready: ${selector}`);
+  }
+  // Годинник, тло й «Зв’язок» уже в нижній смузі: старі дублі ховаються й на запасному екрані з оболонкою.
+  assert.match(css, /#view-start\.hud-shell > \.ew-tech-field,\n#view-start\.hud-shell > \.ew-hud,\n#view-start\.hud-shell \.dev-banner,/);
+  // «Зв’язок» у доці клікає по схованому банеру: його обробник лишається єдиним.
+  assert.match(hud, /link\.addEventListener\('click', \(\) => dev\.click\(\)\);/);
 });
 
 test('радар прибрано повністю: файлів, правил, емблем і ключа вигляду не лишилося', async () => {

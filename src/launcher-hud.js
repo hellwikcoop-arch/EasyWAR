@@ -198,6 +198,9 @@ if (view) {
   view.append(dock, tray, back, panel, toastEl);
   if (box) view.insertBefore(top, box);
   else view.prepend(top);
+  // Смуги вже на місці: їхні стилі (кнопки інструментів, схов старих дублів) діють і тоді, коли «Колонки» не
+  // намалювались (hud-failed), тому вони прив'язані до hud-shell, а не до hud-ready.
+  view.classList.add('hud-shell');
 
   const profileState = slot => startCards.table(slot);
 
@@ -212,11 +215,17 @@ if (view) {
     return card ? view.querySelector(`.ew-col[data-col="${card.id}"]`) : null;
   }
 
+  // Запасні картки (hud-failed) показують ВЛАСН лише тоді, коли її показала б і модель (launcher-hud.css).
+  function markCustom() {
+    view.toggleAttribute('data-custom-shown', Boolean(startCards.card('custom')?.shown));
+  }
+
   function refresh() {
     // Картку, панель якої відкрито, щойно сховано (профіль вимкнув модуль, ВЛАСН без таблиць): панель закриваємо,
     // а фокус, якщо він був у панелі, ставимо на першу видиму колонку, не на body.
     if (lockedId && !startCards.card(lockedId)?.shown) release({ restoreFocus: false, fallback: firstShownColumn });
     else if (lockedId) fillPanel(lockedId);
+    markCustom();
     // Спільний стан сповіщає й після повернення з модуля (зник data-active-branch): тоді фон знову рухається.
     schedule();
   }
@@ -473,6 +482,7 @@ if (view) {
 
   // Профіль змінився, прив'язано таблицю чи прочитано лічильник ВЛАСН: стан приходить зі спільної моделі.
   startCards.subscribe(refresh);
+  markCustom(); // у браузері лічильник «невідомо» вже прочитано до підписки
   window.addEventListener('resize', placeToast);
   document.addEventListener('visibilitychange', schedule);
   reducedQuery?.addEventListener?.('change', () => {

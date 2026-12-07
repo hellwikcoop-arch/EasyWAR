@@ -42,14 +42,19 @@
 /* Середину екрана малюють «Колонки»; стара сітка карток index.html — лише запасний екран (hud-failed). */
 #view-start.hud-ready > .start-box { display: none !important; }
 #view-start:not(.hud-ready):not(.hud-failed) > .start-box { visibility: hidden; }
-/* Запасний екран: ССО у розробці, її картку не показуємо (у «Колонках» її теж немає). */
-#view-start.hud-failed .branch-card[data-branch="sso"] { display: none !important; }
+/* Запасний екран: ССО у розробці, її картку не показуємо (у «Колонках» її теж немає). ВЛАСН — за тим самим
+   правилом, що й смуга 07: лише коли launcher-hud.js поставив data-custom-shown (є власні таблиці або інших
+   карток немає); невідомо (лаунчер не запустився) — сховано. */
+#view-start.hud-failed .branch-card[data-branch="sso"],
+#view-start.hud-failed:not([data-custom-shown]) .branch-card[data-branch="custom"] { display: none !important; }
 
-#view-start.hud-ready > .ew-tech-field,
-#view-start.hud-ready > .ew-hud,
+/* hud-shell ставить launcher-hud.js, щойно вставив смуги: годинник і «Зв’язок» уже в нижній смузі, тож старі
+   дублі ховаються й на запасному екрані, коли впали лише «Колонки». */
+#view-start.hud-shell > .ew-tech-field,
+#view-start.hud-shell > .ew-hud,
+#view-start.hud-shell .dev-banner,
 #view-start.hud-ready .start-brand.start-brand-reference,
 #view-start.hud-ready .start-brand-art,
-#view-start.hud-ready .dev-banner,
 #view-start.hud-ready .branch-cards { display: none !important; }
 
 .hud-corners, #beam-canvas {
@@ -78,7 +83,7 @@
 .hud-top .ew-start-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; position: static !important; }
 .hud-top .ew-tools-overflow:not(:has(.ew-tools-overflow-mount button)) { display: none; }
 
-.hud-chip, #view-start.hud-ready .ew-start-tools .btn {
+.hud-chip, #view-start.hud-shell .ew-start-tools .btn {
   appearance: none; cursor: pointer;
   border: 1px solid rgba(148, 163, 184, .28);
   background: rgba(8, 16, 30, .72);
@@ -88,11 +93,11 @@
   font: 600 12px/1.2 var(--hud-sans);
   letter-spacing: .02em;
 }
-.hud-chip:hover, #view-start.hud-ready .ew-start-tools .btn:hover,
-.hud-chip:focus-visible, #view-start.hud-ready .ew-start-tools .btn:focus-visible {
+.hud-chip:hover, #view-start.hud-shell .ew-start-tools .btn:hover,
+.hud-chip:focus-visible, #view-start.hud-shell .ew-start-tools .btn:focus-visible {
   border-color: var(--hud-cyan); outline: none;
 }
-.hud-chip.has-tool-ico, #view-start.hud-ready .ew-start-tools .btn.has-tool-ico {
+.hud-chip.has-tool-ico, #view-start.hud-shell .ew-start-tools .btn.has-tool-ico {
   display: inline-flex; align-items: center; gap: 7px; padding-left: 5px;
 }
 .hud-tool-ico { flex: none; width: 20px; height: 20px; border-radius: 5px; display: block; }
