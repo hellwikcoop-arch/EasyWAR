@@ -112,3 +112,9 @@ test('легкий салатовий відтінок: значення як у
   assert.ok(deltaE2000(t['surface-navigation'], t['surface-card']) >= 2, 'навігація ≠ картка');
   assert.ok(deltaE2000(t['surface-card'], t['surface-input']) >= 2, 'картка ≠ поле');
 });
+
+test('легка фонова картинка лише на тлі сторінки (body), картки лишаються непрозорими', () => {
+  assert.match(css, /body:not\(#ds\) \{\s*background: url\("\.\/design-art\/topo-lime\.svg"\)[^;]*var\(--tp-background\) !important/);
+  assert.ok(readFileSync('src/design-art/topo-lime.svg', 'utf8').startsWith('<svg'));
+  assert.match(css, /\.ws-screen \{\s*background: transparent !important/);
+});
