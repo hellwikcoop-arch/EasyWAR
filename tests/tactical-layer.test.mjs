@@ -89,7 +89,7 @@ test('РВ/УДШВ: банер «Ракетні удари», картки KPI 
 });
 
 test('РВ/УДШВ: картку-постер із QR у бічному меню приховано шаром (rocket.html не змінено)', () => {
-  assert.match(css, /:root\.rocket-ref24:not\(\[data-ds="legacy"\]\) body \.side \.side-foot\.side-foot \{\s*display:\s*none\s*!important/);
+  assert.match(css, /:root:not\(\[data-ds="legacy"\]\) body \.side \.side-foot\.side-foot \{\s*display:\s*none\s*!important/);
 });
 
 test('легка фонова картинка лише на тлі сторінки (body), картки лишаються непрозорими', () => {
@@ -109,4 +109,8 @@ test('панелі-рамки дашбордів чорні й непрозор�
 
 test('верхня панель і бічне меню чорні, як рамки дашбордів', () => {
   assert.match(css, /:is\(\.appbar, \.ws-topbar, \.dmain > \.toolbar, #view-dash\.shell > \.side, \.side, \.snav\) \{\s*background: var\(--tp-panel-fill\) !important/);
+});
+
+test('без постера пункти бічного меню лишаються вгорі', () => {
+  assert.match(css, /body \.side\.side \{ justify-content: flex-start !important; \}/);
 });

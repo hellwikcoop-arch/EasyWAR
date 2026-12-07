@@ -185,9 +185,12 @@
   background: var(--tp-card-fill) !important;
   border-color: var(--tp-card-edge) !important;
 }
-/* РВ/УДШВ: картку-постер «Ракетні війська» з QR у низу бічного меню прибрано (рішення власника
-   07.12.2026, брендинг не робоча поверхня). Діє і у світлій темі; вимикається лише data-ds="legacy". */
-:root.rocket-ref24:not([data-ds="legacy"]) body .side .side-foot.side-foot { display: none !important; }
+/* Картку-постер у низу бічного меню прибрано на всіх дашбордах: «Ракетні війська» з QR у РВ/УДШВ
+   (власник «Прибирай»), «Air Force» / «Army Aviation» у ПС і армавіації (власник «Убери»), 07.12.2026.
+   Брендинг, не робоча поверхня. Діє і у світлій темі; вимикається лише data-ds="legacy". */
+:root:not([data-ds="legacy"]) body .side .side-foot.side-foot { display: none !important; }
+/* без постера пункти меню лишаються вгорі (у ПС .side має space-between, що штовхало їх униз) */
+:root:not([data-ds="legacy"]) body .side.side { justify-content: flex-start !important; }
 
 /* ---------- 3. DS-008: без кольорового світіння ---------- */
 :root:not([data-ds="legacy"]) :is(.ws-card:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"])), .ws-card:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"])):hover, .ws-card:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"])):focus-visible, .ws-card:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"])) .ws-icon-tile, .ws-dash-strack i.is-ok) {
