@@ -338,7 +338,8 @@ test('радар прибрано повністю: файлів, правил, 
   const { readdir } = await import('node:fs/promises');
   const { existsSync } = await import('node:fs');
   const at = path => new URL(`../src/${path}`, import.meta.url);
-  for (const gone of ['launcher-radar.js', 'launcher-radar-core.js', 'brand-art/branch-art']) assert.equal(existsSync(at(gone)), false, gone);
+  // Тризуб і логотип додано для радара (#293); після нього їх ніхто не підключав.
+  for (const gone of ['launcher-radar.js', 'launcher-radar-core.js', 'brand-art/branch-art', 'brand-art/easywar-trident.webp', 'brand-art/easywar-logo.webp']) assert.equal(existsSync(at(gone)), false, gone);
   for (const id of HUD_CARDS.map(card => card.id)) assert.equal(existsSync(at(`brand-art/emblems/${id}.webp`)), false, `емблема ${id}`);
   // Знаки бригад «Таблиць» (tables-dashboard.js) лежать у тій самій теці й лишаються.
   for (const name of ['35-zmae', '456-brtra']) assert.ok(existsSync(at(`brand-art/emblems/${name}.webp`)), name);

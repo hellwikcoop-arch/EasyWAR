@@ -75,9 +75,9 @@ const EW_MARK_SRC = new URL('./brand-art/easywar-ew.svg', import.meta.url).href;
   const intro = el('div', 'ew-intro ew-intro--columns');
   root.classList.add('is-columns');
 
-  // Панель і колонки — ті, що лаунчер реально показує під заставкою (вимкнені в профілі не
-  // показуються, ВЛАСН — лише з власними таблицями), у тому самому прямокутнику. Якщо лаунчер ще не
-  // готовий — шість постійних колонок у типовому місці.
+  // Панель і колонки — ті, що лаунчер показує на старті заставки, у тому самому прямокутнику; список
+  // читається один раз. Заставка йде до входу в профіль (профіль і лічильник ВЛАСН ще не застосовано),
+  // тож на практиці це шість постійних колонок. Якщо лаунчер ще не готовий — вони ж у типовому місці.
   const shownIds = [...document.querySelectorAll('#view-start .ew-cols .ew-col:not([hidden])')].map(col => col.dataset.col);
   const columnTiles = splashColumnTiles(shownIds);
   const panel = el('div', 'ew-intro__panel');

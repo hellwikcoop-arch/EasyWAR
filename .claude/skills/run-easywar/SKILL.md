@@ -56,8 +56,8 @@ One representative flow: launcher → ПС module → load a table (the module s
 node .claude/skills/run-easywar/driver.mjs --reduced-motion <<'EOF'
 open index.html
 wait-for #view-start.hud-ready .ew-col[data-col=air]
-ss launcher
 click text=Не зараз
+ss launcher
 click .ew-col[data-col=air]
 wait-for .ew-col-stage .ew-col-open
 click .ew-col-open
@@ -142,7 +142,9 @@ Needs the debug binary from Build. The window fills a 1440×900 Xvfb screen at 0
 D=.claude/skills/run-easywar/desktop.sh
 $D start
 $D ss desktop-launcher
-$D click 583 528
+$D click 370 444
+sleep 1
+$D click 210 558
 sleep 4
 $D click 128 655
 $D open-file /tmp/easywar-fixtures/air.xlsx
@@ -157,7 +159,7 @@ $D stop
 ```
 
 The script above does this:
-- `583 528` is the «Повітряні сили» card on the launcher. The module takes a few seconds to load; a click sent earlier is lost.
+- `370 444` is inside the «Повітряні Сили» column (02, x≈254–486 of 1440): the click expands it to full screen. `210 558` is the «Відкрити дашборд ПС →» button of the expanded column; it opens the module. The coordinates were measured in Chromium with a 1440×900 viewport; if the desktop window draws them elsewhere, take `$D ss` after the first click and adjust. The module takes a few seconds to load; a click sent earlier is lost.
 - `128 655` is «Відкрити таблицю…» in the empty ПС module; it opens the GTK file dialog.
 - `open-file` waits for the dialog window (`Select File`), then types the path into it (Ctrl+L, path, Enter). If the dialog never appears, it exits 1 instead of typing into the app.
 - After loading, the module shows «База даних» with 240 rows.
