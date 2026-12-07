@@ -60,3 +60,20 @@ test('колонки: фото на кожен рід військ, підклю
   assert.match(css, /html\[data-motion="off"\] :is\(\.ew-col, \.ew-col-art, \.ew-col-stage, \.ew-col-ghost, \.ew-col-body\) \{ transition: none !important; animation: none !important; \}/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
 });
+
+test('колонки: розгорнута колонка закриває тло, подвійний клік і чужий запуск модуля її не ламають', async () => {
+  const js = await read('launcher-columns.js');
+  // Тло під розгорнутою колонкою неактивне; знімається до повернення фокуса.
+  assert.match(js, /const setBackdropInert = \(on\) => \{ for \(const node of view\.children\) if \(node !== stage\) node\.inert = on; \};/);
+  assert.match(js, /view\.classList\.add\('ew-col-opened'\);\n    setBackdropInert\(true\);\n    openBtn\.focus/);
+  const collapse = js.slice(js.indexOf('function collapse('), js.indexOf('function setView('));
+  assert.ok(collapse.indexOf('setBackdropInert(false)') > 0 && collapse.indexOf('setBackdropInert(false)') < collapse.indexOf('lastFocus?.focus'));
+  // Другий клік подвійного натискання не доходить ні до колонки, ні до кнопок сцени.
+  assert.equal(js.match(/if \(event\.detail > 1\) return;/g).length, 4);
+  assert.match(js, /stage\.classList\.remove\('is-open', 'is-closing'\);\n    if \(motionOff\(\)\)/);
+  // Модуль, відкритий повз кнопку сцени, скидає її стан.
+  const reset = js.slice(js.indexOf("window.addEventListener('ew:branch-open'"), js.indexOf('// Стан карток HUD'));
+  for (const part of ["openId = '';", 'setBackdropInert(false);', 'stage.hidden = true;']) assert.ok(reset.includes(part), part);
+  // У «Радарі» схована смуга не переписується щокадру.
+  assert.match(js, /if \(queued \|\| strip\.hidden\) return;/);
+});

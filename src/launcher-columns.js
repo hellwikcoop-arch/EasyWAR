@@ -78,7 +78,8 @@ if (view && topRight && dock) {
     const state = el('span', 'ew-col-state');
     head.append(emblem, el('span', 'ew-col-code', card.code), el('span', 'ew-col-name', source.querySelector('h3')?.textContent || card.code), state);
     column.append(art, head);
-    column.addEventListener('click', () => expand(card.id));
+    // Другий клік подвійного натискання пропускаємо: інакше він влучає в кнопку, яка щойно з’явилася під курсором.
+    column.addEventListener('click', (event) => { if (event.detail > 1) return; expand(card.id); });
     columns.set(card.id, { column, state, source });
     strip.append(column);
   }
@@ -118,6 +119,8 @@ if (view && topRight && dock) {
   body.append(backBtn, emblemBig, codeNode, title, desc, status, actions);
   stage.append(stageArt, ghost, body);
   view.append(stage);
+  // Поки колонка розгорнута, решта стартового екрана під нею недоступна ні з клавіатури, ні для читача екрана.
+  const setBackdropInert = (on) => { for (const node of view.children) if (node !== stage) node.inert = on; };
 
   function sync() {
     for (const { column, state, source } of columns.values()) {
@@ -160,7 +163,7 @@ if (view && topRight && dock) {
     fillStage(id);
     const from = insetFromRect(entry.column.getBoundingClientRect(), { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight });
     stage.hidden = false;
-    stage.classList.remove('is-open');
+    stage.classList.remove('is-open', 'is-closing');
     if (motionOff()) {
       stage.style.clipPath = '';
       stage.classList.add('is-open');
@@ -171,6 +174,7 @@ if (view && topRight && dock) {
       stage.style.clipPath = 'inset(0px 0px 0px 0px)';
     }
     view.classList.add('ew-col-opened');
+    setBackdropInert(true);
     openBtn.focus({ preventScroll: true });
   }
 
@@ -179,6 +183,7 @@ if (view && topRight && dock) {
     const entry = columns.get(openId);
     openId = '';
     view.classList.remove('ew-col-opened');
+    setBackdropInert(false); // до повернення фокуса на колонку й до відкриття панелі HUD
     const done = () => {
       stage.hidden = true;
       stage.classList.remove('is-open', 'is-closing');
@@ -205,13 +210,15 @@ if (view && topRight && dock) {
     window.dispatchEvent(new Event('resize')); // HUD переміряє чекліст і промінь
   }
 
-  backBtn.addEventListener('click', () => collapse());
-  openBtn.addEventListener('click', () => {
+  backBtn.addEventListener('click', (event) => { if (event.detail > 1) return; collapse(); });
+  openBtn.addEventListener('click', (event) => {
+    if (event.detail > 1) return;
     const id = openId;
     collapse(false);
     window.EW_LAUNCHER?.openBranch(id);
   });
-  tableBtn.addEventListener('click', () => {
+  tableBtn.addEventListener('click', (event) => {
+    if (event.detail > 1) return;
     const entry = columns.get(openId);
     collapse(false);
     entry?.source.click(); // панель захоплення HUD: прив'язка таблиці, файл для телефона
@@ -219,13 +226,24 @@ if (view && topRight && dock) {
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && openId) { event.stopPropagation(); collapse(); }
   }, true);
+  // Модуль відкрито не кнопкою сцени (наприклад, з КОМБАТа): сцену прибираємо одразу,
+  // щоб перший Escape у модулі не дістався їй і щоб після повернення вона не закривала колонки.
+  window.addEventListener('ew:branch-open', () => {
+    if (!openId) return;
+    openId = '';
+    view.classList.remove('ew-col-opened');
+    setBackdropInert(false);
+    stage.hidden = true;
+    stage.classList.remove('is-open', 'is-closing');
+    stage.style.clipPath = '';
+  });
 
   // Стан карток HUD змінюється після входу в профіль і прив'язки таблиці: переносимо його в колонки.
   let queued = false;
   const orbital = view.querySelector('.orbital');
   if (orbital && typeof MutationObserver === 'function') {
     new MutationObserver(() => {
-      if (queued) return;
+      if (queued || strip.hidden) return; // у «Радарі» смуга схована; setView('columns') сам викликає sync()
       queued = true;
       requestAnimationFrame(() => { queued = false; sync(); });
     }).observe(orbital, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'data-tone'] });
