@@ -295,3 +295,21 @@ test('air.html підключає модуль і будує картки чер
   assert.ok(/\} else \{[\s\S]*?const card = \(tone, ic, label, sub, val, k, mode, go, x, info\)/.test(AIR), 'старе складання карток лишається лише в гілці else як запасний шлях');
   assert.ok(/\.map\(kpiCard\)/.test(AIR), 'моделі з каталогу перетворюються на DOM через kpiCard');
 });
+
+test('вигляд як у РВ: лінія часу й дві плитки замість стовпчиків і кільця', async () => {
+  const { toTileLayout } = await import('../src/ps-kpi.js');
+  const rows = [
+    { date: '2026-08-01', kind: 'hit', count: 2, munition: 'GBU-39', abort: false },
+    { date: '2026-08-01', kind: 'miss', count: 1, munition: 'GBU-62', abort: false },
+    { date: '2026-08-03', kind: 'unk', count: 0, munition: '', abort: true },
+  ];
+  const cards = toTileLayout(buildCards({ rows, from: '2026-08-01', to: '2026-08-04', prevRows: [], halves: null, series: SERIES, axis: AXIS }, { mkDelta, colors: CC, monthNames: MON3 }));
+  assert.ok(cards.every((card) => !('bars' in card) && !('ring' in card) && !('wide' in card)));
+  assert.deepEqual(cards[0].t1, { ic: 'avg', v: '0,8', l: 'Сер. за добу' });
+  assert.deepEqual(cards[0].t2, { ic: 'max', v: '2', l: 'Макс. за добу' });
+  assert.deepEqual(cards[1].t1, { ic: 'bomb', v: '1', l: 'БП на виліт' });
+  assert.deepEqual(cards[2].t1, { ic: 'share', ring: 33, v: '33%', l: 'Від вильотів' });
+  assert.deepEqual(cards[4].t2, { ic: 'down', v: '1', l: 'Мін. за місяць' });
+  assert.deepEqual(cards[5].t2, { ic: 'list', v: '1', l: 'Чекає перевірки' });
+  assert.deepEqual(cards.map((card) => card.val), ['3', '3', '1', '0', '1', '1']);
+});

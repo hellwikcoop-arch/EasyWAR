@@ -36,7 +36,7 @@
 /* Фонова картинка сторінки від власника (07.12.2026): чорне тло, лінії салатові (слово власника «чорний з салатовими
    лініями»; bg-owner-lime.webp зроблено з його чорно-білої bg-owner.webp: яскравість → чорний…#A8D85A, темне → чисто
    чорне). Лише тло між картками; картки сірі й непрозорі (DS-001), на читання цифр не впливає.
-   Безбарвний варіант: url("./design-art/bg-owner.webp"). */
+   Безбарвний варіант: файл design-art/bg-owner.webp. */
 :root:not([data-ds="legacy"]):not([data-theme="light"]):not(#ds) body:not(#ds) {
   background: url("./design-art/bg-owner-lime.webp") center / cover no-repeat fixed, #000 !important;
 }
@@ -225,3 +225,15 @@
   --panel: var(--dp-surface-1); --raised: var(--dp-surface-2); --editor: var(--dp-surface-3);
   --line: var(--dp-line-quiet); --line-2: var(--dp-line-quiet); --text: var(--dp-text); --muted: var(--dp-text-2);
 }
+
+/* ПС/армавіація (air.html): картки «Основних показників» як у РВ — замість ламаної лінії шкала часу з
+   поділками, під нею дві плитки (рішення власника 07.12.2026 «в модулі ПС теж так зроби»; плитки дає
+   src/ps-kpi.js → toTileLayout). Числа ті самі; лінія ховається, підписи місяців лишаються. */
+:root:not(.rocket-ref24):not([data-ds="legacy"]) body #p-kpis .kc .kc-chart .kc-svg { display: none !important; }
+:root:not(.rocket-ref24):not([data-ds="legacy"]) body #p-kpis .kc .kc-chart {
+  margin: 10px 0 10px !important;
+  padding-top: 14px !important;
+  background: repeating-linear-gradient(90deg, var(--tp-text-secondary) 0 1px, transparent 1px 8%) left top / 100% 6px no-repeat !important;
+  border-top: 1px solid var(--tp-line-quiet) !important;
+}
+:root:not(.rocket-ref24):not([data-ds="legacy"]) body #p-kpis .kc .kc-tiles { margin-top: auto !important; }

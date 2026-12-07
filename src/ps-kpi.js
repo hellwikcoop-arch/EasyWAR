@@ -105,4 +105,37 @@ export function buildCards(input, deps) {
   });
 }
 
-if (typeof window !== 'undefined') window.PSKpi = Object.freeze({ buildCards });
+/** Короткий підпис плитки за підписом середнього з каталогу. */
+function averageTile(wide) {
+  const text = String(wide.v || '');
+  const value = text.split(' ')[0] || '—';
+  const rest = text.slice(value.length + 1);
+  return { ic: wide.ic, v: value, l: /\/день$/.test(rest) ? 'Сер. за добу' : rest || wide.l };
+}
+
+const FACT_ICON = Object.freeze({ 'Макс. за добу': 'max', 'Мін. за місяць': 'down', 'Чекає перевірки': 'list' });
+
+/** Останній факт підказки («Макс. за добу: 2») → плитка. */
+function factTile(info) {
+  const m = /(Макс\. за добу|Мін\. за місяць|Чекає перевірки): ([^.]+)$/.exec(String(info || ''));
+  return m ? { ic: FACT_ICON[m[1]], v: m[2].trim(), l: m[1] } : { ic: 'list', v: '—', l: 'Немає даних' };
+}
+
+/**
+ * Вигляд карток як у РВ (рішення власника 07.12.2026, «в модулі ПС теж так зроби»): лінія часу й дві
+ * плитки замість стовпчиків по місяцях і кільця. Числа ті самі, що дає `buildCards`.
+ */
+export function toTileLayout(cards) {
+  return cards.map((card) => {
+    const { bars, wide, ring, ringL, cap, ...rest } = card;
+    let t1;
+    if (wide) t1 = averageTile(wide);
+    else if (ring != null) t1 = { ic: 'share', ring, v: `${ring}%`, l: 'Від вильотів' };
+    else t1 = { ic: 'list', v: '—', l: 'Немає даних' };
+    return { ...rest, t1, t2: factTile(card.info) };
+  });
+}
+
+if (typeof window !== 'undefined') {
+  window.PSKpi = Object.freeze({ buildCards: (input, deps) => toTileLayout(buildCards(input, deps)) });
+}
