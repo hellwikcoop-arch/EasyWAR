@@ -48,6 +48,10 @@ pub struct SheetGrid {
     pub cells: BTreeMap<(u32, u32), GridCell>,
     pub formulas: BTreeMap<(u32, u32), String>,
     pub merges: Vec<Merge>,
+    /// Значення під об'єднаннями, не в їхній верхній лівій клітинці. Excel їх не показує
+    /// (їх лишають старі `.xls` та інші програми), тож це не дані форми: розпізнавання
+    /// їх не бачить, вони потрібні лише перевірці заповнення.
+    pub hidden: BTreeMap<(u32, u32), GridCell>,
     pub max_row: u32,
     pub max_col: u32,
 }
@@ -277,7 +281,28 @@ pub fn read_sheet(bytes: &[u8], sheet: &str) -> Result<SheetGrid, ExcelFormError
             last_col: dimensions.end.1 + 1,
         })
         .collect();
+    hide_merged_values(&mut grid);
     Ok(grid)
+}
+
+/// Переносить значення з неякірних клітинок об'єднань у `hidden`, щоб жодне правило
+/// розпізнавання (номер запису, ключ, розділи, графи 2-го рядка) їх не бачило.
+fn hide_merged_values(grid: &mut SheetGrid) {
+    let hidden: Vec<(u32, u32)> = grid
+        .cells
+        .keys()
+        .copied()
+        .filter(|&(row, col)| {
+            grid.merges.iter().any(|merge| {
+                merge.contains(row, col) && (merge.first_row, merge.first_col) != (row, col)
+            })
+        })
+        .collect();
+    for key in hidden {
+        if let Some(cell) = grid.cells.remove(&key) {
+            grid.hidden.insert(key, cell);
+        }
+    }
 }
 
 /// Доба Excel у годинах «г:хх»: 1.5 → «36:00», 0.25 → «6:00».
@@ -322,6 +347,46 @@ mod tests {
             read_sheet(b"hello", "БР"),
             Err(ExcelFormError::InvalidWorkbook(_))
         ));
+    }
+
+    #[test]
+    fn hidden_merge_values_leave_cells_and_text() {
+        let bytes = workbook(&[SynthSheet {
+            name: "БР",
+            cells: vec![
+                SynthCell::text("A1", "Видно"),
+                SynthCell::text("B1", "Сховано-1"),
+                SynthCell::number("A2", 5.0),
+                SynthCell::text("B2", " "),
+                SynthCell::text("C2", "Поза об'єднанням"),
+                SynthCell::text("D4", "Старе значення"),
+            ],
+            merges: vec!["A1:B2", "C4:D5"],
+            print_area: None,
+        }]);
+        let grid = read_sheet(&bytes, "БР").unwrap();
+        // Видима клітинка (лівий верхній кут) і клітинки поза об'єднаннями — на місці.
+        assert_eq!(grid.text(1, 1), "Видно");
+        assert_eq!(grid.text(2, 3), "Поза об'єднанням");
+        // Усе, що лежить під об'єднанням не в куті, перейшло в `hidden`.
+        for (row, col) in [(1, 2), (2, 1), (2, 2), (4, 4)] {
+            assert!(grid.cell(row, col).is_none(), "{row}:{col}");
+            assert_eq!(grid.text(row, col), "", "{row}:{col}");
+            assert!(grid.hidden.contains_key(&(row, col)), "{row}:{col}");
+        }
+        assert_eq!(grid.hidden.len(), 4);
+        assert_eq!(grid.hidden[&(1, 2)].text, "Сховано-1");
+        assert_eq!(grid.hidden[&(2, 1)].number, Some(5.0));
+        assert_eq!(grid.hidden[&(4, 4)].text, "Старе значення");
+        // Excel показує там значення кута, і EasyWAR теж.
+        assert_eq!(grid.effective_text(2, 1), "Видно");
+        assert_eq!(grid.effective_text(1, 2), "Видно");
+        assert_eq!(grid.effective_text(4, 4), "");
+        assert_eq!(grid.row_filled_columns(1), vec![1]);
+        assert_eq!(grid.row_filled_columns(2), vec![3]);
+        assert!(grid.row_filled_columns(4).is_empty());
+        assert_eq!(grid.merges.len(), 2);
+        assert_eq!((grid.max_row, grid.max_col), (4, 4));
     }
 
     #[test]
