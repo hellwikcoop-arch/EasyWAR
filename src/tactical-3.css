@@ -93,9 +93,9 @@
   background: var(--tp-background) !important;
   background-image: none !important;
 }
-:root:not([data-ds="legacy"]) *,
-:root:not([data-ds="legacy"]) *::before,
-:root:not([data-ds="legacy"]) *::after {
+:root:not([data-ds="legacy"]) *:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"]), :is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"]) *),
+:root:not([data-ds="legacy"]) *:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"]), :is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"]) *)::before,
+:root:not([data-ds="legacy"]) *:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"]), :is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"]) *)::after {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
   text-shadow: none !important;
@@ -120,19 +120,19 @@
   display: none !important;
 }
 /* картки «Робочого середовища»: суцільна поверхня замість кольорового ореолу застосунку */
-:root:not([data-ds="legacy"]):not([data-theme="light"]) :is(.ws-card, .ws-card:hover, .ws-card:active) {
+:root:not([data-ds="legacy"]):not([data-theme="light"]) :is(.ws-card:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"])), .ws-card:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"])):hover, .ws-card:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"])):active) {
   background: var(--tp-surface-card) !important;
   border-color: var(--tp-line-quiet) !important;
 }
-:root:not([data-ds="legacy"]):not([data-theme="light"]) .ws-card:is(:hover, :focus-visible) {
+:root:not([data-ds="legacy"]):not([data-theme="light"]) .ws-card:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"])):is(:hover, :focus-visible) {
   border-color: var(--tp-border-control) !important;
 }
 
 /* ---------- 3. DS-008: без кольорового світіння ---------- */
-:root:not([data-ds="legacy"]) :is(.ws-card, .ws-card:hover, .ws-card:focus-visible, .ws-icon-tile, .ws-icon-tile.has-art, .ws-dash-strack i.is-ok) {
+:root:not([data-ds="legacy"]) :is(.ws-card:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"])), .ws-card:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"])):hover, .ws-card:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"])):focus-visible, .ws-card:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"])) .ws-icon-tile, .ws-dash-strack i.is-ok) {
   box-shadow: var(--tp-depth-1) !important;
 }
-:root:not([data-ds="legacy"]) .ws-card-spine {
+:root:not([data-ds="legacy"]) .ws-card:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"])) .ws-card-spine {
   box-shadow: none !important;
 }
 :root:not([data-ds="legacy"]) :is(.btn, .ws-button-primary, .snav-b.on, .rw-search) {
@@ -140,7 +140,24 @@
 }
 
 /* ---------- 4. Видима фокусна рамка (замість світіння, яке її заміняло) ---------- */
-:root:not([data-ds="legacy"]) :focus-visible {
+:root:not([data-ds="legacy"]) :focus-visible:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"]), :is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"]) *) {
   outline: 2px solid var(--tp-text-primary) !important;
   outline-offset: 2px;
+}
+
+/* ---------- 5. «Офіс» (EasyDoc, EasyGreen, EasySlide) шар не змінює: рішення власника 07.12.2026 ----------
+ * Картки офісу лишаються в стилі «Глибина»; редактори відкриваються у власному вікні (app.html) без цього шару. */
+:root:not([data-ds="legacy"]) :is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"]) {
+  --dp-bg-0: #070d18; --dp-bg-1: #0b1220;
+  --dp-surface-1: #111c2e; --dp-surface-2: #16243a; --dp-surface-3: #1d2e48;
+  --dp-panel-top: #131f33; --dp-panel-bottom: #0e1828;
+  --dp-panel: linear-gradient(180deg, var(--dp-panel-top), var(--dp-panel-bottom));
+  --dp-line-quiet: #1f3048; --dp-line: #2c4466;
+  --dp-text: #e8effa; --dp-text-2: #8a9bb4; --dp-text-3: #5b6b84; --dp-glow: #8fb4e8;
+  --dp-depth-1: 0 1px 0 rgba(255, 255, 255, .04) inset, 0 8px 24px rgba(0, 0, 0, .22);
+  --dp-depth-2: 0 1px 0 rgba(255, 255, 255, .06) inset, 0 12px 32px rgba(0, 0, 0, .28);
+  --dp-depth-3: 0 1px 0 rgba(255, 255, 255, .09) inset, 0 24px 56px rgba(0, 0, 0, .42);
+  --dp-depth-4: 0 1px 0 rgba(255, 255, 255, .1) inset, 0 32px 80px rgba(0, 0, 0, .55);
+  --panel: var(--dp-surface-1); --raised: var(--dp-surface-2); --editor: var(--dp-surface-3);
+  --line: var(--dp-line-quiet); --line-2: var(--dp-line-quiet); --text: var(--dp-text); --muted: var(--dp-text-2);
 }

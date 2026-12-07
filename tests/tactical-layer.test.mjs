@@ -33,7 +33,7 @@ test('шар прибирає розмиття, тіні тексту, фото-
   assert.match(css, /text-shadow:\s*none\s*!important/);
   assert.match(css, /background-image:\s*none\s*!important/);
   assert.match(css, /--ew-glow:\s*transparent/);
-  assert.match(css, /:focus-visible\s*\{[^}]*outline:\s*2px solid/);
+  assert.match(css, /:focus-visible[^{]*\{[^}]*outline:\s*2px solid/);
   assert.match(css, /data-ds="legacy"/);
   // шар сам не світиться: жодної кольорової тіні з розсіюванням
   for (const m of css.matchAll(/box-shadow:\s*([^;]+);/g)) {
@@ -65,4 +65,19 @@ test('храповик DS-001: нових файлів із backdrop-filter не
   const found = walk('src').filter((f) => f !== 'src/tactical-3.css' && /backdrop-filter/.test(readFileSync(f, 'utf8')));
   const extra = found.filter((f) => !BLUR_BASELINE.has(f));
   assert.deepEqual(extra, [], 'нові файли з розмиттям: приберіть або обґрунтуйте в docs/design-system/GAP_ANALYSIS.md');
+});
+
+test('«Офіс» (EasyDoc, EasyGreen, EasySlide) шар не змінює: рішення власника 07.12.2026', () => {
+  const office = ['easydoc', 'easygreen', 'easyslide'];
+  for (const id of office) assert.ok(css.includes(`[data-app="${id}"]`), id);
+  // кожне правило карток «Робочого середовища» оминає картки офісу
+  for (const rule of css.match(/[^{}]*\.ws-card[^{}]*\{/g) || []) {
+    assert.match(rule, /\.ws-card:not\(:is\(\[data-app="easydoc"\]/, rule.trim());
+  }
+  // глобальні правила (розмиття, тіні тексту, фокус) теж оминають офіс, а токени «Глибини» повернено
+  assert.match(css, /\*:not\(:is\(\[data-app="easydoc"\][^)]*\)[^{]*\{[^}]*backdrop-filter:\s*none/);
+  assert.match(css, /:focus-visible:not\(:is\(\[data-app="easydoc"\]/);
+  assert.match(css, /\[data-app="easyslide"\]\)\s*\{[^}]*--dp-surface-1:\s*#111c2e/);
+  // вікно редактора офісу шар не підключає
+  assert.doesNotMatch(readFileSync('src/workspace/app.html', 'utf8'), /tactical-3\.css/);
 });
