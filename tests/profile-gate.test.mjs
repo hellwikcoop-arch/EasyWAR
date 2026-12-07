@@ -25,6 +25,7 @@ import {
   rowChosen,
   SOON_MODULES,
   slotsForModules,
+  startCardShown,
   validateProfileStep,
   validateRecoveryStep,
 } from '../src/profile-gate-core.js';
@@ -90,7 +91,7 @@ test('«Сили спеціальних операцій» — у розробц
   assert.doesNotMatch(html, /MODULE_SRC = \{[^}]*sso:/, 'картка нікуди не веде');
   assert.match(html, /\.branch-card\[data-branch="sso"\]::before \{\s*background-image:[^;]*url\('\.\/brand-art\/sso\.webp'\)/, 'фон картки — фото ССО');
   const profiles = await read('local-profiles.js');
-  assert.match(profiles, /for \(const row of SOON_MODULES\)[\s\S]*?classList\.toggle\('ew-module-off', signedIn\)/, 'профіль, що увійшов, картки не бачить');
+  assert.match(profiles, /for \(const row of SOON_MODULES\) \{\n      const hidden = !startCardShown\(row\.id, \{ signedIn, profile \}\);[\s\S]*?classList\.toggle\('ew-module-off', hidden\)/, 'профіль, що увійшов, картки не бачить');
   assert.match(profiles, /\.ew-module-off:not\(\.ew-soon-off\)/, 'схована картка не перемикає сітку в «урізаний» вигляд');
   const gate = await read('profile-gate.js');
   assert.match(gate, /SOON_MODULES\.map\(module => el\('label', \{ class: 'ew-gate-module is-soon' \},\s*el\('input', \{ type: 'checkbox', disabled: true/);
@@ -274,4 +275,26 @@ test('вхід і відновлення показують очікування
   assert.match(code, /input\.readOnly = true/);
   assert.match(code, /onclick: \(\) => \{ if \(busy\) return; resolve\('add'\); \}/);
   assert.doesNotMatch(code, /onclick: \(\) => resolve\('add'\)/);
+});
+
+test('startCardShown: одне правило видимості картки стартового екрана для applyModules і «Колонок»', async () => {
+  const cards = ['pvk', 'air', 'army', 'artillery', 'dshv', 'rocket', 'custom', 'sso'];
+  // Не ввійшли — видно все, разом із модулем у розробці.
+  for (const id of cards) assert.equal(startCardShown(id, { signedIn: false, profile: { modules: ['air'] } }), true, id);
+  assert.equal(startCardShown('air'), true, 'без аргументів — як до входу');
+  // Увійшли — за переліком модулів профілю; порожній перелік — усе, крім модуля в розробці.
+  const profile = { modules: ['air', 'pvk'] };
+  assert.deepEqual(cards.filter(id => startCardShown(id, { signedIn: true, profile })), ['pvk', 'air']);
+  assert.deepEqual(cards.filter(id => startCardShown(id, { signedIn: true, profile: { modules: [] } })), cards.filter(id => id !== 'sso'));
+  assert.equal(startCardShown('sso', { signedIn: true, profile: { modules: [] } }), false, 'модуль у розробці ховається лише для того, хто ввійшов');
+  // id картки дорівнює id модуля профілю: кожен модуль GATE_MODULES має свою картку стартового екрана.
+  for (const row of GATE_MODULES) {
+    for (const [index, id] of row.modules.entries()) {
+      const selector = row.cards[index];
+      assert.ok(selector.includes(`"${id}"`) || selector.includes(`"${id}-tile"`), `${id}: селектор ${selector}`);
+    }
+  }
+  const profiles = await read('local-profiles.js');
+  assert.match(profiles, /const visible = startCardShown\(id, \{ signedIn, profile \}\);/);
+  assert.match(profiles, /cardShown\(id\) \{\n      const profile = activeProfile\(\);\n      const signedIn = Boolean\(profile\) && !isProfileLocked\(profile, sessionProfileId\);\n      return startCardShown\(id, \{ signedIn, profile \}\);/);
 });

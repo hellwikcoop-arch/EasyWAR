@@ -202,6 +202,17 @@ export function moduleVisible(moduleId, profile) {
   return profile.modules.includes(moduleId);
 }
 
+/**
+ * Чи видно картку стартового екрана за профілем: одне правило для applyModules (local-profiles.js,
+ * клас ew-module-off на старих картках) і для «Колонок» (EWProfiles.cardShown → startCardModel).
+ * Не ввійшли — видно все. Модуль у розробці (SOON_MODULES) профіль, що увійшов, не бачить.
+ * Інакше — за переліком модулів профілю (порожній перелік — усе). id картки дорівнює id модуля.
+ */
+export function startCardShown(cardId, { signedIn = false, profile = null } = {}) {
+  if (SOON_MODULES.some(row => row.id === cardId)) return !signedIn;
+  return !signedIn || moduleVisible(cardId, profile);
+}
+
 /** Чи обрано рядок екрана вибору: досить одного з його модулів (профіль міг мати лише ПВК). */
 export function rowChosen(row, modules) {
   const chosen = modules instanceof Set ? modules : new Set(modules || []);

@@ -14,6 +14,7 @@ import {
   hudCard,
   lockLines,
   readoutText,
+  startCardModel,
 } from '../src/launcher-hud-core.js';
 
 const read = (name) => readFile(new URL(`../src/${name}`, import.meta.url), 'utf8');
@@ -69,15 +70,16 @@ test('радар: вимкнені й сховані картки ховає п�
   assert.match(js, /const START_HIDDEN = 'ew-start-hidden';/);
   assert.match(js, /for \(const card of \[\.\.\.START_CARDS, \.\.\.REVEAL_CARDS\]\)/);
   assert.match(js, /START_CARDS\.filter\(card => !card\.soon\)/, 'рядок запуску без ССО і ВЛАСН');
-  assert.match(js, /customCardShown\(\{ customKnown, customCount \}, othersShown\)/);
+  assert.match(js, /customCardShown\(\{ customKnown: custom\.known, customCount: custom\.count \}, othersShown\)/);
   assert.match(js, /button\.inert = !show;/, 'схована картка не бере фокус Tab');
   // Схована картка не є ціллю радара, не наводиться і не відкривається подвійним кліком.
   assert.match(js, /const shownOnStart = button => /);
   assert.match(js, /function radarTargets\(\) \{[\s\S]{0,240}shownOnStart/);
-  assert.match(js, /if \(backs\.has\(id\) && !shownOnStart\(backs\.get\(id\)\)\) return;/);
-  // Інший профіль — старий лічильник не діє, доки не прийде новий.
-  assert.match(js, /if \(customProfile !== undefined && profileId !== customProfile\) \{ customKnown = false; customCount = 0; \}/);
-  assert.match(js, /if \(seq !== customSeq\) return;/);
+  // Сховану картку панель не відкриває: видимість — зі спільної моделі карток, а не з кнопки радара.
+  assert.match(js, /if \(!startCards\.card\(id\)\?\.shown\) return;/);
+  // Лічильник ВЛАСН читає лише спільний стан (launcher-start-state.js), HUD власного читання не має.
+  assert.match(js, /const startCards = startState\(\);/);
+  assert.doesNotMatch(js, /loadCustom|customSeq|customProfile|list_dashboard_modules/);
 });
 
 test('стартовий екран: зв\'язка видимості карток, лічильника ВЛАСН і масштабу', async () => {
@@ -91,21 +93,20 @@ test('стартовий екран: зв\'язка видимості карт�
   const sync = js.match(/function syncStartCards\(\) \{[\s\S]*?\n  \}\n/)?.[0] || '';
   assert.ok(sync, 'syncStartCards знайдено');
   // Захоплену чи наведену картку, яку щойно сховано, відпускаємо (і ВЛАСН, і вимкнений модуль).
-  assert.match(sync, /if \(lockedId && backs\.has\(lockedId\) && !shownOnStart\(backs\.get\(lockedId\)\)\) release\(\);/);
+  assert.match(sync, /if \(lockedId && !startCards\.card\(lockedId\)\?\.shown\) release\(\);/);
   assert.match(sync, /if \(hoverId && !shownOnStart\(backs\.get\(hoverId\)\)\) hoverId = '';/);
   // Змінився набір видимих карток — resize, щоб fitStart (index.html) переміряв масштаб.
   assert.match(sync, /const shownKey = \[\.\.\.backs\]\.filter\(\(\[, button\]\) => shownOnStart\(button\)\)/);
   assert.match(sync, /if \(startShownKey !== null && shownKey !== startShownKey\) requestAnimationFrame\(\(\) => window\.dispatchEvent\(new Event\('resize'\)\)\);\n    startShownKey = shownKey;/);
   const html = await read('index.html');
   assert.match(html, /window\.addEventListener\('resize', fitStart\);/, 'fitStart слухає resize');
-  // Зміна профілю: скидання лічильника для іншого профілю, запам'ятати профіль, перемалювати, перечитати.
-  const onProfiles = js.match(/window\.addEventListener\('ew-profiles-changed', \(event\) => \{[\s\S]*?\n  \}\);/)?.[0] || '';
-  assert.match(onProfiles, /const profileId = event\?\.detail\?\.activeProfileId \?\? null;\n    if \(customProfile !== undefined && profileId !== customProfile\) \{ customKnown = false; customCount = 0; \}\n    customProfile = profileId;\n    refresh\(\);\n    void loadCustom\(\);/);
+  // Зміна профілю, прив'язка таблиці, лічильник ВЛАСН — HUD перемальовується зі спільного стану.
+  assert.match(js, /startCards\.subscribe\(refresh\);/);
+  const state = await read('launcher-start-state.js');
+  assert.match(state, /window\.addEventListener\('ew-profiles-changed', \(event\) => \{\n    void shared\.profileChanged\(event\?\.detail\?\.activeProfileId \?\? null\);/);
   // Повернення на стартовий екран (index.html знімає data-active-branch) — лічильник перечитується.
-  assert.match(js, /if \(shownBranch && !branch\) void loadCustom\(\);\n    shownBranch = branch;\n  \}\)\.observe\(document\.body, \{ attributes: true, attributeFilter: \['data-active-branch'\] \}\);/);
+  assert.match(state, /if \(shownBranch && !branch\) void shared\.reloadCustom\(\);\n    shownBranch = branch;\n  \}\)\.observe\(document\.body, \{ attributes: true, attributeFilter: \['data-active-branch'\] \}\);/);
   assert.match(html, /delete document\.body\.dataset\.activeBranch;/, 'showBranches знімає data-active-branch');
-  // Відповідь читання: лише найновіша, і лише відомий стан дає лічильник.
-  assert.match(js, /if \(seq !== customSeq\) return;[^\n]*\n    customKnown = known;\n    customCount = known \? count : 0;\n    refresh\(\);/);
 });
 
 test('радар до 1040px: колонки за верхом; до 640px середній ряд росте за вмістом; мертвої дуги orb-arc немає', async () => {
@@ -292,4 +293,87 @@ test('верхня смуга: значки «Робоче середовище�
   assert.match(js, /toolIcon\(wikiBtn, 'easywiki'\);/);
   assert.match(js, /toolIcon\(mapBtn, 'map3d'\);/);
   assert.match(js, /img\.alt = '';/);
+});
+
+test('назва картки в каталозі дорівнює <h3> її картки в index.html: колонки, панель і заставка не читають DOM', async () => {
+  const html = await read('index.html');
+  for (const card of HUD_CARDS) {
+    const attr = card.id === 'pvk' || card.id === 'dshv' ? `aria-controls="${card.id}-tile"` : `data-branch="${card.id}"`;
+    const button = html.match(new RegExp(`<button[^>]*class="branch-card[^"]*"[^>]*${attr}[^>]*>[\\s\\S]*?<h3>([^<]*)<\\/h3>`));
+    assert.ok(button, `${card.id}: картка є в index.html`);
+    const h3 = button[1];
+    assert.equal(card.name, h3, `${card.id}: назва`);
+  }
+});
+
+test('startCardModel: шість карток 01–06 і ВЛАСН 07 у порядку каталогу, ССО немає ніколи', () => {
+  const model = startCardModel();
+  assert.deepEqual(model.map(card => card.id), ['pvk', 'air', 'army', 'artillery', 'dshv', 'rocket', 'custom']);
+  assert.deepEqual(model.map(card => card.number), ['01', '02', '03', '04', '05', '06', '07']);
+  assert.deepEqual(model.filter(card => card.shown).map(card => card.id), ['pvk', 'air', 'army', 'artillery', 'dshv', 'rocket'], 'ВЛАСН без лічильника схована');
+  for (const card of model) {
+    assert.equal(card.name, hudCard(card.id).name);
+    assert.equal(card.code, hudCard(card.id).code);
+    assert.ok(Object.isFrozen(card) && Object.isFrozen(card.status));
+  }
+  // ССО не з'являється за жодного стану: її немає в моделі.
+  for (const custom of [{}, { known: true, count: 3 }]) {
+    assert.ok(!startCardModel({ shown: () => true, custom }).some(card => card.id === 'sso'));
+  }
+});
+
+test('startCardModel: вимкнені в профілі модулі ховаються без зсуву номерів; ВЛАСН — за лічильником', () => {
+  const only = ids => id => ids.includes(id);
+  const model = startCardModel({ shown: only(['pvk', 'army', 'rocket']) });
+  assert.deepEqual(model.filter(card => card.shown).map(card => card.number), ['01', '03', '06']);
+  // ВЛАСН: невідомо / 0 / ≥1, і профіль мусить її дозволяти.
+  const custom = (state, shown = () => true) => startCardModel({ shown, custom: state }).find(card => card.id === 'custom').shown;
+  assert.equal(custom({}), false, 'невідомо (браузер, до входу)');
+  assert.equal(custom({ known: true, count: 0 }), false);
+  assert.equal(custom({ known: true, count: 2 }), true);
+  assert.equal(custom({ known: true, count: 2 }, only(['air'])), false, 'профіль не обрав «Власний модуль»');
+  // Усе, крім ВЛАСН, вимкнено: ВЛАСН видно, щоб екран не був порожнім.
+  const lone = startCardModel({ shown: only(['custom']) });
+  assert.deepEqual(lone.filter(card => card.shown).map(card => card.id), ['custom']);
+});
+
+test('startCardModel: стан картки — той самий cardStatus зі слота профілю й лічильника', () => {
+  const table = slot => (slot === 'air' ? { profileApi: true, profileOpen: true, fileName: 'synthetic-air.xlsx' } : { profileApi: true, profileOpen: true, fileName: '' });
+  const model = startCardModel({ table, custom: { known: true, count: 2 } });
+  for (const card of model) {
+    const expected = cardStatus(hudCard(card.id), { ...table(card.slot), customKnown: true, customCount: 2 });
+    assert.deepEqual({ ...card.status }, expected, card.id);
+  }
+  assert.equal(model.find(card => card.id === 'air').status.label, 'ПІДКЛЮЧЕНО');
+  assert.equal(model.find(card => card.id === 'rocket').status.label, 'ОЧІКУЄ ТАБЛИЦЮ');
+  assert.equal(model.find(card => card.id === 'artillery').status.label, 'У МОДУЛІ');
+  assert.equal(model.find(card => card.id === 'custom').status.file, '2 модулі SQLite');
+});
+
+test('запасний шлях: hud-ready ставлять колонки, без нього на load index.html показує старі картки', async () => {
+  const html = await read('index.html');
+  const inline = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  assert.match(inline, /window\.addEventListener\('load', \(\) => setTimeout\(\(\) => \{\n    if \(!start\.classList\.contains\('hud-ready'\)\) \{ start\.classList\.add\('hud-failed'\); fitStart\(\); \}\n  \}, 0\)\);/);
+  assert.match(inline, /const start = document\.getElementById\('view-start'\);/);
+  const css = await read('launcher-hud.css');
+  assert.match(css, /#view-start:not\(\.hud-ready\):not\(\.hud-failed\) > \.start-box/);
+  const columns = await read('launcher-columns.js');
+  const hud = await read('launcher-hud.js');
+  assert.match(columns, /view\.classList\.add\('hud-ready'\);/);
+  assert.doesNotMatch(hud, /classList\.add\('hud-ready'\)/, 'смуги без колонок не вважаються готовим екраном');
+  // Колонки ставлять hud-ready синхронно після першого малювання, без await і rAF до нього.
+  const tail = columns.slice(columns.indexOf("view.classList.add('hud-view-columns');"));
+  assert.ok(tail.indexOf('sync();') < tail.indexOf("view.classList.add('hud-ready');"));
+  assert.doesNotMatch(columns, /\bawait\b/);
+});
+
+test('панель захоплення відкривається за id картки: «Таблиця й файли…» не клікає по кнопках радара', async () => {
+  const hud = await read('launcher-hud.js');
+  assert.match(hud, /openPanel\(id\) \{\n      if \(lockedId === id\) fillPanel\(id\);\n      else lock\(id\);\n    \},\n    toast,/);
+  assert.match(hud, /headName\.textContent = card\.name;/);
+  const columns = await read('launcher-columns.js');
+  assert.match(columns, /window\.EW_HUD\?\.openPanel\?\.\(id\);/);
+  for (const bad of ["querySelector(`[data-hud", "'.hud-state'", "'.hud-file'", 'source.click()', "querySelector('h3')", '.orbital']) {
+    assert.ok(!columns.includes(bad), `колонки не читають DOM радара: ${bad}`);
+  }
 });

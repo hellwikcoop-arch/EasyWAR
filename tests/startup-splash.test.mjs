@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { HUD_CARDS, START_CARDS } from '../src/launcher-hud-core.js';
+import { HUD_CARDS, REVEAL_CARDS, START_CARDS } from '../src/launcher-hud-core.js';
 import { columnNumber } from '../src/launcher-columns-core.js';
 import * as splashCore from '../src/startup-splash-core.js';
 import {
@@ -12,6 +12,7 @@ import {
   progressValue,
   shouldRunSplash,
   splashClockMs,
+  splashColumnTiles,
   splashFinished,
   tileDelayMs,
   visibleTileCount,
@@ -20,19 +21,44 @@ import {
 const read = (name) => readFile(new URL(`../src/${name}`, import.meta.url), 'utf8');
 
 test('інтро показує ті самі модулі, що й стартовий екран: код, колір, номер, назва картки', async () => {
-  assert.deepEqual(SPLASH_COLUMN_TILES.map(t => t.id), START_CARDS.map(c => c.id), 'зліва направо в порядку лаунчера');
-  assert.ok(!SPLASH_COLUMN_TILES.some(t => t.id === 'sso' || t.id === 'custom'), 'сховані ССО й ВЛАСН в інтро не з’являються');
+  assert.deepEqual(SPLASH_COLUMN_TILES.map(t => t.id), [...START_CARDS, ...REVEAL_CARDS].map(c => c.id), 'зліва направо в порядку лаунчера, ВЛАСН сьомою');
+  assert.ok(!SPLASH_COLUMN_TILES.some(t => t.id === 'sso'), 'схованої ССО в інтро немає');
   const html = await read('index.html');
   for (const tile of SPLASH_COLUMN_TILES) {
     const card = HUD_CARDS.find(c => c.id === tile.id);
     assert.equal(tile.code, card.code, `${tile.id}: код як у лаунчері`);
     assert.equal(tile.accent, card.accent, `${tile.id}: колір як у лаунчері`);
     assert.equal(tile.number, columnNumber(HUD_CARDS, tile.id), `${tile.id}: номер колонки як у лаунчері`);
+    assert.equal(tile.label, card.name, `${tile.id}: назва — з каталогу карток`);
     assert.equal(tile.soon, Boolean(card.soon));
     assert.ok(html.includes(`<h3>${tile.label}</h3>`), `${tile.id}: «${tile.label}» — назва картки стартового екрана`);
     assert.match(tile.label, /^[А-ЯІЇЄҐа-яіїєґ’' ]+$/, `${tile.id}: назва українською`);
   }
-  assert.deepEqual(SPLASH_COLUMN_TILES.map(t => t.number), ['01', '02', '03', '04', '05', '06']);
+  assert.deepEqual(SPLASH_COLUMN_TILES.map(t => t.number), ['01', '02', '03', '04', '05', '06', '07']);
+});
+
+test('колонки інтро — ті, що показує лаунчер; без лаунчера чи без збігу — шість постійних', () => {
+  const six = START_CARDS.map(c => c.id);
+  assert.deepEqual(splashColumnTiles().map(t => t.id), six, 'лаунчер ще не готовий');
+  assert.deepEqual(splashColumnTiles([]).map(t => t.id), six);
+  assert.deepEqual(splashColumnTiles(['невідома']).map(t => t.id), six, 'жоден id не збігся: панель не порожня');
+  assert.deepEqual(splashColumnTiles(null).map(t => t.id), six);
+  assert.deepEqual(splashColumnTiles(['pvk', 'dshv', 'custom']).map(t => t.id), ['pvk', 'dshv', 'custom'], 'ВЛАСН поруч з іншими — і в інтро');
+  assert.deepEqual(splashColumnTiles(['custom']).map(t => t.number), ['07'], 'профіль лише з ВЛАСН: інтро з однією колонкою, як лаунчер');
+  assert.deepEqual(splashColumnTiles(['air', 'sso', 'rocket']).map(t => t.id), ['air', 'rocket'], 'ССО колонки не має');
+});
+
+test('контракт із колонками: прихована колонка має hidden, колонка — data-col з id картки', async () => {
+  const columns = await read('launcher-columns.js');
+  const js = await read('startup-splash.js');
+  assert.match(columns, /column\.dataset\.col = card\.id;/);
+  assert.match(columns, /column\.hidden = !card\?\.shown;/);
+  assert.doesNotMatch(columns, /strip\.hidden = /, 'смуга колонок не ховається');
+  assert.match(js, /document\.querySelectorAll\('#view-start \.ew-cols \.ew-col:not\(\[hidden\]\)'\)\]\.map\(col => col\.dataset\.col\)/);
+  assert.match(js, /const columnTiles = splashColumnTiles\(shownIds\);/);
+  const core = await read('startup-splash-core.js');
+  assert.doesNotMatch(core, /LABELS/, 'назви не дублюються: беруться з card.name');
+  assert.match(core, /label: card\.name,/);
 });
 
 test('радар прибрано: інтро завжди «Колонки», вибір вигляду ніхто не читає', async () => {

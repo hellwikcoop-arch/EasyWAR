@@ -1,10 +1,12 @@
 // Стартовий екран «Колонки»: роди військ вертикальними смугами з фото, клік розгортає
-// колонку на весь екран. Нових дій немає: стан і назви беруться з карток HUD (launcher-hud.js),
-// відкриття — window.EW_LAUNCHER.openBranch, прив'язка — панель захоплення HUD.
+// колонку на весь екран. Склад, назви, видимість і стан — модель карток (launcher-start-state.js:
+// профіль і лічильник ВЛАСН), а не DOM інших шарів; відкриття — window.EW_LAUNCHER.openBranch,
+// прив'язка таблиці — панель захоплення (window.EW_HUD.openPanel), повідомлення — EW_HUD.toast.
 // Шапка колонки — лише текст (номер, риска, скорочення, назва, стан): емблем-піктограм тут немає.
 import './launcher-columns.css';
-import { HUD_CARDS, REVEAL_CARDS, START_CARDS, hudCard } from './launcher-hud-core.js';
-import { columnNumber, insetFromRect, stageEyebrow, tileRowSize } from './launcher-columns-core.js';
+import { hudCard } from './launcher-hud-core.js';
+import { insetFromRect, stageEyebrow, tileRowSize } from './launcher-columns-core.js';
+import { startState } from './launcher-start-state.js';
 
 // Лише через new URL(..., import.meta.url): так Vite кладе файли у dist/assets.
 const PHOTO_SRC = {
@@ -43,7 +45,7 @@ const dock = view?.querySelector('.hud-dock');
 
 if (view && topRight && dock) {
   const motionOff = () => document.documentElement.dataset.motion === 'off';
-  const hudButton = id => view.querySelector(`[data-hud="${id}"]`);
+  const state = startState();
   let openId = '';
   let lastFocus = null;
 
@@ -51,11 +53,8 @@ if (view && topRight && dock) {
   strip.setAttribute('role', 'group');
   strip.setAttribute('aria-label', 'Роди військ');
   const columns = new Map();
-  // Ті самі картки, що й у радарі: шість постійних і ВЛАСН (видно лише за станом профілю, як і в радарі).
-  // Сховану ССО радар не позначає data-hud, тож колонки для неї немає.
-  for (const card of [...START_CARDS, ...REVEAL_CARDS]) {
-    const source = hudButton(card.id);
-    if (!source) continue;
+  // Шість постійних карток і ВЛАСН (видно лише за станом профілю); ССО в моделі немає, колонки для неї теж.
+  for (const card of state.cards()) {
     const column = el('button', 'ew-col');
     column.type = 'button';
     column.dataset.col = card.id;
@@ -67,13 +66,12 @@ if (view && topRight && dock) {
     const head = el('span', 'ew-col-head');
     // Номер сталий: з місця картки в HUD_CARDS (01–06, ВЛАСН — 07), тож вимкнений чи схований
     // модуль не перенумеровує решту.
-    const number = columnNumber(HUD_CARDS, card.id);
-    const state = el('span', 'ew-col-state');
-    head.append(el('span', 'ew-col-index', number), el('span', 'ew-col-code', card.code), el('span', 'ew-col-name', source.querySelector('h3')?.textContent || card.code), state);
+    const stateNode = el('span', 'ew-col-state');
+    head.append(el('span', 'ew-col-index', card.number), el('span', 'ew-col-code', card.code), el('span', 'ew-col-name', card.name), stateNode);
     column.append(art, head);
     // Другий клік подвійного натискання пропускаємо: інакше він влучає в кнопку, яка щойно з’явилася під курсором.
     column.addEventListener('click', (event) => { if (event.detail > 1) return; expand(card.id); });
-    columns.set(card.id, { column, state, source, number });
+    columns.set(card.id, { column, stateNode, number: card.number });
     strip.append(column);
   }
   view.insertBefore(strip, dock);
@@ -122,15 +120,16 @@ if (view && topRight && dock) {
 
   function sync() {
     let shown = 0;
-    for (const { column, state, source } of columns.values()) {
-      // Модуль вимкнено в профілі (ew-module-off) або картку сховано за станом профілю (ew-start-hidden,
-      // ВЛАСН без власних таблиць): колонку не показуємо, як і картку в радарі.
-      column.hidden = source.classList.contains('ew-module-off') || source.classList.contains('ew-start-hidden');
+    const model = new Map(state.cards().map(card => [card.id, card]));
+    for (const [id, { column, stateNode }] of columns) {
+      const card = model.get(id);
+      // Модуль вимкнено в профілі або картку сховано за станом профілю (ВЛАСН без власних таблиць):
+      // колонку не показуємо. Атрибут hidden і data-col читає заставка (startup-splash.js).
+      column.hidden = !card?.shown;
       if (!column.hidden) shown += 1;
-      const from = source.querySelector('.hud-state');
-      state.textContent = from?.textContent || '';
-      state.dataset.tone = from?.dataset.tone || '';
-      column.setAttribute('aria-label', `${source.querySelector('h3')?.textContent || ''}: ${state.textContent}`.trim());
+      stateNode.textContent = card?.status.label || '';
+      stateNode.dataset.tone = card?.status.tone || '';
+      column.setAttribute('aria-label', `${card?.name || ''}: ${stateNode.textContent}`.trim());
     }
     // Кількість видимих колонок потрібна CSS: ширина назви рахується від найвужчої колонки ряду,
     // а у вузькому вікні від неї залежить, скільки плиток у ряду (шість — 3 + 3).
@@ -144,19 +143,19 @@ if (view && topRight && dock) {
   function fillStage(id) {
     const card = hudCard(id);
     const entry = columns.get(id);
-    if (!card || !entry) return;
+    const model = state.card(id);
+    if (!card || !entry || !model) return;
     stage.style.setProperty('--accent', card.accent);
     stage.dataset.card = id; // CSS бере з нього межі предмета фото: зсув кадру й ширина тексту сцени
     stage.toggleAttribute('data-mono', MONO_PHOTOS.has(id));
     stageArt.style.backgroundImage = `url("${PHOTO_SRC[id]}")`;
     ghost.textContent = card.code;
     codeNode.textContent = stageEyebrow(entry.number, card.code);
-    title.textContent = entry.source.querySelector('h3')?.textContent || card.code;
+    title.textContent = model.name;
     desc.textContent = card.description;
-    const from = entry.source.querySelector('.hud-state');
-    statusLabel.textContent = from?.textContent || '';
-    statusLabel.dataset.tone = from?.dataset.tone || '';
-    statusFile.textContent = entry.source.querySelector('.hud-file')?.textContent || '';
+    statusLabel.textContent = model.status.label;
+    statusLabel.dataset.tone = model.status.tone;
+    statusFile.textContent = model.status.file;
     openLabel.textContent = `Відкрити дашборд ${card.code}`;
     tableBtn.hidden = !card.slot;
   }
@@ -165,7 +164,7 @@ if (view && topRight && dock) {
     const card = hudCard(id);
     const entry = columns.get(id);
     if (!card || !entry) return;
-    if (card.soon) { entry.source.click(); return; } // повідомлення «у розробці» показує HUD
+    if (card.soon) { window.EW_HUD?.toast?.(`Модуль ${card.code} перебуває у розробці`); return; }
     openId = id;
     lastFocus = entry.column;
     fillStage(id);
@@ -216,9 +215,9 @@ if (view && topRight && dock) {
   });
   tableBtn.addEventListener('click', (event) => {
     if (event.detail > 1) return;
-    const entry = columns.get(openId);
+    const id = openId;
     collapse(false);
-    entry?.source.click(); // панель захоплення HUD: прив'язка таблиці, файл для телефона
+    window.EW_HUD?.openPanel?.(id); // панель захоплення HUD: прив'язка таблиці, наші втрати, файл для телефона
   });
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && openId) { event.stopPropagation(); collapse(); }
@@ -235,21 +234,23 @@ if (view && topRight && dock) {
     stage.style.clipPath = '';
   });
 
-  // Стан карток HUD змінюється після входу в профіль і прив'язки таблиці: переносимо його в колонки.
+  // Стан карток змінюється після входу в профіль, прив'язки таблиці й читання лічильника ВЛАСН:
+  // переносимо його в колонки не частіше за кадр.
   let queued = false;
-  const orbital = view.querySelector('.orbital');
-  if (orbital && typeof MutationObserver === 'function') {
-    new MutationObserver(() => {
-      if (queued) return;
-      queued = true;
-      requestAnimationFrame(() => { queued = false; sync(); });
-    }).observe(orbital, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'data-tone'] });
-  }
+  state.subscribe(() => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; sync(); });
+  });
 
   // Радар прибрано (рішення власника 07.12.2026): стартовий екран — лише колонки. Старий вибір вигляду
   // більше ніхто не читає, тож ключ тихо прибираємо.
   try { window.localStorage.removeItem('ew.startView'); } catch { /* сховища немає: прибирати нічого */ }
   view.classList.add('hud-view-columns');
   sync();
+  // Готовність ставить той, хто намалював середину екрана: без колонок index.html на load покаже
+  // запасні картки (hud-failed), а не порожній екран зі смугами. Колонки вже в DOM синхронно —
+  // заставка (startup-splash.js) міряє їх одразу після цього модуля.
+  view.classList.add('hud-ready');
   window.dispatchEvent(new Event('resize')); // fitStart у index.html переміряє екран
 }

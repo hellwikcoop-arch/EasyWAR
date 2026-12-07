@@ -1,6 +1,9 @@
-// Чиста логіка радіально-орбітального HUD лаунчера: склад карток, підписи стану
-// таблиці і азимут променя. Без DOM і без вигаданих чисел.
+// Чиста логіка HUD лаунчера: склад карток, підписи стану таблиці, модель карток стартового екрана
+// і азимут променя радара. Без DOM і без вигаданих чисел.
+import { columnNumber } from './launcher-columns-core.js';
 
+// name — назва картки, та сама, що в <h3> картки index.html (тест перевіряє збіг): її показують
+// колонки, панель і заставка, тож назву з DOM ніхто не читає.
 // side — колонка радара: ліворуч авіація (ПВК, ПС, АА), праворуч наземні (АРТВ, УДШВ, РВ), по три.
 // Порядок у переліку задає порядок і номери «Колонок» (01–06), тож артилерія лишається четвертою.
 // hidden — картки немає на стартовому екрані (рішення власника 07.12.2026); запис, розмітку, фото
@@ -8,35 +11,35 @@
 // профілю (customCardShown нижче).
 export const HUD_CARDS = Object.freeze([
   Object.freeze({
-    id: 'pvk', side: 'left', code: 'ПВК', accent: '#38bdf8', phone: true, losses: true, slot: 'pvk',
+    id: 'pvk', name: 'Повітряне командування', side: 'left', code: 'ПВК', accent: '#38bdf8', phone: true, losses: true, slot: 'pvk',
     description: 'Дашборд ПВК, аркуші АА / ПС / Об’єкти, журнал «Таблиця 1» та експорт для телефона.', // нерозривний пробіл: назва аркуша не рветься між рядками
   }),
   Object.freeze({
-    id: 'air', side: 'left', code: 'ПС', accent: '#60a5fa', phone: false, losses: false, slot: 'air',
+    id: 'air', name: 'Повітряні Сили', side: 'left', code: 'ПС', accent: '#60a5fa', phone: false, losses: false, slot: 'air',
     description: 'База вильотів «Зведена», 3D-карта рельєфу, внесення зі звіту та 3D-довідник авіації.',
   }),
   Object.freeze({
-    id: 'army', side: 'left', code: 'АА', accent: '#10b981', phone: false, losses: false, slot: 'army',
+    id: 'army', name: 'Армійська Авіація', side: 'left', code: 'АА', accent: '#10b981', phone: false, losses: false, slot: 'army',
     description: 'Окремий контур Мі-8 / Мі-24 у зеленій темі, власна таблиця та 3D-карта.',
   }),
   Object.freeze({
-    id: 'artillery', side: 'right', code: 'АРТВ', accent: '#f97316', phone: false, losses: false, slot: '',
+    id: 'artillery', name: 'Артилерія', side: 'right', code: 'АРТВ', accent: '#f97316', phone: false, losses: false, slot: '',
     description: 'Облік боєприпасів на 17:00/24:00, заряди, ВгЗ / КББ та матриця калібрів.',
   }),
   Object.freeze({
-    id: 'dshv', side: 'right', code: 'УДШВ', accent: '#f43f5e', phone: true, losses: true, slot: 'dshv',
+    id: 'dshv', name: 'Командування ДШВ', side: 'right', code: 'УДШВ', accent: '#f43f5e', phone: true, losses: true, slot: 'dshv',
     description: 'Втрати о/с та ОВТ противника, підрозділи, витрата БК та перевірка даних ДШВ.',
   }),
   Object.freeze({
-    id: 'rocket', side: 'right', code: 'РВ', accent: '#fbbf24', phone: false, losses: false, slot: 'rocket',
+    id: 'rocket', name: 'Ракетні Війська', side: 'right', code: 'РВ', accent: '#fbbf24', phone: false, losses: false, slot: 'rocket',
     description: 'Ракетні удари, вогневі бригади (РУК / ГРВ), типи цілей та 3D-рельєф.',
   }),
   Object.freeze({
-    id: 'custom', side: 'right', code: 'ВЛАСН', accent: '#2dd4bf', phone: false, losses: false, slot: '', hidden: true, reveal: true,
+    id: 'custom', name: 'Власний модуль', side: 'right', code: 'ВЛАСН', accent: '#2dd4bf', phone: false, losses: false, slot: '', hidden: true, reveal: true,
     description: 'Конструктор власних таблиць SQLite та «Мій дашборд» без прив’язки до XLSX.',
   }),
   Object.freeze({
-    id: 'sso', side: 'right', code: 'ССО', accent: '#94a3b8', phone: false, losses: false, slot: '', soon: true, hidden: true,
+    id: 'sso', name: 'Сили спеціальних операцій', side: 'right', code: 'ССО', accent: '#94a3b8', phone: false, losses: false, slot: '', soon: true, hidden: true,
     description: 'Контур у розробці.',
   }),
 ]);
@@ -59,6 +62,34 @@ export const REVEAL_CARDS = Object.freeze(HUD_CARDS.filter(card => card.hidden &
 export function customCardShown(state = {}, othersShown = 1) {
   if (Number.isFinite(othersShown) && othersShown <= 0) return true;
   return Boolean(state?.customKnown) && Number(state?.customCount) > 0;
+}
+
+/**
+ * Модель карток стартового екрана: одне джерело видимості, номерів, назв і стану для «Колонок»,
+ * панелі захоплення й заставки.
+ * shown(id) — чи дозволяє картку профіль (EWProfiles.cardShown, тобто startCardShown з
+ * profile-gate-core.js); немає відповіді — дозволяє.
+ * table(slot) — стан таблиці слота профілю { profileApi, profileOpen, fileName }.
+ * custom — лічильник власних модулів активного профілю { known, count } (list_dashboard_modules).
+ * Повертає START_CARDS і REVEAL_CARDS у порядку каталогу. ВЛАСН видно, лише коли її дозволяє профіль
+ * і customCardShown; ССО (схована без reveal) у модель не входить, тож не показується ніколи.
+ * Номер — з місця в HUD_CARDS: схована картка не зсуває номери решти.
+ */
+export function startCardModel({ shown = () => true, table = () => ({}), custom = {} } = {}) {
+  const allowed = card => shown(card.id) !== false;
+  const customState = { customKnown: Boolean(custom?.known), customCount: Number(custom?.count) || 0 };
+  const othersShown = START_CARDS.filter(allowed).length;
+  return [...START_CARDS, ...REVEAL_CARDS].map(card => Object.freeze({
+    id: card.id,
+    number: columnNumber(HUD_CARDS, card.id),
+    code: card.code,
+    name: card.name,
+    accent: card.accent,
+    slot: card.slot,
+    soon: Boolean(card.soon),
+    shown: allowed(card) && (!card.reveal || customCardShown(customState, othersShown)),
+    status: Object.freeze({ ...cardStatus(card, { ...(table(card.slot) || {}), ...customState }) }),
+  }));
 }
 
 const BY_ID = new Map(HUD_CARDS.map(card => [card.id, card]));

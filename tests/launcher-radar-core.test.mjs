@@ -101,7 +101,7 @@ test('чекліст лаунчера переміряється після 3D-�
 
 test('рев’ю: невідомий список власних модулів — тьмяна ціль; без руху радар перемальовується після refresh', async () => {
   const hud = await read('launcher-hud.js');
-  assert.match(hud, /card\.id === 'custom' && !customKnown \? 'unknown' : status\.tone/);
+  assert.match(hud, /card\.id === 'custom' && !startCards\.custom\(\)\.known \? 'unknown' : status\.tone/);
   assert.ok(echoForTone('unknown').hollow);
   assert.match(hud, /if \(lockedId\) fillPanel\(lockedId\);\n    schedule\(\);/);
   assert.match(hud, /if \(check\.hidden \|\| check\.offsetHeight === 0\) return;/);

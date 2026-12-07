@@ -18,6 +18,7 @@ import {
   readoutText,
   cardTilt,
 } from './launcher-hud-core.js';
+import { startState } from './launcher-start-state.js';
 
 // Шляхи лише через new URL(..., import.meta.url): так Vite кладе файли у dist/assets.
 // Рядок './brand-art/…' у src працює тільки в dev-сервері, у зібраному застосунку дає 404.
@@ -109,10 +110,8 @@ const shownOnStart = button => Boolean(button) && !button.classList.contains('ew
 
 if (view) {
   const profiles = () => window.EWProfiles || null;
-  let customKnown = false;
-  let customCount = 0;
-  let customProfile; // активний профіль з останньої ew-profiles-changed: для іншого лічильник ще невідомий
-  let customSeq = 0; // відповідь застарілого читання не перезаписує новішу
+  // Стан карток (профіль, таблиці, лічильник ВЛАСН) — спільний з «Колонками» (launcher-start-state.js).
+  const startCards = startState();
   let startShownKey = null; // які картки видно на стартовому екрані (syncStartCards): зміна — новий масштаб
   let lockedId = '';
   let hoverId = '';
@@ -362,28 +361,20 @@ if (view) {
   if (box) view.insertBefore(top, box);
   else view.prepend(top);
 
-  function profileState(slot) {
-    const api = profiles();
-    if (!api || !slot) return { profileApi: Boolean(api), profileOpen: false, fileName: '' };
-    if (typeof api.tableState === 'function') {
-      const table = api.tableState(slot);
-      return { profileApi: true, profileOpen: Boolean(table?.profileOpen), fileName: table?.fileName || '' };
-    }
-    const fileName = typeof api.boundName === 'function' ? api.boundName(slot) : '';
-    return { profileApi: true, profileOpen: Boolean(fileName), fileName: fileName || '' };
-  }
+  const profileState = slot => startCards.table(slot);
 
   /** Останній показаний стан кожної картки: з нього радар бере силу відлуння цілі. */
   const tones = new Map();
 
   function stateFor(card) {
-    return { ...profileState(card.slot), customKnown, customCount };
+    const custom = startCards.custom();
+    return { ...profileState(card.slot), customKnown: custom.known, customCount: custom.count };
   }
 
   function paintCard(button, card) {
     const status = cardStatus(card, stateFor(card));
     // Невідомий список власних модулів не видаємо за модуль із таблицями: тьмяна порожниста ціль.
-    tones.set(card.id, card.id === 'custom' && !customKnown ? 'unknown' : status.tone);
+    tones.set(card.id, card.id === 'custom' && !startCards.custom().known ? 'unknown' : status.tone);
     const stateNode = button.querySelector('.hud-state');
     const file = button.querySelector('.hud-file');
     const bar = button.querySelector('.hud-bar');
@@ -401,16 +392,17 @@ if (view) {
    */
   function syncStartCards() {
     const othersShown = START_CARDS.filter(card => shownOnStart(backs.get(card.id))).length;
+    const custom = startCards.custom();
     for (const card of REVEAL_CARDS) {
       const button = backs.get(card.id);
       if (!button) continue;
-      const show = customCardShown({ customKnown, customCount }, othersShown);
+      const show = customCardShown({ customKnown: custom.known, customCount: custom.count }, othersShown);
       if (button.classList.contains(START_HIDDEN) === !show) continue;
       button.classList.toggle(START_HIDDEN, !show);
       button.inert = !show;
       if (!show) button.style.removeProperty('--ping');
     }
-    if (lockedId && backs.has(lockedId) && !shownOnStart(backs.get(lockedId))) release();
+    if (lockedId && !startCards.card(lockedId)?.shown) release();
     if (hoverId && !shownOnStart(backs.get(hoverId))) hoverId = '';
     const shownKey = [...backs].filter(([, button]) => shownOnStart(button)).map(([id]) => id).join(' ');
     if (startShownKey !== null && shownKey !== startShownKey) requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
@@ -457,14 +449,13 @@ if (view) {
 
   function fillPanel(id) {
     const card = hudCard(id);
-    const button = backs.get(id);
-    if (!card || !button) return;
+    if (!card) return;
     panel.style.setProperty('--accent', card.accent);
     panel.dataset.for = id;
-    panel.setAttribute('aria-label', button.querySelector('h3')?.textContent || card.code);
+    panel.setAttribute('aria-label', card.name);
     headIcon.replaceChildren(emblemImg(id));
     headCode.textContent = card.code;
-    headName.textContent = button.querySelector('h3')?.textContent || card.code;
+    headName.textContent = card.name;
     desc.textContent = card.description;
     lines.replaceChildren();
     const main = stateFor(card);
@@ -497,11 +488,11 @@ if (view) {
   function lock(id) {
     const card = hudCard(id);
     if (!card) return;
-    if (backs.has(id) && !shownOnStart(backs.get(id))) return; // сховану картку панель не відкриває
     if (card.soon) {
-      toast('Модуль ССО перебуває у розробці');
+      toast(`Модуль ${card.code} перебуває у розробці`);
       return;
     }
+    if (!startCards.card(id)?.shown) return; // сховану картку (профіль, ВЛАСН без таблиць) панель не відкриває
     if (lockedId === id) { release(); return; }
     lockedId = id;
     view.classList.add('hud-locked');
@@ -760,6 +751,12 @@ if (view) {
       if (id === 'sso') { toast('Модуль ССО перебуває у розробці'); return; }
       lock(id);
     },
+    /** Панель захоплення картки за id (кнопка «Таблиця й файли…» у колонках): відкриває, не перемикає. */
+    openPanel(id) {
+      if (lockedId === id) fillPanel(id);
+      else lock(id);
+    },
+    toast,
   };
 
   function tickClock() {
@@ -770,23 +767,8 @@ if (view) {
   tickClock();
   setInterval(tickClock, 1000);
 
-  window.addEventListener('ew-profiles-changed', (event) => {
-    // Інший профіль: лічильник попереднього не показуємо, доки не прочитано свій (ВЛАСН ховається).
-    const profileId = event?.detail?.activeProfileId ?? null;
-    if (customProfile !== undefined && profileId !== customProfile) { customKnown = false; customCount = 0; }
-    customProfile = profileId;
-    refresh();
-    void loadCustom();
-  });
-  // Таблиці «Власного модуля» створюють і видаляють у самому модулі, а ew-profiles-changed тоді не
-  // надходить: лічильник перечитуємо, щойно користувач повертається на стартовий екран
-  // (showBranches в index.html знімає data-active-branch з body).
-  let shownBranch = document.body.dataset.activeBranch || '';
-  new MutationObserver(() => {
-    const branch = document.body.dataset.activeBranch || '';
-    if (shownBranch && !branch) void loadCustom();
-    shownBranch = branch;
-  }).observe(document.body, { attributes: true, attributeFilter: ['data-active-branch'] });
+  // Профіль змінився, прив'язано таблицю чи прочитано лічильник ВЛАСН: стан приходить зі спільної моделі.
+  startCards.subscribe(refresh);
   const CHECKLIST_MIN_OPEN = 120;
   function placeChecklist() {
     const gap = 12;
@@ -887,30 +869,12 @@ if (view) {
     });
   }
 
-  async function loadCustom() {
-    const seq = ++customSeq;
-    if (typeof window.__TAURI_INTERNALS__?.invoke !== 'function') { customKnown = false; refresh(); return; }
-    let known = false;
-    let count = 0;
-    try {
-      const { invoke } = await import('@tauri-apps/api/core');
-      const list = await invoke('list_dashboard_modules', { branch: 'custom' });
-      count = Array.isArray(list) ? list.length : 0;
-      known = true;
-    } catch { known = false; }
-    if (seq !== customSeq) return; // поки чекали, профіль змінився: діє новіше читання
-    customKnown = known;
-    customCount = known ? count : 0;
-    refresh();
-  }
-
   syncMotionLabel();
   refresh();
   boot();
   resizeCanvas();
   schedule();
-  void loadCustom();
-  view.classList.add('hud-ready');
+  // hud-ready ставить launcher-columns.js, коли колонки вже намальовано.
   placeChecklist();
   requestAnimationFrame(placeChecklist);
   window.dispatchEvent(new Event('resize'));

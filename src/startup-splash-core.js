@@ -1,6 +1,6 @@
 // Чиста логіка заставки easyWAR: таймінги, склад модулів, прогрес завантаження.
 // Без DOM, щоб її можна було перевірити в node --test. Інтерфейс — у startup-splash.js.
-import { HUD_CARDS, START_CARDS } from './launcher-hud-core.js';
+import { HUD_CARDS, REVEAL_CARDS, START_CARDS } from './launcher-hud-core.js';
 import { columnNumber } from './launcher-columns-core.js';
 
 // Мілісекунди від старту заставки. Інтро збирає той самий кадр, що й стартовий екран «Колонки»:
@@ -22,30 +22,31 @@ export const SPLASH = Object.freeze({
   fadeOutMs: 550,
 });
 
-// Назви модулів — ті самі, що на картках стартового екрана (index.html, <h3>).
-const LABELS = Object.freeze({
-  pvk: 'Повітряне командування',
-  air: 'Повітряні Сили',
-  army: 'Армійська Авіація',
-  artillery: 'Артилерія',
-  dshv: 'Командування ДШВ',
-  rocket: 'Ракетні Війська',
-  custom: 'Власний модуль',
-  sso: 'Сили спеціальних операцій',
-});
-
-// Модулі стартового екрана (START_CARDS: без схованих ССО й ВЛАСН) зліва направо в порядку лаунчера,
-// з тим самим кодом, кольором і номером колонки (01…06). Лише підписи, без посилань: заставка не є навігацією.
+// Модулі стартового екрана зліва направо в порядку лаунчера — шість постійних (START_CARDS) і ВЛАСН
+// (REVEAL_CARDS, лише коли її показує лаунчер), з тим самим кодом, кольором, номером колонки й
+// назвою картки (card.name). Лише підписи, без посилань: заставка не є навігацією.
 const tileOf = card => Object.freeze({
   id: card.id,
   code: card.code,
   accent: card.accent,
   soon: Boolean(card.soon),
-  label: LABELS[card.id] || card.code,
+  reveal: Boolean(card.reveal),
+  label: card.name,
   number: columnNumber(HUD_CARDS, card.id),
 });
 
-export const SPLASH_COLUMN_TILES = Object.freeze(START_CARDS.map(tileOf));
+export const SPLASH_COLUMN_TILES = Object.freeze([...START_CARDS, ...REVEAL_CARDS].map(tileOf));
+
+/**
+ * Колонки інтро — ті, що лаунчер реально показує (id з `.ew-col:not([hidden])`), у тому ж порядку.
+ * Лаунчер ще не готовий або жоден id не збігся — шість постійних колонок, щоб панель не була порожня.
+ */
+export function splashColumnTiles(shownIds = []) {
+  const picked = (Array.isArray(shownIds) ? shownIds : [])
+    .map(id => SPLASH_COLUMN_TILES.find(tile => tile.id === id))
+    .filter(Boolean);
+  return picked.length ? picked : SPLASH_COLUMN_TILES.filter(tile => !tile.reveal);
+}
 
 // Слоган під логотипом. Змінити текст можна тут, більше ніде.
 export const SPLASH_SLOGAN = 'Аналітика, Контроль, Ефективність';

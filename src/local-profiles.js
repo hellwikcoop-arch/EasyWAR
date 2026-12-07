@@ -37,7 +37,7 @@ import {
 } from './local-profiles-core.js';
 import { createProfileGate } from './profile-gate.js';
 import { requestSplashSkip } from './startup-splash-core.js';
-import { GATE_MODULES, SOON_MODULES, modulesError, modulesForRows, moduleVisible } from './profile-gate-core.js';
+import { GATE_MODULES, SOON_MODULES, modulesError, modulesForRows, moduleVisible, startCardShown } from './profile-gate-core.js';
 import { createAssistantUI } from './assistant/assistant-ui.js';
 import { getDatabaseStatus } from './backup-core.js';
 import { appUpdateState } from './app-update-state-core.js';
@@ -337,7 +337,7 @@ function initializeLocalProfiles() {
       // бачить лише її: кожна картка йде за своїм модулем.
       const selectors = row.modules.map((id, index) => [row.cards[index], row.tiles[index], id]);
       for (const [card, tile, id] of selectors) {
-        const visible = !signedIn || moduleVisible(id, profile);
+        const visible = startCardShown(id, { signedIn, profile });
         for (const selector of [card, tile]) {
           const node = selector ? document.querySelector(selector) : null;
           node?.classList.toggle('ew-module-off', !visible);
@@ -348,10 +348,11 @@ function initializeLocalProfiles() {
     }
     // Модулі в розробці не обираються: профіль, що увійшов, їхніх карток не бачить.
     for (const row of SOON_MODULES) {
+      const hidden = !startCardShown(row.id, { signedIn, profile });
       for (const selector of row.cards) {
         const node = document.querySelector(selector);
-        node?.classList.toggle('ew-module-off', signedIn);
-        node?.classList.toggle('ew-soon-off', signedIn);
+        node?.classList.toggle('ew-module-off', hidden);
+        node?.classList.toggle('ew-soon-off', hidden);
       }
     }
     layoutStartCards();
@@ -809,6 +810,12 @@ function initializeLocalProfiles() {
         return Promise.reject(new Error('Таблицю профілю для цього модуля не прив’язано'));
       }
       return loadProfileDatabase(profile, branch, true);
+    },
+    // Чи видно картку стартового екрана за активним профілем — те саме правило, що й в applyModules.
+    cardShown(id) {
+      const profile = activeProfile();
+      const signedIn = Boolean(profile) && !isProfileLocked(profile, sessionProfileId);
+      return startCardShown(id, { signedIn, profile });
     },
     tableState(branch) {
       const profile = activeProfile();

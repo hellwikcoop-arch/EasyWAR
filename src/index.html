@@ -1190,6 +1190,11 @@ html[data-motion="off"] #view-start .branch-cards .branch-card .bc-icon {
   // Start-screen tools (launcher-tools.js) open the Air Force module when a task needs it.
   window.EW_LAUNCHER = { openBranch, isLoaded: branch => Boolean(loaded[branch]) };
   window.addEventListener('keydown', e => { if (e.key === 'Escape' && stage.style.display === 'block') showBranches(); });
+  // Fallback: if the start-screen modules (launcher-tools.js) failed, nobody sets hud-ready by load;
+  // hud-failed then shows the plain branch cards, which open modules directly.
+  window.addEventListener('load', () => setTimeout(() => {
+    if (!start.classList.contains('hud-ready')) { start.classList.add('hud-failed'); fitStart(); }
+  }, 0));
   showBranches();
   fitStart();
 })();

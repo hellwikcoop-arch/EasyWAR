@@ -6,7 +6,6 @@
 // Логіка таймінгів — у startup-splash-core.js (є тести), тут лише DOM.
 import {
   SPLASH,
-  SPLASH_COLUMN_TILES,
   SPLASH_SLOGAN,
   consumeSplashSkip,
   introStage,
@@ -14,6 +13,7 @@ import {
   progressValue,
   shouldRunSplash,
   splashClockMs,
+  splashColumnTiles,
   splashFinished,
   uplinkPercent,
   uplinkPhase,
@@ -83,12 +83,10 @@ const PHOTO_SRC = {
   root.classList.add('is-columns');
 
   // Панель і колонки — ті, що лаунчер реально показує під заставкою (вимкнені в профілі не
-  // показуються), у тому самому прямокутнику. Якщо лаунчер ще не готовий — шість постійних колонок
-  // у типовому місці.
+  // показуються, ВЛАСН — лише з власними таблицями), у тому самому прямокутнику. Якщо лаунчер ще не
+  // готовий — шість постійних колонок у типовому місці.
   const shownIds = [...document.querySelectorAll('#view-start .ew-cols .ew-col:not([hidden])')].map(col => col.dataset.col);
-  const columnTiles = shownIds.length
-    ? shownIds.map(id => SPLASH_COLUMN_TILES.find(tile => tile.id === id) || null).filter(Boolean)
-    : SPLASH_COLUMN_TILES;
+  const columnTiles = splashColumnTiles(shownIds);
   const panel = el('div', 'ew-intro__panel');
   panel.setAttribute('aria-hidden', 'true');
   const colEls = columnTiles.map(tile => {

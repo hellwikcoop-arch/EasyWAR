@@ -58,9 +58,11 @@ test('колонки: шість постійних номерів 01–06, ВЛ
   assert.deepEqual(START_CARDS.map(card => columnNumber(HUD_CARDS, card.id)), ['01', '02', '03', '04', '05', '06']);
   assert.deepEqual(REVEAL_CARDS.map(card => columnNumber(HUD_CARDS, card.id)), ['07']);
   const js = await read('launcher-columns.js');
-  assert.match(js, /for \(const card of \[\.\.\.START_CARDS, \.\.\.REVEAL_CARDS\]\) \{/);
-  // Вимкнена в профілі й схована за станом профілю картка однаково ховає колонку; розгорнута — згортається.
-  assert.match(js, /column\.hidden = source\.classList\.contains\('ew-module-off'\) \|\| source\.classList\.contains\('ew-start-hidden'\);/);
+  // Колонки будуються з моделі карток (START_CARDS + REVEAL_CARDS, без ССО).
+  assert.match(js, /for \(const card of state\.cards\(\)\) \{/);
+  // Вимкнена в профілі й схована за станом профілю картка однаково ховає колонку (shown моделі);
+  // розгорнута — згортається.
+  assert.match(js, /column\.hidden = !card\?\.shown;/);
   assert.match(js, /if \(openId && columns\.get\(openId\)\?\.column\.hidden\) collapse\(false\);/);
 });
 
@@ -105,7 +107,7 @@ test('колонки: фото на кожен рід військ, підклю
   }
   assert.match(await read('launcher-tools.js'), /import '\.\/launcher-hud\.js';\nimport '\.\/start-dust\.js';\nimport '\.\/launcher-columns\.js';/);
   assert.match(js, /window\.EW_LAUNCHER\?\.openBranch\(id\)/);
-  assert.match(js, /if \(card\.soon\) \{ entry\.source\.click\(\); return; \}/);
+  assert.match(js, /if \(card\.soon\) \{ window\.EW_HUD\?\.toast\?\.\(`Модуль \$\{card\.code\} перебуває у розробці`\); return; \}/);
   assert.match(js, /stage\.setAttribute\('aria-modal', 'true'\)/);
   assert.doesNotMatch(js, /innerHTML|fetch\(|https?:\/\//);
   const css = await read('launcher-columns.css');
@@ -135,10 +137,10 @@ test('колонки: розгорнута колонка закриває тл�
   assert.equal(js.match(/if \(event\.detail > 1\) return;/g).length, 4);
   assert.match(js, /stage\.classList\.remove\('is-open', 'is-closing'\);\n    if \(motionOff\(\)\)/);
   // Модуль, відкритий повз кнопку сцени, скидає її стан.
-  const reset = js.slice(js.indexOf("window.addEventListener('ew:branch-open'"), js.indexOf('// Стан карток HUD'));
+  const reset = js.slice(js.indexOf("window.addEventListener('ew:branch-open'"), js.indexOf('// Стан карток змінюється'));
   for (const part of ["openId = '';", 'setBackdropInert(false);', 'stage.hidden = true;']) assert.ok(reset.includes(part), part);
   // Зміни стану переносяться в колонки не частіше за кадр.
-  assert.match(js, /if \(queued\) return;\n      queued = true;/);
+  assert.match(js, /state\.subscribe\(\(\) => \{\n    if \(queued\) return;\n    queued = true;/);
 });
 
 test('колонки: шапка без емблем — сталий номер, скорочення, назва у два рядки і стан із лампочкою', async () => {
@@ -148,8 +150,7 @@ test('колонки: шапка без емблем — сталий номер
   assert.doesNotMatch(js, /el\('img'|createElement\('img'\)|ew-col-emblem|brand-art\/emblems|\.src\s*=/);
   assert.doesNotMatch(css, /ew-col-emblem/);
   // Номер — з місця картки в HUD_CARDS; порядок вузлів шапки: номер, скорочення, назва, стан.
-  assert.match(js, /const number = columnNumber\(HUD_CARDS, card\.id\);/);
-  assert.match(js, /head\.append\(el\('span', 'ew-col-index', number\), el\('span', 'ew-col-code', card\.code\), el\('span', 'ew-col-name', [^)]*\)[^)]*\), state\);/);
+  assert.match(js, /head\.append\(el\('span', 'ew-col-index', card\.number\), el\('span', 'ew-col-code', card\.code\), el\('span', 'ew-col-name', card\.name\), stateNode\);/);
   assert.doesNotMatch(css, /counter-reset|counter-increment|counter\(/);
   assert.match(js, /codeNode\.textContent = stageEyebrow\(entry\.number, card\.code\);/);
   // Кількість видимих колонок іде в CSS: від неї рахується ширина назви в найвужчій колонці.
