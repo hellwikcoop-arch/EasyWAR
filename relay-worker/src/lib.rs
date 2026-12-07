@@ -7,6 +7,12 @@
 //!   `idFromName(hex(колектив))` → Durable Object [`RelayCollective`] зі сховищем SQLite. Колектив
 //!   поза змінною `RELAY_COLLECTIVES` отримує `not-hosted` ще у Worker, об'єкт не створюється
 //!   (крім відкритого режиму `*`).
+//! - `POST /v1/pair/<дія>` (`open`, `join`, `post`, `take`, `close`) — сервер зустрічі для
+//!   вступу до колективу за 6-значним кодом із підтвердженням запрошувача (рішення власника
+//!   07.12.2026). Один Durable Object [`RelayPair`]; скриньки лише в пам'яті й живуть до
+//!   10 хвилин; повідомлення до 256 КіБ; `open`/`join` обмежені за адресою клієнта. Протокол —
+//!   [`collective_core::rendezvous::handle_request`], той самий, що в застосунку. Вміст
+//!   повідомлень (PAKE і зашифровані кадри) Worker не читає.
 //! - Помилка — статус 4xx/5xx і код [`NodeDenied::code`] у тілі; інші шляхи — 404.
 //!
 //! Конверти зашифровані наскрізно: ключів епох у Worker немає, вміст він не читає.
@@ -17,6 +23,7 @@ use collective_core::epoch::CollectiveId;
 use collective_core::identity::DeviceIdentity;
 use collective_core::relay::MAX_CAPACITY_BYTES;
 use collective_core::relay_node::{HostedPolicy, NodeDenied, RelayNode};
+use collective_core::rendezvous::{handle_request, Rendezvous, RendezvousLimits};
 use collective_core::store::{MailboxLimits, RELAY_MAX_TTL_SECONDS};
 use collective_core::{fingerprint, ID_LEN};
 use worker::{
@@ -28,12 +35,16 @@ pub mod config;
 pub mod sql_store;
 
 use config::{
-    declared_length_fits, listed, object_name, parse_collectives, parse_node_key, read_capped,
-    route, MAX_BODY_BYTES,
+    declared_length_fits, listed, object_name, pair_route, parse_collectives, parse_node_key,
+    read_capped, route, PairLimiter, MAX_BODY_BYTES, MAX_PAIR_BODY_BYTES, PAIR_OBJECT,
 };
 use sql_store::{Sql, SqlNodeStore, Value};
 
 const BINDING: &str = "RELAY";
+const PAIR_BINDING: &str = "PAIR";
+/// Заголовок, яким Worker передає об'єкту скриньок адресу клієнта (від Cloudflare,
+/// `CF-Connecting-IP`; з запиту клієнта він не береться).
+const CLIENT_HEADER: &str = "x-easywar-client";
 
 /// [`Sql`] над `ctx.storage.sql` Durable Object (синхронний виклик).
 #[derive(Clone)]
@@ -106,19 +117,47 @@ fn allowed(env: &Env) -> std::result::Result<HostedPolicy, String> {
 /// Тіло не більше [`MAX_BODY_BYTES`]; `None` — завелике (413). Заявлена довжина перевіряється
 /// до читання, а потік читається з межею: увесь запит до 100 МБ у пам'ять не потрапляє.
 async fn read_body(req: &mut Request) -> Result<Option<Vec<u8>>> {
+    read_body_capped(req, MAX_BODY_BYTES).await
+}
+
+async fn read_body_capped(req: &mut Request, cap: usize) -> Result<Option<Vec<u8>>> {
     let declared = req.headers().get("content-length")?;
-    if !declared_length_fits(declared.as_deref(), MAX_BODY_BYTES) {
+    if !declared_length_fits(declared.as_deref(), cap) {
         return Ok(None);
     }
     if req.inner().body().is_none() {
         return Ok(Some(Vec::new()));
     }
-    read_capped(req.stream()?, MAX_BODY_BYTES).await
+    read_capped(req.stream()?, cap).await
+}
+
+/// `POST /v1/pair/<дія>` → Durable Object скриньок з адресою клієнта.
+async fn pair_fetch(mut req: Request, env: &Env, action: &str) -> Result<Response> {
+    let Some(body) = read_body_capped(&mut req, MAX_PAIR_BODY_BYTES).await? else {
+        return reply(413, b"too-large".to_vec());
+    };
+    let client = req.headers().get("cf-connecting-ip")?.unwrap_or_default();
+    let stub = env
+        .durable_object(PAIR_BINDING)?
+        .id_from_name(PAIR_OBJECT)?
+        .get_stub()?;
+    let mut init = RequestInit::new();
+    let headers = worker::Headers::new();
+    headers.set(CLIENT_HEADER, &client)?;
+    init.with_method(Method::Post)
+        .with_headers(headers)
+        .with_body(Some(js_sys::Uint8Array::from(body.as_slice()).into()));
+    let inner = Request::new_with_init(&format!("https://pair.internal/v1/pair/{action}"), &init)?;
+    stub.fetch_with_request(inner).await
 }
 
 #[event(fetch)]
 pub async fn fetch(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
     let path = req.path();
+    if let Some(action) = pair_route(req.method() == Method::Post, &path) {
+        let action = action.to_owned();
+        return pair_fetch(req, &env, &action).await;
+    }
     let Some(action) = route(req.method() == Method::Post, &path) else {
         return reply(404, b"not-found".to_vec());
     };
@@ -252,5 +291,44 @@ impl DurableObject for RelayCollective {
             Ok(body) => reply(200, body),
             Err(error) => denied(error),
         }
+    }
+}
+
+/// Durable Object скриньок для вступу за кодом. Один на весь Worker: номер скриньки (дві
+/// перші цифри коду) має знайти той самий стан, хоч би звідки прийшов запит. Стан лише в
+/// пам'яті: після вивантаження об'єкта відкриті скриньки зникають, і сторони бачать «код не
+/// знайдено» (запрошувач створює новий код). У сховище нічого не пишеться.
+#[durable_object]
+pub struct RelayPair {
+    rendezvous: RefCell<Rendezvous>,
+    limiter: RefCell<PairLimiter>,
+}
+
+impl DurableObject for RelayPair {
+    fn new(_state: State, _env: Env) -> Self {
+        Self {
+            rendezvous: RefCell::new(Rendezvous::with_limits(RendezvousLimits::worker())),
+            limiter: RefCell::new(PairLimiter::default()),
+        }
+    }
+
+    async fn fetch(&self, mut req: Request) -> Result<Response> {
+        let path = req.path();
+        let Some(action) = pair_route(req.method() == Method::Post, &path) else {
+            return reply(404, b"not-found".to_vec());
+        };
+        let action = action.to_owned();
+        let client = req.headers().get(CLIENT_HEADER)?.unwrap_or_default();
+        let Some(body) = read_body_capped(&mut req, MAX_PAIR_BODY_BYTES).await? else {
+            return reply(413, b"too-large".to_vec());
+        };
+        let now = now_unix();
+        if matches!(action.as_str(), "open" | "join")
+            && !self.limiter.borrow_mut().allow(&client, now)
+        {
+            return reply(429, b"rate-limited".to_vec());
+        }
+        let (status, body) = handle_request(&mut self.rendezvous.borrow_mut(), &action, &body, now);
+        reply(status, body)
     }
 }

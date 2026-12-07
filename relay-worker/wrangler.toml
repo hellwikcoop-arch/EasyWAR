@@ -21,3 +21,13 @@ class_name = "RelayCollective"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RelayCollective"]
+
+# Сервер зустрічі для вступу до колективу за кодом (рішення власника 07.12.2026). Один об'єкт,
+# стан лише в пам'яті; на безкоштовному плані клас усе одно оголошується як SQLite.
+[[durable_objects.bindings]]
+name = "PAIR"
+class_name = "RelayPair"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["RelayPair"]
