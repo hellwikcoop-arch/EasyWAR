@@ -50,19 +50,26 @@ const TAG_LABEL: &[u8] = b"EasyWAR LAN beacon v1";
 
 type HmacSha256 = Hmac<Sha256>;
 
-/// Маяк запрошення за кодом: `EWPAIR1 ‖ порт (2)`. Каже лише «на цій адресі зараз хтось
-/// запрошує»; коду, колективу й імен у ньому немає, а справжність перевіряє сам код (PAKE).
+/// Маяк запрошення за кодом: `EWPAIR1 ‖ порт (2) ‖ скринька (1)`. Каже лише «на цій адресі
+/// зараз хтось запрошує» і номер скриньки — дві перші цифри коду, які й так видно в мережі
+/// під час вступу. Секретних чотирьох цифр, колективу й імен у маяку немає; справжність
+/// перевіряє сам код (PAKE). За номером скриньки новий учасник звертається лише до свого
+/// запрошувача й не витрачає чужі запрошення.
 const PAIR_MAGIC: &[u8; 7] = b"EWPAIR1";
 /// Скільки запрошувач, від якого не було маяка, ще вважається присутнім.
 pub const PAIR_HOST_TTL_SECONDS: i64 = 12;
 
-pub fn encode_pair_beacon(port: u16) -> Vec<u8> {
-    [PAIR_MAGIC.as_slice(), &port.to_be_bytes()].concat()
+pub fn encode_pair_beacon(port: u16, slot: u8) -> Vec<u8> {
+    [PAIR_MAGIC.as_slice(), &port.to_be_bytes(), &[slot]].concat()
 }
 
-pub fn parse_pair_beacon(bytes: &[u8]) -> Option<u16> {
+/// `(порт, скринька)` з маяка запрошення.
+pub fn parse_pair_beacon(bytes: &[u8]) -> Option<(u16, u8)> {
     match bytes.strip_prefix(PAIR_MAGIC.as_slice())? {
-        [high, low] => Some(u16::from_be_bytes([*high, *low])).filter(|port| *port != 0),
+        [high, low, slot] => {
+            let port = u16::from_be_bytes([*high, *low]);
+            (port != 0 && *slot < crate::collective::rendezvous::SLOTS).then_some((port, *slot))
+        }
         _ => None,
     }
 }
@@ -170,35 +177,11 @@ pub struct LanShared {
     put_at: Mutex<HashMap<[u8; ID_LEN], i64>>,
     /// Додаткові діапазони адрес локальної мережі з налаштувань (стандартні — приватні).
     ranges: Mutex<Vec<crate::pair_relay::LanRange>>,
-    /// Адреси, з яких щойно чути маяк запрошення за кодом, і коли.
-    pair_hosts: Mutex<HashMap<SocketAddr, i64>>,
+    /// Адреси, з яких щойно чути маяк запрошення за кодом: номер скриньки й коли.
+    pair_hosts: Mutex<HashMap<SocketAddr, (u8, i64)>>,
 }
 
 impl LanShared {
-    /// Почути маяк запрошення за кодом (адреса вже перевірена на дозволені межі).
-    pub fn note_pair_host(&self, addr: SocketAddr, now: i64) {
-        if let Ok(mut hosts) = self.pair_hosts.lock() {
-            hosts.retain(|_, at| now - *at < PAIR_HOST_TTL_SECONDS && *at <= now);
-            if hosts.len() < 64 {
-                hosts.insert(addr, now);
-            }
-        }
-    }
-
-    /// Хто зараз запрошує поруч (чуті за останні [`PAIR_HOST_TTL_SECONDS`]).
-    pub fn pair_hosts(&self, now: i64) -> Vec<SocketAddr> {
-        let Ok(hosts) = self.pair_hosts.lock() else {
-            return Vec::new();
-        };
-        let mut found: Vec<SocketAddr> = hosts
-            .iter()
-            .filter(|(_, at)| now - **at < PAIR_HOST_TTL_SECONDS && **at <= now)
-            .map(|(addr, _)| *addr)
-            .collect();
-        found.sort_unstable();
-        found
-    }
-
     /// Задати додаткові діапазони адрес (з налаштувань).
     pub fn set_ranges(&self, ranges: Vec<crate::pair_relay::LanRange>) {
         if let Ok(mut current) = self.ranges.lock() {
@@ -211,6 +194,32 @@ impl LanShared {
             .lock()
             .map(|ranges| ranges.clone())
             .unwrap_or_default()
+    }
+
+    /// Почути маяк запрошення за кодом (адреса вже перевірена на дозволені межі).
+    pub fn note_pair_host(&self, addr: SocketAddr, slot: u8, now: i64) {
+        if let Ok(mut hosts) = self.pair_hosts.lock() {
+            hosts.retain(|_, (_, at)| now - *at < PAIR_HOST_TTL_SECONDS && *at <= now);
+            if hosts.len() < 64 || hosts.contains_key(&addr) {
+                hosts.insert(addr, (slot, now));
+            }
+        }
+    }
+
+    /// Хто зараз запрошує поруч зі скринькою `slot` (чуті за [`PAIR_HOST_TTL_SECONDS`]).
+    pub fn pair_hosts(&self, slot: u8, now: i64) -> Vec<SocketAddr> {
+        let Ok(hosts) = self.pair_hosts.lock() else {
+            return Vec::new();
+        };
+        let mut found: Vec<SocketAddr> = hosts
+            .iter()
+            .filter(|(_, (heard, at))| {
+                *heard == slot && now - *at < PAIR_HOST_TTL_SECONDS && *at <= now
+            })
+            .map(|(addr, _)| *addr)
+            .collect();
+        found.sort_unstable();
+        found
     }
 
     /// Тримати пароль профілю для обміну в локальній мережі до кінця сеансу входу.
@@ -485,12 +494,12 @@ impl Service {
 
 /// Маяк запрошення за кодом із дозволеної адреси — запам'ятати, хто запрошує.
 fn hear_pair_beacon(bytes: &[u8], from: SocketAddr, shared: &LanShared) -> bool {
-    let Some(port) = parse_pair_beacon(bytes) else {
+    let Some((port, slot)) = parse_pair_beacon(bytes) else {
         return false;
     };
     let addr = SocketAddr::new(from.ip(), port);
     if crate::pair_relay::lan_address_allowed(&addr, &shared.ranges()) {
-        shared.note_pair_host(addr, now_unix());
+        shared.note_pair_host(addr, slot, now_unix());
     }
     true
 }
@@ -670,6 +679,29 @@ mod tests {
 
     const C1: CollectiveId = [1; ID_LEN];
     const C2: CollectiveId = [2; ID_LEN];
+
+    #[test]
+    fn pair_beacon_carries_the_slot_and_guests_see_only_their_inviter() {
+        let beacon = encode_pair_beacon(50_123, 42);
+        assert_eq!(parse_pair_beacon(&beacon), Some((50_123, 42)));
+        assert_eq!(parse_pair_beacon(&encode_pair_beacon(0, 42)), None);
+        assert_eq!(parse_pair_beacon(&encode_pair_beacon(50_123, 100)), None);
+        assert_eq!(parse_pair_beacon(&beacon[..beacon.len() - 1]), None);
+        assert_eq!(parse_pair_beacon(b"EWLAN1xyz"), None);
+        // Двоє запрошують поруч: новий учасник бачить лише того, чия скринька в його коді.
+        let shared = LanShared::default();
+        let (a, b): (SocketAddr, SocketAddr) = (
+            "192.168.1.10:5000".parse().unwrap(),
+            "192.168.1.11:5000".parse().unwrap(),
+        );
+        shared.note_pair_host(a, 42, 1_000);
+        shared.note_pair_host(b, 7, 1_000);
+        assert_eq!(shared.pair_hosts(42, 1_001), vec![a]);
+        assert_eq!(shared.pair_hosts(7, 1_001), vec![b]);
+        assert!(shared
+            .pair_hosts(42, 1_000 + PAIR_HOST_TTL_SECONDS)
+            .is_empty());
+    }
 
     #[test]
     fn beacon_is_recognised_only_with_the_collective_key() {

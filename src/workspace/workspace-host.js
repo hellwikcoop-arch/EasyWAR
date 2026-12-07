@@ -266,12 +266,13 @@ export function createHost({
       relayStatus: collective => invoke('collective_relay_status', { collective: String(collective ?? '') }),
       // Обмін у локальній мережі: Rust сам знаходить учасників поруч; JS лише показує стан.
       lanStatus: collective => invoke('collective_lan_status', { collective: String(collective ?? '') }),
-      // Вступ за 6-значним кодом у локальній мережі: код створює й перевіряє Rust, JS його
-      // лише показує та передає введене.
+      // Вступ за 6-значним кодом (поруч, а в картці WAN — і через сервер EasyWAR): код створює
+      // й перевіряє Rust, JS його лише показує, передає введене й рішення «Впустити?».
       pairStart: (password, collective) => invoke('collective_pair_start', {
         password: String(password ?? ''), collective: String(collective ?? ''),
       }),
       pairStatus: () => invoke('collective_pair_status'),
+      pairDecide: allow => invoke('collective_pair_decide', { allow: allow === true }),
       pairCancel: () => invoke('collective_pair_cancel'),
       pairJoin: (password, code, memberName) => invoke('collective_pair_join', {
         password: String(password ?? ''), code: String(code ?? ''), memberName: String(memberName ?? ''),

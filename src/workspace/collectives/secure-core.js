@@ -315,28 +315,50 @@ export function pairCodeDigits(text) {
 }
 
 /**
- * Що показати запрошувачу про запрошення за кодом. Код і підсумок приходять із Rust; тут
- * лише слова й відлік часу.
+ * Що показати запрошувачу про запрошення за кодом. Код, питання «Впустити?» і підсумок
+ * приходять із Rust; тут лише слова й відлік часу.
  */
 export function pairInviteView(status, nowSec) {
   const state = status?.state;
+  const who = status?.memberName ? `«${status.memberName}»` : 'учасник без імені';
+  const fp = status?.memberFingerprint ?? '—';
   if (state === 'waiting' && status.code) {
     const left = Math.max(0, Math.floor(Number(status.expiresAt) - Number(nowSec)) || 0);
     const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
-    return { state, code: String(status.code), cancel: true,
+    const where = status.viaServer
+      ? 'Код діє і поруч (одна локальна мережа), і через сервер EasyWAR — з іншого міста.'
+      : 'Ви обоє маєте бути в одній локальній мережі.';
+    return { state, code: String(status.code), cancel: true, decide: false,
       text: left > 0 ? `Чекаю нового учасника. Код діє ще ${clock}.` : 'Строк коду минає.',
-      hint: 'Назвіть цей код новому учасникові. Він вводить його у себе в «Вступити в колектив». Ви обоє маєте бути в одній локальній мережі. Код одноразовий: якщо хтось введе не той код, запрошення закриється.' };
+      hint: `Назвіть цей код новому учасникові: він вводить його у себе в «Вступити в колектив». ${where} Коли він введе код, ви побачите його ім’я й відбиток і вирішите, чи впускати. Код одноразовий: якщо хтось введе не той код, запрошення закриється.` };
+  }
+  if (state === 'confirm') {
+    return { state, code: null, cancel: false, decide: true,
+      text: `Код увів ${who}, відбиток ${fp}. Впустити в колектив?`,
+      hint: 'Переконайтеся, що це та людина, якій ви називали код: спитайте в неї ім’я й відбиток (він видно в неї у вікні «Колективи»). Ім’я учасник вказав сам. Якщо сумніваєтеся — «Відхилити».' };
+  }
+  if (state === 'admitting') {
+    return { state, code: null, cancel: false, decide: false, text: `Впускаю ${who}…`, hint: '' };
   }
   if (state === 'joined') {
-    const who = status.memberName ? `«${status.memberName}»` : 'учасник без імені';
-    return { state, code: null, cancel: false,
-      text: `Вступив ${who}, відбиток ${status.memberFingerprint ?? '—'}.`,
-      hint: 'Ім’я учасник вказав сам. Якщо це не та людина, якій ви називали код, одразу скажіть власникові колективу.' };
+    return { state, code: null, cancel: false, decide: false,
+      text: `Вступив ${who}, відбиток ${fp}.`, hint: '' };
   }
   if (state === 'failed') {
-    return { state, code: null, cancel: false, text: String(status.message || 'Запрошення не вдалося.'), hint: '' };
+    return { state, code: null, cancel: false, decide: false,
+      text: String(status.message || 'Запрошення не вдалося.'), hint: '' };
   }
   return null;
+}
+
+/** Підсумок вступу за кодом для нового учасника. */
+export function pairJoinedHint(joined) {
+  const name = joined?.collective?.name ?? '';
+  const via = joined?.via === 'server' ? 'через сервер EasyWAR' : 'у локальній мережі';
+  const tables = joined?.tablesReceived
+    ? 'Таблиці колективу вже у вас.'
+    : 'Таблиці колективу не прийшли разом із вступом (завеликі чи зв’язок обірвався): попросіть у запрошувача пакет оновлення.';
+  return `«${name}»: ви в колективі (вступ ${via}). ${tables}`;
 }
 
 /**

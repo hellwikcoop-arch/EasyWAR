@@ -36,6 +36,7 @@
     "allow-collective-lan-ranges-save",
     "allow-collective-pair-start",
     "allow-collective-pair-status",
+    "allow-collective-pair-decide",
     "allow-collective-pair-cancel",
     "allow-collective-pair-join",
     "allow-collective-relay-sync",

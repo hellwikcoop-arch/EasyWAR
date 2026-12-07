@@ -85,41 +85,8 @@ fn now_unix() -> i64 {
         .unwrap_or(0)
 }
 
-fn denied_code(denied: RendezvousDenied) -> &'static str {
-    match denied {
-        RendezvousDenied::Full => "full",
-        RendezvousDenied::RateLimited => "rate-limited",
-        RendezvousDenied::NoSuchSlot => "no-such-slot",
-        RendezvousDenied::AlreadyJoined => "already-joined",
-        RendezvousDenied::BadToken => "bad-token",
-        RendezvousDenied::TooLarge => "too-large",
-        RendezvousDenied::QueueFull => "queue-full",
-    }
-}
-
 fn denied_from_code(code: &str) -> Option<RendezvousDenied> {
-    [
-        RendezvousDenied::Full,
-        RendezvousDenied::RateLimited,
-        RendezvousDenied::NoSuchSlot,
-        RendezvousDenied::AlreadyJoined,
-        RendezvousDenied::BadToken,
-        RendezvousDenied::TooLarge,
-        RendezvousDenied::QueueFull,
-    ]
-    .into_iter()
-    .find(|denied| denied_code(*denied) == code)
-}
-
-fn denied_status(denied: RendezvousDenied) -> StatusCode {
-    match denied {
-        RendezvousDenied::Full | RendezvousDenied::QueueFull => StatusCode::SERVICE_UNAVAILABLE,
-        RendezvousDenied::RateLimited => StatusCode::TOO_MANY_REQUESTS,
-        RendezvousDenied::NoSuchSlot => StatusCode::NOT_FOUND,
-        RendezvousDenied::AlreadyJoined => StatusCode::CONFLICT,
-        RendezvousDenied::BadToken => StatusCode::FORBIDDEN,
-        RendezvousDenied::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
-    }
+    RendezvousDenied::from_code(code)
 }
 
 fn reply(status: StatusCode, body: Vec<u8>) -> Response<Full<Bytes>> {
@@ -128,66 +95,23 @@ fn reply(status: StatusCode, body: Vec<u8>) -> Response<Full<Bytes>> {
     response
 }
 
-/// Обробити один запит на стані сервера (без мережі — для тестів і `serve`).
+/// Обробити один запит на стані сервера (без мережі — для тестів і `serve`). Протокол — у
+/// [`crate::collective::rendezvous::handle_request`], спільний із Worker на Cloudflare.
 pub fn handle(
     state: &Mutex<Rendezvous>,
     action: &str,
     body: &[u8],
     now: i64,
 ) -> (StatusCode, Vec<u8>) {
-    let result = (|| -> Result<Result<Vec<u8>, RendezvousDenied>, ()> {
-        let mut server = state.lock().map_err(|_| ())?;
-        let mut r = Reader::new(body);
-        let outcome = match action {
-            "open" => {
-                r.finish().map_err(|_| ())?;
-                server.open(now).map(|(slot, token)| {
-                    let mut w = Writer::with_capacity(1 + ID_LEN);
-                    w.u8(slot).fixed(&token);
-                    w.finish()
-                })
-            }
-            "join" => {
-                let slot = r.u8().map_err(|_| ())?;
-                r.finish().map_err(|_| ())?;
-                server.join(slot, now).map(|token| token.to_vec())
-            }
-            "post" | "take" | "close" => {
-                let slot = r.u8().map_err(|_| ())?;
-                let token: SlotToken = r.fixed().map_err(|_| ())?;
-                match action {
-                    "post" => server.post(slot, &token, r.rest(), now).map(|_| Vec::new()),
-                    "take" => {
-                        r.finish().map_err(|_| ())?;
-                        server.take(slot, &token, now).map(|messages| {
-                            let mut w = Writer::with_capacity(
-                                messages.iter().map(|m| m.len() + 4).sum::<usize>() + 4,
-                            );
-                            w.u32(messages.len() as u32);
-                            for message in &messages {
-                                w.var(message);
-                            }
-                            w.finish()
-                        })
-                    }
-                    _ => {
-                        r.finish().map_err(|_| ())?;
-                        server.close(slot, &token, now).map(|_| Vec::new())
-                    }
-                }
-            }
-            _ => return Err(()),
-        };
-        Ok(outcome)
-    })();
-    match result {
-        Ok(Ok(body)) => (StatusCode::OK, body),
-        Ok(Err(denied)) => (
-            denied_status(denied),
-            denied_code(denied).as_bytes().to_vec(),
-        ),
-        Err(()) => (StatusCode::BAD_REQUEST, b"bad-request".to_vec()),
-    }
+    let Ok(mut server) = state.lock() else {
+        return (StatusCode::INTERNAL_SERVER_ERROR, b"storage".to_vec());
+    };
+    let (status, body) =
+        crate::collective::rendezvous::handle_request(&mut server, action, body, now);
+    (
+        StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_REQUEST),
+        body,
+    )
 }
 
 fn node_status(denied: NodeDenied) -> StatusCode {
@@ -307,10 +231,11 @@ pub async fn serve_relay_only(
 /// `shutdown` (кінець запрошення).
 pub async fn serve_pair_only(
     listener: TcpListener,
+    rendezvous: Rendezvous,
     shutdown: impl std::future::Future<Output = ()>,
 ) -> std::io::Result<()> {
     let state = Arc::new(Hub {
-        pair: Mutex::new(Rendezvous::new()),
+        pair: Mutex::new(rendezvous),
         pair_enabled: true,
         relay: None,
         observer: None,
@@ -584,6 +509,15 @@ impl PairServer {
     /// Клієнт для `base` (`https://…/`). Без дозволу WAN у `policy` — [`PairClientError::WanDisabled`].
     pub fn new(base: &str, policy: &GatePolicy) -> Result<Self, PairClientError> {
         let (base, client) = http_client(base, policy.wan_transport_accepted)?;
+        Ok(Self { base, client })
+    }
+
+    /// Клієнт сервера зустрічі на ретрансляторі EasyWAR — лише для вступу за кодом із
+    /// підтвердженням запрошувача (рішення власника 07.12.2026). Перевіряє `relay_accepted`
+    /// (ретранслятор власника), а не загальний `wan_transport_accepted`: інші сервери
+    /// зустрічі в інтернеті й далі закриті. Адресу задає лише Rust (вбудована).
+    pub fn new_relay(base: &str, policy: &GatePolicy) -> Result<Self, PairClientError> {
+        let (base, client) = http_client(base, policy.relay_accepted)?;
         Ok(Self { base, client })
     }
 
@@ -1030,7 +964,7 @@ mod tests {
             RendezvousDenied::TooLarge,
             RendezvousDenied::QueueFull,
         ] {
-            assert_eq!(denied_from_code(denied_code(denied)), Some(denied));
+            assert_eq!(denied_from_code(denied.code()), Some(denied));
         }
     }
 

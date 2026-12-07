@@ -107,25 +107,35 @@ See also `docs/PROJECT_CONTEXT.md` (project brief, glossary), `docs/WORKFLOW.md`
   checked in Rust both on a received beacon and before a connection, and an empty list restores
   the default. No range wider than /8, so «the whole internet» cannot be added. Owner's words:
   «Стандартно залиш приватні, але десь в налаштуваннях має бути пункт де це можна змінити».
-- Owner decision (2026-12-07, joining by a 6-digit code): a new member joins with **only a
-  6-digit code**, in both cards, instead of the three texts passed by hand. The inviter presses
-  «Запросити за кодом» and says the code; the new member types it in «Вступити в колектив»; the
-  apps do the rest over the existing pairing session (PAKE on the code, key confirmation, then the
-  same invitation, request and key package inside the encrypted channel, then the update package
-  with the collective's tables). **No voice check of the control number** (owner's words: «Зроби
-  тільки код 6-ти значний і там і там»); the inviter is shown the name and fingerprint of whoever
-  joined. Implemented for the **local network only**: for the 10 minutes of an invitation the
-  inviter's app opens one HTTP port serving `/v1/pair/*` only and broadcasts an invitation beacon
-  (`EWPAIR1` + port, no code, names or keys) on UDP 47913; the new member's app, which has no
-  collective yet, listens on that UDP port for up to 10 seconds after the profile password is
-  entered (it opens no HTTP port and sends no beacon). Both commands need the profile password.
-  The code is single-use: one attempt with a wrong code closes the invitation. Accepted risk:
-  someone on the same local network during those 10 minutes can guess the code with probability
-  1 in 10 000 per invitation (the slot digits are visible on the wire, four digits are secret) and
-  would then become a member. **Not through the internet:** `PairServer` to the EasyWAR server
-  stays closed (`GatePolicy.wan_transport_accepted` = false) until the server has `/v1/pair/*`
-  and the owner separately accepts the same risk for the open internet; the three texts remain
-  for members who are not on one network.
+- Owner decision (2026-12-07, joining by a 6-digit code with the inviter's confirmation): a new
+  member joins with a 6-digit code, in both cards, instead of the three texts passed by hand. The
+  inviter presses «Запросити за кодом» and says the code; the new member types it in «Вступити в
+  колектив»; the inviter then sees the name and fingerprint of whoever typed it and presses
+  «Впустити» or «Відхилити» (up to 3 minutes; no answer means no). No key of the collective leaves
+  the inviter's app before that confirmation. The apps run the existing pairing session (PAKE on
+  the code, key confirmation, then the same invitation, request and key package inside the
+  encrypted channel, then the update package with the collective's tables). No voice check of the
+  control number. Owner's words: «Зроби тільки код 6-ти значний і там і там»; then «код і
+  підтвердження того, хто запрошує… щоб він підтвердив, чи це саме та особа».
+  - Local network (both cards): for the 10 minutes of an invitation the inviter's app opens one
+    HTTP port serving `/v1/pair/*` only and broadcasts a beacon on UDP 47913 (`EWPAIR1`, the port
+    and the slot number, which is the two public digits of the code; no secret digits, names or
+    keys); the new member's app listens on that UDP port for a few seconds after the profile
+    password is entered and contacts only inviters with its slot (it opens no HTTP port and sends
+    no beacon).
+  - Through the EasyWAR server («Колективи (WAN)» only, never the LAN card): the same code also
+    opens a slot on the built-in EasyWAR relay (`/v1/pair/*` on the Cloudflare Worker, one Durable
+    Object, slots kept in memory up to 10 minutes, messages up to 256 KiB, `open`/`join` limited
+    per client address). The new member tries the local network first, then the server. The
+    server sees the slot number, timing and sizes of encrypted messages, never the code, names or
+    keys. The app's client for this (`PairServer::new_relay`) reaches only the built-in relay
+    address under `GatePolicy.relay_accepted`; the general `PairServer::new` stays closed
+    (`wan_transport_accepted` = false). The Worker needs the owner's redeploy.
+  - Both commands need the profile password. The code is single-use: one attempt with a wrong code
+    closes the invitation. Accepted risk: someone who guesses the code (1 in 10 000 per
+    invitation) still has to be confirmed by the inviter, who sees a name and fingerprint that are
+    not the person he is waiting for; a wrong guess can be used to break an invitation. The three
+    texts remain as a fallback.
 - Ukrainian UI only.
 
 ## Source-of-truth rule

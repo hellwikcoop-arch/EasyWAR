@@ -1556,8 +1556,19 @@ pub fn invitation_inviter(invitation_text: &str) -> Result<MemberId> {
         .map_err(|_| CollectiveStoreError::InvalidText)
 }
 
-/// Сторони заявки на вступ `EWJOIN1`: (запрошувач, новий учасник).
-pub fn join_request_parties(request_text: &str) -> Result<(MemberId, MemberId)> {
+/// Сторони заявки на вступ `EWJOIN1` для запрошувача, що вирішує, чи впускати.
+#[derive(Clone, Debug)]
+pub struct JoinParties {
+    pub inviter: MemberId,
+    pub guest: MemberId,
+    /// Відбиток нового учасника.
+    pub fingerprint: String,
+    /// Ім'я, яке новий учасник вказав сам (лише підказка; підпис перевіряє `admit`).
+    pub name: Option<String>,
+}
+
+/// Розібрати заявку на вступ: хто запрошує, хто вступає, як він назвався.
+pub fn join_request_parties(request_text: &str) -> Result<JoinParties> {
     let request = JoinRequest::from_bytes(&decode(JOIN_PREFIX, request_text)?)
         .map_err(|_| CollectiveStoreError::InvalidText)?;
     let guest = request
@@ -1565,7 +1576,17 @@ pub fn join_request_parties(request_text: &str) -> Result<(MemberId, MemberId)> 
         .verify(&request.invitation.collective_id)
         .map_err(|_| CollectiveStoreError::InvalidText)?
         .member_id();
-    Ok((request.invitation.inviter, guest))
+    let name = request
+        .name
+        .as_ref()
+        .filter(|record| record.member_id == guest)
+        .map(|record| record.name.clone());
+    Ok(JoinParties {
+        inviter: request.invitation.inviter,
+        guest,
+        fingerprint: fingerprint(&guest),
+        name,
+    })
 }
 
 fn unix_text(unix: i64) -> String {

@@ -153,3 +153,6 @@
 .ec-textway{margin-top:12px}
 .ec-textway-head{cursor:pointer;font-size:13px;opacity:.8}
 .ec-textway[open]>.ec-textway-head{margin-bottom:8px}
+.ec-pair[data-state="confirm"]{border-color:var(--warn,#d9a441)}
+.ec-pair-actions{display:flex;gap:8px;flex-wrap:wrap}
+.ec-pair-actions .ec-btn[data-active="true"]{border-color:var(--accent);color:var(--accent)}

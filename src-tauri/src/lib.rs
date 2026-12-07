@@ -2521,8 +2521,10 @@ async fn collective_join_accept(
 }
 
 /// Запросити за 6-значним кодом (рішення власника 07.12.2026): відкриває запрошення на
-/// 10 хвилин у локальній мережі й повертає код. Новий учасник вводить код у себе
-/// (`collective_pair_join`); решту застосунки роблять самі. Одне запрошення на профіль.
+/// 10 хвилин і повертає код. Новий учасник вводить код у себе (`collective_pair_join`);
+/// запрошувач підтверджує, що це та особа (`collective_pair_decide`). У картці LAN — лише
+/// локальна мережа; у картці WAN — також скринька на сервері EasyWAR (вбудований
+/// ретранслятор). Одне запрошення на профіль.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 async fn collective_pair_start(
@@ -2547,22 +2549,26 @@ async fn collective_pair_start(
         .await
         .map_err(|error| error.to_string())?
         .fingerprint;
-    let open = collective_pair::host_open().await?;
-    let id = pairs.begin(&profile_id, &collective, open.code(), open.expires_at());
+    let wan =
+        (!office_files::collectives_lan_only(&handles)).then(collective_pair::PairWan::builtin);
+    let open = collective_pair::host_open(wan.as_ref()).await?;
+    let id = pairs.begin(&profile_id, &collective, &open);
+    let ask = pairs.asker(&profile_id, id);
     let sessions = pairs.inner().clone();
     let (profile, target) = (profile_id.clone(), collective.clone());
     let task = tokio::spawn(async move {
         let store = app.state::<CollectiveStore>();
         let targets = collective_pair::PairLan::default().targets;
         let outcome =
-            collective_pair::host_run(&store, &profile, password, &target, open, &targets).await;
+            collective_pair::host_run(&store, &profile, password, &target, open, &targets, ask)
+                .await;
         sessions.finish(&profile, id, outcome);
     });
     pairs.attach(&profile_id, id, task.abort_handle());
     Ok(pairs.status(&profile_id))
 }
 
-/// Стан запрошення за кодом: чекає, вступив (ім'я й відбиток) чи не вдалося.
+/// Стан запрошення за кодом: чекає, питає «Впустити?», вступив чи не вдалося.
 #[tauri::command]
 async fn collective_pair_status(
     webview: tauri::Webview,
@@ -2573,6 +2579,24 @@ async fn collective_pair_status(
     office_files::ensure_collectives_editor(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     Ok(pairs.status(&active_profile_id(&session)?))
+}
+
+/// Рішення запрошувача: впустити того, хто ввів код, чи ні.
+#[tauri::command]
+async fn collective_pair_decide(
+    webview: tauri::Webview,
+    session: tauri::State<'_, ProfileSession>,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    pairs: tauri::State<'_, collective_pair::PairSessions>,
+    allow: bool,
+) -> Result<collective_pair::PairStatus, String> {
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
+    let profile_id = active_profile_id(&session)?;
+    if !pairs.decide(&profile_id, allow) {
+        return Err("Питання вже немає: запрошення завершилось або його скасовано.".to_owned());
+    }
+    Ok(pairs.status(&profile_id))
 }
 
 /// Скасувати запрошення за кодом: порт закривається, код більше не діє.
@@ -2589,7 +2613,8 @@ async fn collective_pair_cancel(
     Ok(())
 }
 
-/// Вступити за 6-значним кодом: знайти запрошувача в локальній мережі й пройти вступ.
+/// Вступити за 6-значним кодом: знайти запрошувача поруч, а в картці WAN — і через сервер
+/// EasyWAR; чекати, поки запрошувач підтвердить.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 async fn collective_pair_join(
@@ -2601,12 +2626,19 @@ async fn collective_pair_join(
     password: String,
     code: String,
     member_name: String,
-) -> Result<collective_sync::JoinedCollective, String> {
+) -> Result<collective_pair::PairJoined, String> {
     office_files::ensure_collectives_editor(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     let password =
         collective_password_held(&profiles, &session, &collectives, &profile_id, password).await?;
+    let lan_only = office_files::collectives_lan_only(&handles);
+    let wan = (!lan_only).then(collective_pair::PairWan::builtin);
+    let discover = if lan_only {
+        collective_pair::PAIR_DISCOVER
+    } else {
+        collective_pair::PAIR_DISCOVER_BEFORE_WAN
+    };
     let joined = collective_pair::guest_join(
         &collectives,
         &profile_id,
@@ -2614,14 +2646,15 @@ async fn collective_pair_join(
         &code,
         &member_name,
         &collective_pair::PairLan::default(),
-        collective_pair::PAIR_DISCOVER,
+        wan.as_ref(),
+        discover,
     )
     .await?;
-    if !office_files::collectives_lan_only(&handles) {
+    if !lan_only {
         collective_relay_auto(
             &collectives,
             &profile_id,
-            &joined.collective.fingerprint,
+            &joined.joined.collective.fingerprint,
             &password,
         )
         .await;
@@ -6065,6 +6098,7 @@ pub fn run() {
             collective_lan_ranges_save,
             collective_pair_start,
             collective_pair_status,
+            collective_pair_decide,
             collective_pair_cancel,
             collective_pair_join,
             collective_relay_sync,

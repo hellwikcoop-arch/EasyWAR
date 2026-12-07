@@ -106,7 +106,13 @@ pub trait GuestSide {
 pub struct Pace {
     pub interval: Duration,
     pub deadline: tokio::time::Instant,
+    /// Найбільший додаток після ключів, який пропускає цей сервер зустрічі (сервер EasyWAR
+    /// на Cloudflare приймає менші повідомлення, ніж сервер у застосунку).
+    pub max_extras: usize,
 }
+
+/// Скільки гість чекає додатка після ключів.
+const EXTRAS_WAIT: Duration = Duration::from_secs(30);
 
 struct Link<'a> {
     api: &'a PairServer,
@@ -230,10 +236,14 @@ async fn host_flow(
     let keys = side.admit(&request).await.map_err(PairSessionError::Side)?;
     link.send(&mut channel, KEYS, keys.as_bytes()).await?;
     // Гостя вже впущено: невдача з додатком вступу не скасовує.
+    let limit = link
+        .pace
+        .max_extras
+        .min(crate::collective::pairing::MAX_FRAME_PLAINTEXT - 64);
     let extras = side
         .extras()
         .await
-        .filter(|text| text.len() <= crate::collective::pairing::MAX_FRAME_PLAINTEXT - 64)
+        .filter(|text| text.len() <= limit)
         .unwrap_or_default();
     let _ = link.send(&mut channel, EXTRAS, extras.as_bytes()).await;
     Ok(())
@@ -286,6 +296,10 @@ async fn guest_flow(
             side.accept(&text(keys)?)
                 .await
                 .map_err(PairSessionError::Side)?;
+            link.pace.deadline = link
+                .pace
+                .deadline
+                .min(tokio::time::Instant::now() + EXTRAS_WAIT);
             if let Ok((_, body)) = link.receive(&mut channel, &[EXTRAS]).await {
                 if let (false, Ok(extras)) = (body.is_empty(), text(body)) {
                     side.extras(&extras).await;
@@ -401,6 +415,7 @@ mod tests {
         Pace {
             interval: Duration::from_millis(15),
             deadline: tokio::time::Instant::now() + Duration::from_secs(10),
+            max_extras: usize::MAX,
         }
     }
 
