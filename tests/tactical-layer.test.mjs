@@ -106,3 +106,7 @@ test('панелі-рамки дашбордів чорні й непрозор�
   assert.match(css, /#p-kpis\.kpipanel \{\s*background: var\(--tp-panel-fill\)/);
   assert.match(css, /#p-kpis \.kc\.kc \{\s*background: var\(--tp-card-fill\)/);
 });
+
+test('верхня панель і бічне меню чорні, як рамки дашбордів', () => {
+  assert.match(css, /:is\(\.appbar, \.ws-topbar, \.dmain > \.toolbar, #view-dash\.shell > \.side, \.side, \.snav\) \{\s*background: var\(--tp-panel-fill\) !important/);
+});

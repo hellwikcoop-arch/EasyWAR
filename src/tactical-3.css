@@ -118,9 +118,11 @@
   backdrop-filter: none !important;
   text-shadow: none !important;
 }
-/* панелі, що були напівпрозорими «склом», стають суцільними */
+/* панелі, що були напівпрозорими «склом», стають суцільними; верхня панель і бічне меню — чорні, як рамки
+   дашбордів (слово власника 07.12.2026 «теж чорним зроби») */
 :root:not([data-ds="legacy"]):not([data-theme="light"]) :is(.appbar, .ws-topbar, .dmain > .toolbar, #view-dash.shell > .side, .side, .snav) {
-  background: var(--tp-surface-navigation) !important;
+  background: var(--tp-panel-fill) !important;
+  border-color: var(--tp-panel-edge) !important;
   box-shadow: none !important;
 }
 :root:not([data-ds="legacy"]):not([data-theme="light"]) .ws-screen {
