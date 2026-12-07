@@ -41,7 +41,7 @@
 .ws-card[data-app="easypay"] { --app: #1fc58a; }    /* зелене світіння плитки easyPay */
 .ws-card[data-app="easybase"] { --app: #b9c13a; }   /* оливкове світіння плитки easyBASE (банер власника) */
 .ws-card[data-app="collectives"] { --app: var(--dp-ps); }
-.ws-card[data-app="collective-demo"] { --app: var(--dp-sso); }
+.ws-card[data-app="collectives-lan"] { --app: var(--dp-sso); }
 
 /* сітка карток — спільний простір з перспективою */
 .ws-cards { perspective: var(--dp-perspective); }

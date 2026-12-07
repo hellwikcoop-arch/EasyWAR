@@ -120,6 +120,7 @@
 /* «Дерево складу»: засновник угорі, учасники під ним, лінії лише коли учасники стають в один ряд. */
 .ec-tree{--tree-gap:10px;--tree-drop:16px;display:grid;gap:0;min-width:0}
 .ec-tree-strip{margin:0 0 22px;display:grid;grid-template-columns:1.5fr 1.2fr .9fr;border:1px solid var(--line-2);border-radius:10px;background:var(--raised)}
+.ec-tree-strip[data-cells="2"]{grid-template-columns:2fr 1fr}
 .ec-tree-strip>div{padding:10px 14px;min-width:0}
 .ec-tree-strip>div+div{border-left:1px solid var(--line-2)}
 .ec-tree-strip dt{font-size:10px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}

@@ -237,3 +237,19 @@ test('rosterTree: лінії до карток лише для одного ря
   assert.deepEqual(alone.members, []);
   assert.deepEqual(rosterTree(null, null, null).founder, null);
 });
+
+test('картка «Колективи (LAN)»: дерево й рядок стану не говорять про сервер', () => {
+  const detail = { outbox: 1, members: [
+    { fingerprint: 'F', name: 'Синтетик Власник', founder: true, me: true, role: 'leader' },
+    { fingerprint: 'A', name: 'Синтетик Перший', founder: false, me: false, role: 'user' },
+    { fingerprint: 'B', name: 'Синтетик Другий', founder: false, me: false, role: 'user' },
+  ] };
+  const relayOn = { url: 'https://x', builtin: true, lastSyncAt: null };
+  const tree = rosterTree(detail, { active: true, nearby: 1, nearbyMembers: ['B'] }, relayOn, { lanOnly: true });
+  assert.deepEqual(tree.members.map(item => [item.fingerprint, item.link.text]), [['B', 'Поруч у мережі'], ['A', 'Не поруч']]);
+  assert.deepEqual(tree.strip, [
+    { label: 'Обмін', value: 'локальна мережа, поруч: 1' },
+    { label: 'У черзі на відправку', value: '1' },
+  ]);
+  assert.doesNotMatch(lanStatusLine({ active: true, nearby: 0 }, { lanOnly: true }).text, /сервер/);
+});

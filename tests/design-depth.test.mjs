@@ -25,7 +25,7 @@ test('«Робоче середовище»: токени до workspace.css, ш
 
 test('шар «Глибини»: колір кожного застосунку, недоступні без світіння, нахил вимикається', async () => {
   const css = await read('src/workspace/workspace-depth.css');
-  for (const id of ['easygreen', 'easydoc', 'easyslide', 'weather', 'sun', 'easypay', 'easyfly', 'collectives', 'collective-demo']) {
+  for (const id of ['easygreen', 'easydoc', 'easyslide', 'weather', 'sun', 'easypay', 'easyfly', 'collectives', 'collectives-lan']) {
     assert.match(css, new RegExp(`\\.ws-card\\[data-app="${id}"\\] \\{ --app:`), id);
   }
   assert.match(css, /\.ws-card\.is-unavailable:hover/);

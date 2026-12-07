@@ -73,7 +73,9 @@ const SERVER_KEY = 'collectives.workspaceServer';
 const SESSION_KEY = 'collectives.workspaceSession';
 const BROADCAST_CHANNEL = 'easywar-collective-workspace-v1';
 
-export async function mount(container, host) {
+export async function mount(container, host, options = {}) {
+  // «Колективи (LAN)»: той самий екран без сервера. Серверні команди закриває ще й Rust.
+  const lanOnly = options.mode === 'lan';
   let draft = null;
   let handle = null;
   let fileName = '';
@@ -82,7 +84,7 @@ export async function mount(container, host) {
 
   const root = $('main', 'ec-root');
   const header = $('header', 'ec-header');
-  header.append($('p', 'ec-kicker', 'РОБОЧЕ СЕРЕДОВИЩЕ / КОЛЕКТИВИ'),
+  header.append($('p', 'ec-kicker', lanOnly ? 'РОБОЧЕ СЕРЕДОВИЩЕ / КОЛЕКТИВИ (LAN) — ЛИШЕ ЛОКАЛЬНА МЕРЕЖА' : 'РОБОЧЕ СЕРЕДОВИЩЕ / КОЛЕКТИВИ (WAN) — ЛОКАЛЬНА МЕРЕЖА І СЕРВЕР'),
     $('h1', '', 'Колективи та колективне файлове середовище'),
     $('p', 'ec-lead', 'Обмін даними між користувачами в одному колективі: запрошення за 6-значним кодом, спільне файлове середовище (таблиці й документи), ролі («Керівник», «Молодший керівник», «Користувач») та журнал редагувань.'));
   const warning = $('p', 'ec-warning', 'Захищений колектив шифрує ключі під паролем профілю; локальний файл .ewcoll зберігає план, файли та журнал колективу на диску.');
@@ -171,7 +173,8 @@ export async function mount(container, host) {
         activeCollId = savedUser.collectiveId;
       }
       const savedServer = await host.profile.readJson(SERVER_KEY);
-      if (typeof savedServer?.url === 'string') serverUrl = savedServer.url.trim();
+      // У режимі «лише локальна мережа» збережена адреса сервера не використовується.
+      if (!lanOnly && typeof savedServer?.url === 'string') serverUrl = savedServer.url.trim();
       const savedSession = await host.profile.readJson(SESSION_KEY);
       if (savedSession?.token && savedSession.url === serverUrl) {
         session = savedSession;
@@ -360,7 +363,9 @@ export async function mount(container, host) {
       $('h2', '', 'Колективний робочий простір'),
       $('p', 'ec-caption', 'Той, хто створює колектив, отримує роль «Керівник» і може призначати «Керівника», «Молодшого керівника» та «Користувача». Код запрошення вводить інша людина — і на іншому комп’ютері, якщо вказано сервер.'),
     );
-    const mode = $('p', 'ec-status', !serverUrl
+    const mode = $('p', 'ec-status', lanOnly
+      ? 'Лише локальна мережа: файлове середовище працює на цьому комп’ютері, сервер у цій картці не використовується. Сервер — у картці «Колективи (WAN)».'
+      : !serverUrl
       ? 'Локальний режим: обмін лише на цьому комп’ютері. Між різними комп’ютерами даних немає, доки не вказано адресу сервера.'
       : (host.workspaceSync
         ? `Сервер обміну: ${serverUrl}. Зміни надсилаються туди й з’являються в усіх учасників.`
@@ -402,7 +407,7 @@ export async function mount(container, host) {
       startPoll();
       hubSay('Сервер вимкнено. Залишився локальний режим.');
     });
-    hub.append(serverForm);
+    if (!lanOnly) hub.append(serverForm);
     if (serverUrl && !host.workspaceSync) {
       hub.append($('p', 'ec-warning', 'Обмін із сервером працює в настільному застосунку. У цьому вікні лишається локальний режим.'));
     }
@@ -958,7 +963,7 @@ export async function mount(container, host) {
     if (!exchangeFp || !host.collectives.lanStatus || !(lanNoteEl?.isConnected || rosterEl?.isConnected)) return;
     lan = await host.collectives.lanStatus(exchangeFp).catch(() => lan);
     if (lanNoteEl?.isConnected) {
-      const line = lanStatusLine(lan);
+      const line = lanStatusLine(lan, { lanOnly });
       lanNoteEl.textContent = line.text;
       lanNoteEl.dataset.state = line.state;
     }
@@ -1248,10 +1253,11 @@ export async function mount(container, host) {
     return card;
   }
   function renderRoster() {
-    const tree = rosterTree(detail, lan, relay);
+    const tree = rosterTree(detail, lan, relay, { lanOnly });
     const root = $('div', 'ec-tree');
     root.dataset.rail = String(tree.rail);
     const strip = $('dl', 'ec-tree-strip');
+    strip.dataset.cells = String(tree.strip.length);
     for (const cell of tree.strip) {
       const box = $('div', '');
       box.append($('dt', '', cell.label), $('dd', '', cell.value));
@@ -1288,7 +1294,9 @@ export async function mount(container, host) {
     rosterEl = renderRoster();
     panel.append(rosterEl,
       $('p', 'ec-caption', 'Ім’я кожен учасник вказує сам; особу підтверджує відбиток — звіряйте його особисто, при зустрічі.'),
-      $('p', 'ec-caption', '«Поруч у мережі» — застосунок учасника зараз у вашій локальній мережі. «Через сервер» — зміни йдуть йому через сервер EasyWAR; чи він зараз у мережі, застосунок не знає.'));
+      $('p', 'ec-caption', lanOnly
+        ? '«Поруч у мережі» — застосунок учасника зараз у вашій локальній мережі. Решті зміни дійдуть, коли вони з’являться поруч, або пакетом оновлення.'
+        : '«Поруч у мережі» — застосунок учасника зараз у вашій локальній мережі. «Через сервер» — зміни йдуть йому через сервер EasyWAR; чи він зараз у мережі, застосунок не знає.'));
 
     const hours = input('24');
     hours.value = '24';
@@ -1359,7 +1367,8 @@ export async function mount(container, host) {
         count: easyfly.mode === 'on' ? 'ділитеся' : null,
       }));
     }
-    actions.append(section('relay', 'Сервер', relayBody(), { open: secureErrorAt.startsWith('relay') || relayAsk, count: relaySwitch(relay, false).on ? 'увімкнено' : null }));
+    if (lanOnly) actions.append(section('lan', 'Локальна мережа', lanBody(), { open: true }));
+    else actions.append(section('relay', 'Сервер', relayBody(), { open: secureErrorAt.startsWith('relay') || relayAsk, count: relaySwitch(relay, false).on ? 'увімкнено' : null }));
     actions.append(section('sync', 'Пакет оновлення', syncBody()));
     actions.append(section('tech', 'Технічні дані', [$('p', 'ec-caption', detailLine(detail))]));
     panel.append(actions);
@@ -1389,7 +1398,7 @@ export async function mount(container, host) {
       let imported = '';
       // Ретранслятор увімкнено: той самий пароль забирає нові конверти перед збиранням таблиці.
       // Помилка ретранслятора не зупиняє ручний пакет і збирання таблиці (працює й без нього).
-      if (relay) {
+      if (relay && !lanOnly) {
         try { relayResult = relaySyncText(await host.collectives.relaySync(password, exchangeFp)); }
         catch (error) { relayResult = `Ретранслятор: ${String(error?.message || error || 'обмін не вдався')}`; }
       }
@@ -1459,6 +1468,20 @@ export async function mount(container, host) {
   // Обмін через сервер EasyWAR: один перемикач. Сервер бачить лише шифротекст і службові відбитки.
   // Вимкнене → «Увімкнути» питає пароль профілю (як «Синхронізувати», у JS не зберігається).
   // Адреса, «Перевірити», «Рядок для учасників» і вставка EWRELAY1. — у розділі «Для розробників».
+  // Картка «Колективи (LAN)»: замість розділу «Сервер» — стан локальної мережі. Перемикачів
+  // немає: застосунок сам шукає учасників поруч після першої дії з паролем профілю.
+  function lanBody() {
+    const line = lanStatusLine(lan, { lanOnly: true });
+    const note = $('p', 'ec-caption ec-lan-status', line.text);
+    note.dataset.state = line.state;
+    lanNoteEl = note;
+    const out = [note,
+      $('p', 'ec-caption', 'Мережею йдуть лише зашифровані й підписані зміни таблиць; прочитати їх можуть тільки учасники колективу. У цій картці застосунок на сервер не звертається.')];
+    if (relay?.url) {
+      out.push($('p', 'ec-warning', 'Для цього колективу ввімкнено сервер EasyWAR. Зміни, що не дійшли локально, підуть через нього, коли ви відкриєте картку «Колективи (WAN)» і оновите таблицю.'));
+    }
+    return out;
+  }
   function relayBody() {
     const founder = Boolean(detail?.members.some(member => member.me && member.founder));
     const sw = relaySwitch(relay, founder);
@@ -1626,7 +1649,9 @@ export async function mount(container, host) {
   }
   function tableDataBody(table) {
     const body = [];
-    const note = $('p', 'ec-caption', 'Зміни учасників поруч приходять самі локальною мережею, інших — через сервер EasyWAR; натисніть «Оновити таблицю», щоб побачити їх. Пакет оновлення вставляйте в поле вище, лише коли немає ні мережі, ні сервера.');
+    const note = $('p', 'ec-caption', lanOnly
+      ? 'Зміни учасників поруч приходять самі локальною мережею; натисніть «Оновити таблицю», щоб побачити їх. Від тих, кого поруч немає, — пакетом оновлення: вставте його в поле вище.'
+      : 'Зміни учасників поруч приходять самі локальною мережею, інших — через сервер EasyWAR; натисніть «Оновити таблицю», щоб побачити їх. Пакет оновлення вставляйте в поле вище, лише коли немає ні мережі, ні сервера.');
     if (!table.columns.length) {
       if (!table.mine) return [$('p', 'ec-caption', 'Власник таблиці ще не задав стовпці.')];
       const columns = input('Підрозділ, Стан, Примітка');
@@ -1766,7 +1791,7 @@ export async function mount(container, host) {
       // Rust перевіряє зміну, маршрут і права й запам'ятовує намір на 60 секунд.
       const operation = changeOperation(tablePreview, columns);
       const outcome = await host.collectives.reportPrepare({ collective: exchangeFp, table: table.fingerprint,
-        transport: relayTransport(relay), explicitWan: false, operation });
+        transport: lanOnly ? 'lan' : relayTransport(relay), explicitWan: false, operation });
       if (outcome.allowed) prepared = { intent: outcome.intent, text: preparedText(outcome) };
       else openTable.message = reportText(outcome);
     }, 'data'));

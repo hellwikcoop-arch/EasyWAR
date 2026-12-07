@@ -135,7 +135,7 @@ async function start() {
     showState(stubPanel(app, 'У РОЗРОБЦІ', `${app.title} поки недоступний`, 'Редактор ще не підключено. Поверніться до Офісу та оберіть інший застосунок.'));
     return;
   }
-  const graphics = ['collectives', 'easybase'].includes(app.id) ? '' : graphicsProblem(graphicsSupport());
+  const graphics = ['collectives', 'collectives-lan', 'easybase'].includes(app.id) ? '' : graphicsProblem(graphicsSupport());
   if (graphics) {
     showState(errorPanel(app, graphics));
     return;
