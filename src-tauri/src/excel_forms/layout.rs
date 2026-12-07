@@ -142,9 +142,11 @@ pub(crate) fn with_legacy_number_rule<T>(job: impl FnOnce() -> T) -> T {
 /// Номер запису в рядку `row` форми з особами: N для цілого «N» у графі «№» і для «N/M»,
 /// але «N/M» — лише коли в рядку заповнена графа ключа (П.І.Б.) і там не підпис
 /// («Командир…»). Тож підсумок «3/4» без П.І.Б. записом не стає; рядок «N/M» з порожнім
-/// П.І.Б. теж лишається непрочитаним (вакантні посади пишуть «вакант»). Рядки після першого
-/// завершального рядка («Примітка», «Штат», «Командир»…) не скануються взагалі, тож «12/31»
-/// у підписах під таблицею номером не стає.
+/// П.І.Б. теж лишається непрочитаним (вакантні посади пишуть «вакант»). Підпис у графі ключа —
+/// це завершальне слово цілим словом («Командир частини»); прізвище, що лише починається так
+/// («Штатський», «Командиренко»), підписом не є. Рядки після першого завершального рядка
+/// («Примітка», «Штат», «Командир»…) не скануються взагалі, тож «12/31» у підписах під
+/// таблицею номером не стає.
 fn record_number(grid: &SheetGrid, row: u32, num_col: u32, key_col: u32) -> Option<i64> {
     let text = grid.text(row, num_col);
     if let Some(number) = int_like(text) {
@@ -156,7 +158,7 @@ fn record_number(grid: &SheetGrid, row: u32, num_col: u32, key_col: u32) -> Opti
     }
     let (number, _) = n_m_parts(text)?;
     let key = grid.text(row, key_col);
-    (!key.trim().is_empty() && !is_terminator(key)).then_some(number)
+    (!key.trim().is_empty() && !is_signature(key)).then_some(number)
 }
 
 const TERMINATORS: [&str; 7] = [
@@ -172,6 +174,18 @@ const TERMINATORS: [&str; 7] = [
 fn is_terminator(text: &str) -> bool {
     let normalized = normalize(text);
     !normalized.is_empty() && TERMINATORS.iter().any(|word| normalized.starts_with(word))
+}
+
+/// Підпис у графі ключа: завершальне слово, за яким немає літери чи апострофа («Командир
+/// частини», «Примітка: …»). Початок прізвища («Штатський Степан», «Командиренко К.К.») — не
+/// підпис.
+fn is_signature(text: &str) -> bool {
+    let normalized = normalize(text);
+    TERMINATORS.iter().any(|word| {
+        normalized
+            .strip_prefix(word)
+            .is_some_and(|rest| !rest.starts_with(|c: char| c.is_alphabetic() || c == '\''))
+    })
 }
 
 fn find_label(grid: &SheetGrid, predicate: impl Fn(&str) -> bool) -> Option<(u32, u32)> {
@@ -824,6 +838,58 @@ mod tests {
         grid.cells
             .insert((17, 5), text_cell("Командир частини (синтетичний підпис)"));
         assert_eq!(rows(&detect(&grid, print)), rows(&base));
+    }
+
+    #[test]
+    fn n_m_person_with_terminator_like_surname_is_a_record() {
+        let bytes = roster_n_m_after_vacant_workbook();
+        // Прізвища, що лише починаються із завершального слова: це особа, а не підпис.
+        for surname in [
+            "Штатський Степан Степанович",
+            "Командиренко К.К.",
+            "Начальникова Н.Н.",
+            "Приміткін П.П.",
+            "Підготовленко П.П.",
+            "Штат'яненко Ш.Ш.",
+        ] {
+            let mut grid = read_sheet(&bytes, "БР").unwrap();
+            grid.cells.insert((11, 5), text_cell(surname));
+            let layout = detect(&grid, None);
+            assert_eq!(
+                rows(&layout),
+                vec![(8, 2), (10, 1), (11, 2), (13, 2)],
+                "{surname}"
+            );
+            assert_eq!(layout.records[2].key, surname);
+            assert!(layout.records[1].vacant && layout.records[1].rows == 1);
+            // Вакансія не поглинає чужий рядок: графи «2-й рядок» не з'являються.
+            assert_eq!(second_line_fields(&layout), vec!["H+1"], "{surname}");
+        }
+        // Підпис цілим словом і далі не робить «N/M» номером.
+        for signature in [
+            "Командир",
+            "Командир частини (синтетичний підпис)",
+            "Начальник штабу",
+            "Примітка: синтетична",
+            "Штат",
+            "Штат 25/18",
+            "Підготовлено 3",
+            "Мати підготовлених 5",
+        ] {
+            let mut grid = read_sheet(&bytes, "БР").unwrap();
+            grid.cells.insert((11, 5), text_cell(signature));
+            let layout = detect(&grid, None);
+            assert_eq!(rows(&layout), vec![(8, 2), (10, 2), (13, 2)], "{signature}");
+        }
+        // З цілим числом у «№» прізвище й так читалося.
+        let mut grid = read_sheet(&bytes, "БР").unwrap();
+        grid.cells.insert((11, 1), text_cell("3"));
+        grid.cells
+            .insert((11, 5), text_cell("Штатський Степан Степанович"));
+        assert_eq!(
+            rows(&detect(&grid, None)),
+            vec![(8, 2), (10, 1), (11, 2), (13, 2)]
+        );
     }
 
     #[test]
