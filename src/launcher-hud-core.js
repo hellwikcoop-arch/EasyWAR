@@ -4,7 +4,7 @@
 export const HUD_CARDS = Object.freeze([
   Object.freeze({
     id: 'pvk', side: 'left', code: 'ПВК', accent: '#38bdf8', phone: true, losses: true, slot: 'pvk',
-    description: 'Дашборд ПВК, аркуші АА / ПС / Об’єкти, журнал «Таблиця 1» та експорт для телефона.',
+    description: 'Дашборд ПВК, аркуші АА / ПС / Об’єкти, журнал «Таблиця 1» та експорт для телефона.', // нерозривний пробіл: назва аркуша не рветься між рядками
   }),
   Object.freeze({
     id: 'air', side: 'left', code: 'ПС', accent: '#60a5fa', phone: false, losses: false, slot: 'air',

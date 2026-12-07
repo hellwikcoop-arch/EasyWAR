@@ -1,5 +1,5 @@
 // Чиста логіка вигляду «Колонки» стартового екрана (launcher-columns.js): вибір вигляду,
-// збереження, геометрія розгортання колонки. Без DOM і без вигаданих чисел.
+// збереження, номер колонки, геометрія розгортання колонки. Без DOM і без вигаданих чисел.
 
 export const START_VIEW_KEY = 'ew.startView';
 export const START_VIEWS = Object.freeze(['radar', 'columns']);
@@ -15,6 +15,22 @@ export function readStartView(storage) {
 
 export function writeStartView(storage, view) {
   try { storage?.setItem(START_VIEW_KEY, normalizeStartView(view)); } catch { /* приватний режим: лишається до перезапуску */ }
+}
+
+/**
+ * Сталий двозначний номер колонки («01»…«08») за місцем картки в переліку HUD.
+ * Береться з переліку, а не з видимих колонок: вимкнений модуль не зсуває номери решти.
+ * Невідома картка — порожній рядок.
+ */
+export function columnNumber(cards, id) {
+  const at = Array.isArray(cards) ? cards.findIndex(card => card?.id === id) : -1;
+  return at < 0 ? '' : String(at + 1).padStart(2, '0');
+}
+
+/** Надрядок розгорнутої колонки: «05 — УДШВ»; без номера лишається сам код. */
+export function stageEyebrow(number, code) {
+  const text = String(code || '');
+  return number && text ? `${number} — ${text}` : text;
 }
 
 /**

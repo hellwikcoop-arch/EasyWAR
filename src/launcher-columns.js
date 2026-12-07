@@ -1,9 +1,10 @@
 // Вигляд «Колонки» стартового екрана: роди військ вертикальними смугами з фото, клік розгортає
-// колонку на весь екран. Нових дій немає: стан, назви й емблеми беруться з карток HUD
-// (launcher-hud.js), відкриття — window.EW_LAUNCHER.openBranch, прив'язка — панель захоплення HUD.
+// колонку на весь екран. Нових дій немає: стан і назви беруться з карток HUD (launcher-hud.js),
+// відкриття — window.EW_LAUNCHER.openBranch, прив'язка — панель захоплення HUD.
+// Шапка колонки — лише текст (номер, риска, скорочення, назва, стан): емблем-піктограм тут немає.
 import './launcher-columns.css';
 import { HUD_CARDS, hudCard } from './launcher-hud-core.js';
-import { insetFromRect, readStartView, writeStartView } from './launcher-columns-core.js';
+import { columnNumber, insetFromRect, readStartView, stageEyebrow, writeStartView } from './launcher-columns-core.js';
 
 // Лише через new URL(..., import.meta.url): так Vite кладе файли у dist/assets.
 const PHOTO_SRC = {
@@ -70,22 +71,25 @@ if (view && topRight && dock) {
     art.setAttribute('aria-hidden', 'true');
     art.style.backgroundImage = `url("${PHOTO_SRC[card.id]}")`;
     const head = el('span', 'ew-col-head');
-    const emblem = document.createElement('img');
-    emblem.className = 'ew-col-emblem';
-    emblem.src = source.querySelector('.hud-ico img')?.src || '';
-    emblem.alt = '';
-    emblem.draggable = false;
+    // Номер сталий: з місця картки в HUD_CARDS, тож вимкнений модуль не перенумеровує решту.
+    const number = columnNumber(HUD_CARDS, card.id);
     const state = el('span', 'ew-col-state');
-    head.append(emblem, el('span', 'ew-col-code', card.code), el('span', 'ew-col-name', source.querySelector('h3')?.textContent || card.code), state);
+    head.append(el('span', 'ew-col-index', number), el('span', 'ew-col-code', card.code), el('span', 'ew-col-name', source.querySelector('h3')?.textContent || card.code), state);
     column.append(art, head);
     // Другий клік подвійного натискання пропускаємо: інакше він влучає в кнопку, яка щойно з’явилася під курсором.
     column.addEventListener('click', (event) => { if (event.detail > 1) return; expand(card.id); });
-    columns.set(card.id, { column, state, source });
+    columns.set(card.id, { column, state, source, number });
     strip.append(column);
   }
   view.insertBefore(strip, dock);
 
-  // Розгорнута колонка: те саме фото на весь екран, назва, опис, стан і дві дії.
+  // Розгорнута колонка: те саме фото на весь екран, надрядок «номер — код», назва, опис, стан і дві дії.
+  // Стрілки — окремі вузли поза назвою кнопки: їх малює шрифт HUD, а читач екрана чує лише текст.
+  const arrow = (glyph) => {
+    const node = el('span', 'ew-col-arrow', glyph);
+    node.setAttribute('aria-hidden', 'true');
+    return node;
+  };
   const stage = el('section', 'ew-col-stage');
   stage.hidden = true;
   stage.setAttribute('role', 'dialog');
@@ -95,12 +99,9 @@ if (view && topRight && dock) {
   const ghost = el('div', 'ew-col-ghost');
   ghost.setAttribute('aria-hidden', 'true');
   const body = el('div', 'ew-col-body');
-  const backBtn = el('button', 'hud-chip ew-col-back', '← Усі роди військ');
+  const backBtn = el('button', 'hud-chip ew-col-back');
   backBtn.type = 'button';
-  const emblemBig = document.createElement('img');
-  emblemBig.className = 'ew-col-emblem-big';
-  emblemBig.alt = '';
-  emblemBig.draggable = false;
+  backBtn.append(arrow('←'), el('span', '', 'Усі роди військ'));
   const codeNode = el('span', 'ew-col-stage-code');
   const title = el('h2', 'ew-col-title');
   title.id = 'ew-col-title';
@@ -113,23 +114,29 @@ if (view && topRight && dock) {
   const actions = el('div', 'ew-col-actions');
   const openBtn = el('button', 'ew-col-open');
   openBtn.type = 'button';
+  const openLabel = el('span', 'ew-col-open-label');
+  openBtn.append(openLabel, arrow('→'));
   const tableBtn = el('button', 'hud-chip', 'Таблиця й файли…');
   tableBtn.type = 'button';
   actions.append(openBtn, tableBtn);
-  body.append(backBtn, emblemBig, codeNode, title, desc, status, actions);
+  body.append(backBtn, codeNode, title, desc, status, actions);
   stage.append(stageArt, ghost, body);
   view.append(stage);
   // Поки колонка розгорнута, решта стартового екрана під нею недоступна ні з клавіатури, ні для читача екрана.
   const setBackdropInert = (on) => { for (const node of view.children) if (node !== stage) node.inert = on; };
 
   function sync() {
+    let shown = 0;
     for (const { column, state, source } of columns.values()) {
       column.hidden = source.classList.contains('ew-module-off');
+      if (!column.hidden) shown += 1;
       const from = source.querySelector('.hud-state');
       state.textContent = from?.textContent || '';
       state.dataset.tone = from?.dataset.tone || '';
       column.setAttribute('aria-label', `${source.querySelector('h3')?.textContent || ''}: ${state.textContent}`.trim());
     }
+    // Кількість видимих колонок потрібна CSS: ширина назви рахується від найвужчої колонки ряду.
+    strip.style.setProperty('--ew-col-n', String(Math.max(1, shown)));
     if (openId) fillStage(openId);
   }
 
@@ -138,18 +145,18 @@ if (view && topRight && dock) {
     const entry = columns.get(id);
     if (!card || !entry) return;
     stage.style.setProperty('--accent', card.accent);
+    stage.dataset.card = id; // для правил CSS про окремий кадр (зсув фото УДШВ у високому вікні)
     stage.toggleAttribute('data-mono', MONO_PHOTOS.has(id));
     stageArt.style.backgroundImage = `url("${PHOTO_SRC[id]}")`;
     ghost.textContent = card.code;
-    emblemBig.src = entry.source.querySelector('.hud-ico img')?.src || '';
-    codeNode.textContent = card.code;
+    codeNode.textContent = stageEyebrow(entry.number, card.code);
     title.textContent = entry.source.querySelector('h3')?.textContent || card.code;
     desc.textContent = card.description;
     const from = entry.source.querySelector('.hud-state');
     statusLabel.textContent = from?.textContent || '';
     statusLabel.dataset.tone = from?.dataset.tone || '';
     statusFile.textContent = entry.source.querySelector('.hud-file')?.textContent || '';
-    openBtn.textContent = `Відкрити дашборд ${card.code} →`;
+    openLabel.textContent = `Відкрити дашборд ${card.code}`;
     tableBtn.hidden = !card.slot;
   }
 
