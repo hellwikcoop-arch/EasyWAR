@@ -182,6 +182,9 @@ test('типи ПС: невідомі — за ключем без різниц�
   assert.deepEqual(acTypesOf('Тип-2: 7:30'), [{ key: 'ТИП2', name: 'Тип-2', hours: 7.5, known: false }]);
   assert.equal(acTypesOf('АТ3, АТ-3').length, 1);
   assert.equal(acTypesOf('Robinson-44, R-44-30').length, 2);
+  assert.deepEqual(acTypesOf('Ан-26 – 4959,5'), [{ key: 'an-26', name: aircraftName('an-26'), hours: 4959.5, known: true }]);
+  assert.deepEqual(acTypesOf('Ан-26 – 1200,25, Л-39 – 80').map(item => [item.key, item.hours]), [['an-26', 1200.25], ['l-39', 80]]);
+  assert.deepEqual(acTypesOf('Тип-1 – 12,5'), [{ key: 'ТИП1', name: 'Тип-1', hours: 12.5, known: false }]);
   assert.deepEqual(acTypesOf('-'), []);
   assert.deepEqual(acTypesOf(''), []);
 });

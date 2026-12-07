@@ -200,6 +200,7 @@ function splitType(part) {
 
 /**
  * Типи ПС і наліт з графи «Наліт по типах» / «Тип літака»: «Мі-2-15, Мі-8-599» → Мі-2 15, Мі-8 599.
+ * Десяткова кома в нальоті («Ан-26 – 4959,5») типи не ділить.
  * Відомі типи (AIRCRAFT, tables-aircraft-core.js) — за їхнім id і назвою; невідомі — за `typeKey`,
  * назва як уперше написано. Той самий тип двічі — більший наліт.
  * → [{ key, name, hours: number | null, known }].
@@ -212,7 +213,8 @@ export function acTypesOf(text) {
     if (!prev) found.set(key, { key, name, hours, known });
     else if (hours != null && (prev.hours == null || hours > prev.hours)) prev.hours = hours;
   };
-  for (const piece of String(text ?? '').split(/[,;\n+|/]/u)) {
+  // Кома між цифрами — десятковий знак («Ан-26 – 4959,5»), а не межа між типами.
+  for (const piece of String(text ?? '').split(/[;\n+|/]|(?<!\d),|,(?!\d)/u)) {
     const part = piece.replace(SPACES, ' ').replace(/\s+/gu, ' ').trim();
     if (isEmptyCell(part)) continue;
     const known = aircraftHours(part);
