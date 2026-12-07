@@ -8,6 +8,12 @@
 # Потрібно: запущений емулятор або пристрій, видимий через adb.
 set -uo pipefail
 
+# Кожен виклик adb обмежено в часі: якщо емулятор зник, прогін має впасти з поясненням,
+# а не висіти на «waiting for device» до тайм-ауту кроку.
+ADB_BIN=$(command -v adb)
+adb() { timeout 90 "$ADB_BIN" "$@"; }
+alive() { [ "$(adb get-state 2>/dev/null | tr -d '\r')" = "device" ]; }
+
 APK="$1"
 OUT="$2"
 PKG="ua.easywar.easyfly"
@@ -26,6 +32,27 @@ dump_ui() { # dump_ui <ім'я>
 }
 shot() { adb exec-out screencap -p > "$OUT/$1.png" 2>/dev/null || true; }
 has() { grep -qF -- "$2" "$OUT/$1.xml"; }
+report() {
+  {
+    echo "## EasyFLY Android: регресійний прогін на емуляторі"
+    echo
+    echo "APK: \`$(basename "$APK")\` · пристрій: $(adb shell getprop ro.product.model 2>/dev/null | tr -d '\r'), Android $(adb shell getprop ro.build.version.release 2>/dev/null | tr -d '\r')"
+    echo
+    echo "| | Перевірка | Деталі |"
+    echo "|---|---|---|"
+    printf '%s\n' "${rows[@]}"
+    echo
+    if [ "$failures" = "0" ]; then echo "**Усі перевірки пройдено.**"; else echo "**Не пройдено перевірок: $failures.** Скриншоти, logcat і дерева інтерфейсу — в артефакті прогону."; fi
+  } > "$OUT/report.md"
+  cat "$OUT/report.md"
+}
+lost() { # lost <етап>: якщо пристрій зник з adb, записати це як перевірку, що впала, і завершити звіт
+  alive && return 0
+  procs=$(pgrep -fc 'qemu-system|emulator -avd' || true)
+  check "Пристрій видимий через adb ($1)" 1 "adb get-state: $(adb get-state 2>&1 | tr -d '\r' | head -1); процесів емулятора на хості: ${procs:-0} (деталі — out/diag)"
+  report
+  exit 1
+}
 
 adb uninstall "$PKG" >/dev/null 2>&1 || true
 if adb install -r "$APK" > "$OUT/install.txt" 2>&1; then
@@ -34,6 +61,7 @@ else
   check "Встановлення APK" 1 "$(tail -1 "$OUT/install.txt")"
 fi
 
+lost "після встановлення APK"
 perms=$(adb shell dumpsys package "$PKG" | grep -c "android.permission.INTERNET" || true)
 check "Немає дозволу INTERNET" "$([ "$perms" = "0" ] && echo 0 || echo 1)" "згадок у dumpsys: $perms"
 
@@ -45,6 +73,7 @@ check "Запуск активності" "$(printf '%s' "$start" | grep -q 'Sta
 # Зонд WebView через DevTools (debug-APK налагоджуваний): винятки JS, консоль, стан документа,
 # доступність localStorage/IndexedDB. Перезавантажує сторінку, тому йде до сценарію.
 sleep 8
+lost "після запуску активності"
 wpid=$(adb shell pidof "$PKG" | tr -d '\r')
 if [ -n "$wpid" ] && adb forward tcp:9222 "localabstract:webview_devtools_remote_$wpid" >/dev/null 2>&1; then
   node "$(dirname "$0")/webview-probe.mjs" 9222 "$OUT/probe.json" > /dev/null
@@ -101,6 +130,7 @@ if [ "$app_ok" != "0" ] && [ "${mounted:-}" != "" ] && [ "$mounted" != "true" ];
 if [ "$app_ok" != "0" ] && [ "$fill" != "надіслано" ]; then detail="форму не заповнено: $fill"; fi
 check "Сховище створено, застосунок відкрився" "$app_ok" "$detail"
 
+lost "після створення сховища"
 # Перестворення активності (зміна розміру шрифту не входить у configChanges): сторінка має
 # завантажитися знову і показати замок «Відкрити» для вже створеного сховища.
 adb shell settings put system font_scale 1.15
@@ -118,6 +148,7 @@ shot 3-recreate
 adb shell settings put system font_scale 1.0
 check "Після перестворення активності сторінка відкривається знову" "$re_ok" "дерево: recreate.xml, скриншот: 3-recreate.png"
 
+lost "після перестворення активності"
 pid=$(adb shell pidof "$PKG" | tr -d '\r')
 check "Процес живий після сценарію" "$([ -n "$pid" ] && echo 0 || echo 1)" "pid ${pid:-немає}"
 
@@ -128,16 +159,5 @@ grep -E "CONSOLE|chromium" "$OUT/logcat.txt" | grep -E "Uncaught|TypeError|Refer
 jserr=$(wc -l < "$OUT/js-errors.txt" | tr -d ' ')
 check "Без помилок JavaScript у консолі WebView" "$([ "$jserr" = "0" ] && echo 0 || echo 1)" "рядків: $jserr (js-errors.txt)"
 
-{
-  echo "## EasyFLY Android: регресійний прогін на емуляторі"
-  echo
-  echo "APK: \`$(basename "$APK")\` · пристрій: $(adb shell getprop ro.product.model | tr -d '\r'), Android $(adb shell getprop ro.build.version.release | tr -d '\r')"
-  echo
-  echo "| | Перевірка | Деталі |"
-  echo "|---|---|---|"
-  printf '%s\n' "${rows[@]}"
-  echo
-  if [ "$failures" = "0" ]; then echo "**Усі перевірки пройдено.**"; else echo "**Не пройдено перевірок: $failures.** Скриншоти, logcat і дерева інтерфейсу — в артефакті прогону."; fi
-} > "$OUT/report.md"
-cat "$OUT/report.md"
+report
 [ "$failures" = "0" ]

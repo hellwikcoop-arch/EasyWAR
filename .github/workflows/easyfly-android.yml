@@ -158,6 +158,20 @@ jobs:
           cat out/smoke/report.md >> "$GITHUB_STEP_SUMMARY"
           exit $code
 
+      - name: Діагностика хоста й емулятора
+        if: always()
+        run: |
+          mkdir -p out/diag
+          {
+            echo "процеси емулятора:"; pgrep -af "qemu-system|emulator -avd" || echo "(немає — емулятор зупинився)"
+            echo; echo "adb devices:"; timeout 20 adb devices -l || true
+            echo; free -m; echo; df -h / | tail -1
+          } > out/diag/state.txt 2>&1
+          sudo dmesg -T 2>/dev/null | tail -150 > out/diag/dmesg.txt || true
+          cp -r /tmp/android-runner out/diag/android-runner 2>/dev/null || true
+          tail -60 emulator.log > out/diag/emulator-tail.txt 2>/dev/null || true
+          cat out/diag/state.txt
+
       - name: Артефакт (APK, звіт, скриншоти, logcat)
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
