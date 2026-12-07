@@ -133,6 +133,11 @@ export function createRecoveryCode(kind, password, invokeCommand = invoke) {
   return Promise.reject(new Error(`невідомий вид коду відновлення: ${kind}`));
 }
 
+/** «Зберегти у файл»: вікно збереження й текстовий файл із кодом; ім'я файла або `null`, якщо вікно закрили. */
+export function saveRecoveryCodeFile(recoveryCode, invokeCommand = invoke) {
+  return invokeCommand('save_recovery_code', { recoveryCode });
+}
+
 export function getProfileSession(invokeCommand = invoke) {
   return invokeCommand('get_profile_session');
 }

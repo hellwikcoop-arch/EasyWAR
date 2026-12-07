@@ -114,6 +114,7 @@
     "allow-library-unlink",
     "allow-library-recover",
     "allow-library-reissue-recovery",
+    "allow-save-recovery-code",
     "allow-workspace-files-list",
     "allow-workspace-files-add",
     "allow-workspace-files-delete",

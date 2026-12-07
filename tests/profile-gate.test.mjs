@@ -20,6 +20,7 @@ import {
   passwordError,
   recoveryFailure,
   recoveryOffer,
+  recoveryFileSaved,
   recoveryOfferFailure,
   rowChosen,
   SOON_MODULES,
@@ -206,6 +207,14 @@ test('recovery code offer: no library → create, library without code → reiss
   assert.equal(recoveryOffer(null), null);
   assert.match(recoveryOfferFailure('неправильний пароль'), /^Пароль не підійшов\./);
   assert.match(recoveryOfferFailure('диск зайнятий'), /^Не вдалося створити код відновлення: диск зайнятий\./);
+  assert.match(recoveryFileSaved('код.txt'), /«код\.txt»[\s\S]*окремо від цього комп’ютера/);
+});
+
+test('the recovery code screen saves the code to a file through the dedicated command', async () => {
+  const code = await read('profile-gate.js');
+  assert.match(code, /text: 'Зберегти у файл'/);
+  assert.match(code, /await saveRecoveryCodeFile\(recoveryCode\)/);
+  assert.match(code, /el\('div', \{ class: 'ew-gate-actions' \},\s*save,\s*copy,/);
 });
 
 test('registration and sign-in offer a recovery code with the password just typed (P2-11)', async () => {

@@ -8,6 +8,7 @@ import {
   createRecoveryCode,
   databaseFileName,
   getLibraryStatus,
+  saveRecoveryCodeFile,
   getLocalProfiles,
   lockLocalProfile,
   recoverProfileWithCode,
@@ -29,6 +30,7 @@ import {
   passwordError,
   recoveryFailure,
   recoveryOffer,
+  recoveryFileSaved,
   recoveryOfferFailure,
   registerLoginFailure,
   rowChosen,
@@ -339,6 +341,23 @@ export function createProfileGate({ el, avatar, readAvatar }) {
         }
       },
     }) : null;
+    const save = el('button', {
+      type: 'button',
+      class: 'ew-gate-button ew-gate-button-quiet',
+      text: 'Зберегти у файл',
+      onclick: async event => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+          const name = await saveRecoveryCodeFile(recoveryCode);
+          if (name) message.textContent = recoveryFileSaved(name);
+        } catch (error) {
+          message.textContent = `Не вдалося зберегти файл: ${error?.message || error}`;
+        } finally {
+          button.disabled = false;
+        }
+      },
+    });
     show(
       ...before,
       el('h1', { id: 'ew-gate-title', text: title }),
@@ -351,6 +370,7 @@ export function createProfileGate({ el, avatar, readAvatar }) {
         lines.map(text => el('li', { text }))),
       message,
       el('div', { class: 'ew-gate-actions' },
+        save,
         copy,
         el('button', { type: 'button', class: 'ew-gate-button', text: 'Я записав код — далі', 'data-autofocus': true, onclick: done })),
     );

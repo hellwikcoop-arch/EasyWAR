@@ -15,6 +15,7 @@ import {
   LIBRARY_DELETE_BLOCKED_PREFIX,
   purgeConfirmationMatches,
   createRecoveryCode,
+  saveRecoveryCodeFile,
   getLibraryStatus,
   recoverProfileWithCode,
   renameLocalProfile,
@@ -306,6 +307,8 @@ test('recovery code offer creates the library with a code or reissues the code o
   ]);
   await assert.rejects(createRecoveryCode('other', 'пароль-123', invoke), /невідомий вид/);
   assert.equal(calls.length, 3);
+  await saveRecoveryCodeFile('AAAAA-BBBBB', invoke);
+  assert.deepEqual(calls.at(-1), ['save_recovery_code', { recoveryCode: 'AAAAA-BBBBB' }]);
 });
 
 test('sign-out keeps the profile open and shows why when Rust refuses (editor window open)', async () => {
