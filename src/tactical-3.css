@@ -27,6 +27,10 @@
 :root:not([data-ds="legacy"]) {
   --tp-card-fill: var(--tp-surface-card);
   --tp-card-edge: var(--tp-line-quiet);
+  /* панелі-рамки дашбордів (Карта, Топ-5, Тип цілі, Ракетні удари): чорні, картки всередині сірі
+     (слово власника 07.12.2026 «фонові рамки зроби чорними»); непрозорі, тож DS-001 не порушено */
+  --tp-panel-fill: #0b0c0e;
+  --tp-panel-edge: color-mix(in srgb, var(--tp-border-control) 30%, #0b0c0e);
 }
 
 /* Фонова картинка сторінки від власника (07.12.2026): чорне тло, лінії салатові (слово власника «чорний з салатовими
@@ -166,11 +170,16 @@
   box-shadow: none !important;
 }
 :root:not([data-ds="legacy"]):not([data-theme="light"]) body #p-kpis.kpipanel {
-  background: var(--tp-card-fill) !important;
+  background: var(--tp-panel-fill) !important;
+  border-color: var(--tp-panel-edge) !important;
   box-shadow: none !important;
 }
-/* панелі дашбордів і KPI-картки ПС: той самий легкий салатовий верх */
-:root:not([data-ds="legacy"]):not([data-theme="light"]) body :is(section.dpanel.dpanel, #p-kpis .kc.kc) {
+/* панелі-рамки дашбордів — чорні; KPI-картки ПС усередині — сірі */
+:root:not([data-ds="legacy"]):not([data-theme="light"]) body :is(section.dpanel.dpanel, .rocket-ref24 .dpanel.dpanel, .rocket-ref24 .kpipanel.kpipanel) {
+  background: var(--tp-panel-fill) !important;
+  border-color: var(--tp-panel-edge) !important;
+}
+:root:not([data-ds="legacy"]):not([data-theme="light"]) body #p-kpis .kc.kc {
   background: var(--tp-card-fill) !important;
   border-color: var(--tp-card-edge) !important;
 }

@@ -99,3 +99,10 @@ test('легка фонова картинка лише на тлі сторін
   assert.ok(readFileSync('src/design-art/bg-owner-lime.webp').length > 1000);
   assert.match(css, /\.ws-screen \{\s*background: transparent !important/);
 });
+
+test('панелі-рамки дашбордів чорні й непрозорі, картки всередині лишаються сірими', () => {
+  assert.match(css, /--tp-panel-fill: #0b0c0e;/);
+  assert.match(css, /section\.dpanel\.dpanel[^{]*\{\s*background: var\(--tp-panel-fill\) !important/);
+  assert.match(css, /#p-kpis\.kpipanel \{\s*background: var\(--tp-panel-fill\)/);
+  assert.match(css, /#p-kpis \.kc\.kc \{\s*background: var\(--tp-card-fill\)/);
+});
