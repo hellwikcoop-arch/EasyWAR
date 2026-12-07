@@ -49,6 +49,14 @@ test('колонки: фото на кожен рід військ, підклю
   assert.match(css, /#view-start\.hud-ready\.hud-view-columns > \.start-box \{ display: none !important; \}/);
   assert.match(css, /\.ew-col-art \{[^}]*filter: grayscale\(1\)/);
   assert.match(css, /\.ew-col:hover \.ew-col-art, \.ew-col:focus-visible \.ew-col-art \{ filter: none;/);
+  // Під мишею фото показує власні кольори: суцільної заливки кольором роду немає, лише рамка.
+  assert.match(css, /\.ew-col::after \{[^}]*box-shadow: inset 0 0 0 1px color-mix\(in srgb, var\(--accent\) 60%, transparent\)/);
+  assert.doesNotMatch(css.match(/\.ew-col::after \{[^}]*\}/)[0], /background/);
+  // Чорно-біле фото (УДШВ) отримує тон роду через data-mono, і в колонці, і в розгорнутому вигляді.
+  assert.match(js, /const MONO_PHOTOS = new Set\(\['dshv'\]\);/);
+  assert.match(js, /column\.toggleAttribute\('data-mono', MONO_PHOTOS\.has\(card\.id\)\);/);
+  assert.match(js, /stage\.toggleAttribute\('data-mono', MONO_PHOTOS\.has\(id\)\);/);
+  assert.match(css, /\.ew-col\[data-mono\] \.ew-col-art::after,\n\.ew-col-stage\[data-mono\] \.ew-col-stage-art::after \{[^}]*mix-blend-mode: color;/);
   assert.match(css, /html\[data-motion="off"\] :is\(\.ew-col, \.ew-col-art, \.ew-col-stage, \.ew-col-ghost, \.ew-col-body\) \{ transition: none !important; animation: none !important; \}/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
 });

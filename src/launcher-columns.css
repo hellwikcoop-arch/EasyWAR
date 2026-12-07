@@ -37,15 +37,22 @@
   background:
     linear-gradient(180deg, rgba(4, 8, 17, .86) 0%, rgba(4, 8, 17, .28) 30%, transparent 52%, rgba(4, 8, 17, .35) 82%, rgba(4, 8, 17, .92) 100%);
 }
-/* тон роду військ під мишею */
+/* під мишею фото показує власні кольори; від роду військ лишається рамка й смужка згори (без заливки) */
 .ew-col::after {
   content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: 0;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 30%, transparent), transparent 46%, color-mix(in srgb, var(--accent) 22%, transparent));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent), inset 0 2px 0 0 var(--accent);
   transition: opacity 320ms ease;
+}
+/* чорно-біле фото (data-mono): колір роду лягає на серпанок біля горизонту, як на кольорових кадрах;
+   шар лежить усередині фото, тож у спокої його гасить той самий grayscale */
+.ew-col[data-mono] .ew-col-art::after,
+.ew-col-stage[data-mono] .ew-col-stage-art::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; mix-blend-mode: color;
+  background: linear-gradient(180deg, transparent 34%, color-mix(in srgb, var(--accent) 52%, transparent) 74%, color-mix(in srgb, var(--accent) 26%, transparent) 100%);
 }
 .ew-col:hover, .ew-col:focus-visible { flex-grow: 1.7; outline: none; }
 .ew-col:hover .ew-col-art, .ew-col:focus-visible .ew-col-art { filter: none; transform: scale(1.04); }
+.ew-col[data-mono]:hover .ew-col-art, .ew-col[data-mono]:focus-visible .ew-col-art { filter: brightness(1.08); }
 .ew-col:hover::after, .ew-col:focus-visible::after { opacity: 1; }
 .ew-col:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
 

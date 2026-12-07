@@ -17,6 +17,9 @@ const PHOTO_SRC = {
   sso: new URL('./brand-art/columns/sso.webp', import.meta.url).href,
 };
 
+// Чорно-білі кадри: під мишею їм додається тон роду військ (CSS, атрибут data-mono).
+const MONO_PHOTOS = new Set(['dshv']);
+
 function el(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -62,6 +65,7 @@ if (view && topRight && dock) {
     column.type = 'button';
     column.dataset.col = card.id;
     column.style.setProperty('--accent', card.accent);
+    column.toggleAttribute('data-mono', MONO_PHOTOS.has(card.id));
     const art = el('span', 'ew-col-art');
     art.setAttribute('aria-hidden', 'true');
     art.style.backgroundImage = `url("${PHOTO_SRC[card.id]}")`;
@@ -131,6 +135,7 @@ if (view && topRight && dock) {
     const entry = columns.get(id);
     if (!card || !entry) return;
     stage.style.setProperty('--accent', card.accent);
+    stage.toggleAttribute('data-mono', MONO_PHOTOS.has(id));
     stageArt.style.backgroundImage = `url("${PHOTO_SRC[id]}")`;
     ghost.textContent = card.code;
     emblemBig.src = entry.source.querySelector('.hud-ico img')?.src || '';
