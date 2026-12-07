@@ -18,7 +18,7 @@ import { deserialize, serialize } from '../src/workspace/easybase/easybase-doc-c
 import { FILTER_ROLES } from '../src/workspace/easybase/easybase-roles-core.js';
 import * as S from '../src/workspace/easybase/easybase-state-core.js';
 import { KLASSES, rankWords } from '../src/workspace/easybase/easybase-text-core.js';
-import { NBSP, count, hoursKpi, hours, hoursSum, num, tons, OF_POSITIONS } from '../src/workspace/easybase/easybase-format-core.js';
+import { NBSP, count, hoursKpi, hours, hoursSum, num, tons, OF_PERSONS, OF_POSITIONS } from '../src/workspace/easybase/easybase-format-core.js';
 import { MARKS, VIEW_MODULES, createEasybaseCore, defaultLayout, defaultState, medicalWindow } from '../src/workspace/easybase/easybase-views-core.js';
 
 const TODAY = SYNTHETIC_TODAY;
@@ -941,7 +941,7 @@ test('метеоумови: запис Ф-21 з порожніми графам�
   assert.deepEqual(zero.meteo.view.rows.map(item => item.values), [[1, 1, 0], [0, 0, 0]]);
   assert.equal(zero.ready.view.items[1].sub, 'ЛЛК 0 · без допуску 1 · відпустка 0');
   assert.deepEqual(zero.ready.view.rows.map(item => [item.primary, item.chip.text]), [['ПРОБНИЙ П.І.', 'Без допуску']]);
-  assert.doesNotMatch(zero.ready.meta.gap.text, /допусків за метеоумовами/u);
+  assert.equal('gap' in zero.ready.meta, false, 'порожня графа «Відпустка» — не «лише дата»: смужки «Бракує» немає');
   // Порожні графи — даних немає: у зведенні допусків запису немає, у готовності — не «Без допуску», а смужка «Бракує».
   const empty = viewsOf([]);
   assert.equal(empty.meteo.meta.sub, 'Ф-21: 1 особа · допуски за метеоумовами');
@@ -949,6 +949,68 @@ test('метеоумови: запис Ф-21 з порожніми графам�
     + ' У графах — місяць отримання допуску; він рахується як допуск.');
   assert.deepEqual([empty.ready.view.items[0].valueText, empty.ready.view.items[1].sub], ['2', 'ЛЛК 0 · без допуску 0 · відпустка 0']);
   assert.match(empty.ready.meta.gap.text, /допусків за метеоумовами \(графи заповнено лише в 1 з 2 записи Ф-21; серед осіб цього списку без них 1\)/u);
+});
+
+// Ф-21 з допуском за метеоумовами для обох осіб `handRoster` («Готовність екіпажів» потребує цих граф).
+function clearedTraining() {
+  const METEO = [['F', 'День / ПМУ'], ['G', 'День / СМУ'], ['H', 'День / ВМП'], ['I', 'Ніч / ПМУ'], ['J', 'Ніч / СМУ'], ['K', 'Ніч / ВМП']];
+  const row = (number, key, birth) => ({ row: number, rows: 1, key, section: [], vacant: false,
+    values: { C: key, D: birth, ...Object.fromEntries(METEO.map(([id]) => [id, '+'])) } });
+  return {
+    fileName: 'Ф-21 навчальна.xlsx', digest: 'синтетичний', writable: true, readOnlyReason: null,
+    layout: {
+      sheet: 'Навчальна ланка', kind: 'training', kindLabel: 'Рівень підготовки', headerFirstRow: 2, headerLastRow: 3, notes: [],
+      fields: [field('B', 'Військове звання'), field('C', 'Прізвище та ініціали', { key: true }), field('D', 'Дата народження'),
+        ...METEO.map(([id, tail]) => field(id, `Рівень підготовки за метеоумовами / ${tail}`))],
+      records: [row(5, 'ТЕСТЕНКО І.П.', '01.02.1990'), row(6, 'ПРОБНИЙ П.І.', '02.03.1991')],
+    },
+  };
+}
+
+test('відпустка: порожня клітинка — даних немає (не «лише дата» в готовності, не «бракує тривалості» в календарі); з тривалістю — у відпустці', () => {
+  const viewsOf = (first, second) => {
+    const roster = handRoster([2025, 2026]);
+    roster.layout.fields.push(field('K', 'Відпустка', { kind: 'date' }));
+    roster.layout.records[0].values.K = first;
+    roster.layout.records[1].values.K = second;
+    const core = createEasybaseCore(handDataset([roster, clearedTraining()], '2026-12-07'));
+    const state = core.defaultState();
+    return { calendar: core.viewFor('leave-calendar', state), ready: core.viewFor('crew-ready', state) };
+  };
+  // Обидві клітинки порожні (чи «-»): готовність без смужки «Бракує», календар — «немає записів», а не «лише дата».
+  for (const [first, second] of [['', ''], ['-', '—']]) {
+    const empty = viewsOf(first, second);
+    const where = JSON.stringify([first, second]);
+    assert.equal('gap' in empty.ready.meta, false, where);
+    assert.equal(empty.ready.view.items[1].sub, 'ЛЛК 0 · без допуску 0 · відпустка 0', where);
+    assert.deepEqual([empty.calendar.status, empty.calendar.meta.hint], ['empty', MSG.noSuchRows], where);
+  }
+  // Лише дата в одного, порожньо в другого: «лише дата» — в одній особі, календар каже, що бракує тривалостей.
+  const dateOnly = viewsOf('01.07.2026', '');
+  assert.equal(dateOnly.ready.meta.gap.text, `Бракує: тривалості відпусток (у ${count(1, OF_PERSONS)} лише дата). Відпустку й допуск для цих осіб не перевірено.`);
+  assert.deepEqual([dateOnly.calendar.status, dateOnly.calendar.meta.hint], ['empty', MSG.leaveDays]);
+  // Дата з тривалістю, що охоплює «сьогодні»: у відпустці до кінця; порожня клітинка другого — не прогалина.
+  const withDays = viewsOf('01.12.2026, 20 діб', '');
+  assert.equal('gap' in withDays.ready.meta, false);
+  assert.equal(withDays.ready.view.items[1].sub, 'ЛЛК 0 · без допуску 0 · відпустка 1');
+  assert.deepEqual(withDays.ready.view.rows.map(row => [row.primary, row.chip.text, row.dateText]), [['ТЕСТЕНКО І.П.', 'У відпустці', 'до 20.12.2026']]);
+  assert.equal(withDays.calendar.status, 'ok');
+  assert.ok(withDays.calendar.view.days.length > 0);
+  assert.ok(withDays.calendar.view.days.every(day => day.count === 1 && day.items.join() === 'ТЕСТЕНКО І.П.'));
+  assert.ok(withDays.calendar.view.days.every(day => day.date >= '2026-12-01' && day.date <= '2026-12-20'));
+});
+
+test('відпустка: об’єкт без прочитаної дати замість null (набір, складений не buildDataset) — даних немає, а не «лише дата»', () => {
+  const roster = handRoster([2025, 2026]);
+  roster.layout.fields.push(field('K', 'Відпустка', { kind: 'date' }));
+  const withColumn = handDataset([roster, clearedTraining()], '2026-12-07');
+  // Графа «Відпустка» є, а в особи — { start: null, days: null }: види читають це як «даних немає».
+  const legacy = { ...withColumn, people: withColumn.people.map(person => ({ ...person, leave: { start: null, days: null } })) };
+  const core = createEasybaseCore(legacy);
+  const state = core.defaultState();
+  assert.equal('gap' in core.viewFor('crew-ready', state).meta, false);
+  const calendar = core.viewFor('leave-calendar', state);
+  assert.deepEqual([calendar.status, calendar.meta.hint], ['empty', MSG.noSuchRows]);
 });
 
 test('рік керівництв ГКП — із заголовка графи, а не з «сьогодні»: торішня таблиця не стає цьогорічною', () => {

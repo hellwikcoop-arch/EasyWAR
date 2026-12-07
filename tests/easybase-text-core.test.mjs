@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  KLASSES, RANK_CODES, acTypesOf, dateOf, foldLookalikes, isEmptyCell, klassOf, markOf, matchText,
+  KLASSES, RANK_CODES, acTypesOf, dateOf, foldLookalikes, isEmptyCell, klassOf, leaveOf, markOf, matchText,
   medicalDateOf, normRank, parachuteOf, parseDate, parseHours, parseNumber, rankWords, romanMonth,
   stripAmbulatory, typeKey, unitHoursOf,
 } from '../src/workspace/easybase/easybase-text-core.js';
@@ -229,4 +229,25 @@ test('стрибки з парашутом: «звільн…» — звільн
   assert.deepEqual(parachuteOf('-'), { status: 'empty', value: null, year: null, problem: null });
   assert.deepEqual(parachuteOf('31.02.26'), { status: 'invalid', value: null, year: null, problem: 'impossible' });
   assert.deepEqual(parachuteOf('не стрибав'), { status: 'invalid', value: null, year: null, problem: 'not-a-date' });
+});
+
+test('відпустка: порожньо чи «-» — даних немає (null), лише дата — без тривалості, дата з кількістю діб — обидва', () => {
+  for (const value of ['', '  ', '-', '–', '—', null, undefined]) {
+    assert.deepEqual(leaveOf(value), { value: null, problem: 'empty' }, JSON.stringify(value));
+  }
+  assert.deepEqual(leaveOf('01.07.2026'), { value: { start: '2026-07-01', days: null }, problem: null });
+  assert.deepEqual(leaveOf('01.07. \n2026 р.'), { value: { start: '2026-07-01', days: null }, problem: null }, 'пробіли й перенос — як у dateOf');
+  // Тривалість — ціле число діб після дати (як «Відпустка» показується в easyBASE: «01.07.2026, 20 діб»).
+  for (const [value, days] of [['01.07.2026, 20 діб', 20], ['01.07.2026 (14 днів)', 14], ['01.07.2026 на 24 доби', 24],
+    ['01.07.26 - 30 дн.', 30], ['01.07.2026;\n1 доба', 1], ['01.07.2026 15 д.', 15], ['01.07.2026 р., 10 діб', 10]]) {
+    assert.deepEqual(leaveOf(value), { value: { start: '2026-07-01', days }, problem: null }, JSON.stringify(value));
+  }
+  // Не вгадуємо: неможлива дата чи кількість діб, інший текст — даних немає з поясненням.
+  assert.deepEqual(leaveOf('31.04.2026, 10 діб'), { value: null, problem: 'impossible' });
+  assert.deepEqual(leaveOf('01.07.2026, 0 діб'), { value: null, problem: 'impossible' });
+  assert.deepEqual(leaveOf('01.07.2026, 400 діб'), { value: null, problem: 'impossible' });
+  assert.deepEqual(leaveOf('у відпустці'), { value: null, problem: 'not-a-date' });
+  assert.deepEqual(leaveOf('20 діб'), { value: null, problem: 'not-a-date' });
+  assert.deepEqual(leaveOf('01.07.2026, 20 годин'), { value: null, problem: 'not-a-date' });
+  assert.deepEqual(leaveOf('01.07.2026 - 20.07.2026'), { value: null, problem: 'not-a-date' }, 'проміжок дат — не тривалість у добах');
 });

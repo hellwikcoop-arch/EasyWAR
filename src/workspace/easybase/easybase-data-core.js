@@ -27,7 +27,7 @@ import { cleanLabel, foldLookalikes, tableKey } from '../tables-label-core.js';
 import { personKey } from '../tables-dashboard-core.js';
 import { identityId, personIdentity, sameIdentity, sameName } from '../person-identity-core.js';
 import {
-  acTypesOf, dateOf, isEmptyCell, klassOf, markOf, matchText, medicalDateOf, normRank, parachuteOf, parseHours,
+  acTypesOf, dateOf, isEmptyCell, klassOf, leaveOf, markOf, matchText, medicalDateOf, normRank, parachuteOf, parseHours,
   parseNumber, unitHoursOf,
 } from './easybase-text-core.js';
 import { ROLE_BY_ID, columnsByRole, detectFolder, roleLabel } from './easybase-roles-core.js';
@@ -106,6 +106,8 @@ function addDays(iso, days) {
   const date = new Date(Date.UTC(year, month - 1, day + days));
   return `${pad(date.getUTCFullYear(), 4)}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
 }
+/** Останній день відпустки — лише коли відома тривалість (як `LEAVE_END` видів). */
+const leaveEnd = leave => (leave && isIso(leave.start) && Number.isInteger(leave.days) && leave.days > 0 ? addDays(leave.start, leave.days - 1) : null);
 function ageOn(birth, on) {
   const [by, bm, bd] = birth.split('-').map(Number);
   const [y, m, d] = on.split('-').map(Number);
@@ -361,7 +363,9 @@ function personValues(get, problems, where, names) {
   if (medical) noteProblem(problems, where, get.all('medicalDate')[0].column, medical.problem);
   const combat = marksOf(get, 'combatMarks');
   const instructor = marksOf(get, 'instructorMarks');
-  const leaveStart = dateField(get, 'leaveDate', problems, where);
+  // Відпустка: дата (і кількість діб, якщо є); порожня чи нечитана клітинка — null, як у прототипі, а не { start: null }.
+  const leave = get.has('leaveDate') ? leaveOf(get.one('leaveDate')) : null;
+  if (leave) noteProblem(problems, where, get.all('leaveDate')[0].column, leave.problem);
   return {
     rank: get.has('rank') ? normRank(get.one('rank')) : null,
     birthDate: dateField(get, 'birthDate', problems, where, { birth: true }),
@@ -377,7 +381,7 @@ function personValues(get, problems, where, names) {
     parachuteYear: parachute?.year ?? null,
     llk: medical?.value ?? null,
     llkAmbulatory: Boolean(medical?.value && medical.ambulatory),
-    leave: get.has('leaveDate') ? { start: leaveStart, days: null } : null,
+    leave: leave?.value ?? null,
     serviceYears: numberField(get, 'serviceYears', problems, where),
     language: get.has('language') ? nonEmpty(get.one('language')) : null,
   };
@@ -962,7 +966,8 @@ export function buildDataset(raw = {}, { today = '', decisions = null, folder = 
     ...journal.map(entry => ({ date: entry.date, source: 'journal', id: entry.id, field: 'time' })),
     ...personOut.flatMap(person => [
       { date: isIso(person.parachute) ? person.parachute : null, field: 'parachute' },
-      { date: person.leave?.start ?? null, field: 'leave' }, { date: person.llkDue, field: 'llkDue' }, { date: person.pmoDue, field: 'pmoDue' },
+      { date: person.leave?.start ?? null, field: 'leave' }, { date: leaveEnd(person.leave), field: 'leaveEnd' },
+      { date: person.llkDue, field: 'llkDue' }, { date: person.pmoDue, field: 'pmoDue' },
     ].map(stamp => ({ ...stamp, source: 'person', id: person.id }))),
     // Дати доданих стовпців (журнал польотів, перевірки техніки пілотування і їхні строки) теж належать до даних.
     ...moduleRows.flights.map(row => ({ date: row.date, source: 'flights', id: row.id, field: 'date' })),

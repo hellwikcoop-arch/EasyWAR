@@ -163,11 +163,13 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
   const periodOf = state => state?.layout?.period;
 
   /* --- вибірки з урахуванням стовпців і фільтрів --- */
+  // Відпустка без прочитаної дати — даних немає (null), а не «лише дата» (`buildDataset` дає null; так само для чужого набору).
+  const leaveValue = p => (isObject(p.leave) && isIso(p.leave.start) ? p.leave : null);
   const PERSON_VALUE = {
     unit: p => p.subunit, crewRole: p => p.crewRole, position: p => p.title, rank: p => p.rank, klass: p => p.klass,
     birthDate: p => p.birthDate, hoursTotal: p => p.hoursTotal, hoursYearPrev: p => p.hoursYearPrev, hoursYear: p => p.hoursYear,
     acType: p => (arr(p.hoursByType).length ? p.hoursByType : null), combatMarks: p => p.combat, instructorMarks: p => p.instructor,
-    parachuteDate: p => p.parachute, medicalDate: p => p.llk, leaveDate: p => p.leave, serviceYears: p => p.serviceYears,
+    parachuteDate: p => p.parachute, medicalDate: p => p.llk, leaveDate: leaveValue, serviceYears: p => p.serviceYears,
     language: p => p.language,
   };
   // Поле особи, з якого береться значення ролі (щоб знайти таблицю, яка його дала).

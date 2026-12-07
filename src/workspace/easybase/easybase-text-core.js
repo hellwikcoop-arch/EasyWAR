@@ -1,8 +1,8 @@
 // easyBASE: як читати текст клітинок форм. Дати «дд.мм.рррр» і «дд.мм.рр» (і з пробілами чи
 // переносом рядка), числа з апострофом, хвостом «т» і тонкими пробілами, години «Г:ХХ», звання,
-// клас, римські місяці, типи повітряних суден, ЛЛК з «амбул.», стрибки «звільн…». Порожня
-// клітинка чи «-» — завжди null, ніколи не 0; неможлива дата — null з поясненням, ніколи не
-// «підправлена». Чиста логіка без DOM, без «зараз» і без мережі: уже наявні правила застосунку
+// клас, римські місяці, типи повітряних суден, ЛЛК з «амбул.», стрибки «звільн…», відпустка з
+// кількістю діб. Порожня клітинка чи «-» — завжди null, ніколи не 0; неможлива дата — null з
+// поясненням, ніколи не «підправлена». Чиста логіка без DOM, без «зараз» і без мережі: уже наявні правила застосунку
 // беруться звідти, де вони живуть (`rankFull`, `AIRCRAFT`, `BIRTH_PIVOT`, `isMarked`).
 // Перевірка — tests/easybase-text-core.test.mjs (лише вигадані рядки).
 import { foldLookalikes } from '../tables-label-core.js';
@@ -73,6 +73,28 @@ export function dateOf(text, { birth = false } = {}) {
 /** Лише значення `dateOf`: 'рррр-мм-дд' або null. */
 export function parseDate(text, options) {
   return dateOf(text, options).value;
+}
+
+const MAX_LEAVE_DAYS = 366;
+// Дата, тоді кількість діб: «01.07.2026, 20 діб», «01.07.2026 (14 днів)», «01.07.2026 на 24 доби», «01.07.26 - 30 дн.».
+const LEAVE_WITH_DAYS = /^(.*?\d(?:\s*(?:р\.?|року))?)\s*[,;(–—-]?\s*(?:на\s+)?(\d{1,4})\s*(?:діб|доби|доба|днів|дні|день|дн\.?|д\.?)\s*\)?$/u;
+
+/**
+ * Графа «Відпустка» → `{ value: { start: 'рррр-мм-дд', days: number | null } | null, problem }`.
+ * Порожньо чи «-» — `value: null` (даних немає, не «лише дата»), problem 'empty'. Сама дата — `days: null`
+ * (тривалості в таблиці немає). Дата і ціле число діб після неї — обидва. Кількість діб поза 1–366,
+ * неможлива дата чи інший текст — `value: null` з problem як у `dateOf` ('impossible' | 'not-a-date'):
+ * тривалість і дату не вгадуємо.
+ */
+export function leaveOf(text) {
+  const raw = String(text ?? '').replace(SPACES, ' ').replace(/\s+/gu, ' ').trim();
+  const withDays = LEAVE_WITH_DAYS.exec(raw);
+  const date = dateOf(withDays ? withDays[1] : raw);
+  if (!date.value) return { value: null, problem: date.problem };
+  if (!withDays) return { value: { start: date.value, days: null }, problem: null };
+  const days = Number(withDays[2]);
+  if (days < 1 || days > MAX_LEAVE_DAYS) return { value: null, problem: 'impossible' };
+  return { value: { start: date.value, days }, problem: null };
 }
 
 /* ------------------------------------------------------------------ числа */

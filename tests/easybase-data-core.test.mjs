@@ -136,7 +136,8 @@ test('SPEC §8: особи — значення з Д-02 збігаються з
       assert.deepEqual(person[field], truth[field], `${where}: ${field}`);
     }
     assert.deepEqual(person.education, truth.education, `${where}: освіта`);
-    assert.deepEqual(person.leave, { start: truth.leaveStart, days: null }, `${where}: відпустка — лише дата`);
+    // У синтетичній Д-02 у графі «Відпустка» лише дата: тривалості немає (days: null); порожня клітинка — null.
+    assert.deepEqual(person.leave, truth.leaveStart ? { start: truth.leaveStart, days: null } : null, `${where}: відпустка — лише дата`);
     assert.deepEqual(person.hoursByType, truth.hoursByType, `${where}: наліт по типах`);
     close(sum(person.hoursByType, item => item.hours), person.hoursTotal, `${where}: наліт по типах = загальний`);
     assert.deepEqual(person.combat, truth.combat, `${where}: підготовка до БД`);
@@ -775,6 +776,31 @@ test('метеоумови у Ф-21: порожні графи — даних н
     [null, null],
     [null, null],
   ], 'як «Інструктор» у Д-02: без жодної заповненої клітинки — null, а не «без допуску»');
+});
+
+test('відпустка: порожня клітинка чи «-» — даних немає (null), лише дата — без тривалості, дата з кількістю діб — обидва', () => {
+  const fields = [...ROSTER_FIELDS, field('G', 'Відпустка')];
+  const roster = cells => view('А.xlsx', 'БР', 'roster', fields, cells.map((cell, index) =>
+    record(4 + index, ['Тестенко Іван Петрович', 'Пробний Петро Іванович', 'Зразковий Олег Петрович', 'Умовний Андрій Іванович', 'Макетенко Сергій Олегович'][index],
+      ['Навчальна ланка', 'Екіпажі'], { F: `0${index + 1}.02.1990`, G: cell })));
+  const data = buildDataset(raw([roster(['', '-', '01.07.2026', '01.07.2026, 20 діб', 'у відпустці'])]), { today: TODAY });
+  assert.deepEqual(data.people.map(person => person.leave), [
+    null, null, { start: '2026-07-01', days: null }, { start: '2026-07-01', days: 20 }, null,
+  ], 'як у прототипі: без прочитаної дати — null, а не об’єкт із самих null');
+  assert.deepEqual(data.problems.map(item => [item.row, item.label, item.problem]), [[8, 'Відпустка', 'not-a-date']], 'нечитана клітинка — у проблемах');
+  assert.equal(data.gaps.find(gap => gap.id === 'leave-calendar')?.text, GAP_TEXTS.leave, 'у когось лише дата — прогалина');
+  assert.deepEqual(data.range, { from: '2026-07-01', to: '2026-07-20', outside: 0, outliers: [] }, 'кінець відпустки — теж дата даних');
+  // Порожні клітинки — не «лише дата»: прогалини «тривалості відпусток» немає; з тривалістю — теж немає.
+  const empty = buildDataset(raw([roster(['', '-', '—'])]), { today: TODAY });
+  assert.deepEqual(empty.people.map(person => person.leave), [null, null, null]);
+  assert.equal(empty.gaps.some(gap => gap.id === 'leave-calendar'), false);
+  const full = buildDataset(raw([roster(['01.07.2026, 20 діб', '', '10.08.2026 (14 днів)'])]), { today: TODAY });
+  assert.deepEqual(full.people.map(person => person.leave), [{ start: '2026-07-01', days: 20 }, null, { start: '2026-08-10', days: 14 }]);
+  assert.equal(full.gaps.some(gap => gap.id === 'leave-calendar'), false);
+  // Порожня клітинка першої книги доповнюється з другої (як інші порожні графи).
+  const second = view('Б.xlsx', 'БР', 'roster', fields, [record(4, 'Тестенко Іван Петрович', ['Навчальна ланка', 'Екіпажі'], { F: '01.02.1990', G: '05.09.2026, 10 діб' })]);
+  const merged = buildDataset(raw([roster(['']), second]), { today: TODAY });
+  assert.deepEqual(merged.people.map(person => [person.leave, person.filledFrom.leave?.fileName]), [[{ start: '2026-09-05', days: 10 }, 'Б.xlsx']]);
 });
 
 test('наліт за рік із граф «<тип> / Наліт у <рік>»; у графі нальоту тип — лише з годинами, одна назва на тип', () => {
