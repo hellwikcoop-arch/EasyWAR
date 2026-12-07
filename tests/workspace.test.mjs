@@ -15,10 +15,12 @@ import {
   COLLECTIVE_APPS,
   SITUATION_APPS,
   AVIATION_APPS,
+  DATA_APPS,
   WORKSPACE_APPS,
   WORKSPACE_SECTIONS,
   acceptAttribute,
   appById,
+  opensInEditorWindow,
   appFromSearch,
   appPageUrl,
   branchFromSearch,
@@ -52,24 +54,28 @@ const read = (path) => readFile(new URL(path, root), 'utf8');
 test('розділ «Офіс» має EasyGreen, EasyDoc, EasySlide, «Особисте» — easyPay, «Авіація» — EasyFLY', () => {
   assert.deepEqual(OFFICE_APPS.map(app => app.id), ['easygreen', 'easydoc', 'easyslide']);
   assert.deepEqual(OFFICE_APPS.map(app => app.title), ['EasyGreen', 'EasyDoc', 'EasySlide']);
-  assert.deepEqual(WORKSPACE_SECTIONS.map(section => section.title), ['Офіс', 'Обстановка', 'Колективи', 'Особисте', 'Авіація']);
+  assert.deepEqual(WORKSPACE_SECTIONS.map(section => section.title), ['Офіс', 'Дані', 'Обстановка', 'Колективи', 'Особисте', 'Авіація']);
   assert.deepEqual(WORKSPACE_SECTIONS[0].apps, ['easygreen', 'easydoc', 'easyslide']);
-  assert.deepEqual(WORKSPACE_SECTIONS[1].apps, ['weather', 'sun']);
-  assert.deepEqual(WORKSPACE_SECTIONS[2].apps, ['collectives', 'collective-demo']);
-  assert.deepEqual(WORKSPACE_SECTIONS[3].apps, ['easypay']);
-  assert.deepEqual(WORKSPACE_SECTIONS[4].apps, ['easyfly']);
+  assert.deepEqual(WORKSPACE_SECTIONS[1].apps, ['easybase']);
+  assert.deepEqual(WORKSPACE_SECTIONS[2].apps, ['weather', 'sun']);
+  assert.deepEqual(WORKSPACE_SECTIONS[3].apps, ['collectives', 'collective-demo']);
+  assert.deepEqual(WORKSPACE_SECTIONS[4].apps, ['easypay']);
+  assert.deepEqual(WORKSPACE_SECTIONS[5].apps, ['easyfly']);
   assert.deepEqual(AVIATION_APPS.map(app => app.id), ['easyfly']);
   assert.deepEqual(PERSONAL_APPS.map(app => app.id), ['easypay']);
   assert.deepEqual(COLLECTIVE_APPS.map(app => app.id), ['collectives', 'collective-demo']);
-  assert.deepEqual(WORKSPACE_APPS.map(app => app.id), ['easygreen', 'easydoc', 'easyslide', 'weather', 'sun', 'collectives', 'collective-demo', 'easypay', 'easyfly']);
+  assert.deepEqual(WORKSPACE_APPS.map(app => app.id), ['easygreen', 'easydoc', 'easyslide', 'easybase', 'weather', 'sun', 'collectives', 'collective-demo', 'easypay', 'easyfly']);
+  assert.equal(appById('easybase').title, 'easyBASE');
+  assert.equal(formatsLabel(appById('easybase')), 'XLSX · XLS · DOCX');
+  assert.equal(opensInEditorWindow('easybase'), false, 'easyBASE — у головному вікні: йому потрібні команди таблиць');
   assert.equal(appById('easypay').title, 'easyPay');
   assert.deepEqual(dialogOptions(appById('easypay')).extensions, ['easypay']);
   assert.deepEqual(dialogOptions(appById('collectives')).extensions, ['ewcoll']);
   for (const app of WORKSPACE_APPS) {
     assert.ok(Object.isFrozen(app) && Object.isFrozen(app.extensions));
-    // Застосунки «Обстановки» працюють без файлів: розширень у них немає.
+    // Застосунки «Обстановки» і easyBASE (свої теки, без вікна відкриття) працюють без розширень.
     if (app.extensions.length) assert.deepEqual(normalizeExtensions(app.extensions), [...app.extensions], `${app.id}: типові розширення коректні`);
-    else assert.ok(SITUATION_APPS.includes(app) || COLLECTIVE_APPS.includes(app), `${app.id}: без файлів лише застосунки «Обстановки» й «Колективу»`);
+    else assert.ok(SITUATION_APPS.includes(app) || COLLECTIVE_APPS.includes(app) || DATA_APPS.includes(app), `${app.id}: без файлів лише застосунки «Обстановки», «Колективу» і «Даних»`);
     assert.match(app.hint, /[а-яіїєґ]/i, `${app.id}: підказка українською`);
   }
 });
@@ -537,6 +543,8 @@ test('host.collectives: команди обміну передають лише 
   await host.collectives.setTable({ collective: 'ABCDEFGHIJ', table: 'KLMNOPQRST', title: 'Облік', cls: 'D', purpose: 'planned' });
   await host.collectives.setTable({ collective: 'ABCDEFGHIJ', table: 'KLMNOPQRST', title: 'Облік', cls: 'C', purpose: 'after-fact', columns: ['Стан', 7] });
   await host.collectives.tableRead('пароль-профілю', 'ABCDEFGHIJ', 'KLMNOPQRST');
+  await host.collectives.tableRead('пароль-профілю', 'ABCDEFGHIJ', 'KLMNOPQRST', true);
+  await host.collectives.tableRead('пароль-профілю', 'ABCDEFGHIJ', 'KLMNOPQRST', 'так');
   await host.collectives.syncExport('пароль-профілю', 'ABCDEFGHIJ');
   await host.collectives.syncImport('пароль-профілю', 'EWSYNC1.x');
   await host.collectives.inviteCreate('пароль-профілю', 'ABCDEFGHIJ', '24');
@@ -546,12 +554,22 @@ test('host.collectives: команди обміну передають лише 
   await host.collectives.reportPrepare({ collective: 'ABCDEFGHIJ', table: 'KLMNOPQRST',
     transport: 'lan', explicitWan: 'так', reviewed: true, operation: '{"row":"synthetic"}' });
   await host.collectives.reportConfirm('пароль-профілю', '00112233445566778899aabbccddeeff');
+  await host.collectives.relayProbe('https://r.example.workers.dev');
+  await host.collectives.relayConnect('ABCDEFGHIJ', 'https://r.example.workers.dev', 'AB CD');
+  await host.collectives.relayShare('ABCDEFGHIJ');
+  await host.collectives.relayJoin('ABCDEFGHIJ', 'EWRELAY1.x');
+  await host.collectives.relayDisable('ABCDEFGHIJ');
+  await host.collectives.relayStatus('ABCDEFGHIJ');
+  await host.collectives.relaySync('пароль-профілю', 'ABCDEFGHIJ');
+  await host.collectives.relayEnableBuiltin('пароль-профілю', 'ABCDEFGHIJ');
   assert.deepEqual(calls, [
     ['collective_detail', { collective: 'ABCDEFGHIJ' }],
     ['collective_table_set', { collective: 'ABCDEFGHIJ', table: null, title: 'Облік', class: 'C', purpose: 'after-fact', columns: null }],
     ['collective_table_set', { collective: 'ABCDEFGHIJ', table: 'KLMNOPQRST', title: 'Облік', class: 'D', purpose: 'planned', columns: null }],
     ['collective_table_set', { collective: 'ABCDEFGHIJ', table: 'KLMNOPQRST', title: 'Облік', class: 'C', purpose: 'after-fact', columns: ['Стан', '7'] }],
-    ['collective_table_read', { password: 'пароль-профілю', collective: 'ABCDEFGHIJ', table: 'KLMNOPQRST' }],
+    ['collective_table_read', { password: 'пароль-профілю', collective: 'ABCDEFGHIJ', table: 'KLMNOPQRST', refresh: false }],
+    ['collective_table_read', { password: 'пароль-профілю', collective: 'ABCDEFGHIJ', table: 'KLMNOPQRST', refresh: true }],
+    ['collective_table_read', { password: 'пароль-профілю', collective: 'ABCDEFGHIJ', table: 'KLMNOPQRST', refresh: false }],
     ['collective_sync_export', { password: 'пароль-профілю', collective: 'ABCDEFGHIJ' }],
     ['collective_sync_import', { password: 'пароль-профілю', text: 'EWSYNC1.x' }],
     ['collective_invite_create', { password: 'пароль-профілю', collective: 'ABCDEFGHIJ', hours: 24 }],
@@ -561,6 +579,93 @@ test('host.collectives: команди обміну передають лише 
     ['collective_report_prepare', { collective: 'ABCDEFGHIJ', table: 'KLMNOPQRST',
       transport: 'lan', explicitWan: false, operation: '{"row":"synthetic"}' }],
     ['collective_report_confirm', { password: 'пароль-профілю', intent: '00112233445566778899aabbccddeeff' }],
+    ['collective_relay_probe', { url: 'https://r.example.workers.dev' }],
+    ['collective_relay_connect', { collective: 'ABCDEFGHIJ', url: 'https://r.example.workers.dev', nodeFingerprint: 'AB CD' }],
+    ['collective_relay_share', { collective: 'ABCDEFGHIJ' }],
+    ['collective_relay_join', { collective: 'ABCDEFGHIJ', text: 'EWRELAY1.x' }],
+    ['collective_relay_disable', { collective: 'ABCDEFGHIJ' }],
+    ['collective_relay_status', { collective: 'ABCDEFGHIJ' }],
+    ['collective_relay_sync', { password: 'пароль-профілю', collective: 'ABCDEFGHIJ' }],
+    ['collective_relay_enable_builtin', { password: 'пароль-профілю', collective: 'ABCDEFGHIJ' }],
   ], 'явний вибір WAN — лише true; прапорець reviewed з JS не передається (SEC-003)');
   assert.equal(host.collectives.report, undefined, 'однокрокового «Доповісти» більше немає');
+});
+
+test('офіс: кольорові емблеми EasyGreen, EasyDoc, EasySlide і двоколірні назви карток', async () => {
+  const marks = { easygreen: ['#6f8a3c', '#d9d5c9'], easydoc: ['#2d8cf0', '#cfe4fb'], easyslide: ['#e5141b'] };
+  const dom = await read('src/workspace/workspace-dom.js');
+  for (const [id, fills] of Object.entries(marks)) {
+    const file = await read(`src/brand-art/${id}-mark.svg`);
+    assert.match(file, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="/);
+    for (const fill of fills) assert.ok(file.includes(`fill="${fill}"`), `${id}: колір ${fill}`);
+    assert.doesNotMatch(file, /<image|href|<script|base64|<text/i, `${id}: лише контури`);
+    assert.ok(dom.includes(`${id}: { src: new URL('../brand-art/${id}-mark.svg', import.meta.url).href }`), `${id}: емблема через import.meta.url`);
+  }
+  assert.match(dom, /img\.alt = ''/);
+  assert.match(dom, /img\.setAttribute\('aria-hidden', 'true'\)/);
+  const shell = await read('src/workspace/workspace.js');
+  assert.match(shell, /marked \? 'ws-icon-tile has-mark' : 'ws-icon-tile'/);
+  assert.match(shell, /element\('span', 'ws-card-name-easy', 'Easy'\), element\('span', 'ws-card-name-brand', brand\[1\]\)/);
+  const depth = await read('src/workspace/workspace-depth.css');
+  assert.match(depth, /data-app="easygreen"\] \{ --app: #7f9b46; \}/);
+  assert.match(depth, /data-app="easydoc"\] \{ --app: #2d8cf0; \}/);
+  assert.match(depth, /data-app="easyslide"\] \{ --app: #e5141b; \}/);
+  assert.match(depth, /\.ws-card-name-brand \{ color: var\(--app\); text-transform: uppercase;/);
+});
+
+test('EasyFLY, easyPay і easyBASE: плитки-зображення, фон «Середовища»', async () => {
+  const dom = await read('src/workspace/workspace-dom.js');
+  for (const id of ['easyfly', 'easypay', 'easybase']) {
+    assert.ok(dom.includes(`${id}: { src: new URL('../brand-art/${id}-mark.webp', import.meta.url).href, art: true }`), id);
+    const art = await readFile(new URL(`../src/brand-art/${id}-mark.webp`, import.meta.url));
+    assert.equal(art.subarray(0, 4).toString(), 'RIFF');
+    assert.equal(art.subarray(8, 12).toString(), 'WEBP');
+    assert.ok(art.length < 40 * 1024, `плитка ${id} легка`);
+  }
+  const depth = await read('src/workspace/workspace-depth.css');
+  assert.match(depth, /data-app="easyfly"\] \{ --app: #f28a1a; \}/);
+  assert.match(depth, /data-app="easypay"\] \{ --app: #1fc58a; \}/);
+  assert.match(depth, /data-app="easybase"\] \{ --app: #b9c13a; \}/);
+  const shell = await read('src/workspace/workspace.js');
+  assert.match(shell, /art \? 'ws-icon-tile has-art'/);
+  const base = await read('src/workspace/workspace.css');
+  assert.match(base, /\.ws-app-page\.ws-easybase-page\{background:[^}]*url\("\.\.\/brand-art\/easybase-bg\.webp"\)/);
+  assert.match(await read('src/workspace/easybase/app.js'), /document\.body\.classList\.add\('ws-easybase-page'\)/);
+  assert.match(base, /#ws-home\.ws-screen\{background:[^}]*url\("\.\.\/brand-art\/workspace-bg\.webp"\) center\/cover fixed no-repeat/);
+  const pattern = await readFile(new URL('../src/brand-art/workspace-bg.webp', import.meta.url));
+  assert.equal(pattern.subarray(8, 12).toString(), 'WEBP');
+});
+
+test('обкладинки карток: банери модулів Погода, Сонце і Місяць, easyPay, easyBASE, EasyFLY, Колективи (WAN, LAN)', async () => {
+  const dom = await read('src/workspace/workspace-dom.js');
+  for (const id of ['easyfly', 'easypay', 'easybase', 'sun', 'weather', 'collectives', 'collective-demo']) {
+    const key = id.includes('-') ? `'${id}'` : id;
+    assert.ok(dom.includes(`${key}: new URL('./covers/${id}.webp', import.meta.url).href`), `${id}: обкладинка через import.meta.url`);
+    const file = await readFile(new URL(`../src/workspace/covers/${id}.webp`, import.meta.url));
+    assert.equal(file.subarray(8, 12).toString(), 'WEBP', `${id}: webp`);
+    assert.ok(file.length < 60 * 1024, `${id}: легка обкладинка`);
+  }
+  assert.match(dom, /img\.className = 'ws-card-cover'/);
+  const shell = await read('src/workspace/workspace.js');
+  assert.match(shell, /\.\.\.\(cover \? \[cover\] : \[spine\]\)/);
+});
+
+test('емблеми в редакторах і значках файлів: шапка EasyGreen, завантаження EasySlide/EasyDoc, «Файли» й «Бібліотека», значок вікна', async () => {
+  const dom = await read('src/workspace/workspace-dom.js');
+  assert.match(dom, /export function fileMark\(doc, appId\)/);
+  assert.match(dom, /export function appMarkUrl\(id\)/);
+  const files = await read('src/workspace/files.js');
+  assert.match(files, /fileMark\(document, file\.app\)/);
+  const library = await read('src/workspace/library.js');
+  assert.match(library, /fileMark\(document, appForExt\(item\.ext\)\)/);
+  const frame = await read('src/workspace/app-frame.js');
+  assert.match(frame, /link\.rel = 'icon'/);
+  assert.match(frame, /appIcon\(document, app\.id, 72\)/);
+  const green = await read('src/workspace/easygreen/easygreen-panel.js');
+  assert.match(green, /appIcon\(document, 'easygreen', 22\)/);
+  const slide = await read('src/workspace/easyslide/app.js');
+  assert.match(slide, /appIcon\(document, 'easyslide', 64\)/);
+  const doc = await read('src/public/workspace/easydoc/index.html');
+  assert.match(doc, /<img src="\.\/easydoc-mark\.svg" alt=""/);
+  assert.equal(await read('src/public/workspace/easydoc/easydoc-mark.svg'), await read('src/brand-art/easydoc-mark.svg'), 'копія емблеми EasyDoc збігається з src/brand-art');
 });

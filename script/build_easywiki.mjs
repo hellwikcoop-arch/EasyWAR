@@ -8,7 +8,7 @@
 //
 // --manifest-only лише перевіряє файли й пише маніфест (швидка перевірка в CI без 270 МБ архіву).
 import { createHash } from 'node:crypto';
-import { createReadStream, createWriteStream, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -17,7 +17,7 @@ import { parseArgs } from 'node:util';
 import JSZip from 'jszip';
 import { build } from 'vite';
 import {
-  MANIFEST_FILE, PACKAGE_FILES, buildManifest, isModelFile, packageFileName,
+  MANIFEST_FILE, PACKAGE_FILES, PACKAGE_GLB, buildManifest, isCardFile, isModelFile, packageFileName,
 } from '../src/easywiki-core.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -64,6 +64,18 @@ async function main() {
     for (const name of readdirSync(join(hangar, 'models')).sort()) {
       const path = `${PACKAGE_FILES.modelsDir}${name}`;
       if (isModelFile(path)) sources.push([path, join(hangar, 'models', name)]);
+    }
+    // Контури карток вибору й зовнішні GLB (Ка-52), які сторінка читає поряд із собою.
+    if (existsSync(join(hangar, 'cards'))) {
+      for (const name of readdirSync(join(hangar, 'cards')).sort()) {
+        const path = `${PACKAGE_FILES.cardsDir}${name}`;
+        if (isCardFile(path)) sources.push([path, join(hangar, 'cards', name)]);
+      }
+    }
+    for (const name of PACKAGE_GLB) {
+      const abs = join(root, 'src', 'public', 'aircraft-3d', name);
+      if (!existsSync(abs)) throw new Error(`немає ${abs}`);
+      sources.push([`${PACKAGE_FILES.glbDir}${name}`, abs]);
     }
     const files = [];
     for (const [path, abs] of sources) {

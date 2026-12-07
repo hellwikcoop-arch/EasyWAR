@@ -61,9 +61,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         with:
           toolchain: stable
+          targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          workspaces: src-tauri
+          workspaces: |
+            src-tauri
+            relay-worker
       - run: npm ci
       - name: Check version numbers
         run: node script/release_version.mjs
@@ -93,11 +96,24 @@ jobs:
           mkdir -p dist
           echo '<!doctype html><title>EasyWAR</title>' > dist/index.html
       - name: Rust format
-        run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+        run: cargo fmt --all --manifest-path src-tauri/Cargo.toml --check
       - name: Rust clippy
         run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets --all-features -- -D warnings
       - name: Rust tests
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      # collective-core має збиратися без файлових частин для Cloudflare Worker.
+      - name: collective-core for wasm32
+        run: cargo build --locked --manifest-path src-tauri/crates/collective-core/Cargo.toml --target wasm32-unknown-unknown --no-default-features
+      # Cloudflare Worker (relay-worker/, окремий робочий простір і Cargo.lock): той самий вузол
+      # Relay над SQLite Durable Object. Тести сховища — на хості (rusqlite), збірка — wasm32.
+      - name: Relay Worker format
+        run: cargo fmt --all --manifest-path relay-worker/Cargo.toml --check
+      - name: Relay Worker clippy (wasm32)
+        run: cargo clippy --locked --manifest-path relay-worker/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
+      - name: Relay Worker tests
+        run: cargo test --locked --manifest-path relay-worker/Cargo.toml
+      - name: Relay Worker for wasm32
+        run: cargo build --locked --manifest-path relay-worker/Cargo.toml --target wasm32-unknown-unknown --release
       # The XLSX contract test runs a Rust example against the legacy parser.
       - run: npm run test:unit
       - run: npm run build
@@ -127,6 +143,8 @@ jobs:
       # Ignored advisories, each with a reason, live in .cargo/audit.toml.
       - name: cargo audit
         run: cargo audit --file src-tauri/Cargo.lock
+      - name: cargo audit (relay-worker)
+        run: cargo audit --file relay-worker/Cargo.lock
 
   macos:
     needs: [checks, audit]
@@ -144,7 +162,9 @@ jobs:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          workspaces: src-tauri
+          workspaces: |
+            src-tauri
+            relay-worker
       - run: npm ci
       # The language-model runner (runner/, a thin wrapper over llama.cpp) travels in the
       # installer as a Tauri sidecar. It is built before the app and checked on its own.
@@ -236,7 +256,9 @@ jobs:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          workspaces: src-tauri
+          workspaces: |
+            src-tauri
+            relay-worker
       - run: npm ci
       - name: Build the language-model runner
         shell: bash

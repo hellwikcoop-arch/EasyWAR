@@ -2,6 +2,7 @@ import { cpSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileS
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
+import { PACKAGE_GLB } from "./src/easywiki-core.js";
 
 const host = process.env.TAURI_DEV_HOST;
 
@@ -53,8 +54,11 @@ self.addEventListener("fetch", (event) => {
 }
 
 const HANGAR_DIR = fileURLToPath(new URL("./hangar", import.meta.url));
+const AIRCRAFT_3D_DIR = fileURLToPath(new URL("./src/public/aircraft-3d", import.meta.url));
+// GLB-моделі, які ангар читає з hangar/aircraft-3d/ (не вбудовані в сторінку base64).
+const HANGAR_GLB = PACKAGE_GLB;
 
-// Ангар не проходить через бандлер і в інсталятор не входить: сторінка й ліниві models/g_*.js (~330 МБ)
+// Ангар не проходить через бандлер і в інсталятор не входить: сторінка, ліниві models/g_*.js (~330 МБ), контури cards/*.webp і aircraft-3d/ka52.glb
 // постачаються окремим пакетом easyWIKI (script/build_easywiki.mjs), який користувач встановлює сам
 // (src-tauri/src/easywiki.rs). У режимі розробки файли hangar/ віддаються як є. Для браузерної
 // перевірки збірки (vite preview, скіл run-easywar) EASYWAR_EMBED_EASYWIKI=1 копіює їх у dist/hangar,
@@ -64,10 +68,12 @@ const EMBED_EASYWIKI = process.env.EASYWAR_EMBED_EASYWIKI === "1";
 function hangarStatic() {
   const send = (req, res, next) => {
     const pathOnly = decodeURIComponent((req.url || "").split("?")[0]);
-    if (pathOnly !== "/hangar/EasyWAR_hangar.html" && !/^\/hangar\/models\/g_[\w.-]+\.js$/.test(pathOnly)) return next();
-    const file = join(HANGAR_DIR, pathOnly.slice("/hangar/".length));
-    if (!file.startsWith(HANGAR_DIR) || !existsSync(file)) return next();
-    res.setHeader("Content-Type", pathOnly.endsWith(".html") ? "text/html; charset=utf-8" : "text/javascript; charset=utf-8");
+    const glb = /^\/hangar\/aircraft-3d\/(\w+\.glb)$/.exec(pathOnly);
+    if (pathOnly !== "/hangar/EasyWAR_hangar.html" && !glb && !/^\/hangar\/models\/g_[\w.-]+\.js$/.test(pathOnly) && !/^\/hangar\/cards\/[\w-]+\.webp$/.test(pathOnly)) return next();
+    // Ка-52 не вбудований у сторінку: ангар бере його з aircraft-3d/ поряд із собою (копія src/public/aircraft-3d/ka52.glb).
+    const file = glb ? join(AIRCRAFT_3D_DIR, glb[1]) : join(HANGAR_DIR, pathOnly.slice("/hangar/".length));
+    if (!(file.startsWith(HANGAR_DIR) || file.startsWith(AIRCRAFT_3D_DIR)) || !existsSync(file)) return next();
+    res.setHeader("Content-Type", pathOnly.endsWith(".html") ? "text/html; charset=utf-8" : pathOnly.endsWith(".webp") ? "image/webp" : glb ? "model/gltf-binary" : "text/javascript; charset=utf-8");
     createReadStream(file).pipe(res);
   };
   return {
@@ -79,6 +85,10 @@ function hangarStatic() {
       mkdirSync(join(dest, "models"), { recursive: true });
       cpSync(join(HANGAR_DIR, "EasyWAR_hangar.html"), join(dest, "EasyWAR_hangar.html"));
       cpSync(join(HANGAR_DIR, "models"), join(dest, "models"), { recursive: true });
+      // контури моделей для карток вибору (hangar/cards/*.webp)
+      if (existsSync(join(HANGAR_DIR, "cards"))) cpSync(join(HANGAR_DIR, "cards"), join(dest, "cards"), { recursive: true });
+      mkdirSync(join(dest, "aircraft-3d"), { recursive: true });
+      for (const name of HANGAR_GLB) if (existsSync(join(AIRCRAFT_3D_DIR, name))) cpSync(join(AIRCRAFT_3D_DIR, name), join(dest, "aircraft-3d", name));
     },
   };
 }

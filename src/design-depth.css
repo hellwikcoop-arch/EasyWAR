@@ -1,0 +1,51 @@
+/*
+ * EasyWAR · стиль «Глибина»: спільні токени (кольори, поверхні, тіні, шари глибини).
+ * Джерело — макет у Figma «EasyWAR — 3D-макет», сторінка «00 Основа стилю» (рішення власника 06.12.2026).
+ * Лише змінні: файл нічого не перефарбовує сам. Модулі підключають його і свій шар зверху.
+ * Кольори родів військ — ті самі, що на дашбордах; акцент модуля лишається за модулем.
+ */
+:root {
+  /* фон і поверхні */
+  --dp-bg-0: #070d18;
+  --dp-bg-1: #0b1220;
+  --dp-surface-1: #111c2e;
+  --dp-surface-2: #16243a;
+  --dp-surface-3: #1d2e48;
+  --dp-panel-top: #131f33;
+  --dp-panel-bottom: #0e1828;
+  /* лінії */
+  --dp-line-quiet: #1f3048;
+  --dp-line: #2c4466;
+  /* текст */
+  --dp-text: #e8effa;
+  --dp-text-2: #8a9bb4;
+  --dp-text-3: #5b6b84;
+  --dp-glow: #8fb4e8;
+  /* роди військ */
+  --dp-ps: #3b82f6;
+  --dp-rv: #d4a537;
+  --dp-udshv: #b0344a;
+  --dp-artillery: #e08a1e;
+  --dp-army-aviation: #3fa66b;
+  --dp-sso: #8c96a6;
+  /* результати */
+  --dp-hit: #34c77b;
+  --dp-damaged: #f2a93b;
+  --dp-missed: #f04b4b;
+  --dp-unknown: #7a8699;
+  /* радіуси */
+  --dp-r-sm: 10px;
+  --dp-r: 14px;
+  --dp-r-lg: 18px;
+  --dp-r-xl: 22px;
+  /* шари глибини: 0 — фон, 1 — смуги, 2 — картки, 3 — плаваючі елементи, 4 — діалоги */
+  --dp-depth-1: 0 1px 0 rgba(255, 255, 255, .04) inset, 0 8px 24px rgba(0, 0, 0, .22);
+  --dp-depth-2: 0 1px 0 rgba(255, 255, 255, .06) inset, 0 12px 32px rgba(0, 0, 0, .28);
+  --dp-depth-3: 0 1px 0 rgba(255, 255, 255, .09) inset, 0 24px 56px rgba(0, 0, 0, .42);
+  --dp-depth-4: 0 1px 0 rgba(255, 255, 255, .1) inset, 0 32px 80px rgba(0, 0, 0, .55);
+  /* панель за замовчуванням */
+  --dp-panel: linear-gradient(180deg, var(--dp-panel-top), var(--dp-panel-bottom));
+  /* перспектива для нахилених карток і карти */
+  --dp-perspective: 1400px;
+  --dp-ease: cubic-bezier(.22, 1, .36, 1);
+}

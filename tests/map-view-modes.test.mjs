@@ -32,10 +32,10 @@ test('перемикач вигляду: вісім кнопок у порядк
   for (const [id] of BUTTONS) assert.ok(js.includes(`$('${id}')`), `map-app.js має прив'язувати ${id}`);
 });
 
-test('MODE нумерує вісім виглядів 0…7, а SCENE_STYLES задає папір, туш, тло й стіну для шести стилізацій', () => {
+test('MODE нумерує дев’ять виглядів 0…8, а SCENE_STYLES задає папір, туш, тло й стіну для семи стилізацій', () => {
   const { MODE, SCENE_STYLES } = loadStyles();
-  assert.deepEqual(MODE, { sat: 0, hyp: 1, con: 2, model: 3, wire: 4, shade: 5, dots: 6, neon: 7 });
-  assert.deepEqual(Object.keys(SCENE_STYLES).map(Number).sort(), [2, 3, 4, 5, 6, 7], 'супутник і рельєф беруть кольори з теми сторінки');
+  assert.deepEqual(MODE, { sat: 0, hyp: 1, con: 2, model: 3, wire: 4, shade: 5, dots: 6, neon: 7, map: 8 });
+  assert.deepEqual(Object.keys(SCENE_STYLES).map(Number).sort(), [2, 3, 4, 5, 6, 7, 8], 'супутник і рельєф беруть кольори з теми сторінки');
   for (const [m, s] of Object.entries(SCENE_STYLES)) {
     assert.ok(s.light, `вигляд ${m}: світла тема обов'язкова`);
     for (const variant of [s.light, s.dark].filter(Boolean)) {
@@ -90,11 +90,37 @@ test('applyTheme бере папір, туш і тло з таблиці виг�
   assert.match(set, /legend\.classList\.toggle\('neon', m === MODE\.neon\)/);
   assert.match(set, /legend\.style\.display = m === MODE\.hyp \|\| m === MODE\.neon \? 'flex' : 'none'/);
   assert.match(set, /dotsOn = m === MODE\.dots; syncOverlays\(\)/);
-  assert.match(set, /const set = bldSetFor\(m\); for \(const c of CITY3D\) if \(c\.bldMesh\) c\.bldMesh\.material = set;/);
+  assert.match(set, /const set = bldSetFor\(m\), rm = roadMatFor\(m\), pm = pathMatFor\(m\); for \(const c of CITY3D\)\{ if \(c\.bldMesh\) c\.bldMesh\.material = set; if \(c\.roadMesh\) c\.roadMesh\.material = rm; if \(c\.pathMesh\) c\.pathMesh\.material = pm; \}/);
   assert.match(set, /localStorage\.setItem\('ukr3d\.mode', m\)/);
   assert.match(js, /if \(!\(m in modeBtns\)\) m = MODE\.sat;/, 'невідоме збережене значення повертає до супутника');
   // забудова: глиняний макет, папір, сіра відмивка, білий і блакитний каркас — за режимом, фото-фасади лише в супутнику й рельєфі
   assert.match(js, /const bldSetFor = m => m === 3 \? clayMats : m === 2 \? paperMats : m === 5 \? shadeMats : m === 4 \|\| m === 6 \? wireBld : m === 7 \? neonBld : bldMats;/);
   assert.match(js, /const monoMats = \(color, wire = false\) =>/);
   assert.match(css, /#legend\.neon i\{background:linear-gradient/);
+});
+
+test('вигляд «Мапа»: пласкі кольори за масками покриву (ліс, луки, рілля, вода), кнопка поруч із «Супутником»', () => {
+  const js = readFileSync(new URL('../src/map-app.js', import.meta.url), 'utf8');
+  assert.match(js, /\} else if \(uMode == 8\) \{/);
+  assert.match(js, /c = mix\(c, vec3\(0\.24, 0\.42, 0\.18\), smoothstep\(0\.25, 0\.75, cv\.g\) \* uForestVis\);/);
+  assert.match(js, /\[MODE\.map\]:\$\('m-map'\)/);
+  const html = readFileSync(new URL('../src/map.html', import.meta.url), 'utf8');
+  assert.match(html, /<button id="m-sat" aria-pressed="true">Супутник<\/button>\n\s*<button id="m-map" aria-pressed="false"/);
+});
+
+test('проста панель: зверху 2D / 3D, під ним «Будівлі», «Погода», «Текстури»', () => {
+  const html = readFileSync(new URL('../src/map.html', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../src/map-app.js', import.meta.url), 'utf8');
+  for (const id of ['s-2d', 's-3d', 's-bld', 's-weather', 's-tex']) assert.match(html, new RegExp(`id="${id}"`));
+  assert.match(html, />Будівлі<.*>Погода<.*>Текстури</s);
+  assert.doesNotMatch(html, /id="q-(low|mid|max)"/, 'рівнів якості більше немає');
+  assert.match(app, /document\.body\.classList\.add\('simple'\)/);
+  assert.match(app, /read\('ukr3d\.weather', '0'\)/, 'погода за замовчуванням вимкнена');
+  assert.match(app, /\$b\(on \? 'm-sat' : 'm-map'\)/, 'без текстур — проста кольорова мапа');
+  assert.doesNotMatch(app.slice(app.indexOf('const SimpleUI')), /HdTiles\.setEnabled/, 'панель не вмикає мережу сама');
+});
+
+test('проста панель: підписів джерел на карті немає (вони в «Ліцензіях»)', () => {
+  const css = readFileSync(new URL('../src/map.css', import.meta.url), 'utf8');
+  assert.match(css, /body\.simple #credits,body\.simple\.embed #credits\{display:none\}/);
 });

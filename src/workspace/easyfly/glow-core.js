@@ -104,8 +104,9 @@ export function nearestDeadline(person, data, today) {
 }
 
 /** Особистий екран: один пілот, його заборони й найближчі строки. Без дуги N/M і списку підлеглих. */
-export function personalHome(data, today) {
-  const person = (data?.persons || [])[0] || null;
+export function personalHome(data, today, personId = null) {
+  const persons = data?.persons || [];
+  const person = (personId && persons.find(p => p.id === personId)) || persons[0] || null;
   if (!person) return { person: null, ready: false, blockers: [], upcoming: [] };
   const settings = resolveSettings(data?.unit?.settings);
   const summary = commanderSummary([person], { checks: data?.checks || [], settings }, today);

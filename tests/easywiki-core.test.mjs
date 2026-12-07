@@ -8,7 +8,7 @@ import test from 'node:test';
 import { promisify } from 'node:util';
 import {
   HANGAR_PAGE, MANIFEST_FILE, PACKAGE_FILES, allowedPackagePath, buildManifest, compatible, describeStatus,
-  downloadUrl, hangarBase, isModelFile, packageFileName,
+  downloadUrl, hangarBase, isCardFile, isGlbFile, isModelFile, packageFileName,
 } from '../src/easywiki-core.js';
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -30,7 +30,9 @@ test('у пакет входять лише відомі файли без ви�
   assert.ok(allowedPackagePath(PACKAGE_FILES.onboarding));
   assert.ok(allowedPackagePath(MANIFEST_FILE));
   assert.ok(isModelFile('hangar/models/g_t-72b3.js'));
-  for (const bad of ['hangar/models/evil.js', '../onboarding-hangar.js', '/hangar/EasyWAR_hangar.html', 'hangar\\models\\g_x.js', 'hangar/models/g_.js', 'hangar/PROGRESS.md', 'hangar/tools/x.js', '', null]) {
+  assert.ok(isCardFile('hangar/cards/a-ka52.webp') && allowedPackagePath('hangar/cards/a-ka52.webp'));
+  assert.ok(isGlbFile('hangar/aircraft-3d/ka52.glb') && allowedPackagePath('hangar/aircraft-3d/ka52.glb'));
+  for (const bad of ['hangar/models/evil.js', '../onboarding-hangar.js', '/hangar/EasyWAR_hangar.html', 'hangar\\models\\g_x.js', 'hangar/models/g_.js', 'hangar/PROGRESS.md', 'hangar/tools/x.js', 'hangar/cards/evil.js', 'hangar/aircraft-3d/x.bin', '', null]) {
     assert.ok(!allowedPackagePath(bad), String(bad));
   }
 });

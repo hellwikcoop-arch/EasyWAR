@@ -33,13 +33,15 @@ Vite-фронтендом для внесення, перевірки та ан�
 npm run test:unit                                   # ≈900 JS-тестів + XLSX-контракт (cargo run --example)
 cargo test --locked --manifest-path src-tauri/Cargo.toml     # ≈350 Rust-тестів (`--locked`, як у CI)
 cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets --all-features -- -D warnings
-cargo fmt --manifest-path src-tauri/Cargo.toml --check
+cargo fmt --all --manifest-path src-tauri/Cargo.toml --check   # робочий простір із двох крейтів: easywar і collective-core
 npm run build                                       # Vite → dist/ (≈390 МБ, з них ≈200 МБ — .glb, ≈140 МБ — map-assets)
 node script/release_version.mjs                     # узгодженість версій у 5 файлах
+cargo build --locked --manifest-path src-tauri/crates/collective-core/Cargo.toml --target wasm32-unknown-unknown --no-default-features   # ядро колективів для wasm
+cargo test --locked --manifest-path relay-worker/Cargo.toml && cargo build --locked --manifest-path relay-worker/Cargo.toml --target wasm32-unknown-unknown --release   # Worker ретранслятора (окремий робочий простір)
 ```
 
-CI (`.github/workflows/desktop-build.yml`) на Linux виконує `cargo fmt --check`, `clippy`,
-`cargo test`, `test:unit`, `build` та аудит залежностей (`npm audit`, `cargo audit`);
+CI (`.github/workflows/desktop-build.yml`) на Linux виконує `cargo fmt --all --check`, `clippy`,
+`cargo test`, збірки `collective-core` і `relay-worker` для wasm32, `test:unit`, `build` та аудит залежностей (`npm audit`, `cargo audit`);
 macOS/Windows у ньому лише на тегах. Усе одно запускай перевірки свого шару до пушу
 (`docs/WORKFLOW.md`, розділ 5). Запуск застосунку: локально `npm run tauri dev`,
 у контейнері — скіл `run-easywar` (браузерний шлях через `vite preview` + Playwright).
@@ -51,7 +53,8 @@ macOS/Windows у ньому лише на тегах. Усе одно запус
 - Legacy HTML (`src/air.html`, `src/rocket.html`, `src/index.html`) → правила
   «Legacy HTML editing» з `AGENTS.md`; перевірка синтаксису кожного inline-скрипта;
   `tests/desktop-frontend.test.mjs` перевіряє текстові контракти сторінок.
-- `src-tauri/src` → `cargo test`, `clippy -D warnings`, `fmt`.
+- `src-tauri/src`, `src-tauri/crates/collective-core` → `cargo test`, `clippy -D warnings`, `fmt --all`; для `collective-core` ще збірка `wasm32`.
+- `relay-worker/` (Cloudflare Worker ретранслятора) → `cargo fmt --all`, `clippy --target wasm32-unknown-unknown -D warnings`, `cargo test`, збірка `wasm32` (команди — `docs/WORKFLOW.md`, розділ 5; розгортання — `docs/RELAY_CLOUDFLARE.md`).
 - `runner/` (C++ рушій локальної моделі) → `script/build_runner.sh` + `script/runner_smoke.sh`
   (докладніше — `docs/WORKFLOW.md`, розділ 5, і `docs/ASSISTANT.md`, «Вбудований рушій»).
 - Нова міграція → `src-tauri/migrations/NNNN_*.sql`, реєстрація в `database.rs`,
@@ -79,7 +82,7 @@ macOS/Windows у ньому лише на тегах. Усе одно запус
   dimap і сховища: правку роби в обох.
 - Хук редактора модуля вставляється всередину замикання дашборда перед
   `window.__DASH` (див. `docs/UNIFIED_FRONTEND.md`).
-- `cargo fmt --check` по всьому крейту зелений і є воротами CI: форматуй свої зміни
+- `cargo fmt --all --check` по всьому робочому простору зелений і є воротами CI: форматуй свої зміни
   (`rustfmt --edition 2021 <файл>`), не залишай розбіжностей.
 - Хмарна сесія — Linux: збірки macOS/Windows, Gatekeeper/SmartScreen, реальний
   `signal-cli` тут не перевіряються; пиши це в «не перевірено».

@@ -84,7 +84,7 @@ needs an entry in the test's `FAMILIES` table.
 
 ## Dashboard layout (PVK, UDSHV)
 
-Фони сторінок: плакат роду військ лежить на `<html>` (`background-attachment: fixed`, затемнення градієнтом, `body` прозорий) лише в темній темі. ПС і ПВК — `air-background.css` (`brand-art/ps-background.webp`), РВ і УДШВ — `rocket-background.css` (`rv-` і `udshv-background.webp`; `!important` і подвійний `[data-command]` потрібні проти фонів `rocket.html`), артилерія — `artillery.css`, армійська авіація — рядок у `easywar-army-aviation-css` в `air.html` (у файл командування він не потрапляє), стартовий екран — `#view-start` в `index.html` (`start-background.webp`, кільце фону узгоджує `alignBackground`). Плакати — `webp` 800×450 (старт 1280×720), їх перевіряє `tests/dashboard-background.test.mjs`; новому плакату потрібен файл у `brand-art` і рядок у цьому тесті.
+Фони сторінок: плакат роду військ лежить на `<html>` (`background-attachment: fixed`, затемнення градієнтом, `body` прозорий) лише в темній темі. ПС і ПВК — `air-background.css` (`brand-art/ps-background.webp`), РВ і УДШВ — `rocket-background.css` (`rv-` і `udshv-background.webp`; `!important` і подвійний `[data-command]` потрібні проти фонів `rocket.html`), артилерія — `artillery.css`, армійська авіація — рядок у `easywar-army-aviation-css` в `air.html` (у файл командування він не потрапляє), «Власний модуль» — `custom.css` (`neutral-background.webp`, фон «для всього іншого»; той самий малюнок у більшій роздільності — `src/guides/neutral-bg.webp` для довідника бригад), стартовий екран — `#view-start` в `index.html` (`start-background.webp`, кільце фону узгоджує `alignBackground`). Плакати — `webp` 800×450 (старт 1280×720), їх перевіряє `tests/dashboard-background.test.mjs`; новому плакату потрібен файл у `brand-art` і рядок у цьому тесті.
 
 `src/dashboard-layout.css` (підключений у `air.html` і `rocket.html` перед `dashboard-theme.css`) від 1200px робить із `<nav>` дашборда ліву колонку сітки кореня: `grid-column: 1; grid-row: 1 / span 12`, решта блоків — у колонці 2. Проміжки між блоками задано полями, а не `gap`, щоб порожні неявні рядки сітки не додавали висоти. Іконки меню — CSS-маски за атрибутом `data-nav` кнопки (його ставлять `udshv-dashboard.js` і `pvk-dashboard.js`; ключ — ключ розділу). Новому розділу потрібен рядок `--nav-icon` у цьому файлі, інакше буде іконка за замовчуванням. Фото шапок — `udshv-art/hero-photo.webp` (десантник під куполом: права частина банера УДШВ від власника, пропорції 760:142 під висоту шапки, згасання зліва вшите в альфа-канал) і `pvk-art/hero-photo.webp`, підключені в `dashboard-theme.css` лише для темної теми. Шапка УДШВ використовує `background-size: auto 100%`, тому фото не розтягується при зміні ширини вікна; нове фото для неї печеться під те саме співвідношення сторін. Картки внизу лівого меню (`pvk-art/pilot-card.webp`, `udshv-art/badge.webp`) задані в кінці `dashboard-layout.css` через `::after` меню, лише в темній темі й лише від 1200px.
 
@@ -133,14 +133,23 @@ module script before `</body>`. `script/import_unified_html.mjs` rewrites
 
 ## Ознайомлення
 
-Після PR #284 (04.12.2026) турів немає: кругла кнопка «?» відкриває довідку поточного
-екрана за запитом (`src/onboarding-shell.js`, стилі вбудовані в той самий файл; тест
-`tests/onboarding-help.test.mjs`). Логіка без DOM — `src/onboarding-core.js` (тест
-`tests/onboarding.test.mjs`): визначення модуля, стан у `localStorage`, демо-записи і
-заборона віддавати їх в експорт. Сторінки Vite підключають `src/onboarding.js`. Ангар не
-проходить через бандлер HTML, тому `hangar/EasyWAR_hangar.html` вантажить сталий
-`onboarding-hangar.js` з кореня збірки. Демо-картка не пишеться в таблицю модуля.
-Файл `src/onboarding-style.js` (стилі турів) видалено 04.12.2026 як невикористаний.
+Допомога — за запитом. `src/onboarding-shell.js` (тест `tests/onboarding-help.test.mjs`)
+додає в шапку кожної сторінки круглу кнопку `.ew-help-trigger` («?»: у `.ew-start-tools`
+лаунчера, в `.appbar-right` дашбордів, у `.appbar`, `.ws-topbar-home`, `.hx-mode` чи `header`
+інших сторінок; у `.appbar` без `.appbar-right` її притискає праворуч `margin-inline-start: auto`)
+і бічну панель `<dialog id="ew-help-dialog">` з кроками для цього модуля. Пропозиція
+«Почати» / «Не зараз» показується лише на лаунчері й запам'ятовується ключем
+`easywar.help.intro.v1:<profileId>` (у веб-збірці — `:browser`); прапорець `dismissed`
+старого туру (`src/onboarding-core.js`, ключ `easywar.onboarding.v1`) теж вимикає її.
+Сторінки Vite підключають `src/onboarding.js`; ангар не проходить через бандлер HTML, тому
+`hangar/EasyWAR_hangar.html` вантажить сталий `onboarding-hangar.js` з кореня збірки
+(`mountGalleryChrome` переносить підписи `.hx-band` під сцену, щоб вони не лягали на
+вкладки й вигляд; тест `tests/gallery-chrome.test.mjs`). Кнопка easyWIKI має
+`data-ew-tour="wiki"` і віддає `window.EW_GUIDES.open`.
+Логіка без DOM — `src/onboarding-core.js` (тест `tests/onboarding.test.mjs`): визначення
+модуля, стан у `localStorage`, демо-записи і заборона віддавати їх в експорт. Демо-картка не
+пишеться в таблицю модуля. Файл `src/onboarding-style.js` (стилі турів) видалено 04.12.2026
+як невикористаний; стилі довідки вбудовані в `src/onboarding-shell.js`.
 
 ## Технологічний шар стартового екрана
 
@@ -153,9 +162,18 @@ module script before `</body>`. `script/import_unified_html.mjs` rewrites
 | `src/start-tech-core.js` | чиста логіка: кількість і рух вузлів, лінії між ними, позиція курсора, коли анімувати, текст годинника (тести — `tests/start-tech.test.mjs`) |
 | `src/start-tech.js` | DOM: додає `canvas.ew-tech-field`, `.ew-hud`, `.ew-radar` (усі `aria-hidden`) і обробник `pointermove` на `.branch-cards` |
 | `src/start-tech.css` | стилі шару; бірюзовий акцент `#60dde8` узято із заставки |
+| `src/launcher-hud.js`, `src/launcher-hud-core.js`, `src/launcher-hud.css` | радіально-орбітальний HUD: картки модулів обабіч радара, панель захоплення, годинник, значки кнопок верхньої смуги `src/brand-art/tool-icons/{workspace,easywiki,map3d}.webp` (тести — `tests/launcher-hud.test.mjs`) |
+| `src/launcher-radar-core.js` | чиста логіка фосфорного радара: кут променя, азимут картки, сила спалаху, детермінований рельєф і ізолінії (marching squares); тести — `tests/launcher-radar-core.test.mjs` |
+| `src/start-dust-core.js`, `src/start-dust.js`, `src/start-dust.css` | шар «Пил у світлі»: `canvas.ew-dust` (z-index 1, помаранчевий промінь, серпанок та іскри, ≈30 кадрів/с) і `.ew-dust-scrim` (z-index 2, затемнення під написом easyWAR і віньєтка); обидва `aria-hidden`, без мережі; настрій узято з фону «Dust in Light» каталогу AnimatedWebs, але відео не використовується (тести — `tests/start-dust.test.mjs`) |
+| `src/launcher-radar.js` | `canvas.ring-phosphor` усередині `.hud-radar`: промінь домальовує рельєф з післясвіченням і ставить картці `--ping` (0…1); без руху — статичний тьмяний рельєф, без `--ping` |
 
 - `src/index.html` має лише два рядки: `<link>` на стилі після `startup-splash.css` і модуль після
-  `launcher-tools.js`. Після `script/import_unified_html.mjs` поверни їх; тест упаде, якщо рядків немає.
+  `launcher-tools.js`. Шар пилу додає рядок `<link>` на `start-dust.css` після `launcher-hud.css`; модуль
+  `start-dust.js` імпортує `launcher-tools.js` одразу після `launcher-hud.js`. Після `script/import_unified_html.mjs` поверни їх; тест упаде, якщо рядків немає.
+- Картки родів військ: емблема `src/brand-art/emblems/<id>.webp` у `.hud-ico` і фото `src/brand-art/branch-art/<id>.webp` у `span.hud-art` (`artLayer` у `launcher-hud.js`, `z-index: -1` під вмістом, картка `isolation: isolate`); обидва вирізано з макета лаунчера власника (06.12.2026).
+- Центр HUD (`.hud-core`) несе монограму EW (`img.hud-mark.hud-mark-ew`, векторний `src/brand-art/easywar-ew.svg`,
+  обведений із концепту логотипа власника; `easywar-trident.webp` більше не підключено) і напис `b.hud-wordmark` зі `span.hud-wordmark-easy` і `strong.hud-wordmark-war`;
+  `textContent` лишається «easyWAR».
 - Canvas не малює нових кадрів, коли ввімкнено «зменшити рух» або перемикач «Анімації» вимкнено
   (`html[data-motion="off"]`), вкладка прихована або відкрито модуль (`body[data-active-branch]`).
 - Положення радара (центр 50% / 44%, ширина 86% емблеми) підігнано під `start-brand-art`; якщо
@@ -221,8 +239,8 @@ ends, and the launcher stays `inert` until sign-in.
 | Файл | Роль |
 | --- | --- |
 | `src/guides-launcher.js`, `src/guides-launcher.css` | кнопка (`prepend` у `.appbar-right`; імпорт останній у `launcher-tools.js`, тож кнопка стоїть крайньою ліворуч) і накладка з `<iframe>` на `guides/index.html`; «Закрити» та `Esc` ставлять `about:blank`, щоб WebGL-сцена не лишалась у пам'яті |
-| `src/guides/index.html`, `hub.js`, `hub.css` | хаб: картки ангара й гаража (`src/hangar-catalog-core.js`), БпАК і бригади; посилання «До EasyWAR» видиме лише тоді, коли хаб відкрито не в накладці |
-| `hangar/EasyWAR_hangar.html`, `hangar/models/` | офлайн-ангар. В інсталятор не входить: `script/build_easywiki.mjs` (`npm run build:easywiki`) пакує сторінку, `models/g_*.js`, `CREDITS.md` і самодостатній `onboarding-hangar.js` у `dist-easywiki/EasyWAR-easyWIKI-<версія>.zip` з маніфестом `easywiki.json` (розмір і SHA-256 кожного файла); CI додає zip до випуску. Плагін `easywar-hangar-static` віддає файли у `vite` dev, а в `dist/hangar` копіює лише з `EASYWAR_EMBED_EASYWIKI=1` (браузерна перевірка збірки) |
+| `src/guides/index.html`, `hub.js`, `hub.css` | хаб (логотип `easywiki-wordmark.svg` і значок `hub-thumbs/icon-easywiki.webp`, банери `hub-thumbs/banner-*.webp`, значки ангара й гаража `hub-thumbs/icon-{hangar,garage}.webp` біля назв карток, фон `hub-bg.webp` під затемненням): картки ангара й гаража (`src/hangar-catalog-core.js`), БпАК і бригади; посилання «До EasyWAR» видиме лише тоді, коли хаб відкрито не в накладці |
+| `hangar/EasyWAR_hangar.html`, `hangar/models/` | офлайн-ангар. В інсталятор не входить: `script/build_easywiki.mjs` (`npm run build:easywiki`) пакує сторінку, `models/g_*.js`, контури `cards/*.webp`, `aircraft-3d/ka52.glb`, `CREDITS.md` і самодостатній `onboarding-hangar.js` у `dist-easywiki/EasyWAR-easyWIKI-<версія>.zip` з маніфестом `easywiki.json` (розмір і SHA-256 кожного файла); CI додає zip до випуску. Плагін `easywar-hangar-static` віддає файли у `vite` dev, а в `dist/hangar` копіює лише з `EASYWAR_EMBED_EASYWIKI=1` (браузерна перевірка збірки) |
 | `src/easywiki-core.js`, `src/easywiki-runtime.js` | чиста логіка пакета (ім'я файла, адреса завантаження, маніфест, стан для панелі) і міст до команд `get_easywiki_status` / `install_easywiki_package` / `remove_easywiki_package` (`src-tauri/src/easywiki.rs`: вибір zip у нативному діалозі, перевірка маніфесту, розпакування в `<app_local_data>/easywiki`). Панель «пакет не встановлено» рендерить `renderPackagePanel` у хабі (`#package`) і на місці кадру статті в `ref-wiki.js`; поза застосунком стан `null`, і посилання ведуть у `hangar/` поруч. Встановлений пакет вікно відкриває за власною схемою `easywiki://localhost/…` (на Windows `http://easywiki.localhost/…`): `register_uri_scheme_protocol` у `lib.rs` віддає лише файли, дозволені маніфестом (`easywiki::resolve_request`), зі своїм CSP без мережі; `frame-src` головного CSP у `tauri.conf.json` містить цю схему (рішення власника 04.12.2026), `desktop_shell::is_app_url` лишає її у вікні |
 | `src/guides/<id>/` | БпАК (`uav`) входить у збірку. `rvia`, `ppo`, `ground-forces`, `aviation`, `enemy-ground` у збірку не входять |
 | `src/guides/credits.js` | авторство моделей БпАК і вихідних сторінок; від нього залежать підписи сцен і `src/models/CREDITS.md` |
@@ -237,7 +255,7 @@ ends, and the launcher stays `inert` until sign-in.
 
 ## Робоче середовище (розділи «Офіс» і «Обстановка»)
 
-Кнопка «Робоче середовище» на головному екрані відкриває модуль `workspace` у накладці поверх лаунчера, так само як 3D-довідники; legacy HTML не змінювався. Модуль — окремі сторінки збірки `workspace/index.html` (оболонка з розділом «Офіс» і картками EasyGreen, EasyDoc, EasySlide, розділом «Обстановка» з карткою «Погода» та вкладками «Бібліотека» — зашифроване сховище документів у базі — «Таблиці» — репозиторій таблиць користувача в його теці (`tables.js`, команди `table_repo_*`/`excel_form_*`/`doc_table_*`, файли змінюються на місці з копією в `<назва>.easywar-history`) — і «Файли» (кнопку вкладки сховано з 2026-12-04 атрибутом `hidden`, код і сховище лишаються) — сховище файлів будь-якого типу в теці на диску, зашифрованих ключем бібліотеки, з окремим розділом «Таблиці дашбордів»: таблиці, які дашборди читають і записують у тому самому зашифрованому сховищі замість файла на диску, прив'язка `ewstore:<id>:<назва>` у `local_profile_tables.path`) і `workspace/app.html?app=<id>` (сторінка одного застосунку в `<iframe>` оболонки). Контракт підключення застосунку, команди відкриття й збереження файлів і перелік файлів — у [WORKSPACE.md](WORKSPACE.md).
+Кнопка «Робоче середовище» на головному екрані відкриває модуль `workspace` у накладці поверх лаунчера, так само як 3D-довідники; legacy HTML не змінювався. Модуль — окремі сторінки збірки `workspace/index.html` (оболонка з розділом «Офіс» і картками EasyGreen, EasyDoc, EasySlide, розділом «Обстановка» з карткою «Погода», розділом «Дані» з карткою easyBASE — репозиторій таблиць користувача в його теці, з 2026-12-06 окремий застосунок `easybase/app.js` в iframe головного вікна замість вкладки «Таблиці» (`tables.js`; дашборд теки — окремий чанк `tables-dashboard.js` з діаграмами ядра «Мого дашборда» блоком «Зв'язки між таблицями» (`tables-links-core.js`) і блоком «Типи повітряних суден» (`tables-aircraft-core.js`, силуети `src/brand-art/aircraft/*.png`, плакат шапки `src/brand-art/tables-hero.webp`; картка запису блоками за шапкою форми — `fieldBlocks`/`markFieldIds`/`recordSummary` у `tables-core.js`, таблиця форми «Бази даних» — `formTableModel` у `tables-dashboard-core.js`; вигляд «Особи» — картки осіб `tables-people.js` з моделлю `tables-people-core.js`); плитки теки на самому «Моєму дашборді» — чанк `tables-mine.js`, перехід до easyBASE — повідомлення `easywar-workspace-open-tables` головному екрану й адреса `?tab=tables&mode=dash&folder=…`, команди `table_repo_*`/`excel_form_*`/`doc_table_*`, файли змінюються на місці з копією в `<назва>.easywar-history`) — та вкладками «Бібліотека» (зашифроване сховище документів у базі) і «Файли» (кнопку вкладки сховано з 2026-12-04 атрибутом `hidden`, код і сховище лишаються) — сховище файлів будь-якого типу в теці на диску, зашифрованих ключем бібліотеки, з окремим розділом «Таблиці дашбордів»: таблиці, які дашборди читають і записують у тому самому зашифрованому сховищі замість файла на диску, прив'язка `ewstore:<id>:<назва>` у `local_profile_tables.path`) і `workspace/app.html?app=<id>` (сторінка одного застосунку в `<iframe>` оболонки). Контракт підключення застосунку, команди відкриття й збереження файлів і перелік файлів — у [WORKSPACE.md](WORKSPACE.md).
 
 - `src/workspace-launcher.js` імпортується в `launcher-tools.js` після `guides-launcher.js`, тож кнопка стоїть крайньою ліворуч; перед закриттям накладки питає `EW_WORKSPACE.requestClose()` (незбережені зміни).
 - Код застосунку — `src/workspace/<id>/app.js` з `mount(container, host)`; оболонка знаходить його через `import.meta.glob`, без змін у самій оболонці. Поки файлу немає, картка відкриває заглушку «у розробці».
@@ -296,9 +314,10 @@ are inserted as text nodes only.
 
 ### Public units and weapons, owner-only rest
 
-Every module shows a **Підрозділи й озброєння** button. It opens only the
-`units` and `weapons` tabs (`PUBLIC_TABS`), so anyone can add a unit logo or a
-new weapon or carrier with images. Entries carry `owner: true` when the owner
+Since 2026-12-06 (owner decision) the header has no **Підрозділи й озброєння**
+button: `mountButton` adds the **Оформлення** button only after the owner unlocks
+and removes it on lock. The `units` and `weapons` tabs (`PUBLIC_TABS`) stay open
+without the password through `EWModuleEditor.open`, which no page calls now. Entries carry `owner: true` when the owner
 made them; others see those read-only. An entry added by someone else never
 replaces a built-in one: a unit logo is applied only where the module has no
 built-in emblem, and `resolveWeapon` tries the owner's entries, then the
@@ -417,7 +436,24 @@ editor.
 - Вкладка «Довідник» Артилерії викликає `ref-wiki.mount(..., { illustrationOnly })`: лише список, 3D-сцена й підпис про походження моделі; повну
   статтю вмикає прапорець `REF_ILLUSTRATION_ONLY = false` в `artillery-app.js`.
 
+## Карта дашборда: кордон, межі областей, шар DIMAP
+
+`src/public/map-borders.js` (класичний скрипт, `window.EWBorders`; тест `tests/map-borders.test.mjs`) читає локальний
+`map-assets/oblast-borders.json` (генерує `script/map_borders.py`) і в `drawMap()` обох сторінок (`air.html`, `rocket.html`)
+малює після сітки групу `.ew-borders`: межі областей і державний кордон. Контури лежать у градусах і накладаються одним
+`transform="matrix(…)"`, бо проєкція карти лінійна; товщина ліній тримається через `vector-effect: non-scaling-stroke`.
+Шар DIMAP (`src/public/dimap-layer-core.js` — логіка, `dimap-layer.js` — DOM) віддає `view.zones` (область і рівень
+тривоги) і малює їх через `EWBorders.paintZones`; поки файл меж не завантажився, лишається пляма в центрі області.
+Тривога рівня `local` несе `place`; `paintZones` шукає район у `map-assets/raion-borders.json` (139 районів, генерує
+`script/map_borders.py --raions`, довантажується один раз із першою такою тривогою) і обводить його, інакше — пунктир
+області. У видимих підписах шар називається «МУЛЯЖ-ПЛАНШЕТ»; назви файлів, класів і команд лишилися `dimap`.
+
 ## Довідник: сцена «Інтерактивної моделі»
+
+Стан на 05.12.2026: у `air.html` і `rocket.html` кнопка `#tab-ref` має підпис «easyWIKI», а `showView('ref')`
+викликає `wikiOpen()` (накладка лаунчера `window.parent.EW_GUIDES.open()`, поза лаунчером — `guides/index.html`)
+і не перемикає вигляд. `#view-ref` і `RefWiki.mount` у ПС/РВ лишились у коді, але з інтерфейсу не відкриваються;
+Артилерія далі показує свій довідник.
 
 Вкладка «Довідник» (ПС і РВіА) складається з ES-модулів у `src/`, які збирає Vite (three — з npm). Усе працює без мережі:
 моделі лежать у `src/models/*.glb`, ландшафт — у `src/public/aircraft-3d/landscape.js`. `aircraft-viewer.html` лишається окремою
@@ -456,6 +492,10 @@ The script rewrites `src/index.html` and `src/rocket.html` (adding the module
 editor hook and scripts) and saves the Air module for review. `src/air.html` is **not** overwritten: port the Air changes
 by hand with narrow anchored patches (see `AGENTS.md`), then run
 `npm run test:unit`.
+
+## Стиль «Глибина» (`design-depth.css`)
+
+`src/design-depth.css` — спільні токени стилю «Глибина» з макета Figma «EasyWAR — 3D-макет» (сторінка «00 Основа стилю»): фон і поверхні `--dp-bg-*`/`--dp-surface-*`, лінії, текст, кольори родів військ і результатів, радіуси, тіні шарів глибини `--dp-depth-1…4`, перспектива. Файл містить лише змінні й сам нічого не перефарбовує. Перший модуль на токенах — «Робоче середовище»: `workspace/index.html` підключає `../design-depth.css` перед `workspace.css`, а шар `workspace/workspace-depth.css` після нього (колір кожного застосунку `--app` за `data-app`, нахил карток із перспективою, що вимикається «зменшити рух» і `html[data-motion="off"]`). Поява екрана (як у макеті Figma «04 · Робоче середовище»): `@keyframes dp-rise` рухає верхню панель, заголовки розділів і картки по черзі через властивість `translate`, а не `transform`, тож нахил карток при наведенні не конфліктує; `animation-fill-mode: backwards`, без нескінченних анімацій; вимикається тими самими «зменшити рух» і `data-motion="off"`. Контрастна рамка кнопок `--interactive-line` лишається з `workspace.css`. Тест — `tests/design-depth.test.mjs`.
 
 ## Спільний шар оформлення дашбордів (`ui-kit`)
 
@@ -559,6 +599,15 @@ by hand with narrow anchored patches (see `AGENTS.md`), then run
 перебивати підсвітку. У вбудованій карті (`src/map.css`) на вікнах ≤640 і ≤420 px панель шарів піднято над
 підписами джерел.
 
+Компактні шапки (2.3.2). Кінець `src/dashboard-layout.css` (підключений у `air.html` і `rocket.html`) тримає
+спільні правила з `!important`, бо вбудовані стилі сторінок стоять пізніше: `.appbar:has(> .tabs)` — один ряд
+із меншими відступами, від 1240 px і вужче дії `.appbar-right` переносяться окремим рядком праворуч (вкладки не
+займають власного рядка); `html .kpipanel .kh` — заголовок, підзаголовок і «Ефективність» в один рядок, декоративні
+`.kh-c`, `.kh-slogan`, `.kh-tr` приховано; `html .kpipanel .kpi-grid` і `.kc` — єдина сітка плиток
+`repeat(auto-fill, minmax(172px, 1fr))`, однакові відступи, іконка 24 px, число `clamp(24px, 1.9vw, 32px)`
+(для РВ вага правила піднята через `:is(#p-kpis, *)`, бо skin `.rocket-ref24` задає розмір через `#p-kpis`);
+`.pvk-hero`, `.pvk-base-hero`, `.ud-hero` — один рядок з емблемою 44 px, заголовком 20 px і діями.
+
 ### Стартовий екран (лаунчер)
 
 `src/index.html` має `<style id="easywar-start-shared-look">`: картки командувань і родів військ — скляні, з кадрами
@@ -568,6 +617,14 @@ by hand with narrow anchored patches (see `AGENTS.md`), then run
 малюються псевдоелементами `.branch-cards::before/::after`), картки командувань горизонтальні, ряд родів військ —
 ПС, РВ, Артилерія, Армійська авіація. Розмітка, обробники й дані лаунчера не змінюються, тому картки командувань
 і далі розкриваються за кліком, а РВ й Артилерія лишаються окремими картками. Світлої теми лаунчер не має.
+
+Кнопки над відкритим модулем. Лаунчер показує модулі в iframe того самого походження, тому `adoptControls()`
+у `src/index.html` після `openBranch()` і події `load` фрейма вставляє в шапку сторінки (`.appbar-right`, інакше
+`header.appbar`/`.appbar`) кнопку `#ew-launcher-home` «← Рід військ», а для сторінок без власного `#themeBtn`
+(артилерія, власний модуль) ще й `#ew-launcher-theme`; стилі — рядок `ADOPT_CSS`, вставлений у `<style id="ew-launcher-style">`
+сторінки. Коли це вдалося, `body[data-controls-adopted="1"]` ховає плаваючі `#branch-controls` і `#module-label`;
+сторінки без шапки (3D-карта, ангар) лишаються з плаваючими кнопками. `syncThemeButton()` оновлює гліф обох
+перемикачів теми.
 
 ### Довідник: силует і контур літаків
 
@@ -602,7 +659,7 @@ by hand with narrow anchored patches (see `AGENTS.md`), then run
 - `index.html` + `main.js` — екран замка (створити / відкрити сховище парольною фразою, стерти сховище, автозамок через 5 хв у фоні) і монтування того самого `src/workspace/easyfly/app.js` через `mount(container, host)`; DOM лише через `createElement`.
 - `phone-host-core.js` — host за контрактом `docs/WORKSPACE.md` без Tauri: `profile` = сховище, `openFile` через `<input type="file">`, `saveFileAs` через Web Share API (`shareViaNavigator`: 'shared' | 'cancelled' | 'unsupported') із запасним завантаженням; `desktop: false`, `phone: true`, `collectives: null`.
 - `vault-core.js` — усі дані профілю в одному зашифрованому записі (`easyfly.vault.v1`): PBKDF2-SHA-256 (310 000 ітерацій) → AES-256-GCM, новий nonce на кожен запис; інтерфейс `read/write/remove/list` як у `profile-store.js`. Сховище обирає `selectStorage`: IndexedDB → localStorage → пам'ять (пробний запис; у файлі з `file://` чи в приватному режимі перші два можуть бути вимкнені, тоді екран замка попереджає).
-- Головний екран «Сьогодні» (тема «тепле світіння», шрифт Manrope локально): модель `todayHome` у `glow-core.js`, екран `views/summary.js` (дуга готовності, картка зміни, заборони, стан за пілотами; без підлеглих — особистий екран і, для ролі КЕ, список комісування). Нижня панель: Сьогодні / Пілоти / Польоти / Штурман / Ще (`PHONE_NAV`). **Польоти** (`views/flights.js`) — огляд нальоту. У штурмані поруч з ІШР / бортжурналом / ШПП — маршрути `timing` і `sheet` (`timing-core.js`, `views/timing.js`, `views/sheet.js`, `sheet-html.js`): живий хронометраж і чернетка польотного листа. Колонки комісування КЕ — `keBoard` у `fly-core.js`. Калькулятори штурмана — `nav-calc-core.js` і `views/calculators.js`, без мережі. Тести `tests/easyfly-glow.test.mjs`, `tests/easyfly-dashboard.test.mjs`, `tests/easyfly-timing.test.mjs`, `tests/easyfly-ke-board.test.mjs`. Модель `dashboardView` лишається для плиток і часток.
+- Головний екран «Сьогодні» (тема «тепле світіння», шрифт Manrope локально): модель `todayHome` у `glow-core.js`, екран `views/summary.js` (дуга готовності, картка зміни, заборони, стан за пілотами; без підлеглих — особистий екран і, для ролі КЕ, список комісування). Нижня панель: ДАШБОРД / МІЙ / Польоти / Штурман / Ще (`PHONE_NAV`; `NAV_ITEMS[].short` — підписи панелі; маршрути з «Ще» перелічені в `backTarget`). За макетом «було / стало» (2026-12-06): картинки в `src/workspace/easyfly/art/*.webp` (вбудовуються Vite як data-URI; подяки — `views/about.js`), стартовий екран у `app.js` (`showStart`), екран замка в `src/mobile/easyfly/main.js` + `phone.css`, рух між екранами — класи `ef-motion-deeper` / `ef-motion-back` на `.ef-view` (`[data-motion="off"]` і `prefers-reduced-motion` вимикають зсув). **Польоти** (`views/flights.js`, модель `flightsModel`) — картка зміни і список льотних змін; **Ще** (`views/more.js`, `rowValue`) — картка розділів; **Пілоти** (`views/pilots.js`, `pilotsListModel`) — список із капсулами; профіль (`views/pilot.js`) — шапка з круглими кнопками, `komisHero`; **Штурман** (`views/navigator.js`) — огляд `homeScreen` (вкладка `home`, `navSession.editing`). У штурмані поруч з ІШР / бортжурналом / ШПП — маршрути `timing` і `sheet` (`timing-core.js`, `views/timing.js`, `views/sheet.js`, `sheet-html.js`): живий хронометраж і чернетка польотного листа. Колонки комісування КЕ — `keBoard` у `fly-core.js`. Калькулятори штурмана — `nav-calc-core.js` і `views/calculators.js`, без мережі. Тести `tests/easyfly-glow.test.mjs`, `tests/easyfly-dashboard.test.mjs`, `tests/easyfly-timing.test.mjs`, `tests/easyfly-ke-board.test.mjs`. Модель `dashboardView` лишається для плиток і часток.
 - Відпустки (спільні з настільною версією): `fly-core.js` (`LEAVE_KINDS`, `leaveDays`, `leaveWarnings`, `medicalAfterLeave`, `leaveTotals`), `fly-store.js` (необов'язкова колекція `leaves`, перевірка полів), `fly-state.js` (`addLeave`/`updateLeave`/`deleteLeave`, `leaveRows`, `leaveSchedule`, маршрут `leaves`, вкладка профілю `leaves`), екран `views/leaves.js`, форма `views/leaves-form.js`, тести `tests/easyfly-leaves.test.mjs`.
 - Тести: `tests/easyfly-phone.test.mjs` (WebCrypto з Node, вибір сховища, `inlinePage` збірки, текстові контракти: без `invoke`, `fetch`, адрес).
 
@@ -701,6 +758,10 @@ keyColumns, correctedCells })` дає додані, змінені, зниклі
 `src/table-update-view-core.js` (`summaryLines`, `hasChanges`, `changeText`, `rowLabel`, `readiness`,
 `keyOptions`). Єдиний запис — `replace_dashboard_module_rows` з `replaceRowsRequest`, тобто з перевіркою
 позначки версії; огляд файла забувається (`release: true`) після застосування й при згортанні панелі.
+
+Віджети «Мого дашборда»: `src/dashboard-widgets-core.js` (каталог `WIDGETS`, `addWidget`, `widgetCards`, логіка годинника, календаря, таймера й плеєра) і `src/dashboard-widgets.js` (дошка `createWidgetBoard`, екран каталогу `widgetCatalogPanel`). У розкладці це картки з `sourceId: 'widget'` і `definitionId: 'widget:<вид>'`; `orderedCards` їх пропускає, дошка малюється над картками модулів і без жодного модуля. Плитки живуть між перемальовуваннями `renderHost`, тому плеєр і таймер не обриваються. Без мережі, без нових команд Tauri й міграцій.
+
+Живий фон «Плазма» за дашбордами: `src/dashboard-gradient-bg-core.js` (конфіг `PLASMA_BACKGROUND` з експорту Gradient Studio, шейдери без змін; `BRANCH_PLASMA_COLORS` і `plasmaForBranch(branch)` міняють лише два перші кольори під рід військ) і `src/dashboard-gradient-bg.js` (`createGradientBackground({ config, maxRatio })` → `<canvas class="ewmc-bg">` на WebGL, 30 кадрів/с, лише коли видно й вкладка активна; `prefers-reduced-motion` — один нерухомий кадр). `dashboard-module-catalog.js` і `artillery-app.js` ставлять одне полотно `.ewmc-bg-page` (роздільність ×0,5) першим дитиною `<body>` і додають клас `ew-plasma` на `<html>` (лише позначка). З 06.12.2026 (рішення власника) плакати сторінок лишаються видимими, а «Плазма» лягає поверх них ледь помітним шаром. CSS: фіксований шар позаду вмісту (`z-index:-1`, `opacity:.22`, `pointer-events:none`), у світлій темі й друку прихований. Без мережі й сховища.
 
 Розмір і порядок карток (E4): `module-instance-core.js` — `SIZE_CHOICES`, `orderedIds`, `moveInstance(layout, id, targetId)`,
 `resizeInstance(layout, id, width)`; `dashboard-layout-view-core.js` — `sizeChoices(width)`, `orderedCards` повертає й

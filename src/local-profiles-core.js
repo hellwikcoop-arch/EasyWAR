@@ -240,6 +240,23 @@ export function writeProfileDatabase(profileId, branch, bytes, invokeCommand = i
   });
 }
 
+/**
+ * Таблицю профілю не вдалося відкрити. Файл, якого вже немає за збереженим шляхом
+ * (переміщений або видалений), — не помилка модуля: під час автоматичного відкриття
+ * дашборд лишається порожнім, а в ньому є кнопка «Остання таблиця профілю» та
+ * «Відкрити таблицю». Червоне повідомлення в модулі показуємо лише коли користувач
+ * просив відкрити таблицю сам.
+ */
+export function profileTableOpenFailure(name, error, manual) {
+  const text = String(error?.message || error || '');
+  const missing = /No such file|os error 2\b|не знайдено|ENOENT|not found/i.test(text);
+  const message = missing
+    ? `Таблицю профілю «${name}» не знайдено за збереженим шляхом: файл перемістили або видалили. Відкрийте її кнопкою «Відкрити таблицю» або прив’яжіть у профілі заново.`
+    : `Не вдалося відкрити таблицю профілю «${name}»: ${text}`;
+  const short = missing ? `Таблицю профілю «${name}» не знайдено — відкрийте її заново` : message;
+  return { message, short, missing, quiet: missing && !manual };
+}
+
 /** Профіль заблоковано, доки в нього не увійшли паролем у цьому запуску. */
 export function isProfileLocked(profile, sessionProfileId) {
   return Boolean(profile?.hasPassword) && profile.id !== sessionProfileId;

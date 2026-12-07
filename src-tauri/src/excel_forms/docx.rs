@@ -27,16 +27,71 @@ pub struct DocCellEdit {
     pub text: String,
 }
 
+/// Шлях частини в архіві без `/` на початку і з `/` замість `\\` (так пишуть деякі програми на Windows).
+fn normalize_part(name: &str) -> String {
+    name.replace('\\', "/").trim_start_matches('/').to_owned()
+}
+
+/// Основна частина документа: ціль зв'язку officeDocument з `_rels/.rels`, інакше `word/document.xml`
+/// (без урахування регістру й виду скісних рисок), інакше будь-яка частина з коренем `<w:document`.
+fn main_part_index(entries: &[super::xlsx_patch::Entry]) -> Option<usize> {
+    let find = |target: &str| {
+        let target = normalize_part(target).to_lowercase();
+        entries
+            .iter()
+            .position(|entry| normalize_part(&entry.name).to_lowercase() == target)
+    };
+    if let Some(rels) = find("_rels/.rels") {
+        let text = String::from_utf8_lossy(&entries[rels].bytes);
+        let rel_re = Regex::new(r#"<Relationship\b[^>]*>"#).unwrap();
+        let target_re = Regex::new(r#"\bTarget="([^"]+)""#).unwrap();
+        for found in rel_re.find_iter(&text) {
+            let tag = found.as_str();
+            if !tag.contains("/officeDocument\"") {
+                continue;
+            }
+            if let Some(target) = target_re.captures(tag).and_then(|c| c.get(1)) {
+                if let Some(index) = find(target.as_str()) {
+                    return Some(index);
+                }
+            }
+        }
+    }
+    find("word/document.xml").or_else(|| {
+        entries.iter().position(|entry| {
+            normalize_part(&entry.name).to_lowercase().ends_with(".xml")
+                && String::from_utf8_lossy(&entry.bytes[..entry.bytes.len().min(600)])
+                    .contains("<w:document")
+        })
+    })
+}
+
 fn document_xml(
     bytes: &[u8],
 ) -> Result<(Vec<super::xlsx_patch::Entry>, usize, String), ExcelFormError> {
-    let entries = read_entries(bytes)?;
-    let index = entries
-        .iter()
-        .position(|entry| entry.name == "word/document.xml")
-        .ok_or_else(|| ExcelFormError::InvalidWorkbook("це не документ .docx".to_owned()))?;
+    let entries = read_entries(bytes).map_err(|error| match error {
+        ExcelFormError::InvalidWorkbook(reason) => ExcelFormError::InvalidDocument(reason),
+        other => other,
+    })?;
+    let index = main_part_index(&entries).ok_or_else(|| {
+        let has = |prefix: &str| {
+            entries.iter().any(|entry| {
+                normalize_part(&entry.name)
+                    .to_lowercase()
+                    .starts_with(prefix)
+            })
+        };
+        let what = if has("xl/") {
+            "усередині книга Excel, а не документ Word — змініть розширення на .xlsx"
+        } else if has("ppt/") {
+            "усередині презентація PowerPoint, а не документ Word"
+        } else {
+            "у файлі немає тексту документа Word (word/document.xml)"
+        };
+        ExcelFormError::InvalidDocument(format!("це не документ .docx: {what}"))
+    })?;
     let xml = String::from_utf8(entries[index].bytes.clone())
-        .map_err(|_| ExcelFormError::InvalidWorkbook("document.xml не в UTF-8".to_owned()))?;
+        .map_err(|_| ExcelFormError::InvalidDocument("document.xml не в UTF-8".to_owned()))?;
     Ok((entries, index, xml))
 }
 
@@ -109,7 +164,7 @@ pub fn read_table(bytes: &[u8]) -> Result<DocTable, ExcelFormError> {
     let table = spans(&xml, 0, body_end, "tbl")
         .into_iter()
         .next()
-        .ok_or_else(|| ExcelFormError::InvalidWorkbook("у документі немає таблиці".to_owned()))?;
+        .ok_or_else(|| ExcelFormError::InvalidDocument("у документі немає таблиці".to_owned()))?;
     let rows = spans(&xml, table.0 + 6, table.1, "tr")
         .into_iter()
         .map(|(r_start, r_end)| {
@@ -179,7 +234,7 @@ pub fn snapshot(
     let table = spans(&xml, 0, xml.len(), "tbl")
         .into_iter()
         .next()
-        .ok_or_else(|| ExcelFormError::InvalidWorkbook("у документі немає таблиці".to_owned()))?;
+        .ok_or_else(|| ExcelFormError::InvalidDocument("у документі немає таблиці".to_owned()))?;
     let rows = spans(&xml, table.0 + 6, table.1, "tr");
     let mut replacements: Vec<(usize, usize, String)> = Vec::new();
     for edit in edits {
@@ -292,6 +347,48 @@ pub(crate) fn synthetic_docx() -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn repack(bytes: &[u8], rename: impl Fn(&str) -> String, extra: &[(&str, &str)]) -> Vec<u8> {
+        use std::io::{Cursor, Write};
+        use zip::{write::SimpleFileOptions, ZipWriter};
+        let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+        for entry in read_entries(bytes).unwrap() {
+            zip.start_file(rename(&entry.name), SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(&entry.bytes).unwrap();
+        }
+        for (name, text) in extra {
+            zip.start_file(*name, SimpleFileOptions::default()).unwrap();
+            zip.write_all(text.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn finds_main_part_by_relationship_or_windows_path() {
+        let bytes = synthetic_docx();
+        let moved = repack(
+            &bytes,
+            |name| name.replace("word/document.xml", "word/document2.xml"),
+            &[("_rels/.rels", "<Relationships><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"/word/document2.xml\"/></Relationships>")],
+        );
+        assert_eq!(read_table(&moved).unwrap().rows.len(), 3);
+        let windows = repack(&bytes, |name| name.replace('/', "\\"), &[]);
+        assert_eq!(read_table(&windows).unwrap().rows.len(), 3);
+        let (out, _) = snapshot(&windows, None, &[]).unwrap();
+        assert_eq!(read_table(&out).unwrap().rows.len(), 3);
+        let excel = {
+            use std::io::{Cursor, Write};
+            use zip::{write::SimpleFileOptions, ZipWriter};
+            let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+            zip.start_file("xl/workbook.xml", SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(b"<workbook/>").unwrap();
+            zip.finish().unwrap().into_inner()
+        };
+        let error = read_table(&excel).unwrap_err().to_string();
+        assert!(error.contains("змініть розширення на .xlsx"), "{error}");
+    }
 
     #[test]
     fn reads_table_and_makes_dated_snapshot() {

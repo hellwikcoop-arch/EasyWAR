@@ -115,6 +115,7 @@ const RUST_NETWORK_ALLOWLIST = new Set([
   'app_update.rs',      // tauri-plugin-updater (endpoint з tauri.conf.json)
   'pair_relay.rs',      // сервер зустрічі для вступу за кодом; клієнт лише з дозволом WAN
   'pair_session.rs',    // сеанс вступу за кодом: тільки тести на localhost (tokio::net), мережі в коді немає
+  'collective_sync/relay.rs', // обмін через ретранслятор: запити лише через pair_relay::RelayClient (reqwest тут — розбір адреси), tokio::net — тести на localhost
   'collective_workspace_net.rs', // явний сервер файлового середовища: лише адреса, яку ввів користувач
 ]);
 const RUST_NETWORK = /\breqwest\b|\bstd::net\b|\btokio::net\b|TcpListener|TcpStream|UdpSocket/;
@@ -192,7 +193,7 @@ test('вікно редактора без мережі, webview без HTTP/she
 });
 
 // Хости, яким CSP дозволяє віддавати зображення (плитки карт) і фрейми — рівно перелік ADR, розділ 5.
-const CSP_IMG_HOSTS = ['https://tile.openstreetmap.org', 'https://server.arcgisonline.com', 'https://clarity.maptiles.arcgis.com', 'https://tiles.planet.com'];
+const CSP_IMG_HOSTS = ['https://tile.openstreetmap.org', 'https://server.arcgisonline.com', 'https://clarity.maptiles.arcgis.com', 'https://tiles.planet.com', 'https://elevation-tiles-prod.s3.amazonaws.com'];   // останній — висоти онлайн-рельєфу 3D-карти (за «Онлайн HD»)
 // Схема easywiki:// (на Windows WebView2 — http://easywiki.localhost) віддає лише файли встановленого
 // пакета easyWIKI з локального диска (src-tauri/src/easywiki.rs); рішення власника 2026-12-04.
 const CSP_FRAME_HOSTS = ['https://dimap.live', 'easywiki:', 'http://easywiki.localhost'];

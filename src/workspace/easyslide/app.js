@@ -2,6 +2,7 @@
 // веб-збірці DeckCraft. WASM лежить у збірці (public/workspace/easyslide/), мережа не потрібна.
 import { createEasySlideHost } from './host-core.js';
 import './easyslide.css';
+import { appIcon } from '../workspace-dom.js';
 
 export const contract = 1;
 
@@ -11,7 +12,9 @@ export async function mount(container, host) {
   container.classList.add('es-root');
   // Ідентифікатори задає веб-збірка DeckCraft (apps/deckcraft-web/src/web.rs).
   const canvas = el('canvas', { id: 'deckcraft_canvas' });
-  const loading = el('div', { id: 'deckcraft_loading', className: 'es-loading', textContent: 'Завантаження EasySlide…' });
+  const loading = el('div', { id: 'deckcraft_loading', className: 'es-loading' });
+  // Емблема EasySlide над написом, поки вантажиться редактор.
+  loading.append(appIcon(document, 'easyslide', 64), el('span', { textContent: 'Завантаження EasySlide…' }));
   const status = el('div', { className: 'es-status', hidden: true });
   status.setAttribute('role', 'status');
   container.replaceChildren(canvas, loading, status);

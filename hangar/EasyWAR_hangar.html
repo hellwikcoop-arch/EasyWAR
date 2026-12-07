@@ -158,6 +158,19 @@ body{padding:10px 12px}
 .hc-eng .box b{display:block;font:600 22px/1.05 var(--hx-ui);letter-spacing:.02em}
 .hc-eng .arm{margin-top:5px;padding:5px 10px;border:1px solid rgba(255,122,42,.85);background:rgba(40,14,2,.45);font:600 12px/1.25 var(--hx-ui);color:#ffb27a;letter-spacing:.03em;max-width:300px;white-space:normal}
 .hc-eng .arm .k{color:var(--hx-or);display:block;margin-bottom:2px}
+/* ТТХ: кнопка в шапці HUD (виноски приховані, доки її не натиснуть); менший шрифт і підкладка для цифр */
+.hx-head .bar .hx-tth{pointer-events:auto;margin:6px 0 0 auto;padding:6px 12px;border:1px solid var(--hx-teal);border-radius:4px;background:rgba(8,12,14,.7);color:var(--hx-w);font:600 11px/1 var(--hx-ui);letter-spacing:.14em;cursor:pointer}
+.hx-head .bar .hx-tth:hover{border-color:#fff}
+.hx-head .bar .hx-tth.on{background:var(--hx-teal);color:#06181c}
+.hc-dim{background:rgba(5,18,22,.74);padding:6px 10px}
+.hc-dim b{font-size:15px}
+.hc-mach b{font-size:40px}.hc-mach b i.u{font-size:14px}
+.hc-spd .t{font-size:12px}.hc-spd b{font-size:32px}
+.hc-ceil{font-size:22px}
+.hc-eng .box b{font-size:17px}
+.hc-mass b{font-size:40px}.hc-rng{font-size:22px}
+.hc-mach,.hc-spd,.hc-ceil,.hc-rng,.hc-mass{padding:6px 10px;background:rgba(5,18,22,.74);border-left:2px solid rgba(95,211,224,.8)}
+#holo .codim text,.gholo .codim text{font-size:11px;stroke:rgba(5,18,22,.92);stroke-width:6px;stroke-linejoin:round}
 /* bottom controls restyle */
 .rows{background:linear-gradient(180deg,#0a0f11,#070a0b);border:1px solid #142024;border-radius:2px;padding:10px 12px}
 .row>b{font-family:var(--hx-ui);font-weight:600;color:var(--hx-y2);letter-spacing:.16em}
@@ -219,6 +232,7 @@ body{padding:10px 12px}
 .g-cats button:hover{border-color:rgba(255,213,74,.6);color:#fff}
 .g-cats button.on{background:#f2c230;color:#151a1b;border-color:#f2c230}.g-cats button.on i{color:#3b3410}
 .g-cats button:disabled{opacity:.35;cursor:default}
+.g-cats button.g-air{border-style:dashed;color:#9fd3e8}body:not(.enemy) .g-cats button.g-drn{display:none}.g-cats button.g-air:hover{border-color:#9fd3e8}
 .ui-car .chip[hidden]{display:none!important}
 .hx-band{grid-auto-flow:column;justify-content:center;align-items:center}.hx-band .nflag{position:relative;z-index:1}.hx-nb .oflag{width:15px;height:10px;margin-right:5px}
 /* ---------- вкладка «Ворог»: червона гама ---------- */
@@ -246,6 +260,8 @@ body.enemy .hx-mode .en-sub{display:flex}
 body.enemy .hx-mode .en-sub button{color:#ffb0b4;font-size:11px}
 body.enemyA #rowA .chip:not([data-side="en"]){display:none}
 body:not(.enemyA) #rowA .chip[data-side="en"]{display:none}
+body.enemyD #rowA .chip:not([data-side="dr"]){display:none}
+body:not(.enemyD) #rowA .chip[data-side="dr"]{display:none}
 body.enemy .hx-head .bar{border-color:var(--hx-y)}
 
 /* ===== UI 2: картки-карусель, степер фаз, бічна панель інструментів, «?» ===== */
@@ -320,9 +336,62 @@ body.enemy .hx-head .bar{border-color:var(--hx-y)}
 .ui2 .ui-car .chips{max-width:100%;min-width:0}
 .ui2 #aFig,.ui2 #gFig{min-width:0;max-width:100%;grid-template-columns:minmax(0,1fr)}
 .ui-hov{max-width:min(900px,calc(100% - 40px))}
+/* Один екран без прокрутки (власник): сцена не вища за вікно мінус панель режимів, «Фази польоту» й картки вибору. */
+.ui2 #aFig,.ui2 #gFig{grid-template-rows:minmax(300px,1fr) auto auto;height:calc(100vh - 66px)}
+.ui2 #stage,.ui2 #gStage{aspect-ratio:auto;height:auto;min-height:0;align-self:stretch}
+@media (max-width:640px){.ui2 #aFig,.ui2 #gFig{grid-template-rows:none;height:auto}.ui2 #stage,.ui2 #gStage{aspect-ratio:4/5}}
+/* HUD і панелі не виділяються мишею (сині прямокутники на тексті). */
+.ui2 .hx-mode,.ui2 .hx-head,.ui2 .hx-stats,.ui2 .hx-band,.ui2 .ov,.ui2 .ui-step,.ui2 .ui-car,.ui2 .ui-tools,.ui2 .hx-sel,.ui2 .gx-sel{user-select:none;-webkit-user-select:none}
+/* Рядок стану — внизу зліва, поряд із «?», щоб не ховався під панеллю «Системи». */
+.ui2 .ov.br{top:auto;bottom:22px;left:58px;right:auto;text-align:left;max-width:calc(100% - 340px)}
+/* Панель інструментів компактніша, щоб уміщатися в нижчу сцену. */
+.ui2 .ui-tools{gap:5px}.ui2 .ui-tools .grp{gap:3px;padding:4px}.ui2 .ui-tools .chip,.ui2 .ui-tools .tb{width:32px;height:28px}
+.ui2 .ui-tools .chips{display:grid!important;grid-template-columns:repeat(2,max-content);gap:3px!important;justify-content:center}
+/* Значки на картках — контуром, у тому ж стилі, що «Тип ЛА» на дашборді ПС (власник: «логотипи зроби як на дашборді»). */
+.ui2 .ui-car .chip svg path{fill:rgba(223,233,236,.06);stroke:#dfe9ec;stroke-width:1.5;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke;filter:drop-shadow(0 1px 1px rgba(0,0,0,.6))}
+.ui2 .ui-car .chip.on svg path{stroke:var(--hx-y);fill:rgba(242,194,48,.08)}
+body.enemy .ui2 .ui-car .chip.on svg path,body.enemyA .ui2 .ui-car .chip.on svg path{stroke:#ff6b6b;fill:rgba(227,38,47,.08)}
+.ui2 .ui-car .chip img.cimg{display:block;width:100%;height:50px;object-fit:contain;object-position:center;filter:invert(1) brightness(.95) drop-shadow(0 1px 1px rgba(0,0,0,.7));opacity:.92}
+.ui2 .ui-car .chip.on img.cimg{filter:invert(1) sepia(1) saturate(4) hue-rotate(5deg) brightness(1.05) drop-shadow(0 1px 1px rgba(0,0,0,.7));opacity:1}
+body.enemy .ui2 .ui-car .chip.on img.cimg,body.enemyA .ui2 .ui-car .chip.on img.cimg{filter:invert(1) sepia(1) saturate(6) hue-rotate(-40deg) brightness(.95) drop-shadow(0 1px 1px rgba(0,0,0,.7))}
+.ui2 .ui-car .chip:has(img.cimg) svg:not(.oflag){display:none}
+.ui-car .chip svg.oflag,.ui2 .ui-car .chip svg.oflag{display:inline-block;width:16px;height:11px;margin:0 5px 0 0;vertical-align:-1px;flex:none}
+.ui2 .ui-car .chip{grid-template-rows:38px auto auto;align-content:start}
+.ui2 .ui-car .chip svg:not(.oflag),.ui2 .ui-car .chip img.cimg{height:38px}
+.ui2 .ui-car .chip .meta{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;line-height:1.15;margin-top:3px}
 .ui-hov .cols{display:flex;gap:22px;align-items:flex-start}
 .ui-hov .kc{flex:0 0 300px}
 .ui-hov .cc{flex:1 1 auto;min-width:0}
+
+/* сенсорні екрани: підказки клавіатури не потрібні */
+@media (hover:none) and (pointer:coarse){.chip kbd,.hx-keys{display:none!important}}
+
+/* ---------- вузький екран (телефон): модель у центрі, нічого не лягає на неї й одне на одне ---------- */
+.ui-tbtn{display:none}
+@media (max-width:719px){
+  .hx-mode{flex-wrap:wrap;gap:6px 8px;letter-spacing:.06em}
+  .hx-mode>span:first-child,#mHint{display:none}
+  .hx-mode .seg{flex:1 1 auto;min-width:0}
+  .hx-mode .seg button{flex:1 1 0;min-width:0;padding:9px 6px;text-align:center;font-size:13px;letter-spacing:.06em;white-space:nowrap}
+  body.enemy .hx-mode .en-sub{margin-left:0;flex:1 1 100%}
+  .hx-head{top:8px}
+  .hx-head .bar{min-width:0!important;padding:7px 14px 10px 12px;gap:8px}
+  .hx-head b{font-size:16px}
+  .hx-head small,.hx-head .code{display:none}
+  .hx-stats{top:54px!important;left:12px;right:auto!important;transform:none!important;grid-template-columns:auto auto;gap:4px 8px;font-size:11px}
+  .hx-stats>span{text-align:left}
+  .hx-stats>:nth-child(n+5){display:none!important}
+  .hx-band .nm{font-size:15px;letter-spacing:.03em}
+  .hx-band .nm small{display:none}
+  .hx-band .nm .oflag,.hx-band .oflag{width:21px;height:14px;margin:0 6px 0 2px}
+  .ov.br{left:12px;right:12px!important;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:10px}
+  .ui-tools{display:none!important}
+  .ui-tools.open{display:flex!important;position:absolute;top:auto!important;bottom:54px;right:8px;left:8px;flex-direction:row;flex-wrap:wrap;justify-content:flex-end;align-items:flex-start;gap:6px;max-height:62%;overflow:auto;padding:8px;background:rgba(4,8,9,.94);border:1px solid #2b3b40;border-radius:4px;z-index:30!important}
+  .ui-tools.open .chips{flex-direction:row!important;flex-wrap:wrap}
+  .ui-tools.open [data-tip]:hover::after{display:none}
+  .ui-tbtn{all:unset;display:grid;place-items:center;position:absolute;right:12px;bottom:12px;width:40px;height:40px;border:1px solid #2b3b40;border-radius:3px;background:rgba(6,10,11,.85);color:#e9eef0;font:600 18px/1 var(--hx-ui);cursor:pointer;z-index:31!important}
+  .ui-tbtn.on{border-color:var(--hx-y);color:var(--hx-y)}
+}
 
 </style>
 <style>@font-face {
@@ -393,12 +462,12 @@ body.enemy .hx-head .bar{border-color:var(--hx-y)}
 }</style>
 
 <div class="hx-mode" id="hxMode"><span>EasyWAR</span><div class="seg" role="tablist">
-<button type="button" id="mAir" class="on" role="tab">Ангар <kbd>`</kbd></button><button type="button" id="mGar" role="tab">Гараж <kbd>`</kbd></button><button type="button" id="mEn" role="tab">Ворог</button></div>
-<div class="seg en-sub" id="enSub"><button type="button" id="eG">Наземна</button><button type="button" id="eA">Авіація</button></div>
+<button type="button" id="mAir" class="on" role="tab" title="Клавіша `">Ангар</button><button type="button" id="mGar" role="tab" title="Клавіша `">Гараж</button><button type="button" id="mEn" role="tab">Ворог</button></div>
+<div class="seg en-sub" id="enSub"><button type="button" id="eG">Наземна</button><button type="button" id="eA">Авіація</button><button type="button" id="eD">БПЛА</button></div>
 <span id="mHint">літальні апарати ПС ЗСУ</span></div>
 <div class="fig" id="aFig">
   <div class="stage" id="stage">
-    <div class="hx-head"><div class="bar"><b>Вибір літака</b><small>PLANE SELECT</small><span class="code">ПС-ЗСУ · 05</span></div>
+    <div class="hx-head"><div class="bar"><b>Вибір літака</b><span class="code">ПС-ЗСУ · 05</span><button type="button" class="hx-tth" id="hxTth" title="Показати або приховати ТТХ (клавіша .)">ТТХ</button></div>
       <div class="hx-leg"><span class="n" id="hxNew"><i>!</i>Новий</span><span class="r" id="hxRec"><i>✓</i>Рекомендовано</span></div></div>
     <div class="hx-stats">
       <span>Повітря – повітря</span><div class="hx-stars" id="hxA2A"></div>
@@ -415,7 +484,7 @@ body.enemy .hx-head .bar{border-color:var(--hx-y)}
       <span class="hx-nb l" id="hxPrev"></span><button type="button" class="hx-arr l" id="hxL" aria-label="Попередній літак"></button>
       <div class="hx-frame"><svg id="hxIcon" viewBox="0 0 100 100"></svg></div>
       <button type="button" class="hx-arr r" id="hxR" aria-label="Наступний літак"></button><span class="hx-nb r" id="hxNext"></span></div>
-    <div class="ov bl hx-keys"><span id="hkEsc"><kbd>Esc</kbd>Закрити</span><span id="hkL"><kbd>←</kbd>Попередній</span><span id="hkR"><kbd>→</kbd>Наступний</span><span><kbd>ЛКМ</kbd>Камера</span><span><kbd>Колесо</kbd>Масштаб</span><span id="hkHolo" class="on"><kbd>.</kbd>ТТХ</span><span id="hkIns"><kbd>I</kbd>Огляд</span></div>
+    <div class="ov bl hx-keys"><span id="hkEsc"><kbd>Esc</kbd>Закрити</span><span id="hkL"><kbd>←</kbd>Попередній</span><span id="hkR"><kbd>→</kbd>Наступний</span><span><kbd>ЛКМ</kbd>Камера</span><span><kbd>Колесо</kbd>Масштаб</span><span id="hkHolo"><kbd>.</kbd>ТТХ</span><span id="hkIns"><kbd>I</kbd>Огляд</span></div>
     <div class="ov br" id="status">Стоянка</div>
     <div class="card" id="card" hidden>
       <h3 id="cardT"></h3><p id="cardD"></p><div class="spec" id="cardS"></div>
@@ -434,7 +503,7 @@ body.enemy .hx-head .bar{border-color:var(--hx-y)}
 </div>
 <div class="fig" id="gFig" hidden>
   <div class="stage gstage" id="gStage">
-    <div class="hx-head"><div class="bar"><b>Вибір техніки</b><small>VEHICLE SELECT</small><span class="code">ПАРК · БОКС 3</span></div>
+    <div class="hx-head"><div class="bar"><b>Вибір техніки</b><span class="code">ПАРК · БОКС 3</span><button type="button" class="hx-tth" id="gxTth" title="Показати або приховати ТТХ (клавіша .)">ТТХ</button></div>
       <div class="hx-leg"><span class="c" id="gCls"><i>▸</i>РСЗВ</span><span class="o" id="gOrg"><i>✓</i>США</span></div></div>
     <div class="hx-stats">
       <span>Вогнева міць</span><div class="hx-stars" id="gFire"></div>
@@ -451,7 +520,7 @@ body.enemy .hx-head .bar{border-color:var(--hx-y)}
       <span class="hx-nb l" id="gPrev"></span><button type="button" class="hx-arr l" id="gL" aria-label="Попередня машина"></button>
       <div class="hx-frame"><svg id="gIcon" viewBox="0 0 100 60"></svg></div>
       <button type="button" class="hx-arr r" id="gR" aria-label="Наступна машина"></button><span class="hx-nb r" id="gNext"></span></div>
-    <div class="ov bl hx-keys"><span id="gkL"><kbd>←</kbd>Попередня</span><span id="gkR"><kbd>→</kbd>Наступна</span><span><kbd>ЛКМ</kbd>Камера</span><span><kbd>Колесо</kbd>Масштаб</span><span id="gkHolo" class="on"><kbd>.</kbd>ТТХ</span><span id="gkLamp"><kbd>L</kbd>Фари</span></div>
+    <div class="ov bl hx-keys"><span id="gkL"><kbd>←</kbd>Попередня</span><span id="gkR"><kbd>→</kbd>Наступна</span><span><kbd>ЛКМ</kbd>Камера</span><span><kbd>Колесо</kbd>Масштаб</span><span id="gkHolo"><kbd>.</kbd>ТТХ</span><span id="gkLamp"><kbd>L</kbd>Фари</span></div>
     <div class="ov br" id="gStatus">Стоянка</div>
     <div class="load" id="gLoad" hidden>Завантаження</div>
   </div>
@@ -4468,7 +4537,7 @@ renderer.setClearColor(0x0a1519);
 stage.prepend(renderer.domElement);
 const scene=new T.Scene();
 scene.fog=new T.Fog(0x111214,55,110);
-const camera=new T.PerspectiveCamera(30,1,0.1,400);
+const camera=new T.PerspectiveCamera(30,1,0.1,400);window.__SC=()=>({scene,camera});
 const hemi=new T.HemisphereLight(0xa9b8cc,0x0c0c0d,0.6);scene.add(hemi);
 const key=new T.DirectionalLight(0xffffff,0.85); key.position.set(12,22,10); scene.add(key);
 const rim=new T.DirectionalLight(0x8899aa,0.45); rim.position.set(-14,8,-12); scene.add(rim);
@@ -4855,7 +4924,7 @@ function applyView(){
     sd.nav.position.set(...L.nav);sd.finTip.position.set(...L.fin);sd.door.position.set(...L.door);sd.door.scale.set(...L.doorS);
     sd.st0.position.set(...L.st0);sd.st1.position.set(...L.st1);sd.st2.position.set(...L.st2);
     sd.eng.position.set(...L.eng);sd.eng.scale.x=L.engS;sd.engHit.position.copy(sd.eng.position);sd.engHit.scale.x=L.engS;sd.tank.position.set(...L.tank);});
-  const t=document.getElementById('ttl');if(t)t.textContent=st?ST_DEF[AIR.cur].name+(ST_DEF[AIR.cur].en?' · ПКС РФ':' · ПС ЗСУ'):m2?'Mirage 2000-5F · ПС ЗСУ':s24?'Су-24М · ПС ЗСУ':il?'Іл-76МД · ПС ЗСУ':hm?(AIR.cur==='mi24'?'Мі-24П · ЗСУ':AIR.cur==='ka52'?'Ка-52 · ПС ЗС РФ':'Мі-8 · ЗСУ'):f?'F-16 · ПС ЗСУ':su?'Су-27П1М · борт 39':m?'МіГ-29МУ1 · борт 05':'МіГ-29 · схема';
+  const t=document.getElementById('ttl');if(t)t.textContent=st?ST_DEF[AIR.cur].name+(ST_DEF[AIR.cur].sub?' · '+ST_DEF[AIR.cur].sub:ST_DEF[AIR.cur].en?' · ПКС РФ':' · ПС ЗСУ'):m2?'Mirage 2000-5F · ПС ЗСУ':s24?'Су-24М · ПС ЗСУ':il?'Іл-76МД · ПС ЗСУ':hm?(AIR.cur==='mi24'?'Мі-24П · ЗСУ':AIR.cur==='ka52'?'Ка-52 · ПКС РФ':'Мі-8 · ЗСУ'):f?'F-16 · ПС ЗСУ':su?'Су-27П1М · борт 39':m?'МіГ-29МУ1 · борт 05':'МіГ-29 · схема';
   if(typeof buildLabels==='function'){buildLabels();updateChips();}
 }
 function dequant(geo){const a=geo.attributes.position;if(!a)return;const src=a.isInterleavedBufferAttribute?a.data.array:a.array;if(src instanceof Float32Array)return;
@@ -5262,6 +5331,24 @@ const EN_ST=(()=>{const A=(file,name,len,H,nose,o)=>Object.assign({file:'aircraf
   emi28:A('a_mi28b','Мі-28Н',21.2,4.7,'+z',{heli:1,cock:[5.5,2.2],top:[-2,3.8]}),
   emi8:A('a_mi8','Мі-8АМТШ',25.24,5.65,'+z',{heli:1,cock:[6.5,2.4],top:[-2.5,4.6]}),
   emi35:A('a_mi35','Мі-35М',21.35,6.5,'-z',{heli:1,cock:[5.5,2.2],top:[-2,4.2]})};})();
+/* ---------- «Ворог» · дрони (ударні, розвідувальні, імітатори): моделі на демонстраційних стійках ---------- */
+const EN_DRS=(()=>{const A=(file,name,len,H,nose,vs,sub,o)=>Object.assign({file:'aircraft-3d/'+file+'.glb',name,len,H,nose,cock:[len*.3,H*.5],top:[-len*.12,H*.62],en:1,dr:1,stand:.95,vs,sub},o||{});
+ return {
+  dsh131:A('a_dsh136','Shahed-131',2.6,.47,'-z',2.6,'КВІР Ірану'),
+  dger1:A('a_dger2','Герань-1',2.6,.47,'-z',2.6,'ЗС РФ'),
+  dsh136:A('a_dsh136','Shahed-136',3.5,.63,'-z',3.5,'КВІР Ірану'),
+  dger2:A('a_dger2','Герань-2',3.5,.63,'-z',3.5,'ЗС РФ'),
+  dger2s:A('a_dger2s','Герань-2 · Starlink',3.5,.7,'-z',3.5,'ЗС РФ'),
+  dger2m:A('a_dger2m','Герань-2 · ПЗРК',3.5,.87,'-z',3.5,'ЗС РФ'),
+  dsh238:A('a_dsh238','Shahed-238',3.5,.54,'-z',3.5,'КВІР Ірану'),
+  dger3:A('a_dger3','Герань-3',3.5,.54,'-z',3.5,'ЗС РФ'),
+  dgerb:A('a_dgerb','Гербера',1.9,.42,'-z',2,'ЗС РФ'),
+  dmoln:A('a_dmoln','Молнія',1.2,.25,'+z',2,'ЗС РФ'),
+  dlanc:A('a_dlanc','Ланцет-3',1.65,.5,'-z',1.7,'ЗС РФ'),
+  dorl:A('a_dorl','Орлан-10',1.83,.5,'+z',3.1,'ЗС РФ'),
+  dzala:A('a_dzala','ZALA 421-16Е2',1.73,.23,'-x',2.8,'ЗС РФ'),
+  dmoh:A('a_dmoh','Mohajer-6',5.7,2.0,'+z',6.4,'КВІР Ірану · ЗС РФ',{stand:0})};})();
+Object.assign(EN_ST,EN_DRS);
 Object.assign(ST_DEF,EN_ST);
 Object.keys(EN_ST).forEach(k=>{MODELS[k]={root:null,canopy:null,mats:[],pick:[],ready:false,loading:false};LAY[k]=LAY.su;RIG[k]=[];});
 
@@ -5355,6 +5442,22 @@ function stSurf(k,O,D,F){O.pv.updateMatrixWorld(true);const inv=new T.Matrix4().
   const lg=new T.ConeGeometry(.9,7,20,1,true);lg.rotateZ(PI/2);lg.translate(3.5,0,0);O.L.beam=M(lg,beamMat());
   O.L.beam.position.set(hx*.55,H*.2,0);O.L.beam.rotation.z=-.13;O.pv.add(O.L.beam);
   if(D.surf){try{stSurf(k,O,D,F);}catch(e){console.warn('surf',k,e);}}
+  if(D.dr&&D.stand){const st=D.stand,L=D.len,g=new T.Group();g.name='stand';g.userData.nobox=1;   // демонстраційна стійка дрона
+    // справжній низ фюзеляжу над стійкою: найнижча вершина в межах опорної плити (глобальний min.y — кілі/законцівки, а не черево)
+    let y0=0;{O.pv.updateMatrixWorld(true);const cx=Math.max(.18,L*.09)/2+.04,cz=Math.max(.12,L*.05)/2+.04,inv=new T.Matrix4().copy(O.pv.matrixWorld).invert(),M=new T.Matrix4(),v=new T.Vector3();let mn=Infinity;
+      O.m.traverse(o=>{if(!o.isMesh||!o.visible)return;const a=o.geometry.attributes.position,r=a.array,k=!a.normalized?1:r instanceof Int16Array?32767:r instanceof Int8Array?127:r instanceof Uint16Array?65535:r instanceof Uint8Array?255:1;M.multiplyMatrices(inv,o.matrixWorld);
+        for(let i=0;i<a.count;i++){v.set(a.getX(i)/k,a.getY(i)/k,a.getZ(i)/k).applyMatrix4(M);if(Math.abs(v.x)<cx&&Math.abs(v.z)<cz&&v.y<mn)mn=v.y;}});
+      if(isFinite(mn))y0=Math.max(0,mn);}
+    O.standGap=y0;
+    const mt=new T.MeshStandardMaterial({color:0x2b2f33,metalness:.65,roughness:.42}),ac=new T.MeshStandardMaterial({color:0xb3261e,metalness:.3,roughness:.5});[mt,ac].forEach(m=>{m.userData.op=1;m.userData.tr=false;m.userData.dw=true;F.mats.push(m);});
+    const R=Math.min(.75,Math.max(.32,L*.17)),pr=Math.max(.035,L*.014);
+    const base=new T.Mesh(new T.CylinderGeometry(R,R*1.06,.06,40),mt);base.position.y=.03;g.add(base);
+    const ring=new T.Mesh(new T.TorusGeometry(R*.82,.012,8,48),ac);ring.rotation.x=PI/2;ring.position.y=.062;g.add(ring);
+    const post=new T.Mesh(new T.CylinderGeometry(pr,pr*1.25,st-.08,20),mt);post.position.y=.06+(st-.08)/2;g.add(post);
+    const head=new T.Mesh(new T.CylinderGeometry(pr*1.6,pr*1.2,.05,20),mt);head.position.y=st-.045;g.add(head);
+    const cr=new T.Mesh(new T.BoxGeometry(Math.max(.18,L*.09),.025,Math.max(.12,L*.05)),mt);cr.position.y=st-.012;g.add(cr);
+    O.m.position.y+=st-y0;O.pv.add(g);}
+  if(D.en&&D.len>26){O.pv.scale.setScalar(26/D.len);sc.traverse(o=>{if(o.isMesh)(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{if(m.metalness!=null){m.metalness=Math.min(m.metalness,.25);m.roughness=Math.max(m.roughness,.55);if(m.metalnessMap){m.metalnessMap=null;}m.needsUpdate=true;}});});}   // великі літаки ворога — масштаб вітрини, щоб вмістились в ангар
   O.ready=true;}
 function loadSt(k,cb){const F=MODELS[k],D=ST_DEF[k];if(F.ready){cb();return;}if(F.loading)return;F.loading=true;
   const el=document.getElementById('load');el.hidden=false;el.textContent='Завантаження '+D.name;
@@ -6310,13 +6413,36 @@ function coLayout(items,o){const L=[],R=[];items.forEach(it=>{if(!it.vis){it.o.d
       const jx=left?b.x+bw+4:b.x-4,jy=b.y+Math.min(bh*.5,22),ex=jx+(left?22:-22);
       b.pl.setAttribute('points',`${it.P.x.toFixed(1)},${it.P.y.toFixed(1)} ${ex.toFixed(1)},${jy.toFixed(1)} ${jx.toFixed(1)},${jy.toFixed(1)}`);
       b.c.setAttribute('cx',it.P.x.toFixed(1));b.c.setAttribute('cy',it.P.y.toFixed(1));b.d.style.opacity=1;b.pl.style.opacity=b.c.style.opacity=1;});});}
+// маска силуету: модель рендериться білим у маленьку текстуру (раз на ~0,12 с), щоб розмірні лінії й виноски не лягали на техніку
+const CO_MK={rt:null,on:null,off:null};
+function coMatOk(o){const m=Array.isArray(o.material)?o.material[0]:o.material;return !!m&&m.visible!==false&&!(m.transparent&&m.opacity<.35)&&m.blending!==THREE.AdditiveBlending;}
+function coMask(rnd,root,cam,W,H,B,pj){if(!rnd||!root||!cam||!(W>0)||!(H>0))return null;
+  const mw=160,mh=Math.max(16,Math.min(320,Math.round(mw*H/W)));
+  if(!CO_MK.rt){CO_MK.rt=new THREE.WebGLRenderTarget(mw,mh);CO_MK.on=new THREE.MeshBasicMaterial({color:0xffffff,side:THREE.DoubleSide});CO_MK.off=new THREE.MeshBasicMaterial({visible:false});}
+  const rt=CO_MK.rt;if(rt.width!==mw||rt.height!==mh)rt.setSize(mw,mh);
+  const sw=[];root.traverse(o=>{if(o.isMesh||o.isLine||o.isPoints||o.isSprite){sw.push([o,o.material]);o.material=o.isMesh&&coMatOk(o)?CO_MK.on:CO_MK.off;}});
+  const prt=rnd.getRenderTarget(),pc=new THREE.Color();rnd.getClearColor(pc);const pa=rnd.getClearAlpha(),ac=rnd.autoClear,su=rnd.shadowMap.autoUpdate,buf=new Uint8Array(mw*mh*4);
+  try{rnd.shadowMap.autoUpdate=false;rnd.autoClear=true;rnd.setRenderTarget(rt);rnd.setClearColor(0x000000,0);rnd.clear();rnd.render(root,cam);rnd.readRenderTargetPixels(rt,0,0,mw,mh,buf);}
+  catch(e){return null;}
+  finally{sw.forEach(([o,m])=>{o.material=m;});rnd.setRenderTarget(prt);rnd.setClearColor(pc,pa);rnd.autoClear=ac;rnd.shadowMap.autoUpdate=su;}
+  let x0=0,y0=0,x1=W,y1=H;if(B&&pj){x0=y0=1e9;x1=y1=-1e9;for(let i=0;i<8;i++){const q=pj(new THREE.Vector3(i&1?B.max.x:B.min.x,i&2?B.max.y:B.min.y,i&4?B.max.z:B.min.z));x0=Math.min(x0,q.x);x1=Math.max(x1,q.x);y0=Math.min(y0,q.y);y1=Math.max(y1,q.y);}}
+  const raw=new Uint8Array(mw*mh);for(let y=0;y<mh;y++)for(let x=0;x<mw;x++){const i=((mh-1-y)*mw+x)*4,px=(x+.5)/mw*W,py=(y+.5)/mh*H;if(px<x0-6||px>x1+6||py<y0-6||py>y1+6)continue;if(buf[i+3]>8||buf[i]>8)raw[y*mw+x]=1;}
+  const m=new Uint8Array(mw*mh);for(let y=0;y<mh;y++)for(let x=0;x<mw;x++){let v=0;for(let dy=-1;dy<=1&&!v;dy++)for(let dx=-1;dx<=1;dx++){const X=x+dx,Y=y+dy;if(X>=0&&Y>=0&&X<mw&&Y<mh&&raw[Y*mw+X]){v=1;break;}}m[y*mw+x]=v;}
+  const at=(x,y)=>{const cx=Math.floor(x/W*mw),cy=Math.floor(y/H*mh);return cx<0||cy<0||cx>=mw||cy>=mh?0:m[cy*mw+cx];};
+  const frac=(x,y,w,h)=>{const nx=Math.max(4,Math.min(16,Math.round(w/14))),ny=Math.max(3,Math.min(8,Math.round(h/12)));let n=0,k=0;for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){k++;n+=at(x+w*(i+.5)/nx,y+h*(j+.5)/ny);}return n/k;};
+  return {at,frac,W,H};}
+// виноски, що лягли на силует, ховаються (з гістерезисом), щоб не затуляти техніку
+function coClear(items,mk,W){const tight=W>0&&W<720;for(const it of items){const o=it.o;if(o.x==null||!it.vis)continue;if(tight&&!it.fix){o.d.style.opacity=0;o.pl.style.opacity=o.c.style.opacity=0;continue;}if(!mk)continue;const bw=o.d.offsetWidth,bh=o.d.offsetHeight;if(!bw)continue;const f=mk.frac(o.x,o.y,bw,bh);o.mh=o.mh?f>0:f>.01;if(o.mh){o.d.style.opacity=0;o.pl.style.opacity=o.c.style.opacity=0;}}}
 // розмірні лінії: довжина — по землі вздовж борту з боку камери, ширина — по землі за кормою, висота — вертикаль на кормовому куті; з засічками і підписами
 function coDimG(svg){const NS='http://www.w3.org/2000/svg',g=document.createElementNS(NS,'g');g.setAttribute('class','codim');const p=document.createElementNS(NS,'path');g.append(p);g.t=[0,1,2].map(()=>{const t=document.createElementNS(NS,'text');g.append(t);return t;});g.p=p;svg.prepend(g);return g;}
-function coDims(g,pj,B,side,rear,lab,cx,cy,hc){const V=(x,y,z)=>pj(new THREE.Vector3(x,y,z));const zN=side>0?B.max.z:B.min.z,zF=side>0?B.min.z:B.max.z,o=.45,y0=B.min.y+.03;
+function coDims(g,pj,B,side,rear,lab,cx,cy,hc,mk){const V=(x,y,z)=>pj(new THREE.Vector3(x,y,z));const zN=side>0?B.max.z:B.min.z,zF=side>0?B.min.z:B.max.z,o=.45,y0=B.min.y+.03;
   const xr=rear>0?B.max.x:B.min.x,xf=rear>0?B.min.x:B.max.x,xo=xr+rear*o,zo=zN+side*o;
   const segs=[[V(xf,y0,zo),V(xr,y0,zo)],[V(xo,y0,zN),V(xo,y0,zF)],[V(xo,B.min.y,hc?(B.min.z+B.max.z)/2:zo),V(xo,B.max.y,hc?(B.min.z+B.max.z)/2:zo)]];
   let d='',ok=segs.every(s=>s[0].z<1&&s[1].z<1);const f=n=>n.x.toFixed(1)+','+n.y.toFixed(1);
+  g.hid=g.hid||[0,0,0];
   segs.forEach((s,i)=>{const [a,b]=s,dx=b.x-a.x,dy=b.y-a.y,l=Math.hypot(dx,dy)||1;let nx=-dy/l,ny=dx/l;const mx=(a.x+b.x)/2,my=(a.y+b.y)/2;if((mx-cx)*nx+(my-cy)*ny<0){nx=-nx;ny=-ny;}
+    if(mk){let hit=0;for(let k=0;k<=10;k++){const u=.04+.92*k/10;if(mk.at(a.x+dx*u,a.y+dy*u))hit++;}const lb=mk.frac(mx+nx*16-22,my+ny*16-9,44,14);const bad=hit>1||lb>.05,good=hit===0&&lb<.01;g.hid[i]=g.hid[i]?!good:bad;}else g.hid[i]=0;
+    if(g.hid[i]){g.t[i].style.display='none';return;}
     const T=6;d+=`M${f(a)}L${f(b)}M${(a.x-nx*T).toFixed(1)},${(a.y-ny*T).toFixed(1)}L${(a.x+nx*T).toFixed(1)},${(a.y+ny*T).toFixed(1)}M${(b.x-nx*T).toFixed(1)},${(b.y-ny*T).toFixed(1)}L${(b.x+nx*T).toFixed(1)},${(b.y+ny*T).toFixed(1)}`;
     const t=g.t[i];t.textContent=lab[i]?lab[i]+' м':'';t.setAttribute('x',(mx+nx*16).toFixed(1));t.setAttribute('y',(my+ny*16+4).toFixed(1));t.style.display=l>30?'':'none';if(l>30){try{const r=t.getBoundingClientRect(),hp=g.ownerSVGElement&&g.ownerSVGElement.parentNode;if(hp&&r.width)for(const e of hp.querySelectorAll(':scope > div')){if(!e.offsetParent)continue;const q=e.getBoundingClientRect();if(q.width&&r.left<q.right+12&&r.right>q.left-12&&r.top<q.bottom+4&&r.bottom>q.top-4){t.style.display='none';break;}}}catch(e){}}});
   g.p.setAttribute('d',d);g.style.opacity=ok?1:0;const s0=segs[0];return {x:(s0[0].x+s0[1].x)/2,y:(s0[0].y+s0[1].y)/2,z:Math.max(s0[0].z,s0[1].z)};}
@@ -6450,20 +6576,22 @@ const ICON={
  heli:'M47 18 L53 18 L56 30 L56 54 L52 62 L51 92 L58 92 L58 96 L42 96 L42 92 L49 92 L48 62 L44 54 L44 30 Z M50 40 m-44 -8 l88 16 l-1 3 l-88 -16 Z M50 40 m44 -8 l-88 16 l1 3 l88 -16 Z'};
 window.__HUD={ICON,SPEC,ORDER};
 const stg=$('#stage');
-const hud={cur:null,holo:true,box:new T.Box3(),bb:new T.Box3(),tmp:new T.Box3(),m4:new T.Matrix4(),inv:new T.Matrix4(),bt:0,anch:{},el:{}};
+const hud={cur:null,holo:false,box:new T.Box3(),bb:new T.Box3(),tmp:new T.Box3(),m4:new T.Matrix4(),inv:new T.Matrix4(),bt:0,anch:{},el:{}};
 const holo=$('#holo'),svgNS='http://www.w3.org/2000/svg',hsvg=holo.querySelector('svg');
 ['dim','mach','spd','eng','arm','ceil'].forEach(k=>{const d=document.createElement('div');d.className='hc hc-'+(k==='arm'?'eng hc-arm':k);holo.append(d);
   const pl=document.createElementNS(svgNS,'polyline');const c=document.createElementNS(svgNS,'circle');c.setAttribute('r','3');hsvg.append(pl,c);hud.el[k]={d,pl,c,x:null,y:null};});hud.dimG=coDimG(hsvg);window.__HUD.h=hud;
 function stars(v){let h='';for(let i=1;i<=5;i++)h+=`<i class="${v>=i?'f':v>=i-.5?'h':''}">★</i>`;return h;}
+// Прапор біля назви — того, хто літаком воює: ворожа авіація й БПЛА (зокрема іранські Shahed і Mohajer) під прапором РФ, радянські літаки ПС — під прапором України.
+const airFlag=k=>{if((typeof EN_AIR!=='undefined'&&EN_AIR.includes(k))||(typeof EN_DR!=='undefined'&&EN_DR.includes(k)))return 'RU';const o=(SPEC[k]||{}).origin;return o==='SU'?'UA':o;};
 function hudSet(a){const P=SPEC[a];if(!P)return;hud.cur=a;
   $('#hxName').firstChild.textContent=P.n.toUpperCase()+' ';
-  {const nm=$('#hxName');let f=$('#hxFlag');if(!f){f=document.createElement('span');f.id='hxFlag';f.className='nflag';nm.parentNode.insertBefore(f,nm);}f.innerHTML=flagSVG(P.origin);}
-  if(!hud.flg&&typeof chipsA!=='undefined'){hud.flg=1;for(const k in chipsA){const sp=chipsA[k].querySelector('span')||chipsA[k];if(SPEC[k]&&!sp.querySelector('.oflag'))sp.insertAdjacentHTML('afterbegin',flagSVG(SPEC[k].origin));}}
+  {const nm=$('#hxName');let f=$('#hxFlag');if(!f){f=document.createElement('span');f.id='hxFlag';f.className='nflag';nm.parentNode.insertBefore(f,nm);}f.innerHTML=flagSVG(airFlag(a));}
+  if(!hud.flg&&typeof chipsA!=='undefined'){hud.flg=1;for(const k in chipsA){const sp=chipsA[k].querySelector('span')||chipsA[k];if(SPEC[k]&&!sp.querySelector('.oflag'))sp.insertAdjacentHTML('afterbegin',flagSVG(airFlag(k)));}}
   $('#hxA2A').innerHTML=stars(P.r[0]);$('#hxA2G').innerHTML=stars(P.r[1]);
   ['#hxSpd','#hxArm','#hxHnd'].forEach((s,i)=>$(s).style.width=Math.round(P.r[2+i]*100)+'%');
   $('#hxIcon').innerHTML=`<path d="${ICON[P.ic]}" fill="#7dff8a" fill-opacity=".85" stroke="#d9ffe0" stroke-width="1"/>`;
   const i=ORDER.indexOf(a),pv=ORDER[(i+ORDER.length-1)%ORDER.length],nx=ORDER[(i+1)%ORDER.length];
-  $('#hxPrev').innerHTML=flagSVG(SPEC[pv].origin)+SPEC[pv].n;$('#hxNext').innerHTML=flagSVG(SPEC[nx].origin)+SPEC[nx].n;
+  $('#hxPrev').innerHTML=flagSVG(airFlag(pv))+SPEC[pv].n;$('#hxNext').innerHTML=flagSVG(airFlag(nx))+SPEC[nx].n;
   $('#hxNew').classList.toggle('off',P.tag!=='n');$('#hxRec').classList.toggle('off',P.tag!=='r');
   const E=hud.el,row=(k,v,u)=>v?`<span class="k">${k}</span><b>${v}</b><i>${u}</i>`:'';
   E.dim.d.innerHTML=row('Довжина',P.L,'м')+row(P.R?'Діаметр гвинта':'',P.R,'м')+row('Розмах',P.S,'м')+row('Висота',P.H,'м');
@@ -6476,14 +6604,14 @@ function hudSet(a){const P=SPEC[a];if(!P)return;hud.cur=a;
 function goRel(d){const i=ORDER.indexOf(AIR.cur);setAircraft(ORDER[(i+d+ORDER.length)%ORDER.length]);}
 $('#hxL').onclick=()=>goRel(-1);$('#hxR').onclick=()=>goRel(1);$('#hxPrev').onclick=()=>goRel(-1);$('#hxNext').onclick=()=>goRel(1);
 CODES.ArrowLeft=()=>goRel(-1);CODES.ArrowRight=()=>goRel(1);
-const toggleHolo=()=>{hud.holo=!hud.holo;$('#hkHolo').classList.toggle('on',hud.holo);toast(hud.holo?'ТТХ: показано':'ТТХ: приховано');};
-CODES.Period=toggleHolo;$('#hkHolo').onclick=toggleHolo;
+const toggleHolo=()=>{hud.holo=!hud.holo;$('#hkHolo').classList.toggle('on',hud.holo);$('#hxTth').classList.toggle('on',hud.holo);toast(hud.holo?'ТТХ: показано':'ТТХ: приховано');};
+CODES.Period=toggleHolo;$('#hkHolo').onclick=toggleHolo;$('#hxTth').onclick=toggleHolo;
 $('#hkEsc').onclick=()=>select(null);$('#hkIns').onclick=()=>doSys('insp');
 $('#hkL').onclick=()=>goRel(-1);$('#hkR').onclick=()=>goRel(1);
 // габарити видимого літака в осях world (без факелів, променів, частинок)
 function aircraftBox(){const B=hud.bb.makeEmpty();hud.inv.copy(world.matrixWorld).invert();
   liftG.updateMatrixWorld(true);
-  (function walk(o){if(!o.visible)return;if(o.isMesh&&o.geometry&&!o.isInstancedMesh){const m=o.material,mm=Array.isArray(m)?m[0]:m;
+  (function walk(o){if(!o.visible||o.userData.nobox)return;if(o.isMesh&&o.geometry&&!o.isInstancedMesh){const m=o.material,mm=Array.isArray(m)?m[0]:m;
       if(mm&&!mm.isShaderMaterial&&mm.blending!==T.AdditiveBlending&&!(mm.isMeshBasicMaterial&&mm.transparent)){
         if(!o.geometry.boundingBox){o.geometry.computeBoundingBox();const pa=o.geometry.attributes.position;if(pa&&pa.normalized){const a=pa.array,dv=a instanceof Int16Array?32767:a instanceof Uint16Array?65535:a instanceof Int8Array?127:a instanceof Uint8Array?255:1;o.geometry.boundingBox.min.divideScalar(dv);o.geometry.boundingBox.max.divideScalar(dv);}}hud.m4.multiplyMatrices(hud.inv,o.matrixWorld);hud.tmp.copy(o.geometry.boundingBox).applyMatrix4(hud.m4);if(isFinite(hud.tmp.min.x))B.union(hud.tmp);}}
     for(const c of o.children)walk(c);})(liftG);
@@ -6510,7 +6638,8 @@ function hudFrame(dt){
   const B=hud.box,mn=B.min,mx=B.max;camW.copy(camera.position);world.worldToLocal(camW);const sz=camW.z>=(mn.z+mx.z)/2?1:-1,si=sz>0?0:1;
   const pj=v=>proj(v,{});const c0=pj(new T.Vector3((mn.x+mx.x)/2,(mn.y+mx.y)/2,(mn.z+mx.z)/2));const P0=SPEC[AIR.cur]||{};
   const num=v=>{const m=v==null?null:String(v).match(/^[≈~]?\s*[\d.,–-]+/);return m?m[0].replace(/\s/g,''):'';};
-  const dm=coDims(hud.dimG,pj,B,sz,-1,[num(P0.L),num(P0.S||P0.R),num(P0.H)],c0.x,c0.y,true);
+  hud.mt=(hud.mt||0)-dt;if(hud.mt<=0){hud.mt=.12;try{hud.mk=coMask(renderer,liftG,camera,W,H,B,pj);}catch(e){hud.mk=null;}}
+  const dm=coDims(hud.dimG,pj,B,sz,-1,[num(P0.L),num(P0.S||P0.R),num(P0.H)],c0.x,c0.y,true,hud.mk);
   hud.ot=(hud.ot||0)-dt;const doOcc=hud.ot<=0;if(doOcc)hud.ot=.2;hud.occ=hud.occ||{};
   const cd=$('#card');let CR=null;if(!cd.hidden){const a=cd.getBoundingClientRect(),b=stg.getBoundingClientRect();CR={x:a.left-b.left,y:a.top-b.top,w:a.width,h:a.height};}
   const items=[];const rc=new T.Raycaster();rc.camera=camera;
@@ -6520,7 +6649,7 @@ function hudFrame(dt){
       if(st.i>=cs.length)st.i=0;const w=coW(cs[st.i]);vis=!st.h;hv.copy(w).project(camera);P={x:(hv.x*.5+.5)*W,y:(-hv.y*.5+.5)*H,z:hv.z};}
     vis=vis&&P.z<1&&P.x>0&&P.x<W&&P.y>0&&P.y<H;items.push({k,o,P,vis,fix:k==='dim'?'L':null});}
   let rx=72;const tl=stg.querySelector('.ui-tools');if(tl&&tl.offsetParent){const a=tl.getBoundingClientRect(),b=stg.getBoundingClientRect();if(a.width)rx=Math.max(rx,b.right-a.left+14);}
-  coLayout(items,{W,H,cx:c0.x,top:150,bot:H*.64,lx:22,rx,dt});
+  coLayout(items,{W,H,cx:c0.x,top:150,bot:H*.64,lx:22,rx,dt});coClear(items,hud.mk,W);
   if(CR)for(const it of items){const o=it.o;if(o.x==null)continue;const bw=o.d.offsetWidth,bh=o.d.offsetHeight;if(o.x<CR.x+CR.w+8&&o.x+bw>CR.x-8&&o.y<CR.y+CR.h+8&&o.y+bh>CR.y-8){o.d.style.opacity=0;o.pl.style.opacity=o.c.style.opacity=0;}}
 }
 
@@ -6571,15 +6700,39 @@ Object.assign(SPEC,{
  emi35:{origin:'RU',n:'Мі-35М',L:'18,57',R:'17,2',H:'3,9',vMax:'300',eng:'2 × ВК-2500',arm:'ГШ-23В 23 мм · ПТКР «Атака» · НАР С-8',r:[.5,4,.24,.86,.46],ic:'heli',en:1,cls:'Бойовий вертоліт'}});
 const AIR_ENEMY={};EN_AIR.forEach(k=>AIR_ENEMY[k]={enemy:1});
 // моделі, де червоні зірки вже є в текстурі
-['esu25','ea50'].forEach(k=>Object.assign(AIR_ENEMY[k],{w:0,f:0,fin:0}));
+['esu25','ea50'].forEach(k=>Object.assign(AIR_ENEMY[k],{w:0,f:0,fin:0}));Object.assign(AIR_ENEMY.eil76,{fu:.76});
+
+/* ---------- «Ворог» · дрони: ТТХ (округлені відкриті дані; невідоме не показуємо) ---------- */
+ICON.uav='M48 8 L52 8 L54 38 L95 42 L95 49 L54 51 L53 78 L68 83 L68 89 L53 88 L50 93 L47 88 L32 89 L32 83 L47 78 L46 51 L5 49 L5 42 L46 38 Z';
+ICON.xw='M48 4 L52 4 L53 22 L80 12 L82 17 L53 32 L53 64 L78 56 L80 61 L53 74 L52 92 L48 92 L47 74 L20 61 L22 56 L47 64 L47 32 L18 17 L20 12 L47 22 Z';
+const EN_DR=['dsh131','dger1','dsh136','dger2','dger2s','dger2m','dsh238','dger3','dgerb','dmoln','dlanc','dorl','dzala','dmoh'];
+const SH136={L:'3,5',S:'2,5',vMax:'185',eng:'Поршневий MD-550 (≈ 50 к.с.)',ic:'delta',en:1,cls:'Дрон-камікадзе'};
+Object.assign(SPEC,{
+ dsh131:{origin:'IR',n:'Shahed-131',L:'2,6',S:'2,2',vMax:'180',eng:'Роторний ДВЗ Shahed-783',arm:'Осколково-фугасна БЧ ≈ 15 кг',note:'Дальність до 900 км',r:[0,2,.2,.1,.2],ic:'delta',en:1,cls:'Дрон-камікадзе'},
+ dger1:{origin:'RU',n:'Герань-1',L:'2,6',S:'2,2',vMax:'180',eng:'Роторний ДВЗ',arm:'Осколково-фугасна БЧ ≈ 15 кг',note:'Російська назва Shahed-131 · дальність до 900 км',r:[0,2,.2,.1,.2],ic:'delta',en:1,cls:'Дрон-камікадзе'},
+ dsh136:Object.assign({},SH136,{origin:'IR',n:'Shahed-136',arm:'Осколково-фугасна БЧ 40–50 кг',note:'Дальність до 2 000 км',r:[0,3,.22,.1,.2]}),
+ dger2:Object.assign({},SH136,{origin:'RU',n:'Герань-2',arm:'БЧ до 90 кг: осколково-фугасна, термобарична, касетна',note:'Антена CRPA «Комета-М» на спині · дальність до 2 000 км',r:[0,3.5,.22,.1,.2]}),
+ dger2s:Object.assign({},SH136,{origin:'RU',n:'Герань-2 · Starlink',arm:'БЧ до 90 кг · термінал Starlink Mini на спині',note:'Керування й відео в реальному часі через супутниковий зв’язок',r:[0,4,.22,.1,.3]}),
+ dger2m:Object.assign({},SH136,{origin:'RU',n:'Герань-2 · ПЗРК',arm:'ПЗРК («Верба» / «Ігла») на спинному кронштейні над фюзеляжем',note:'Полювання на гелікоптери й літаки · пуск оператором через камеру й радіомодем',r:[2,3,.22,.1,.3],cls:'Дрон-камікадзе з ПЗРК'}),
+ dsh238:{origin:'IR',n:'Shahed-238',vMax:'≈ 550',eng:'Турбореактивний Toloue-10 / -13',arm:'БЧ ≈ 50 кг',note:'Реактивна версія Shahed-136',r:[0,3.5,.55,.1,.3],ic:'delta',en:1,cls:'Реактивний дрон-камікадзе'},
+ dger3:{origin:'RU',n:'Герань-3',vMax:'≈ 550',eng:'Турбореактивний (китайський Telefly)',arm:'БЧ ≈ 50 кг',note:'Російська реактивна версія · чорне забарвлення',r:[0,3.5,.55,.1,.3],ic:'delta',en:1,cls:'Реактивний дрон-камікадзе'},
+ dgerb:{origin:'RU',n:'Гербера',eng:'Поршневий ДВЗ',arm:'Без БЧ або з малою БЧ; частина — з камерою й модемом',note:'Пінопласт і фанера · виснажує ППО як приманка',r:[0,1,.2,.05,.2],ic:'delta',en:1,cls:'Дрон-імітатор'},
+ dmoln:{origin:'RU',n:'Молнія',eng:'Електродвигун',arm:'Таранна або скидна БЧ до ≈ 5 кг (постріли РПГ, міни)',note:'Модифікації «Молнія-1» і «Молнія-2» · дешевий планер з FPV-керуванням · дальність ≈ 40 км',r:[0,2,.12,.05,.4],ic:'uav',en:1,cls:'Ударний FPV-літак'},
+ dlanc:{origin:'RU',n:'Ланцет-3',L:'1,65',S:'1,0',vMax:'110',eng:'Електродвигун (штовхальний гвинт)',arm:'Кумулятивна або осколкова БЧ ≈ 3 кг',note:'ZALA Aero · дальність до 40 км',r:[0,3.5,.14,.05,.5],ic:'xw',en:1,cls:'Баражуючий боєприпас'},
+ dorl:{origin:'RU',n:'Орлан-10',L:'1,8',S:'3,1',vMax:'150',ceil:'5 000',eng:'Поршневий ДВЗ',arm:'Розвідка · коригування вогню · РЕБ «Леер-3»',note:'Тривалість польоту до 16 год',r:[0,1,.17,.1,.3],ic:'uav',en:1,cls:'Розвідувальний БпЛА'},
+ dzala:{origin:'RU',n:'ZALA 421-16Е2',S:'2,8',eng:'Електродвигун',arm:'Розвідка · денна / тепловізійна камера',note:'«Літаюче крило» ZALA Aero · запуск з катапульти',r:[0,.5,.12,.05,.3],ic:'delta',en:1,cls:'Розвідувальний БпЛА'},
+ dmoh:{origin:'IR',n:'Mohajer-6',L:'5,7',S:'10',vMax:'200',ceil:'5 500',eng:'Поршневий Rotax 912',arm:'До 4 керованих бомб / ракет Qaem-5, Almas',note:'Тривалість польоту до 12 год · застосовувався ЗС РФ у 2022 р.',r:[0,3,.25,.2,.3],ic:'uav',en:1,cls:'Ударно-розвідувальний БпЛА'}});
+EN_DR.forEach(k=>AIR_ENEMY[k]={enemy:1,w:0,f:0,fin:0});
 window.__AIRSIDE='ua';
 (function enChips(){const row=$('#rowA');if(!row)return;
-  EN_AIR.forEach(k=>{const P=SPEC[k];const b=document.createElement('button');b.type='button';b.className='chip';b.dataset.side='en';b.dataset.card=1;
-    b.innerHTML=`<svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet"><path d="${ICON[P.ic]}" fill="#9fb4ba" fill-opacity=".85" stroke="#dfe9ec" stroke-width=".8" fill-rule="evenodd"/></svg><span>${P.n}</span><small></small><div class="meta">${P.cls}</div>`;
+  [...EN_AIR,...EN_DR].forEach(k=>{const P=SPEC[k];const b=document.createElement('button');b.type='button';b.className='chip';b.dataset.side=EN_DR.includes(k)?'dr':'en';b.dataset.card=1;
+    // контур саме цієї моделі (cards/a-<id>.webp, знятий із 3D-моделі); без файлу лишається схема за класом
+    b.title=P.n+' · '+P.cls;
+    b.innerHTML=`<img class="cimg" src="cards/a-${k}.webp" alt="" draggable="false" onerror="this.remove()"><svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet"><path d="${ICON[P.ic]}" fill="#9fb4ba" fill-opacity=".85" stroke="#dfe9ec" stroke-width=".8" fill-rule="evenodd"/></svg><span>${P.n}</span><small></small><div class="meta">${P.cls}</div>`;
     b.onclick=()=>setAircraft(k);row.append(b);chipsA[k]=b;});})();
-window.HSIDE=function(sd){window.__AIRSIDE=sd;const en=sd==='en';ORDER.length=0;ORDER.push(...(en?EN_AIR:UA_AORDER));document.body.classList.toggle('enemyA',en);
-  const t=$('#rowA').closest('.row').querySelector('.ttl');if(t)t.textContent=en?'Авіація ворога · ПКС РФ':'Літальні апарати ПС ЗСУ';
-  const c=document.querySelector('.hx-head .code');if(c)c.textContent=en?'ПКС-РФ · ВОРОГ':'ПС-ЗСУ · 05';
+window.HSIDE=function(sd){window.__AIRSIDE=sd;const en=sd==='en',dr=sd==='dr';ORDER.length=0;ORDER.push(...(dr?EN_DR:en?EN_AIR:UA_AORDER));document.body.classList.toggle('enemyA',en);document.body.classList.toggle('enemyD',dr);
+  const t=$('#rowA').closest('.row').querySelector('.ttl');if(t)t.textContent=dr?'БПЛА ворога · ЗС РФ':en?'Авіація ворога · ПКС РФ':'Літальні апарати ПС ЗСУ';
+  const c=document.querySelector('.hx-head .code');if(c)c.textContent=dr?'БпЛА · ВОРОГ':en?'ПКС-РФ · ВОРОГ':'ПС-ЗСУ · 05';
   if(!ORDER.includes(AIR.cur))setAircraft(ORDER[0]);else{hud.cur=null;}};
 window.__setAircraft=setAircraft;window.__AIR=AIR;
 
@@ -6826,8 +6979,8 @@ function frame(now){
   // ---- camera
   if(!drag){yaw+=yawV;yawV*=.92;}
   world.rotation.y=yaw;
-  const aspectK=Math.max(1,1.35/camera.aspect);const _sd=ST_DEF[AIR.cur],_k=_sd&&_sd.en?Math.max(1,_sd.len/18):1;const dist=(IM?50:SM?47:MM?40:XM?36:44)*zoom*Math.pow(aspectK,.85)*_k;
-  const ty=(HM?3.0:IM?3.4:SM?1.9:XM?1.6:1.4)*(_k>1?Math.pow(_k,1.1):1)+C.lift*.55;
+  const aspectK=Math.max(1,1.35/camera.aspect);const _sd=ST_DEF[AIR.cur],_k=_sd&&_sd.en?(_sd.dr?Math.max(.2,_sd.vs/7.5):Math.max(1,Math.min(_sd.len,26)/18)):1;const _d0=(IM?50:SM?47:MM?40:XM?36:44)*zoom*Math.pow(aspectK,.85)*_k,_hz=Math.cos(el)*_d0,_f=_hz>32?32/_hz:1,dist=_d0*_f;{const fv=_f<1?2*Math.atan(Math.tan(15*D2R)/_f)/D2R:30;if(Math.abs(camera.fov-fv)>.01){camera.fov=fv;camera.updateProjectionMatrix();}}
+  const ty=(_sd&&_sd.dr)?(_sd.stand+_sd.H*.55+C.lift*.55):(HM?3.0:IM?3.4:SM?1.9:XM?1.6:1.4)*(_k>1?Math.pow(_k,1.1):1)+C.lift*.55;
   const sk=shake;shake*=Math.exp(-4*dt);camera.position.set(rnd(-sk,sk),Math.max(.6,ty*.55+Math.sin(el)*dist)+rnd(-sk,sk),Math.cos(el)*dist);camera.lookAt(0,ty,0);
 
   // ---- status
@@ -6884,13 +7037,36 @@ function coLayout(items,o){const L=[],R=[];items.forEach(it=>{if(!it.vis){it.o.d
       const jx=left?b.x+bw+4:b.x-4,jy=b.y+Math.min(bh*.5,22),ex=jx+(left?22:-22);
       b.pl.setAttribute('points',`${it.P.x.toFixed(1)},${it.P.y.toFixed(1)} ${ex.toFixed(1)},${jy.toFixed(1)} ${jx.toFixed(1)},${jy.toFixed(1)}`);
       b.c.setAttribute('cx',it.P.x.toFixed(1));b.c.setAttribute('cy',it.P.y.toFixed(1));b.d.style.opacity=1;b.pl.style.opacity=b.c.style.opacity=1;});});}
+// маска силуету: модель рендериться білим у маленьку текстуру (раз на ~0,12 с), щоб розмірні лінії й виноски не лягали на техніку
+const CO_MK={rt:null,on:null,off:null};
+function coMatOk(o){const m=Array.isArray(o.material)?o.material[0]:o.material;return !!m&&m.visible!==false&&!(m.transparent&&m.opacity<.35)&&m.blending!==THREE.AdditiveBlending;}
+function coMask(rnd,root,cam,W,H,B,pj){if(!rnd||!root||!cam||!(W>0)||!(H>0))return null;
+  const mw=160,mh=Math.max(16,Math.min(320,Math.round(mw*H/W)));
+  if(!CO_MK.rt){CO_MK.rt=new THREE.WebGLRenderTarget(mw,mh);CO_MK.on=new THREE.MeshBasicMaterial({color:0xffffff,side:THREE.DoubleSide});CO_MK.off=new THREE.MeshBasicMaterial({visible:false});}
+  const rt=CO_MK.rt;if(rt.width!==mw||rt.height!==mh)rt.setSize(mw,mh);
+  const sw=[];root.traverse(o=>{if(o.isMesh||o.isLine||o.isPoints||o.isSprite){sw.push([o,o.material]);o.material=o.isMesh&&coMatOk(o)?CO_MK.on:CO_MK.off;}});
+  const prt=rnd.getRenderTarget(),pc=new THREE.Color();rnd.getClearColor(pc);const pa=rnd.getClearAlpha(),ac=rnd.autoClear,su=rnd.shadowMap.autoUpdate,buf=new Uint8Array(mw*mh*4);
+  try{rnd.shadowMap.autoUpdate=false;rnd.autoClear=true;rnd.setRenderTarget(rt);rnd.setClearColor(0x000000,0);rnd.clear();rnd.render(root,cam);rnd.readRenderTargetPixels(rt,0,0,mw,mh,buf);}
+  catch(e){return null;}
+  finally{sw.forEach(([o,m])=>{o.material=m;});rnd.setRenderTarget(prt);rnd.setClearColor(pc,pa);rnd.autoClear=ac;rnd.shadowMap.autoUpdate=su;}
+  let x0=0,y0=0,x1=W,y1=H;if(B&&pj){x0=y0=1e9;x1=y1=-1e9;for(let i=0;i<8;i++){const q=pj(new THREE.Vector3(i&1?B.max.x:B.min.x,i&2?B.max.y:B.min.y,i&4?B.max.z:B.min.z));x0=Math.min(x0,q.x);x1=Math.max(x1,q.x);y0=Math.min(y0,q.y);y1=Math.max(y1,q.y);}}
+  const raw=new Uint8Array(mw*mh);for(let y=0;y<mh;y++)for(let x=0;x<mw;x++){const i=((mh-1-y)*mw+x)*4,px=(x+.5)/mw*W,py=(y+.5)/mh*H;if(px<x0-6||px>x1+6||py<y0-6||py>y1+6)continue;if(buf[i+3]>8||buf[i]>8)raw[y*mw+x]=1;}
+  const m=new Uint8Array(mw*mh);for(let y=0;y<mh;y++)for(let x=0;x<mw;x++){let v=0;for(let dy=-1;dy<=1&&!v;dy++)for(let dx=-1;dx<=1;dx++){const X=x+dx,Y=y+dy;if(X>=0&&Y>=0&&X<mw&&Y<mh&&raw[Y*mw+X]){v=1;break;}}m[y*mw+x]=v;}
+  const at=(x,y)=>{const cx=Math.floor(x/W*mw),cy=Math.floor(y/H*mh);return cx<0||cy<0||cx>=mw||cy>=mh?0:m[cy*mw+cx];};
+  const frac=(x,y,w,h)=>{const nx=Math.max(4,Math.min(16,Math.round(w/14))),ny=Math.max(3,Math.min(8,Math.round(h/12)));let n=0,k=0;for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){k++;n+=at(x+w*(i+.5)/nx,y+h*(j+.5)/ny);}return n/k;};
+  return {at,frac,W,H};}
+// виноски, що лягли на силует, ховаються (з гістерезисом), щоб не затуляти техніку
+function coClear(items,mk,W){const tight=W>0&&W<720;for(const it of items){const o=it.o;if(o.x==null||!it.vis)continue;if(tight&&!it.fix){o.d.style.opacity=0;o.pl.style.opacity=o.c.style.opacity=0;continue;}if(!mk)continue;const bw=o.d.offsetWidth,bh=o.d.offsetHeight;if(!bw)continue;const f=mk.frac(o.x,o.y,bw,bh);o.mh=o.mh?f>0:f>.01;if(o.mh){o.d.style.opacity=0;o.pl.style.opacity=o.c.style.opacity=0;}}}
 // розмірні лінії: довжина — по землі вздовж борту з боку камери, ширина — по землі за кормою, висота — вертикаль на кормовому куті; з засічками і підписами
 function coDimG(svg){const NS='http://www.w3.org/2000/svg',g=document.createElementNS(NS,'g');g.setAttribute('class','codim');const p=document.createElementNS(NS,'path');g.append(p);g.t=[0,1,2].map(()=>{const t=document.createElementNS(NS,'text');g.append(t);return t;});g.p=p;svg.prepend(g);return g;}
-function coDims(g,pj,B,side,rear,lab,cx,cy,hc){const V=(x,y,z)=>pj(new THREE.Vector3(x,y,z));const zN=side>0?B.max.z:B.min.z,zF=side>0?B.min.z:B.max.z,o=.45,y0=B.min.y+.03;
+function coDims(g,pj,B,side,rear,lab,cx,cy,hc,mk){const V=(x,y,z)=>pj(new THREE.Vector3(x,y,z));const zN=side>0?B.max.z:B.min.z,zF=side>0?B.min.z:B.max.z,o=.45,y0=B.min.y+.03;
   const xr=rear>0?B.max.x:B.min.x,xf=rear>0?B.min.x:B.max.x,xo=xr+rear*o,zo=zN+side*o;
   const segs=[[V(xf,y0,zo),V(xr,y0,zo)],[V(xo,y0,zN),V(xo,y0,zF)],[V(xo,B.min.y,hc?(B.min.z+B.max.z)/2:zo),V(xo,B.max.y,hc?(B.min.z+B.max.z)/2:zo)]];
   let d='',ok=segs.every(s=>s[0].z<1&&s[1].z<1);const f=n=>n.x.toFixed(1)+','+n.y.toFixed(1);
+  g.hid=g.hid||[0,0,0];
   segs.forEach((s,i)=>{const [a,b]=s,dx=b.x-a.x,dy=b.y-a.y,l=Math.hypot(dx,dy)||1;let nx=-dy/l,ny=dx/l;const mx=(a.x+b.x)/2,my=(a.y+b.y)/2;if((mx-cx)*nx+(my-cy)*ny<0){nx=-nx;ny=-ny;}
+    if(mk){let hit=0;for(let k=0;k<=10;k++){const u=.04+.92*k/10;if(mk.at(a.x+dx*u,a.y+dy*u))hit++;}const lb=mk.frac(mx+nx*16-22,my+ny*16-9,44,14);const bad=hit>1||lb>.05,good=hit===0&&lb<.01;g.hid[i]=g.hid[i]?!good:bad;}else g.hid[i]=0;
+    if(g.hid[i]){g.t[i].style.display='none';return;}
     const T=6;d+=`M${f(a)}L${f(b)}M${(a.x-nx*T).toFixed(1)},${(a.y-ny*T).toFixed(1)}L${(a.x+nx*T).toFixed(1)},${(a.y+ny*T).toFixed(1)}M${(b.x-nx*T).toFixed(1)},${(b.y-ny*T).toFixed(1)}L${(b.x+nx*T).toFixed(1)},${(b.y+ny*T).toFixed(1)}`;
     const t=g.t[i];t.textContent=lab[i]?lab[i]+' м':'';t.setAttribute('x',(mx+nx*16).toFixed(1));t.setAttribute('y',(my+ny*16+4).toFixed(1));t.style.display=l>30?'':'none';if(l>30){try{const r=t.getBoundingClientRect(),hp=g.ownerSVGElement&&g.ownerSVGElement.parentNode;if(hp&&r.width)for(const e of hp.querySelectorAll(':scope > div')){if(!e.offsetParent)continue;const q=e.getBoundingClientRect();if(q.width&&r.left<q.right+12&&r.right>q.left-12&&r.top<q.bottom+4&&r.bottom>q.top-4){t.style.display='none';break;}}}catch(e){}}});
   g.p.setAttribute('d',d);g.style.opacity=ok?1:0;const s0=segs[0];return {x:(s0[0].x+s0[1].x)/2,y:(s0[0].y+s0[1].y)/2,z:Math.max(s0[0].z,s0[1].z)};}
@@ -6923,6 +7099,8 @@ function flagSVG(c){const R=(x,y,w,h,f)=>`<rect x="${x}" y="${y}" width="${w}" h
     case 'SU':b=R(0,0,30,20,'#cc0000')+'<path d="M6 2.2 L6.6 3.6 L8.1 3.6 L6.9 4.5 L7.3 5.9 L6 5.1 L4.7 5.9 L5.1 4.5 L3.9 3.6 L5.4 3.6 Z" fill="none" stroke="#ffd700" stroke-width=".45"/><path d="M4.2 10.5 L8.4 6.4 M4.6 7.3 Q4.4 10.4 7.6 10.6 Q9.2 9.6 8.6 8" fill="none" stroke="#ffd700" stroke-width=".9"/>';break;
     default:b=R(0,0,30,20,'#777');}
   return `<svg class="oflag" viewBox="0 0 30 20" width="18" height="12" role="img" aria-label="${FLAG_N[c]||c}">${b}</svg>`;}
+// Прапор біля назви машини — того, хто нею воює: техніка ворога під прапором РФ, радянська техніка ЗСУ — під прапором України; рядок походження лишає країну розробки.
+const gFlag=D=>D.enemy?'RU':(D.origin==='SU'?'UA':D.origin);
 /* ---------- розпізнавальні знаки: деколі, що облягають поверхню моделі ---------- */
 const MK={tex:{},mat:{}};
 function mkRd(a){const il=a.isInterleavedBufferAttribute,arr=il?a.data.array:a.array,st=il?a.data.stride:a.itemSize,off=il?a.offset:0;
@@ -6996,7 +7174,7 @@ function mkScrub(root,box,mode){root.updateMatrixWorld(true);const done=new Map(
   done.forEach((st,mp)=>{if(!st.ch)return;st.x.putImageData(st.d,0,0);mp.image=st.c;mp.needsUpdate=true;});return n;}
 /* Дані гаража: перелік техніки (з довідника EasyWAR), ТТХ із відкритих джерел (округлено), риги з src/ref-rig-data.js. */
 let GV_CATS=[['all','Усі'],['tank','Танки'],['ifv','ББМ · БТР'],['art','Артилерія · РСЗВ'],['ad','ППО'],['eng','Вантажні · інженерні']];
-let GV_ORDER=['t64bv','t72av','t80bv','t84','pt91','leo1','leo2a4','leo2a6','chal2','abrams','bmp1','bmp2','btr4','btr80','bradley','marder','cv90','ypr765','m113','mtlb','stryker','amx10rc','brdm2','kozak2','novator','cougar','matv','bushm','humvee','gvozdika','akatsiya','pion','msta','pzh2000','krab','m109','as90','bohdana','caesar','archer','dana','zuzana','m777','d30','d20','grad','uragan','smerch','rm70','himars','m270','vilkha','sapsan','patriot','sampt','iris','nasams','s300','buk','hawk','osa','crotale','strela10','avenger','tunguska','gepard','skynex','zu23','kraz6322','ural','hemtt','m984','hemttlhs','fmtv','m1084','het','m1150','ur77','imr2','dachs','brem1','berge','mtu72','biber'];
+let GV_ORDER=['t64bv','t72av','t80bv','t84','pt91','leo1','leo2a4','leo2a6','chal2','abrams','bmp1','bmp2','btr4','btr80','bradley','marder','cv90','ypr765','m113','mtlb','stryker','amx10rc','brdm2','kozak2','novator','cougar','matv','bushm','humvee','gvozdika','akatsiya','pion','msta','pzh2000','krab','m109','as90','bohdana','caesar','archer','dana','zuzana','m777','d30','d20','grad','uragan','smerch','rm70','himars','m270','vilkha','sapsan','patriot','sampt','iris','nasams','s300','buk','hawk','osa','crotale','strela10','avenger','tunguska','gepard','skynex','zu23','kraz6322','kraz255','tatra815','kamaz4310','ural','hemtt','m984','hemttlhs','fmtv','m1084','het','m1150','ur77','imr2','bat2','wisent','kmt7','mtplb','m58','manhx','dachs','brem1','berge','mtu72','biber'];
 // r: [вогнева міць ★, захищеність ★, швидкість 0..1, прохідність 0..1, запас ходу 0..1]
 const GV={
  cv90:{org:'Швеція',cat:'ifv',origin:'SE',n:'CV90',cls:'Бойова машина піхоти',wauto:'trk',mk:{s:[[.45,.6,.5]],f:[[.5,0,.4]],r:[[.5,0,.45]]},file:'cv90',tint:[.5,.48,.42],tf:{R:[[0,0,1],[0,1,0],[-1,0,0]],s:1,t:[0,0,0]},kit:{hl:0,tl:0,hook:0,ant:0,mir:0,jer:0},L:'≈ 6,6',W:'≈ 3,1',H:'≈ 2,7',mass:'≈ 28–35',v:'≈ 70',rng:'≈ 600',
@@ -7029,7 +7207,7 @@ const GV={
    fire:'до ≈ 15,3 км (ОФ) · ≈ 21,9 км (АР)',crew:'4',arm:'122 мм гаубиця 2А31 · 40 пострілів',r:[3, 1.5, 0.75, 0.8, 0.6],ic:'spg'},
  akatsiya:{org:'СРСР',cat:'art',origin:'SU',n:'2С3 «Акація»',cls:'Самохідна гаубиця 152 мм',wauto:'trk',mk:{s:[[.45,.6,.5]],f:[[.5,0,.4]],r:[[.5,0,.45]]},file:'akatsiya',tf:{R:[[0,0,-1],[0,1,0],[1,0,0]],s:0.21,t:[0,0,0]},kit:{hl:0,tl:0,hook:0,ant:0,mir:0,jer:0},L:'≈ 8,4',W:'≈ 3,25',H:'≈ 3,05',mass:'≈ 27,5',v:'≈ 60',rng:'≈ 500',
    fire:'до ≈ 18,5 км (ОФ) · ≈ 24 км (АР)',crew:'4',arm:'152 мм гаубиця 2А33 · 7,62 мм ПКТ',r:[3.5, 2, 0.75, 0.7, 0.6],ic:'spg'},
- pion:{wauto:'trk',nospin:1,org:'СРСР',cat:'art',origin:'SU',n:'2С7 «Піон»',cls:'Самохідна гармата 203 мм',mk:{s:[[.45,.6,.5]],f:[[.5,0,.4]],r:[[.5,0,.45]]},file:'pion',tf:{R:[[0,0,1],[0,1,0],[-1,0,0]],s:1,t:[0,0,0]},kit:{hl:0,tl:0,hook:0,ant:0,mir:0,jer:0},L:'≈ 13,1',W:'≈ 3,4',H:'≈ 3,0',mass:'≈ 46,5',v:'≈ 50',rng:'≈ 650',
+ pion:{wauto:'trk',org:'СРСР',cat:'art',origin:'SU',n:'2С7 «Піон»',cls:'Самохідна гармата 203 мм',mk:{s:[[.45,.6,.5]],f:[[.5,0,.4]],r:[[.5,0,.45]]},file:'pion',tf:{R:[[0.574,0.0,0.8187],[0.0,1,0.0],[-0.8187,0.0,0.574]],s:1,t:[0,0,0]},kit:{hl:0,tl:0,hook:0,ant:0,mir:0,jer:0},L:'≈ 13,1',W:'≈ 3,4',H:'≈ 3,0',mass:'≈ 46,5',v:'≈ 50',rng:'≈ 650',
    fire:'до ≈ 37,5 км (ОФ) · ≈ 47,5 км (АР)',crew:'7',arm:'203 мм гармата 2А44',r:[4.5, 1, 0.6, 0.6, 0.7],ic:'spg'},
  msta:{org:'СРСР',cat:'art',origin:'SU',n:'2С19 «Мста-С»',cls:'Самохідна гаубиця 152 мм',wauto:'trk',mk:{s:[[.45,.6,.5]],f:[[.5,0,.4]],r:[[.5,0,.45]]},file:'msta',tf:{R:[[0,0,-1],[0,1,0],[1,0,0]],s:1,t:[0,0,0]},kit:{hl:0,tl:0,hook:0,ant:0,mir:0,jer:0},L:'≈ 11,9',W:'≈ 3,6',H:'≈ 3,0',mass:'≈ 42',v:'≈ 60',rng:'≈ 500',
    fire:'до ≈ 24,7 км (ОФ) · ≈ 29 км (АР)',crew:'5',arm:'152 мм гаубиця 2А64 · 12,7 мм НСВТ',r:[4, 2, 0.75, 0.7, 0.6],ic:'spg'},
@@ -7049,7 +7227,7 @@ const GV={
    fire:'до ≈ 40 км (ERFB-BB) · ≈ 50 км (Excalibur)',crew:'3–4',arm:'155 мм L52 · 21 постріл в автомат. заряджанні',r:[5, 2, 0.85, 0.8, 0.6],ic:'truck6'},
  dana:{org:'Чехія',cat:'art',origin:'CZ',n:'ShKH vz.77 «Дана»',cls:'Колісна САУ 152 мм 8×8',wauto:'whl',mk:{s:[[.55,.6,.5]],f:[[.5,0,.4]],r:[[.5,0,.45]]},file:'dana',tf:{R:[[0,0,1],[0,1,0],[-1,0,0]],s:1,t:[0,0,0]},kit:{hl:0,tl:0,hook:0,ant:0,mir:0,jer:0},L:'≈ 11,2',W:'≈ 3,0',H:'≈ 2,85',mass:'≈ 29,3',v:'≈ 80',rng:'≈ 740',
    fire:'до ≈ 18,7 км (ОФ)',crew:'4–5',arm:'152 мм гармата-гаубиця vz.77 · 12,7 мм',r:[3.5, 1.5, 0.85, 0.75, 0.75],ic:'truck8'},
- zuzana:{tint:[.62,.78,.55],kb:'zuzana',org:'Словаччина',cat:'art',origin:'SK',n:'Zuzana 2',cls:'Колісна САУ 155 мм 8×8',wauto:'whl',mk:{s:[[.55,.6,.5]],f:[[.5,0,.4]],r:[[.5,0,.45]]},file:'zuzana',tf:{R:[[0,0,1],[0,1,0],[-1,0,0]],s:1,t:[0,0,0]},kit:{hl:0,tl:0,hook:0,ant:0,mir:0,jer:0},L:'≈ 14,2',W:'≈ 3,1',H:'≈ 3,6',mass:'≈ 33,8',v:'≈ 90',rng:'≈ 600',
+ zuzana:{fz:.74,tint:[.62,.78,.55],kb:'zuzana',org:'Словаччина',cat:'art',origin:'SK',n:'Zuzana 2',cls:'Колісна САУ 155 мм 8×8',wauto:'whl',mk:{s:[[.55,.6,.5]],f:[[.5,0,.4]],r:[[.5,0,.45]]},file:'zuzana',tf:{R:[[0,0,1],[0,1,0],[-1,0,0]],s:1,t:[0,0,0]},kit:{hl:0,tl:0,hook:0,ant:0,mir:0,jer:0},L:'≈ 14,2',W:'≈ 3,1',H:'≈ 3,6',mass:'≈ 33,8',v:'≈ 90',rng:'≈ 600',
    fire:'до ≈ 41 км (ERFB-BB) · понад 50 км (V-LAP)',crew:'4',arm:'155 мм L52 · автомат заряджання, 40 пострілів · 12,7 мм',r:[5,2,.9,.75,.6],ic:'truck8'},
  m777:{noocc:1,tint:[.36,.39,.27],org:'США',cat:'art',origin:'US',n:'M777',cls:'Буксирувана гаубиця 155 мм',mk:{s:[[.6,.55,.6]],f:[],r:[]},file:'m777',tf:{R:[[-1,0,0],[0,1,0],[0,0,-1]],s:0.047,t:[0,0,0]},kit:{hl:0,tl:0,hook:0,ant:0,mir:0,jer:0},L:'≈ 10,7 (похідне)',W:'≈ 2,8',H:'≈ 2,3',mass:'≈ 4,2',v:'≈ 88',rng:null,
    fire:'до ≈ 24,7 км (ОФ) · ≈ 30 км (АР) · ≈ 40 км (Excalibur)',crew:'8',arm:'155 мм M776 (L39)',r:[4.5, 0.3, 0.4, 0.4, 0.0],ic:'towed'},
@@ -7095,6 +7273,24 @@ const GV={
    fire:null,crew:'2',arm:'Колійний міст 20 м · перекриває до 18 м · вантажопідйомність 50 т · наведення ≈ 3 хв',eqk:'Обладнання',r:[0,3.5,.6,.7,.5],ic:'bridge'},
  biber:{kb:'biber',wauto:'trk',org:'Німеччина',cat:'eng',origin:'DE',n:'Biber',cls:'Мостоукладач на шасі Leopard 1',mk:{s:[[.62,.35,.4]],f:[],r:[]},file:'leo1_hull',bright:1.2,tf:{R:[[0,0,1],[0,1,0],[-1,0,0]],s:1,t:[0,0,0]},kit:{hl:0,tl:0,hook:0,ant:0,mir:0,jer:0},L:'≈ 11,8 (з мостом)',W:'≈ 4,0 (міст)',H:'≈ 3,5',mass:'≈ 45,3',v:'≈ 62',rng:'≈ 550',
    fire:null,crew:'2',arm:'Двосекційний розсувний міст 22 м · перекриває до 20 м · MLC 50',eqk:'Обладнання',r:[0,3,.65,.65,.55],ic:'bridge'},
+ kraz255:{tint:[.55,.6,.5],wauto:'whl',cat:'eng',origin:'UA',n:'КрАЗ-255Б',cls:'Вантажівка підвищеної прохідності 6×6',org:'СРСР / Україна',kb:'kraz255',mk:{s:[[.3,.5,.5]],f:[[.42,.1,.4]],r:[[.5,.3,.45]]},file:'kraz255',tf:{R:[[1,0,0],[0,1,0],[0,0,1]],s:.97,t:[0,0,0]},kit:{hl:0,tl:0,hook:0,ant:0,mir:0,jer:0},L:'≈ 8,65',W:'≈ 2,75',H:'≈ 3,05 (по тенту)',mass:'≈ 12',pay:'≈ 7,5',v:'≈ 71',rng:'≈ 650',
+   fire:null,crew:'1 + 2',arm:'Бортова платформа з тентом · дизель ЯМЗ-238 · лебідка · централізоване підкачування шин',eqk:'Обладнання',r:[0,.5,.7,.9,.7],ic:'truck6'},
+ tatra815:{wauto:'whl',cat:'eng',origin:'CZ',n:'Tatra 815-7 8×8',cls:'Армійська вантажівка 8×8',org:'Чехія',kb:'tatra815',mk:{s:[[.15,.55,.45]],f:[[.42,.1,.4]],r:[[.5,.3,.45]],fl:[[.06,.65,.4]]},file:'tatra815',tf:{R:[[1,0,0],[0,1,0],[0,0,1]],s:1,t:[0,0,0]},kit:{hl:0,tl:0,hook:0,ant:0,mir:0,jer:0},L:'≈ 10,2',W:'2,55',H:'≈ 3,4 (по тенту)',mass:'≈ 15',pay:'≈ 16',v:'≈ 100',rng:'≈ 1000',
+   fire:null,crew:'1 + 2',arm:'Бортова платформа з тентом · хребтова рама Tatra · незалежна підвіска · лебідка',eqk:'Обладнання',r:[0,.5,.8,.9,.8],ic:'truck8'},
+ kamaz4310:{bright:1.8,wauto:'whl',cat:'eng',origin:'SU',n:'КамАЗ-4310 (трофейний)',cls:'Вантажівка підвищеної прохідності 6×6',org:'СРСР · трофей ЗСУ',mk:{s:[[.2,.55,.5]],f:[[.42,.15,.4]],r:[[.5,.35,.45]]},file:'kamaz4310',tf:{R:[[1,0,0],[0,1,0],[0,0,1]],s:.389,t:[0,0,0]},kit:{hl:0,tl:0,hook:0,ant:0,mir:0,jer:0},L:'≈ 7,37',W:'2,5',H:'≈ 2,9 (по тенту)',mass:'≈ 8,8',pay:'≈ 6',v:'≈ 85',rng:'≈ 900',note:'ЗСУ · трофей',
+   fire:null,crew:'1 + 2',arm:'Бортова платформа з тентом · дизель КамАЗ-740 · лебідка',eqk:'Обладнання',r:[0,.5,.75,.85,.7],ic:'truck6'},
+ manhx:{hideMat:['PC2_white','PC2_nose','PC2_red','PC2_dark','FX_flame','PT_C','PT_B'],kb:'manhx',wauto:'whl',cat:'eng',origin:'DE',n:'MAN HX 8×8',cls:'Армійська вантажівка 8×8 з бортовою платформою',org:'Німеччина',mk:{s:[[.12,.5,.5]],f:[[.4,0,.45]],r:[[.5,.3,.45]],fl:[[.05,.62,.4]]},file:'manhx',tf:{R:[[0,0,-1],[0,1,0],[1,0,0]],s:1,t:[0,0,0]},kit:{hl:0,tl:0,hook:0,ant:0,mir:0,jer:0},L:'≈ 10,2',W:'2,55',H:'≈ 3,6 (по тенту)',mass:'≈ 16',pay:'≈ 15',v:'≈ 90',rng:'≈ 800',note:'база — шасі MAN HX ПУ Patriot',
+   fire:null,crew:'1 + 2',arm:'Бортова платформа з тентом · кабіна MAN HX · дизель MAN D20 · лебідка',eqk:'Обладнання',r:[0,.6,.8,.85,.75],ic:'truck8'},
+ bat2:{hideMat:['chassis.2','misc_a.2','misc_a.3','misc_b.0'],kb:'bat2',wauto:'trk',cat:'eng',origin:'SU',n:'БАТ-2',cls:'Важкий інженерний шляхопрокладач',org:'СРСР',mk:{s:[[.36,.62,.6]],f:[[.62,.25,.4]],r:[[.35,0,.4]]},file:'t72av',bright:2.0,tf:{R:[[0,0,-1],[0,1,0],[1,0,0]],s:.93,t:[0,0,0]},kit:{hl:0,tl:0,hook:0,ant:0,mir:0,jer:0},L:'≈ 10,0 (з відвалом)',W:'≈ 4,5 (відвал)',H:'≈ 3,5',mass:'≈ 39,7',v:'≈ 60',rng:'≈ 500',note:'база — ходова Т-72 (оригінал на шасі МТ-Т)',
+   fire:null,crew:'2 + 6 саперів',arm:'Універсальний відвал (V / прямий / косий) · кран 2 т · розпушувач · броньована кабіна',eqk:'Обладнання',r:[0,3,.6,.7,.5],ic:'tracked'},
+ wisent:{kb:'wisent',wauto:'trk',org:'Німеччина',cat:'eng',origin:'DE',n:'Wisent 1',cls:'БРЕМ / інженерна машина на шасі Leopard 1',mk:{s:[[.62,.45,.4]],f:[],r:[[.5,.3,.45]]},file:'leo1_hull',bright:1.2,tf:{R:[[0,0,1],[0,1,0],[-1,0,0]],s:1,t:[0,0,0]},kit:{hl:0,tl:0,hook:0,ant:0,mir:0,jer:0},L:'≈ 8,0',W:'≈ 3,6 (відвал)',H:'≈ 2,9',mass:'≈ 43',v:'≈ 62',rng:'≈ 550',
+   fire:null,crew:'3',arm:'Поворотний кран 20 т · бульдозерний відвал · лебідка 35 т · 7,62 мм MG3',eqk:'Обладнання',r:[1,3,.65,.65,.55],ic:'tracked'},
+ kmt7:{kb:'kmt7',org:'СРСР / Україна',cat:'eng',origin:'SU',n:'Т-64БВ з тралом КМТ-7',cls:'Танк з колійним котковим мінним тралом',wauto:'trk',mk:{s:[[.55,.78,.55],[.8,.42,.45]],f:[[.4,0,.45]],r:[[.5,0,.5]]},file:'t64bv',bright:2.1,tf:{R:[[0,0,1],[0,1,0],[-1,0,0]],s:1,t:[0,0,0]},kit:{hl:0,tl:0,hook:0,ant:0,mir:0,jer:0},L:'≈ 10,8 зі стволом і тралом',W:'≈ 3,8 (трал)',H:'≈ 2,2',mass:'≈ 49',v:'≈ 60 (з тралом ≈ 15)',rng:'≈ 500',
+   fire:null,crew:'3',arm:'125 мм гармата 2А46М-1 · колійний котковий трал КМТ-7 (2 секції × 3 котки) · ланцюг-ударник',eqk:'Озброєння / трал',r:[3,3.5,.6,.6,.5],ic:'tank'},
+ mtplb:{kb:'mtp',org:'СРСР',cat:'eng',origin:'SU',n:'МТП-ЛБ',cls:'Машина технічної допомоги на шасі МТ-ЛБ',wauto:'trk',mk:{s:[[.54,.78,.38]],f:[[.5,0,.4]],r:[[.55,0,.4]]},file:'mtlb',tf:{R:[[0,0,1],[0,1,0],[-1,0,0]],s:0.0384,t:[0,0,0]},kit:{hl:0,tl:0,hook:0,ant:0,mir:0,jer:0},L:'≈ 7,0',W:'≈ 2,85',H:'≈ 2,6',mass:'≈ 13',v:'≈ 61',rng:'≈ 500',
+   fire:null,crew:'2 + 3',arm:'А-подібний кран 1,5 т · лебідка · зварювальне обладнання · вантажна платформа',eqk:'Обладнання',r:[0,1.5,.7,.75,.55],ic:'tracked'},
+ m58:{hideMat:['Material_4800'],kb:'m58',kbBox:[6.4,1.75,2.3],cat:'eng',origin:'US',n:'M58 MICLIC',cls:'Подовжений заряд розмінування на причепі M353',org:'США',mk:{s:[[.56,.72,.42]],f:[],r:[[.66,0,.4]]},file:'d30',tf:{R:[[0,0,-1],[0,1,0],[1,0,0]],s:.277,t:[0,0,0]},kit:{hl:0,tl:0,hook:0,ant:0,mir:0,jer:0},L:'≈ 6,4',W:'≈ 2,3',H:'≈ 1,75',mass:'≈ 2,6 (заряд 793 кг C4)',v:null,rng:null,fire:'≈ 100 м (прохід 8 × 100 м)',
+   crew:null,arm:'Ракета Mk22 · лінійний заряд M58 (350 фунтів/100 м) · пускова рейка',eqk:'Склад',r:[2,0,.3,.3,.2],ic:'trailer'},
  hemtt:{wauto:'whl',cat:'eng',origin:'US',n:'HEMTT M978',cls:'Паливозаправник HEMTT 8×8',org:'США',mk:{s:[[.6,.76,.6]],f:[[.42,0,.5]],r:[[.4,0,.5]],fl:[[.08,.62,.4]]},scrub:[[.04,.12,.38,.58,'red'],[.38,.78,.66,.97,'ink']],file:'hemtt978',tf:{R:[[0,0,1],[0,1,0],[-1,0,0]],s:9.27,t:[0,0,0]},kit:{hl:0,tl:0,hook:0,ant:0,mir:0,jer:0},L:'≈ 10,2',W:'2,4',H:'≈ 2,9',mass:'≈ 28',v:'≈ 90',rng:null,
    fire:null,crew:'2',arm:'Цистерна ≈ 9 500 л · насос і роздавальні рукави',eqk:'Обладнання',r:[0,1.5,.85,.75,.7],ic:'truck8',exh:[3.0,3.1,-1.1]},
  m984:{wauto:'whl',org:'США',cat:'eng',origin:'US',n:'M984A2',cls:'Евакуаційний тягач HEMTT 8×8',kb:'m984',mk:{s:[[.55,.62,.55]],f:[[.42,0,.5]],r:[[.4,0,.5]],fl:[[.08,.62,.4]]},scrub:[[.04,.12,.38,.58,'red']],file:'hemtt_ch',tf:{R:[[0,0,1],[0,1,0],[-1,0,0]],s:9.27,t:[0,0,0]},kit:{hl:0,tl:0,hook:0,ant:0,mir:0,jer:0},L:'≈ 10',W:'2,4',H:'≈ 3,0',mass:'≈ 27',v:'≈ 90',rng:null,
@@ -7113,7 +7309,7 @@ const GV={
    fire:null,crew:'3',arm:'125 мм 2А46 · 12,7 мм НСВТ · 7,62 мм ПКТ · ДЗ «Контакт-1»',r:[4,3,.62,.75,.6],ic:'tank',exh:[-2.6,1.1,-1.6]},
  t80bv:{org:'СРСР',cat:'tank',origin:'SU',n:'Т-80БВ',cls:'Основний бойовий танк · газотурбінний',wauto:'trk',mk:{s:[[.55,.78,.55],[.8,.42,.45]],f:[[.4,0,.45]],r:[[.5,0,.5]]},file:'t80bv',bright:2.0,tf:{R:[[0,0,-1],[0,1,0],[1,0,0]],s:1,t:[0,0,0]},kit:{hl:0,tl:0,hook:0,ant:0,mir:0,jer:0},L:'≈ 9,7 зі стволом',W:'≈ 3,6',H:'≈ 2,2',mass:'≈ 43,7',v:'≈ 70',rng:'≈ 500',
    fire:null,crew:'3',arm:'125 мм 2А46М-1 · КУВ 9К112 «Кобра» · 12,7 мм НСВТ · 7,62 мм ПКТ',r:[4,3,.8,.8,.55],ic:'tank',exh:[-3.2,1.2,0]},
- t84:{org:'Україна',cat:'tank',origin:'UA',n:'Т-84 «Оплот»',cls:'Основний бойовий танк',wauto:'trk',mk:{s:[[.55,.78,.55],[.8,.42,.45]],f:[[.4,0,.45]],r:[[.5,0,.5]]},file:'t84',tf:{R:[[0,0,-1],[0,1,0],[1,0,0]],s:0.0886,t:[0,0,0]},kit:{hl:0,tl:0,hook:0,ant:0,mir:0,jer:0},L:'≈ 9,7 зі стволом',W:'≈ 3,8',H:'≈ 2,2',mass:'≈ 48',v:'≈ 65',rng:'≈ 540',
+ t84:{wall:1,org:'Україна',cat:'tank',origin:'UA',n:'Т-84 «Оплот»',cls:'Основний бойовий танк',wauto:'trk',mk:{s:[[.55,.78,.55],[.8,.42,.45]],f:[[.4,0,.45]],r:[[.5,0,.5]]},file:'t84',tf:{R:[[0,0,-1],[0,1,0],[1,0,0]],s:0.0886,t:[0,0,0]},kit:{hl:0,tl:0,hook:0,ant:0,mir:0,jer:0},L:'≈ 9,7 зі стволом',W:'≈ 3,8',H:'≈ 2,2',mass:'≈ 48',v:'≈ 65',rng:'≈ 540',
    fire:null,crew:'3',arm:'125 мм КБА-3 · КУВ «Комбат» · 12,7 мм КТ-12,7 · 7,62 мм ПКТ · ДЗ «Ніж»',r:[4.5,4,.72,.8,.6],ic:'tank',exh:[-3.2,1.2,0]},
  pt91:{org:'Польща',cat:'tank',origin:'PL',n:'PT-91 Twardy',cls:'Основний бойовий танк (модернізація Т-72)',wauto:'trk',mk:{s:[[.55,.78,.55],[.8,.42,.45]],f:[[.4,0,.45]],r:[[.5,0,.5]]},file:'pt91',tf:{R:[[0,0,-1],[0,1,0],[1,0,0]],s:0.97,t:[0,0,0]},kit:{hl:0,tl:0,hook:0,ant:0,mir:0,jer:0},L:'≈ 9,7 зі стволом',W:'≈ 3,6',H:'≈ 2,2',mass:'≈ 45,3',v:'≈ 60',rng:'≈ 650',
    fire:null,crew:'3',arm:'125 мм 2А46 · 12,7 мм НСВТ · 7,62 мм ПКТ · ДЗ ERAWA',r:[4,3.5,.62,.75,.7],ic:'tank',exh:[-2.6,1.1,-1.6]},
@@ -7212,7 +7408,7 @@ EN('rbmpt',{org:'Росія',cat:'tank',origin:'RU',n:'БМПТ «Терміна
   L:'≈ 7,1',W:'≈ 3,4',H:'≈ 3,4',mass:'≈ 44',v:'≈ 60',rng:'≈ 500',fire:null,crew:'5',arm:'2 × 30 мм 2А42 · 4 ПТКР «Атака» · 7,62 мм ПКТМ',r:[4.5,3.5,.62,.75,.6],ic:'tank'});
 /* ББМ */
 ENR('rbmp1','bmp1',{zl:'V'});
-EN('rbmp2m',{org:'Росія',cat:'ifv',origin:'RU',n:'БМП-2М «Бережок»',cls:'Бойова машина піхоти (модернізація БМП-2)',wauto:'trk',zl:'Z',mk:{s:[[.5,.5,.42]],f:[],r:[[.5,0,.45]]},tint:[.36,.54,.3],bright:.7,file:'bmp2m',tf:{R:PZ,s:.984,t:[0,0,0]},
+EN('rbmp2m',{org:'Росія',cat:'ifv',origin:'RU',n:'БМП-2М «Бережок»',cls:'Бойова машина піхоти (модернізація БМП-2)',wauto:'trk',zl:'Z',mk:{s:[[.5,.5,.42]],f:[],r:[[.5,0,.45]]},tint:[.64,.6,.4],bright:.78,file:'bmp2m',tf:{R:PZ,s:.984,t:[0,0,0]},
   L:'≈ 6,7',W:'≈ 3,15',H:'≈ 2,45',mass:'≈ 14,5',v:'≈ 65 (7 на плаву)',rng:'≈ 600',fire:null,crew:'3 + 7 десанту',arm:'30 мм 2А42 · 30 мм АГ-30 · 4 ПТКР «Корнет» · 7,62 мм ПКТМ',r:[4,2,.7,.8,.6],ic:'ifv'});
 EN('rbmp3',{org:'СРСР · Росія',cat:'ifv',origin:'RU',n:'БМП-3',cls:'Бойова машина піхоти',wauto:'trk',zl:'Z',mk:{s:[[.55,.5,.42]],f:[],r:[[.5,0,.45]]},file:'bmp3',tf:{R:PZ,s:1.357,t:[0,0,0]},
   L:'≈ 7,1',W:'≈ 3,15',H:'≈ 2,45',mass:'≈ 18,7',v:'≈ 70 (10 на плаву)',rng:'≈ 600',fire:null,crew:'3 + 7 десанту',arm:'100 мм 2А70 (ПТКР 9М117) · 30 мм 2А72 · 3 × 7,62 мм ПКТ',r:[4.5,2,.7,.8,.6],ic:'ifv'});
@@ -7264,7 +7460,7 @@ const EN_ORDER=['rt62m','rt72b3','rt72b3m','rt80bvm','rt90m','rbmpt','rbmp1','rb
 const T=THREE,PI=Math.PI,$=s=>document.querySelector(s);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),ease=(c,t,k,dt)=>c+(t-c)*(1-Math.exp(-k*dt)),rnd=(a,b)=>a+Math.random()*(b-a);
 const stage=$('#gStage');
-const G={built:false,on:false,cur:null,models:{},mode:'park',lamps:false,holo:true,t:0,yaw:-.78,el:.07,zoom:1,yawV:0,drag:false,
+const G={built:false,on:false,cur:null,models:{},mode:'park',lamps:false,holo:false,t:0,yaw:-.78,el:.07,zoom:1,yawV:0,drag:false,
   drive:{x:0,v:0,phase:0,t:0},eng:0,engOn:false,combat:0,combatWant:0,reload:null};
 window.GAR=G;
 let renderer,scene,camera,W=1,H=1;
@@ -7645,10 +7841,10 @@ function camoTex(base){return tex(cv(512,512,(x,w,h)=>{const c=new T.Color(base)
   const cols=['rgba(40,44,28,.55)','rgba(98,92,62,.45)','rgba(24,26,18,.5)'];for(let i=0;i<34;i++){x.fillStyle=cols[i%3];x.beginPath();const cx=rnd(0,w),cy=rnd(0,h),r=rnd(30,90);
     for(let a=0;a<6.28;a+=.5){const rr=r*rnd(.55,1.1);x.lineTo(cx+Math.cos(a)*rr,cy+Math.sin(a)*rr*.6);}x.fill();}speck(x,w,h,9000,.12,0,160);blot(x,w,h,12,'rgba(70,58,40,.35)',20,70);}),[2,2]);}
 const WRE=/tyre|tire|wheel|rim|bolt|hub|road|idler|sprock|колес/i;
-function splitWheels(seat,model,centers){seat.updateMatrixWorld(true);const out=[];const inv=new T.Matrix4().copy(seat.matrixWorld).invert();
+function splitWheels(seat,model,centers,all){seat.updateMatrixWorld(true);const out=[];const inv=new T.Matrix4().copy(seat.matrixWorld).invert();
   const groups=centers.map(c=>{const g=new T.Group();g.position.copy(c.p);model.parent.add(g);out.push({g,r:c.r});return g;});
   const meshes=[];model.traverse(o=>{if(o.isMesh&&!o.isSkinnedMesh&&o.geometry&&!o.morphTargetInfluences)meshes.push(o);});
-  const named=meshes.filter(o=>WRE.test(o.name)||WRE.test(o.parent&&o.parent.name||''));const list=named.length?named:meshes;
+  const named=meshes.filter(o=>WRE.test(o.name)||WRE.test(o.parent&&o.parent.name||''));const list=named.length&&!all?named:meshes;
   const m=new T.Matrix4(),nm=new T.Matrix3(),va=new T.Vector3(),vb=new T.Vector3(),vc=new T.Vector3(),ce=new T.Vector3();
   list.forEach(o=>{let g=o.geometry;if(g.index)g=g.toNonIndexed();m.multiplyMatrices(inv,o.matrixWorld);const P=g.attributes.position,n=P.count/3;
     const own=new Int16Array(n).fill(-1);let any=0;
@@ -7679,11 +7875,12 @@ function wheelIslands(seat,model,A){seat.updateMatrixWorld(true);const inv=new T
   return {y0,cz,W,cl};}
 /* auto wheel finder: Hough circles on the side silhouette vertices (seat frame, front +x) */
 function autoWheels(seat,model,D){const A=D.wauto==='trk'?{r0:.22,r1:.46,tk:1}:{r0:.38,r1:.72,tk:0};if(D.wr)Object.assign(A,{r0:D.wr[0],r1:D.wr[1]});
-  {const I=wheelIslands(seat,model,window.__WDBG?{r0:.12,r1:.7}:A);if(window.__WDBG)D.__isl=I.cl.filter(q=>q.z>I.cz).sort((a,b)=>a.x-b.x).map(q=>[q.x,q.y,q.r,q.n,q.za,q.zb].map(x=>+x.toFixed(2)).join(' '));const side=I.cl.filter(q=>q.z>I.cz);if(side.length>=2){const rs=side.map(q=>q.r).sort((a,b)=>a-b);const low0=side.filter(q=>q.r>=A.r0&&q.r<=A.r1&&q.y-q.r<I.y0+.6);const base=low0.length?Math.min(...low0.map(q=>q.y-q.r)):0;const low=low0.filter(q=>q.y-q.r<base+(A.tk?.15:.045));const cnt=q=>low.filter(p=>Math.abs(p.r-q.r)<=Math.max(.03,q.r*.1)).length;const rm=low.length?low.slice().sort((a,b)=>cnt(b)-cnt(a)||b.r-a.r)[0].r:0;
+  {const I=wheelIslands(seat,model,window.__WDBG?{r0:.12,r1:.7}:A);if(window.__WDBG)D.__isl=I.cl.slice().sort((a,b)=>a.x-b.x).map(q=>[q.x,q.y,q.r,q.n,q.za,q.zb,I.cz].map(x=>+x.toFixed(2)).join(' '));const side=I.cl.filter(q=>q.z>I.cz);if(side.length>=2){const rs=side.map(q=>q.r).sort((a,b)=>a-b);const low0=side.filter(q=>q.r>=A.r0&&q.r<=A.r1&&q.y-q.r<I.y0+.6);const base=low0.length?Math.min(...low0.map(q=>q.y-q.r)):0;const low=low0.filter(q=>q.y-q.r<base+(A.tk?.15:.045));const cnt=q=>low.filter(p=>Math.abs(p.r-q.r)<=Math.max(.03,q.r*.1)).length;const rm=low.length?low.slice().sort((a,b)=>cnt(b)-cnt(a)||b.r-a.r)[0].r:0;
     let L=low.filter(q=>Math.abs(q.r-rm)<=Math.max(.05,rm*.18)||(!A.tk&&cnt(q)>=2)).sort((a,b)=>a.x-b.x);L=L.filter((q,i)=>!L.some((p,j)=>j<i&&Math.abs(p.x-q.x)<p.r));
     if(L.length>=2){const zc=L.reduce((a,q)=>a+(q.za+q.zb)/2,0)/L.length-I.cz,hw=Math.min(.6,Math.max(.12,L.reduce((a,q)=>a+(q.zb-q.za)/2,0)/L.length+.05));
       D.__wh={src:'isl',y0:I.y0,list:L.map(q=>[+q.x.toFixed(3),+q.y.toFixed(3),+q.r.toFixed(3)]),zc:+zc.toFixed(3),hw:+hw.toFixed(3)};const out=[];
-      L.forEach(q=>[-1,1].forEach(s=>out.push({p:new T.Vector3(q.x,q.y,I.cz+s*zc),r:q.r*1.03,hw,trk:A.tk})));return out;}}}
+      const oth=I.cl.filter(q=>q.z<I.cz&&Math.abs(q.r-rm)<=Math.max(.05,rm*.18)&&q.y-q.r<I.y0+.6&&L.some(p=>Math.abs(p.x-q.x)<p.r*.5));const zL=oth.length>=Math.max(2,L.length*.6)?oth.reduce((a,q)=>a+(q.za+q.zb)/2,0)/oth.length:I.cz-zc;D.__wh.zL=+zL.toFixed(3);
+      L.forEach(q=>[-1,1].forEach(s=>out.push({p:new T.Vector3(q.x,q.y,s>0?I.cz+zc:zL),r:q.r*1.03,hw,trk:A.tk})));return out;}}}
   seat.updateMatrixWorld(true);const inv=new T.Matrix4().copy(seat.matrixWorld).invert(),m=new T.Matrix4(),v=new T.Vector3();const P=[];let y0=1e9,zmx=-1e9,zmn=1e9;
   model.traverse(o=>{if(!o.isMesh||!o.geometry)return;m.multiplyMatrices(inv,o.matrixWorld);const a=o.geometry.attributes.position;const st=Math.max(1,Math.floor(a.count/60000));for(let i=0;i<a.count;i+=st){v.fromBufferAttribute(a,i).applyMatrix4(m);P.push(v.x,v.y,v.z);if(v.y<y0)y0=v.y;}});
   const n=P.length/3;const zs=[];for(let i=0;i<n;i++)if(P[i*3+1]<y0+1.2)zs.push(P[i*3+2]);zs.sort((a,b)=>a-b);zmn=zs[Math.floor(zs.length*.005)];zmx=zs[Math.floor(zs.length*.995)];const W=zmx-zmn;
@@ -7727,7 +7924,7 @@ async function mkModel(id){const D=GV[id];const gl=await loadGlb(D.file);
   if(rig.wheels){const w=rig.wheels;w.axles.forEach(x=>[-1,1].forEach(s=>cs.push({p:new T.Vector3(x,w.y,s*w.z),r:w.r,hw:(w.hw||.42)})));}
   if(rig.tracked)rig.tracked.forEach(([x,y,r])=>{const zz=D.trackZ||1.2;[-1,1].forEach(s=>cs.push({p:new T.Vector3(x,y,s*zz),r,hw:D.trackHW||.55,trk:1}));});
   if(!cs.length&&D.wauto&&!D.nospin){try{const aw=autoWheels(seat,model,D);if(aw)cs.push(...aw);}catch(e){console.warn('autoWheels',id,e);}}
-  if(cs.length){try{wheels=splitWheels(seat,model,cs);}catch(e){console.warn('wheels',id,e);}}
+  if(cs.length){try{wheels=splitWheels(seat,model,cs,D.wall);}catch(e){console.warn('wheels',id,e);}}
   const box=new T.Box3().setFromObject(model);const c=box.getCenter(new T.Vector3());seat.rotation.y=PI;seat.position.set(c.x,-box.min.y,c.z);veh.updateMatrixWorld(true);const wbox=new T.Box3().setFromObject(seat);
   const S={id,D,veh,seat,model,wheels,box,wbox,L:Math.max(box.max.x-box.min.x,D.kb?wbox.max.x-wbox.min.x:0),W:Math.max(box.max.z-box.min.z,D.kb?wbox.max.z-wbox.min.z:0),H:Math.max(box.max.y-box.min.y,D.kb?wbox.max.y-wbox.min.y:0)};S.cOff=(wbox.min.x+wbox.max.x)/2-veh.position.x;S.cZ=(wbox.min.z+wbox.max.z)/2;try{kit(S);}catch(e){console.warn('kit',id,e);}try{gvMarks(S);}catch(e){console.warn('mk',id,e);}
   if(gl.animations&&gl.animations.length){S.mixer=new T.AnimationMixer(gl.scene);S.clip=gl.animations[0];S.act=S.mixer.clipAction(S.clip);S.act.clampWhenFinished=true;S.act.setLoop(T.LoopOnce,1);S.rest=[];gl.scene.traverse(o=>S.rest.push([o,o.position.clone(),o.quaternion.clone(),o.scale.clone()]));if(D.combat!=='hand'){S.act.play();S.act.paused=true;}
@@ -7740,18 +7937,17 @@ async function mkModel(id){const D=GV[id];const gl=await loadGlb(D.file);
 const gh={el:{},box:new T.Box3(),bt:0},gsvg=$('#gHolo svg'),SVGN='http://www.w3.org/2000/svg';
 ['dim','mass','spd','rng','eng','arm'].forEach(k=>{const d=document.createElement('div');d.className='hc hc-'+(k==='arm'?'eng hc-arm':k);$('#gHolo').append(d);const pl=document.createElementNS(SVGN,'polyline'),c=document.createElementNS(SVGN,'circle');c.setAttribute('r','3');gsvg.append(pl,c);gh.el[k]={d,pl,c,x:null,y:null};});gh.dimP=coDimG(gsvg);
 function stars(v){let h='';for(let i=1;i<=5;i++)h+=`<i class="${v>=i?'f':v>=i-.5?'h':''}">★</i>`;return h;}
-const ND='<i style="font:500 12px/1 var(--hx-ui);font-style:normal;color:#8fa3a8">н/д</i>';
 function hudSet(id){const D=GV[id];
-  $('#gName').firstChild.textContent=D.n.toUpperCase()+' ';{const nm=$('#gName');let f=$('#gFlag');if(!f){f=document.createElement('span');f.id='gFlag';f.className='nflag';nm.parentNode.insertBefore(f,nm);}f.innerHTML=flagSVG(D.origin);}$('#gTtl').textContent=D.note||'ЗСУ';
+  $('#gName').firstChild.textContent=D.n.toUpperCase()+' ';{const nm=$('#gName');let f=$('#gFlag');if(!f){f=document.createElement('span');f.id='gFlag';f.className='nflag';nm.parentNode.insertBefore(f,nm);}f.innerHTML=flagSVG(gFlag(D));}$('#gTtl').textContent=D.note||'ЗСУ';
   $('#gCls').innerHTML='<i>▸</i>'+D.cls;$('#gOrg').innerHTML='<i>✓</i>'+flagSVG(D.origin)+D.org;
   $('#gFire').innerHTML=stars(D.r[0]);$('#gProt').innerHTML=stars(D.r[1]);['#gSpd','#gXc','#gRng'].forEach((s,i)=>$(s).style.width=Math.round(D.r[2+i]*100)+'%');
   $('#gIcon').innerHTML=`<path d="${GV_ICON[D.ic]}" fill="#7dff8a" fill-opacity=".85" stroke="#d9ffe0" stroke-width="1" fill-rule="evenodd"/>`;
-  const i=GV_ORDER.indexOf(id),n=GV_ORDER.length;{const a=GV[GV_ORDER[(i+n-1)%n]],b=GV[GV_ORDER[(i+1)%n]];$('#gPrev').innerHTML=flagSVG(a.origin)+a.n;$('#gNext').innerHTML=flagSVG(b.origin)+b.n;}
+  const i=GV_ORDER.indexOf(id),n=GV_ORDER.length;{const a=GV[GV_ORDER[(i+n-1)%n]],b=GV[GV_ORDER[(i+1)%n]];$('#gPrev').innerHTML=flagSVG(gFlag(a))+a.n;$('#gNext').innerHTML=flagSVG(gFlag(b))+b.n;}
   const E=gh.el,row=(k,v,u)=>`<span class="k">${k}</span><b>${v?v.replace(/^≈ /,'≈'):'—'}</b><i>${v?u:''}</i>`;
   E.dim.d.innerHTML=row('Довжина',D.L,'м')+row('Ширина',D.W,'м')+row('Висота',D.H,'м');
   E.mass.d.innerHTML=D.mass?`<span class="v">МАСА</span><div><b>${D.mass}<i class="u">т</i></b><small>${D.pay?'вантаж '+D.pay+' т':'бойова / спорядження'}</small></div>`:D.pay?`<span class="v">ВАНТАЖ</span><div><b>${D.pay}<i class="u">т</i></b><small>вантажопідйомність</small></div>`:'';
   E.spd.d.innerHTML=D.v?`<div class="t"><span>Макс.</span><span>швидкість</span></div><b>${D.v}<i>км/год</i></b>`:'';
-  E.rng.d.innerHTML=(!D.rng&&!D.fire)?'':(!D.rng&&D.fire)?`<small>Дальність ураження</small><em>${D.fire}</em>`:`<small>Запас ходу, км</small>${D.rng||ND}`+(D.fire?`<em>Дальність ураження: ${D.fire}</em>`:'');
+  E.rng.d.innerHTML=(!D.rng&&!D.fire)?'':(!D.rng&&D.fire)?`<small>Дальність ураження</small><em>${D.fire}</em>`:`<small>Запас ходу, км</small>${D.rng}`+(D.fire?`<em>Дальність ураження: ${D.fire}</em>`:'');
   E.eng.d.innerHTML=D.crew?`<div class="box"><span class="k">Екіпаж</span><b>${D.crew}</b></div>`:'';E.arm.d.innerHTML=`<div class="arm"><span class="k">${D.eqk||'Озброєння'}</span>${D.arm}</div>`;
   Object.values(E).forEach(o=>{o.d.style.display=o.d.innerHTML?'':'none';});gh.bt=0;}
 const hv=new T.Vector3();
@@ -7759,7 +7955,7 @@ function proj(v,out){hv.copy(v);hv.project(camera);out.x=(hv.x*.5+.5)*W;out.y=(-
 function hudFrame(dt){const S=G.models[G.cur];const on=G.holo&&S&&$('#gLoad').hidden&&G.mode!=='reload'&&G.mode!=='drive';$('#gHolo').classList.toggle('off',!on);if(!on)return;
   if(G.mode==='park'){S.age=(S.age||0)+dt;const pa=S.ancN||0;if((pa===0&&S.age>.6)||(pa===1&&S.age>2.2)){S.ancN=pa+1;try{ancInit(S);}catch(e){console.warn('anc',e);}}}if(!S.anc){for(const k in gh.el){const o=gh.el[k];o.d.style.opacity=0;o.pl.style.opacity=o.c.style.opacity=0;}gh.dimP.style.opacity=0;return;}
   const vx=S.veh.position.x,side=camera.position.z>=S.cZ?1:-1,si=side>0?0:1;const pj=v=>proj(v.clone().add(new T.Vector3(vx,0,0)),{});
-  const B0=(S.abox||S.wbox).clone();const c0=pj(new T.Vector3((B0.min.x+B0.max.x)/2,B0.max.y*.5,(B0.min.z+B0.max.z)/2));const dl=S.D||{};const dm=coDims(gh.dimP,pj,B0,side,1,[dl.L,dl.W,dl.H].map(v=>{const m=v==null?null:String(v).match(/^[≈~]?\s*[\d.,–-]+/);return m?m[0].replace(/\s/g,''):'';}),c0.x,c0.y);
+  const B0=(S.abox||S.wbox).clone();gh.mt=(gh.mt||0)-dt;if(gh.mt<=0||gh.mkFor!==S){gh.mt=.12;gh.mkFor=S;try{gh.mk=coMask(renderer,S.veh,camera,W,H,B0,pj);}catch(e){gh.mk=null;}}const c0=pj(new T.Vector3((B0.min.x+B0.max.x)/2,B0.max.y*.5,(B0.min.z+B0.max.z)/2));const dl=S.D||{};const dm=coDims(gh.dimP,pj,B0,side,1,[dl.L,dl.W,dl.H].map(v=>{const m=v==null?null:String(v).match(/^[≈~]?\s*[\d.,–-]+/);return m?m[0].replace(/\s/g,''):'';}),c0.x,c0.y,false,gh.mk);
   gh.ot=(gh.ot||0)-dt;const doOcc=gh.ot<=0;if(doOcc)gh.ot=.2;gh.occ=gh.occ||{};
   const items=[];for(const k of ['eng','arm','mass','spd','rng','dim']){const o=gh.el[k];if(!o.d.innerHTML){o.d.style.opacity=0;o.pl.style.opacity=o.c.style.opacity=0;continue;}
     let P,vis=true;if(k==='dim'){P=dm;}else{const cs=S.anc[k]&&S.anc[k][si];if(!cs){o.d.style.opacity=0;o.pl.style.opacity=o.c.style.opacity=0;continue;}gh.occ[k+si]=gh.occ[k+si]||{i:0,h:false};const st=gh.occ[k+si];
@@ -7768,7 +7964,7 @@ function hudFrame(dt){const S=G.models[G.cur];const on=G.holo&&S&&$('#gLoad').hi
     vis=vis&&P.z<1&&P.x>0&&P.x<W&&P.y>0&&P.y<H;items.push({k,o,P,vis,fix:k==='dim'?'L':null});}
   const c=proj(new T.Vector3(vx+(S.cOff||0),B0.max.y*.5,S.cZ||0),{});
   window.__GW=[W,H,items.map(i=>i.k+':'+i.o.d.offsetWidth+'x'+i.o.d.offsetHeight+'@'+Math.round(i.P.x)+','+Math.round(i.P.y)+(i.vis?'':'H')).join(' ')];let rx=72;const tl=stage.querySelector('.ui-tools')||document.querySelector('#gFig .ui-tools');if(tl&&tl.offsetParent){const a=tl.getBoundingClientRect(),b=stage.getBoundingClientRect();if(a.width&&a.left>b.left+b.width*.5)rx=Math.max(rx,b.right-a.left+14);}
-  coLayout(items,{W,H,cx:c.x,top:140,bot:H*.645,lx:22,rx,dt});window.__GW.push(items.map(i=>i.k+'='+i.o.d.style.transform+(i.o.left?'L':'R')).join(' '));}
+  coLayout(items,{W,H,cx:c.x,top:140,bot:H*.645,lx:22,rx,dt});coClear(items,gh.mk,W);window.__GW.push(items.map(i=>i.k+'='+i.o.d.style.transform+(i.o.left?'L':'R')).join(' '));}
 let toastT=0;function status(s){$('#gStatus').textContent=s;}
 function toast(s){const e=$('#gStatus');e.textContent=s;e.classList.add('toast');toastT=2;}
 function cap(s){const e=$('#gCap');if(s){e.textContent=s;e.classList.add('on');}else e.classList.remove('on');}
@@ -7884,6 +8080,7 @@ function kbM(k){if(KB.mat[k])return KB.mat[k];let m;const S=o=>new T.MeshStandar
     case 'glass':m=S({color:0x1b2a2c,roughness:.08,metalness:.6});break;
     case 'wood':m=S({map:kbNoiseTex('wood','#7a6142',{chip:'50,35,20',rep:1.5}),roughness:.85});break;
     case 'crate':m=S({map:kbNoiseTex('crate','#4f5a36',{chip:'30,30,20',rep:1.2}),roughness:.8,metalness:.05});break;
+    case 'tarp':{const t=kbNoiseTex('tarp','#4a4f34',{chip:'40,40,28',streak:60,rep:.7,seed:31});m=S({map:t,bumpMap:t,bumpScale:.04,roughness:.95,metalness:0});break;}
     case 'strap':m=S({color:0x9b8a3c,roughness:.8});break;}
   KB.mat[k]=m;return m;}
 // геометрія з фасками: прямокутник w×h (x,y) екструдований на d (z), центр у (0,0,0); UV у метрах
@@ -8341,15 +8538,149 @@ function kbBiber(C){const N='natob';
   C.cylZ(.1,1.58,-.5,.5,.08,'steel',14);C.box(-.3,.5,1.5,1.62,-.45,.45,'dark',.02);
   [3.2,6.4].forEach(x=>[-1,1].forEach(sd=>{C.box(x-.14,x+.14,1.48,1.55,sd*.5,sd*1.5,'dark',.02);C.box(x-.1,x+.1,1.55,1.62,sd*.6,sd*1.4,'rubber',.005);}));
   kbBlade(C,-.7,3.5,.95,N,.6);C.lamp(.5,1.25,1.3,'amber',.05);C.lamp(.5,1.25,-1.3,'amber',.05);}
-const KB_FN={brem1:kbBrem1,mtu72:kbMtu72,imr2:kbImr2,dachs:kbDachs,biber:kbBiber,crotale:kbCrotale,skynex:kbSkynex,d20:kbD20,zuzana:kbZuzana,m984:kbM984,lhs:kbLHS,m1084:kbM1084,berge:kbBerge};
+/* армійський бортовий кузов з тентом: настил, борти з ребрами, задній борт, дуги тенту, стяжки, бризковики */
+function kbCargo(C,x0,x1,yF,w,o){o=o||{};const M=o.m||'olive',sh=o.sh||.55,th=o.th||1.35,hw=w/2,tm=o.tm||'tarp';
+  C.box(x0,x1,yF-.16,yF-.02,-hw+.05,hw-.05,'dark',.02);// підрамник
+  for(let x=x0+.25;x<x1-.1;x+=.55)C.box(x-.05,x+.05,yF-.22,yF-.04,-hw+.1,hw-.1,'dark',.01);// поперечки
+  C.box(x0,x1,yF-.04,yF+.04,-hw,hw,o.floor||'wood',.01);// настил
+  // передній борт і борти з ребрами
+  C.box(x0,x0+.08,yF,yF+sh+.35,-hw,hw,M,.02);
+  [-1,1].forEach(sd=>{C.box(x0+.08,x1,yF,yF+sh,sd*(hw-.05),sd*hw,M,.015);
+    for(let x=x0+.45;x<x1-.1;x+=.6)C.box(x-.03,x+.03,yF,yF+sh,sd*hw,sd*(hw+.025),M,.008);
+    C.box(x0+.08,x1,yF+sh-.05,yF+sh,sd*hw,sd*(hw+.03),'dark',.008);
+    if(o.guards)o.guards.forEach(([gx,gr])=>{C.prof([[gx-gr-.1,yF-.05],[gx+gr+.1,yF-.05],[gx+gr+.1,yF-.12],[gx-gr-.1,yF-.12]],sd*(hw-.35),sd*hw,'dark',.01);});});
+  C.box(x1-.06,x1,yF,yF+sh,-hw,hw,M,.015);[-.6,.6].forEach(z=>C.box(x1,x1+.02,yF+.1,yF+sh-.08,z-.04,z+.04,'dark',.005));// задній борт, петлі
+  // тент на дугах: тіло тенту із закругленим верхом
+  const ty0=yF+sh-.02,ty1=yF+sh+th;
+  C.prof([[x0+.02,ty0],[x1+.03,ty0],[x1+.03,ty1-.1],[x1-.05,ty1],[x0+.1,ty1],[x0+.02,ty1-.1]],-hw-.03,hw+.03,tm,.12);
+  for(let x=x0+.55;x<x1-.2;x+=.95)C.prof([[x-.025,ty1-.02],[x+.025,ty1-.02],[x+.025,ty1+.012],[x-.025,ty1+.012]],-hw+.05,hw-.05,tm,.008);// складки над дугами
+  [-1,1].forEach(sd=>{for(let x=x0+.5;x<x1-.1;x+=.7)C.box(x-.015,x+.015,ty0-.12,ty0+.06,sd*(hw+.03),sd*(hw+.045),'strap',.004);
+    C.box(x0+.1,x1-.05,ty0+.02,ty0+.06,sd*(hw+.03),sd*(hw+.05),'strap',.004);});
+  if(o.lights!==false)[-1,1].forEach(sd=>{C.lamp(x1+.02,yF-.3,sd*(hw-.2),'red',.05);});}
+/* КрАЗ-255Б: база — тягач КрАЗ-255В (DJutyk145), бортова платформа 4,56×2,5 м з тентом, як у 255Б */
+function kbKraz255(C){const O='olive';
+  [-1,1].forEach(sd=>{C.box(4.15,8.45,1.18,1.3,sd*.42,sd*.56,'dark',.02);});// лонжерони під платформу (закривають сідло)
+  kbCargo(C,4.2,8.48,1.48,2.5,{m:O,sh:.6,th:.95,floor:'wood'});
+  [-1,1].forEach(sd=>{C.box(3.95,4.25,1.3,2.25,sd*.95,sd*1.2,O,.03);// інструментальна шафа / ящик за кабіною
+    C.box(8.3,8.45,.55,1.2,sd*.9,sd*1.25,'rubber',.01);// бризковики
+    C.box(5.0,6.0,.95,1.25,sd*1.0,sd*1.25,O,.02);});// ящик АКБ / ЗІП
+  C.cylZ(7.9,.62,-.5,.5,.18,'dark',20);C.box(8.38,8.5,.55,.75,-.25,.25,'dark',.02);}// лебідка, буксирний пристрій
+/* Tatra 815-7 8×8: база — шасі T Force (dugito03), армійська бортова платформа з тентом */
+function kbTatra815(C){const O='nato';
+  [-1,1].forEach(sd=>{C.box(3.4,10.15,1.0,1.28,sd*.4,sd*.55,'dark',.02);});// підрамник
+  for(let x=3.7;x<10;x+=.9)C.box(x-.06,x+.06,1.1,1.28,-.9,.9,'dark',.01);
+  kbCargo(C,3.45,10.12,1.44,2.5,{m:O,sh:.55,th:1.25,floor:'steel'});
+  [-1,1].forEach(sd=>{C.box(10.0,10.12,.6,1.25,sd*.8,sd*1.2,'rubber',.01);C.box(3.6,4.4,.85,1.3,sd*.95,sd*1.22,O,.02);});
+  C.box(10.05,10.2,.62,.82,-.3,.3,'dark',.02);}
+/* MAN HX 8×8: база — шасі MAN HX ПУ Patriot (пускову установку вирізано), армійська бортова платформа з тентом */
+function kbManHx(C){const O='nato';
+  kbCargo(C,3.15,11.3,1.62,2.5,{m:O,sh:.6,th:1.3,floor:'steel'});
+  [-1,1].forEach(sd=>{C.box(3.0,11.3,1.3,1.58,sd*.42,sd*.58,'dark',.02);C.box(11.15,11.3,.6,1.3,sd*.85,sd*1.2,'rubber',.01);
+    C.box(4.6,5.6,.9,1.35,sd*1.0,sd*1.24,O,.02);C.cylZ(6.3,1.02,sd*.95,sd*1.2,.25,O,20);});// ящики ЗІП, паливний бак
+  C.box(11.25,11.4,.62,.82,-.3,.3,'dark',.02);}
+/* БАТ-2: броньована кабіна на 8 осіб спереду, V-подібний універсальний відвал, кран 2 т, розпушувач у кормі (ходова Т-72 як найближча до МТ-Т) */
+function kbBat2(C){const O='sov';
+  C.prof([[.35,1.25],[3.05,1.3],[3.05,2.95],[1.35,2.95],[.62,2.3],[.35,1.6]],-1.55,1.55,O,.05);// кабіна
+  for(let z=-1.25;z<1.3;z+=.62){C.box(.82,.98,2.42,2.82,z-.24,z+.24,'dark',.012);C.box(.8,.86,2.46,2.78,z-.21,z+.21,'glass',.004);}// лобові вікна з бронезаслінками
+  [-1,1].forEach(sd=>{[1.6,2.2].forEach(x=>{C.box(x-.24,x+.24,2.25,2.65,sd*1.555,sd*1.6,'dark',.01);C.box(x-.2,x+.2,2.29,2.61,sd*1.6,sd*1.615,'glass',.003);});
+    C.box(2.55,2.95,1.45,2.55,sd*1.555,sd*1.6,O,.01);C.handle(2.6,2.1,sd*1.62,.3,'y');// двері
+    C.lamp(1.1,2.95,sd*1.2,'glass',.08);C.box(.5,.7,1.55,1.7,sd*1.3,sd*1.5,'dark',.02);});
+  C.box(1.6,2.8,2.95,3.05,-1.3,1.3,'dark',.02);[1.9,2.5].forEach(x=>C.cylY(x,-.6,3.05,3.12,.28,O,24));C.box(1.7,2.7,3.05,3.18,.4,1.3,'steel',.01);// дах, люки, багажник
+  // моторне відділення
+  C.box(3.05,6.9,1.38,1.48,-1.3,1.3,O,.03);for(let i=0;i<8;i++)C.box(4.4+i*.28,4.6+i*.28,1.48,1.5,-1.0,-.1,'dark',.004);
+  // кран 2 т: колона праворуч за кабіною, стріла назад уздовж правого борту
+  C.cylY(3.45,1.0,1.48,1.75,.3,'dark',28);C.cylY(3.45,1.0,1.75,1.95,.24,O,24);C.prof([[3.25,1.95],[3.7,1.95],[3.6,2.3],[3.35,2.3]],.88,1.12,O,.02);
+  kbBeam(C,[3.45,2.18,1.0],[6.7,2.0,1.0],.24,.22,O,.02);kbBeam(C,[6.5,2.0,1.0],[7.3,1.95,1.0],.17,.16,O,.02);C.ram([3.7,1.9,1.0],[4.8,2.15,1.0],.06,O);
+  C.box(6.2,6.4,1.48,1.92,.9,1.1,'dark',.02);C.rod([7.25,1.88,1.0],[7.25,1.55,1.0],.01,'cable',6);C.box(7.15,7.35,1.38,1.55,.93,1.07,'yellow',.02);
+  // розпушувач у кормі
+  C.box(6.95,7.25,.95,1.25,-1.0,1.0,'dark',.03);[-.7,0,.7].forEach(z=>{C.prof([[7.15,1.1],[7.45,1.1],[7.55,.2],[7.42,.05],[7.32,.3]],z-.06,z+.06,'steel',.01);});
+  [-1,1].forEach(sd=>{C.ram([6.8,1.42,sd*.85],[7.3,1.05,sd*.85],.06,O);C.rod([1.2,1.35,sd*1.62],[6.6,1.35,sd*1.62],.04,'cable',10);});
+  // V-подібний відвал 4,5 м (дві секції)
+  [-1,1].forEach(sd=>{C.prof([[-1.25,0.08],[-.92,0.08],[-.8,.3],[-.84,1.2],[-1.12,1.27],[-1.22,.95],[-1.15,.5]],sd*.05,sd*2.25,O,.02);
+    C.box(-1.3,-1.17,.05,.15,sd*.05,sd*2.25,'steel',.01);for(let z=.35;z<2.2;z+=.45)C.prof([[-.86,.15],[-.74,.15],[-.74,1.1],[-.86,1.15]],sd*z-.04,sd*z+.04,O,.01);
+    kbBeam(C,[-.8,.45,sd*1.25],[.5,.75,sd*1.25],.18,.16,O);C.ram([-.8,1.05,sd*.75],[.4,1.25,sd*.75],.08,O);});
+  C.cylZ(-.85,.7,-.15,.15,.12,'dark',16);C.lamp(.4,1.65,0,'amber',.06);}
+/* Wisent 1 (Leopard 1): броньована рубка, поворотний кран з телескопічною стрілою, відвал, лебідка 35 т */
+function kbWisent(C){const N='natob';
+  C.box(2.6,7.2,1.42,1.52,-1.2,1.2,N,.03);
+  C.prof([[1.9,1.44],[4.7,1.44],[4.7,2.45],[2.6,2.45],[1.9,1.95]],-1.4,-.02,N,.045);// рубка
+  [-1.2,-.8,-.4].forEach(z=>{C.box(2.06,2.28,2.02,2.2,z-.1,z+.1,'dark',.015);C.box(2.04,2.08,2.05,2.17,z-.08,z+.08,'glass',.004);});
+  C.box(2.4,4.5,2.18,2.3,-1.405,-1.42,'glass',.003);C.cylY(3.5,-.7,2.45,2.55,.3,N,28);C.cylY(4.2,-1.0,2.45,2.52,.22,'dark',20);
+  C.rod([3.5,2.62,-.7],[3.0,2.68,-.7],.02,'dark',8);C.box(3.35,3.7,2.55,2.7,-.78,-.62,'dark',.02);// MG3
+  // кран: поворотна колона праворуч спереду, телескопічна стріла назад
+  C.cylY(2.25,.72,1.5,1.85,.48,'dark',32);C.cylY(2.25,.72,1.85,2.05,.42,N,32);
+  [.42,1.02].forEach(z=>C.prof([[1.9,2.05],[2.7,2.05],[2.55,2.6],[2.1,2.6]],z-.06,z+.06,N,.02));C.cylZ(2.35,2.48,.36,1.08,.1,'steel',16);
+  kbBeam(C,[2.35,2.48,.72],[6.2,2.25,.72],.4,.36,N,.03);kbBeam(C,[6.0,2.26,.72],[7.6,2.15,.72],.3,.27,N,.02);kbBeam(C,[7.4,2.15,.72],[8.35,2.1,.72],.22,.2,'dark',.02);
+  C.ram([2.7,2.05,.72],[4.2,2.42,.72],.11,N);C.cylZ(8.3,2.1,.6,.84,.09,'dark',16);C.rod([8.3,2.0,.72],[8.3,1.7,.72],.012,'cable',6);C.box(8.2,8.4,1.5,1.7,.65,.79,'yellow',.02);
+  C.box(6.6,6.9,1.52,2.0,.5,.95,'dark',.02);// опора стріли
+  C.box(5.0,6.4,1.52,1.95,-1.15,-.15,N,.03);C.box(5.05,6.35,1.95,1.99,-1.1,-.2,'dark',.01);// ящик ЗІП
+  C.cylZ(7.6,1.25,-.55,.55,.22,'dark',28);C.cylZ(7.6,1.25,-.5,.5,.24,'cable',28);// лебідка
+  [-1,1].forEach(sd=>{C.rod([2.6,1.42,sd*1.66],[7.0,1.42,sd*1.66],.05,'cable',10);C.rod([2.6,1.52,sd*1.66],[7.0,1.52,sd*1.66],.05,'cable',10);});
+  kbBlade(C,-.85,3.6,1.05,N,.75);C.lamp(4.5,2.45,-.3,'amber',.07);}
+/* КМТ-7 на Т-64БВ: дві коткові секції перед гусеницями на штовхачах, вузол кріплення на лобовому листі, ланцюг-ударник між секціями */
+function kbKmt7(C){const O='sov',HF=2.95;
+  C.box(HF-.12,HF+.08,.62,.98,-1.75,1.75,O,.03);// вузол кріплення на нижньому лобовому листі
+  [-1,1].forEach(sd=>{const zc=sd*1.32;
+    kbBeam(C,[HF,.85,zc-sd*.32],[1.15,.62,zc-sd*.32],.2,.16,O);kbBeam(C,[HF,.85,zc+sd*.32],[1.15,.62,zc+sd*.32],.2,.16,O);// штовхачі
+    C.box(.95,1.4,.5,.78,zc-.45,zc+.45,O,.03);// рама секції
+    C.cylZ(1.15,.42,zc-.42,zc+.42,.06,'steel',14);// вісь
+    for(let i=0;i<3;i++){const z=zc-.3+i*.3;C.cylZ(1.15,.42,z-.06,z+.06,.42,'dark',32);C.mesh(new T.TorusGeometry(.38,.035,8,32),kbM('steel'),C.P(1.15,.42,z),[0,0,0]);
+      for(let k=0;k<12;k++){const a=k/12*6.283;C.box(1.15+Math.cos(a)*.41-.035,1.15+Math.cos(a)*.41+.035,.42+Math.sin(a)*.41-.035,.42+Math.sin(a)*.41+.035,z-.06,z+.06,'steel',.006);}}// котки з ґрунтозачепами
+    C.prof([[1.0,.78],[1.4,.78],[1.25,1.05],[1.05,1.05]],zc-.08,zc+.08,O,.02);C.ram([1.2,1.0,zc],[HF-.05,1.1,zc],.06,O);// пружинний механізм
+    C.box(HF-.1,HF+.05,1.0,1.25,zc-.15,zc+.15,'dark',.02);});
+  // ланцюг-ударник між секціями
+  for(let i=0;i<11;i++){const z=-.75+i*.15,y=.25+Math.abs(z)*.18;C.mesh(new T.TorusGeometry(.045,.012,6,10),kbM('steel'),C.P(1.0,y,z),[0,i%2?Math.PI/2:0,0]);}
+  C.rod([1.0,.4,-.95],[1.0,.4,.95],.02,'steel',8);}
+/* МТП-ЛБ (МТ-ЛБ): А-подібний кран-стріла складений на даху, надбудова ремонтного відділення, лебідка, ящики ЗІП */
+function kbMtp(C){const O='sov';
+  C.box(2.45,5.95,1.53,1.98,-1.3,1.3,O,.04);// надбудова ремонтного відділення
+  [-1,1].forEach(sd=>{[3.0,4.0,5.0].forEach(x=>{C.box(x-.32,x+.32,1.6,1.9,sd*1.3,sd*1.33,'dark',.01);C.handle(x,1.75,sd*1.34,.2);});});
+  C.box(2.6,5.8,1.98,2.04,-1.2,1.2,'dark',.01);C.cylY(3.0,.6,2.04,2.1,.26,O,20);C.cylY(5.2,-.6,2.04,2.1,.26,O,20);
+  // А-подібна стріла: шарнір спереду, складена назад над дахом
+  [-1,1].forEach(sd=>{C.cylZ(.75,1.28,sd*1.0,sd*1.18,.09,'dark',16);kbBeam(C,[.75,1.32,sd*1.08],[4.9,2.2,sd*.18],.14,.12,O,.02);
+    C.ram([1.3,1.5,sd*1.15],[2.2,1.62,sd*1.15],.06,O);C.box(4.4,4.6,2.04,2.22,sd*.1,sd*.35,'dark',.01);});
+  C.cylZ(4.95,2.22,-.25,.25,.08,'dark',14);C.rod([4.95,2.14,0],[4.95,2.08,0],.01,'cable',6);C.box(4.85,5.05,2.08,2.18,-.08,.08,'yellow',.01);
+  kbBeam(C,[1.4,1.62,0],[4.6,2.12,0],.06,.08,'dark',.01);// розпірка
+  C.cylZ(6.1,1.1,-.55,.55,.2,'dark',24);C.cylZ(6.1,1.1,-.5,.5,.22,'cable',24);// лебідка
+  C.box(5.95,6.35,1.4,1.62,-1.3,-.4,'crate',.02);C.box(5.95,6.35,1.4,1.62,.4,1.3,'crate',.02);
+  [-1,1].forEach(sd=>{for(let i=0;i<4;i++)C.box(2.6+i*.22,2.8+i*.22,1.25,1.33,sd*1.38,sd*1.48,'dark',.01);C.rod([2.6,1.48,sd*1.42],[5.8,1.48,sd*1.42],.035,'cable',8);});
+  C.lamp(1.0,1.75,-.8,'amber',.05);}
+/* M58 MICLIC на причепі M353: контейнер заряду, пускова рейка ракети Mk22 під 47°, дишло, крила */
+function kbM58(C){const O='olive',DY=.82;
+  // дишло з петлею
+  kbBeam(C,[.05,.62,0],[1.7,.72,-.55],.1,.1,O);kbBeam(C,[.05,.62,0],[1.7,.72,.55],.1,.1,O);C.mesh(new T.TorusGeometry(.08,.025,8,16),kbM('dark'),C.P(-.02,.62,0),[Math.PI/2,0,0]);
+  C.box(.45,.6,.1,.62,-.06,.06,'dark',.01);C.cylZ(.52,.12,-.1,.1,.08,'rubber',14);// опорне колесо
+  // рама і настил
+  C.box(1.6,6.3,DY-.12,DY,-1.0,1.0,'dark',.02);C.box(1.6,6.3,DY,DY+.05,-1.02,1.02,'steel',.01);
+  // контейнер заряду
+  C.box(2.4,6.2,DY+.05,DY+.72,-.92,.92,O,.04);C.box(2.35,6.25,DY+.66,DY+.76,-.95,.95,O,.03);
+  [3.1,4.1,5.1].forEach(x=>{C.box(x-.03,x+.03,DY+.05,DY+.76,-.97,.97,'dark',.006);});[-1,1].forEach(sd=>{C.handle(5.6,DY+.4,sd*.95,.25);C.handle(3.0,DY+.4,sd*.95,.25);});
+  C.box(6.2,6.26,DY+.1,DY+.6,-.6,.6,'haz',.005);
+  // пускова рейка (спереду, під 47° уперед-угору) з ракетою Mk22
+  const A=47*Math.PI/180,x0=2.35,y0=DY+.1,L=1.65,x1=x0-Math.cos(A)*L,y1=y0+Math.sin(A)*L;
+  kbBeam(C,[x0,y0,-.55],[x1,y1,-.55],.08,.18,'dark',.01);C.rod([x0-.08,y0+.12,-.55],[x1-.04,y1+.1,-.55],.085,O,20);C.rod([x1-.04,y1+.1,-.55],[x1-.14,y1+.2,-.55],.06,'dark',14);
+  C.rod([x0+.15,DY,-.55],[x0-.55,y0+.62,-.55],.035,'dark',10);C.rod([x0+.15,DY,-.35],[x0-.55,y0+.62,-.55],.025,'dark',8);
+  C.rod([x0-.2,y0+.25,-.55],[3.0,DY+.76,-.2],.012,'cable',6);// трос-запал до заряду
+  // вісь, колеса, крила
+  C.rod([4.4,.48,-1.05],[4.4,.48,1.05],.05,'dark',12);
+  [-1,1].forEach(sd=>{const z=sd*1.0;C.cylZ(4.4,.48,z-.13,z+.13,.47,'rubber',32);C.cylZ(4.4,.48,z-.135,z+.135,.28,O,24);C.mesh(new T.TorusGeometry(.38,.045,8,32),kbM('rubber'),C.P(4.4,.48,z+sd*.13));C.cylZ(4.4,.48,z+sd*.1,z+sd*.16,.1,'dark',16);
+    C.bolts([0,1,2,3,4,5].map(i=>{const a=i/6*6.283;return [4.4+Math.cos(a)*.17,.48+Math.sin(a)*.17,z+sd*.14,Math.PI/2];}));
+    C.prof([[3.75,DY+.02],[5.05,DY+.02],[4.95,DY+.12],[3.85,DY+.12]],z-.17,z+.17,O,.01);C.lamp(6.25,DY-.1,sd*.85,'red',.04);});
+  C.box(6.25,6.3,.2,DY-.1,-.15,.15,'dark',.01);}
+const KB_FN={bat2:kbBat2,wisent:kbWisent,kmt7:kbKmt7,mtp:kbMtp,m58:kbM58,manhx:kbManHx,kraz255:kbKraz255,tatra815:kbTatra815,brem1:kbBrem1,mtu72:kbMtu72,imr2:kbImr2,dachs:kbDachs,biber:kbBiber,crotale:kbCrotale,skynex:kbSkynex,d20:kbD20,zuzana:kbZuzana,m984:kbM984,lhs:kbLHS,m1084:kbM1084,berge:kbBerge};
 function kbBuild(D,seat,model){const f=KB_FN[D.kb];if(!f)return null;seat.updateMatrixWorld(true);let B=new T.Box3().setFromObject(model);B.applyMatrix4(new T.Matrix4().copy(seat.matrixWorld).invert());if(D.kbBox){const k=D.kbBox;B=new T.Box3(new T.Vector3(-k[0]/2,0,-k[2]/2),new T.Vector3(k[0]/2,k[1],k[2]/2));}const C=kbCtx(seat,model,B);f(C);return C.G;}
 /* ---------- керування ---------- */
 const VKEYS=['Q','W','E','R','T','Y','U','I','O','P','[',']'],VCODES=['KeyQ','KeyW','KeyE','KeyR','KeyT','KeyY','KeyU','KeyI','KeyO','KeyP','BracketLeft','BracketRight'];
 const MODES=[['park','Стоянка'],['orbit','Огляд'],['engine','Запуск двигуна'],['drive','Виїзд'],['combat','Бойове положення'],['reload','Заряджання']];
 function chip(k,label){const b=document.createElement('button');b.type='button';b.className='chip';b.innerHTML=`<kbd>${k}</kbd><span>${label}</span>`;return b;}
 function buildChips(){const rv=$('#gRowV'),rm=$('#gRowM');rv.innerHTML=rm.innerHTML='';{const oc=$('#gCats');if(oc)oc.remove();}G.vChips={};G.mChips={};
-  GV_ORDER.forEach((id,i)=>{const b=chip(VKEYS[i]||String(i+1),flagSVG(GV[id].origin)+GV[id].n);b.onclick=()=>setVehicle(id);rv.append(b);G.vChips[id]=b;});
-  {const cb=document.createElement('div');cb.className='g-cats';cb.id='gCats';GV_CATS.forEach(([k,l])=>{const b=document.createElement('button');b.type='button';b.dataset.cat=k;const n=k==='all'?GV_ORDER.length:GV_ORDER.filter(i=>GV[i].cat===k).length;b.innerHTML=`${l}<i>${n}</i>`;b.disabled=!n;b.onclick=()=>setCat(k);cb.append(b);});rv.before(cb);setCat('all',true);}
+  GV_ORDER.forEach((id,i)=>{const b=chip(VKEYS[i]||String(i+1),flagSVG(gFlag(GV[id]))+GV[id].n);b.onclick=()=>setVehicle(id);rv.append(b);G.vChips[id]=b;});
+  {const cb=document.createElement('div');cb.className='g-cats';cb.id='gCats';GV_CATS.forEach(([k,l])=>{const b=document.createElement('button');b.type='button';b.dataset.cat=k;const n=k==='all'?GV_ORDER.length:GV_ORDER.filter(i=>GV[i].cat===k).length;b.innerHTML=`${l}<i>${n}</i>`;b.disabled=!n;b.onclick=()=>setCat(k);cb.append(b);});
+  // «Авіація» в гаражі немає: чип веде в ангар (своя авіація) або до авіації ворога.
+  {const b=document.createElement('button');b.type='button';b.className='g-air';b.innerHTML='Авіація<i>→ ангар</i>';b.title='Літальні апарати показує ангар';b.onclick=()=>{const t=document.getElementById(G.side==='en'?'eA':'mAir');if(t)t.click();};cb.append(b);}
+  // БПЛА ворога (Shahed/Герань, Ланцет, Орлан-10 тощо) живуть в ангарі на стійках; чип видно лише на вкладці «Ворог».
+  {const b=document.createElement('button');b.type='button';b.className='g-air g-drn';b.innerHTML='БПЛА<i>→ ангар</i>';b.title='Безпілотники ворога показує ангар';b.onclick=()=>{const t=document.getElementById('eD');if(t)t.click();};cb.append(b);}
+  rv.before(cb);setCat('all',true);}
   MODES.forEach(([m,l],i)=>{const b=chip(i+1,l);b.onclick=()=>setMode(m);rm.append(b);G.mChips[m]=b;});}
 function modeOk(m){const D=GV[G.cur];if(m==='combat')return !!D.combat;if(m==='reload')return !!D.reload;return true;}
 function syncChips(){for(const id in G.vChips)G.vChips[id].classList.toggle('on',id===G.cur);
@@ -8383,9 +8714,9 @@ function input(){const cvs=renderer.domElement;let px=0,py=0;
   cvs.addEventListener('wheel',e=>{e.preventDefault();G.zoom=clamp(G.zoom*(1+Math.sign(e.deltaY)*.08),.55,1.6);},{passive:false});
   const rel=d=>{const L=gvList(),i=L.indexOf(G.cur),n=L.length;if(!n)return;setVehicle(L[(i<0?(d>0?-1:0):i+d+n)%n]);};
   $('#gL').onclick=$('#gPrev').onclick=$('#gkL').onclick=()=>rel(-1);$('#gR').onclick=$('#gNext').onclick=$('#gkR').onclick=()=>rel(1);
-  const holo=()=>{G.holo=!G.holo;$('#gkHolo').classList.toggle('on',G.holo);toast(G.holo?'ТТХ: показано':'ТТХ: приховано');};
+  const holo=()=>{G.holo=!G.holo;$('#gkHolo').classList.toggle('on',G.holo);$('#gxTth').classList.toggle('on',G.holo);toast(G.holo?'ТТХ: показано':'ТТХ: приховано');};
   const lamp=()=>{G.lamps=!G.lamps;$('#gkLamp').classList.toggle('on',G.lamps);toast(G.lamps?'Фари: увімкнено':'Фари: вимкнено');};
-  $('#gkHolo').onclick=holo;$('#gkLamp').onclick=lamp;
+  $('#gkHolo').onclick=holo;$('#gxTth').onclick=holo;$('#gkLamp').onclick=lamp;
   addEventListener('keydown',e=>{if(!G.on||e.ctrlKey||e.metaKey||e.altKey||/INPUT|TEXTAREA/.test(document.activeElement&&document.activeElement.tagName))return;
     const vi=VCODES.indexOf(e.code);if(vi>=0&&GV_ORDER[vi]){setVehicle(GV_ORDER[vi]);e.preventDefault();return;}
     const mi=/^Digit([1-6])$/.exec(e.code);if(mi){setMode(MODES[+mi[1]-1][0]);e.preventDefault();return;}
@@ -8422,7 +8753,7 @@ function step(dt){G.t+=dt;const S=G.models[G.cur];
     const p=G.hlGlow.geometry.attributes.position;p.setXYZ(0,fx-.05,hy,kh?kh[0][2]:-S.W*.32);p.setXYZ(1,fx-.05,hy,kh?kh[1][2]:S.W*.32);p.needsUpdate=true;G.hlGlow.material.opacity=G.hl[0].intensity/2.2*.9;}
   // камера
   if(G.mode==='orbit'&&!G.drag)G.yaw+=dt*.12;else if(!G.drag){G.yaw+=G.yawV;G.yawV*=Math.pow(.02,dt);}
-  const hfv=2*Math.atan(Math.tan(camera.fov*PI/360)*camera.aspect),Rr=.5*Math.hypot(S.L,S.W);const R3=.5*Math.hypot(S.L,S.W,S.H),fit=R3/Math.sin(Math.min(hfv,camera.fov*PI/180)/2)*1.08;const base0=S.L>12?Rr/Math.tan(hfv/2)*1.38+Rr*.5:Math.max(S.L*1.05,S.H*2.2,7)+4.5;const base=(S.D.kb||S.H>3.2||S.L>9)?Math.max(base0,fit):base0;const tl=(S.D.tel||S.D.zoomC)?G.combat:0;G.camD=ease(G.camD||base*G.zoom,base*G.zoom*(1+.28*tl),4,dt);
+  const hfv=2*Math.atan(Math.tan(camera.fov*PI/360)*camera.aspect),Rr=.5*Math.hypot(S.L,S.W);const R3=.5*Math.hypot(S.L,S.W,S.H),fit=Math.max(Rr/Math.tan(hfv/2),S.H*.8/Math.tan(camera.fov*PI/360))*1.1+Rr*.35;const base0=S.L>12?Rr/Math.tan(hfv/2)*1.38+Rr*.5:S.D.kbBox?Math.max(S.L*1.02,S.H*2.2,5)+3.2:Math.max(S.L*1.05,S.H*2.2,7)+4.5;const base=(S.D.kbBox?base0:(S.D.kb||S.H>3.2||S.L>9)?Math.max(base0,fit):base0)*(S.D.fz||1);const tl=(S.D.tel||S.D.zoomC)?G.combat:0;G.camD=ease(G.camD||base*G.zoom,base*G.zoom*(1+.28*tl),4,dt);
   const vx=S.veh.position.x;const bc=vx+(S.cOff||0)-S.L*.12,bz=S.cZ||0;tgt.set(ease(tgt.x,bc,3,dt),S.H*.42+tl*2.2,ease(tgt.z,bz,3,dt));
   const d=G.camD;cpos.set(tgt.x+d*Math.cos(G.el)*Math.cos(G.yaw),tgt.y+d*Math.sin(G.el)+.8,tgt.z+d*Math.cos(G.el)*Math.sin(G.yaw));
   cpos.x=clamp(cpos.x,-HL+1.5,HL+20);cpos.z=clamp(cpos.z,-HW+1.2,HW-1.2);cpos.y=clamp(cpos.y,.5,WH-1.5);
@@ -8448,24 +8779,24 @@ function enLight(){const T=THREE;if(!G.scene)return;if(!G.enL){G.enL=new T.Point
 </script>
 <script>
 (()=>{const $=s=>document.querySelector(s);const a=$('#aFig'),g=$('#gFig');
-function set(gar,en,air){en=!!en;air=!!(en&&air);if(en&&!air)gar=true;if(air)gar=false;window.__GAR=gar;a.hidden=gar;
+function set(gar,en,air){en=!!en;const dr=en&&air==='dr';air=!!(en&&air);if(en&&!air)gar=true;if(air)gar=false;window.__GAR=gar;a.hidden=gar;
   $('#mAir').classList.toggle('on',!gar&&!en);$('#mGar').classList.toggle('on',gar&&!en);$('#mEn').classList.toggle('on',en);
-  $('#eG').classList.toggle('on',en&&!air);$('#eA').classList.toggle('on',air);
+  $('#eG').classList.toggle('on',en&&!air);$('#eA').classList.toggle('on',air&&!dr);$('#eD').classList.toggle('on',dr);
   document.body.classList.toggle('enemy',en);
-  $('#mHint').textContent=air?'авіація ворога · ПКС РФ · довідник розпізнавання':en?'техніка ворога · ЗС РФ · довідник розпізнавання':gar?'наземна техніка · парк бойових машин':'літальні апарати ПС ЗСУ';
+  $('#mHint').textContent=dr?'БПЛА ворога · ударні, розвідувальні, імітатори · довідник розпізнавання':air?'авіація ворога · ПКС РФ · довідник розпізнавання':en?'техніка ворога · ЗС РФ · довідник розпізнавання':gar?'наземна техніка · парк бойових машин':'літальні апарати ПС ЗСУ';
   document.querySelectorAll('.foot').forEach(f=>f.hidden=(f.id==='gFoot')!==gar);
-  try{window.HSIDE&&window.HSIDE(air?'en':'ua');}catch(e){console.warn(e);}
+  try{window.HSIDE&&window.HSIDE(dr?'dr':air?'en':'ua');}catch(e){console.warn(e);}
   const pick=set.pick;set.pick=null;const cat=set.cat;set.cat=null;
   if(gar){GAR.setSide(en?'en':'ua');if(pick)GAR.want=pick;GAR.show();if(cat&&GAR.setCat)GAR.setCat(cat,!pick);if(pick&&GAR.set)GAR.set(pick);}
   else{GAR.hide();window.dispatchEvent(new Event('resize'));if(pick&&window.__setAircraft){try{window.__setAircraft(pick);}catch(e){console.warn(e);}}}
-  try{history.replaceState(null,'',air?'#enemy-air':en?'#enemy':gar?'#garage':'#hangar');}catch(e){}}
+  try{history.replaceState(null,'',dr?'#enemy-drones':air?'#enemy-air':en?'#enemy':gar?'#garage':'#hangar');}catch(e){}}
 $('#mAir').onclick=()=>set(false);$('#mGar').onclick=()=>set(true);$('#mEn').onclick=()=>set(true,true,false);
-$('#eG').onclick=()=>set(true,true,false);$('#eA').onclick=()=>set(false,true,true);
+$('#eG').onclick=()=>set(true,true,false);$('#eA').onclick=()=>set(false,true,true);$('#eD').onclick=()=>set(false,true,'dr');
 addEventListener('keydown',e=>{if(e.code==='Backquote'&&!e.ctrlKey&&!e.metaKey){set(!window.__GAR);e.preventDefault();}});
 window.__setMode=set;
 const hq=new URLSearchParams(location.search),parts=(location.hash||'').replace(/^#/,'').split('/');
 set.pick=parts[1]||hq.get('v')||null;set.cat=hq.get('cat')||null;const hs=parts[0];
-if(hs==='garage')set(true);else if(hs==='enemy')set(true,true);else if(hs==='enemy-air')set(false,true,true);else if(hs==='hangar'&&(set.pick||set.cat))set(false);})();
+if(hs==='garage')set(true);else if(hs==='enemy')set(true,true);else if(hs==='enemy-air')set(false,true,true);else if(hs==='enemy-drones')set(false,true,'dr');else if(hs==='hangar'&&(set.pick||set.cat))set(false);})();
 </script>
 <script>/* UI 2: перебудовує нижню панель ангара й гаража в картки + степер + бічні інструменти. Кнопки ті самі (обробники й гарячі клавіші не змінено). */
 (()=>{const $=s=>document.querySelector(s);document.body.classList.add('ui2');
@@ -8477,8 +8808,9 @@ const lab=c=>(c.querySelector('span')||c).textContent.trim();
 function glyph(c){const l=lab(c);if(c.querySelector('.gl'))return;const g=document.createElement('b');g.className='gl';const k=Object.keys(GLY).find(k=>l.startsWith(k));
   if(k)g.textContent=GLY[k];else{g.textContent=l.replace(/\s.*/,'').slice(0,6);g.classList.add('t');}c.prepend(g);c.dataset.tip=l+((c.querySelector('kbd')||{}).textContent?' · '+c.querySelector('kbd').textContent:'');}
 function wrapRow(idEl,cls,title){const ch=$(idEl);if(!ch)return null;const row=ch.closest('.row');if(row.classList.contains(cls))return row;row.classList.add(cls);const t=document.createElement('div');t.className='ttl';t.innerHTML=title;row.prepend(t);return row;}
-function card(c,icon,vb,meta){if(c.dataset.card)return;c.dataset.card=1;const sv=`<svg viewBox="${vb}" preserveAspectRatio="xMidYMid meet"><defs><linearGradient id="cg${Math.random().toString(36).slice(2,7)}"></linearGradient></defs><path d="${icon}" fill="#9fb4ba" fill-opacity=".85" stroke="#dfe9ec" stroke-width=".8" fill-rule="evenodd"/></svg>`;
-  c.insertAdjacentHTML('afterbegin',sv);c.insertAdjacentHTML('beforeend',`<div class="meta">${meta}</div>`);}
+function card(c,icon,vb,meta,img){if(c.dataset.card)return;c.dataset.card=1;const sv=`<svg viewBox="${vb}" preserveAspectRatio="xMidYMid meet"><defs><linearGradient id="cg${Math.random().toString(36).slice(2,7)}"></linearGradient></defs><path d="${icon}" fill="#9fb4ba" fill-opacity=".85" stroke="#dfe9ec" stroke-width=".8" fill-rule="evenodd"/></svg>`;
+  // Контур конкретної моделі (cards/<id>.webp, знятий із 3D-моделі); якщо файлу немає — лишається схема за класом.
+  c.insertAdjacentHTML('afterbegin',(img?`<img class="cimg" src="cards/${img}.webp" alt="" draggable="false" onerror="this.remove()">`:'')+sv);c.insertAdjacentHTML('beforeend',`<div class="meta">${meta}</div>`);}
 function stepProg(row){const cs=[...row.querySelectorAll('.chip')].filter(c=>!c.classList.contains('lock')&&!c.disabled);const i=cs.findIndex(c=>c.classList.contains('on'));
   cs.forEach((c,j)=>c.classList.toggle('done',i>=0&&j<i));const ch=row.querySelector('.chips');ch.style.setProperty('--prog',cs.length>1&&i>=0?i/(cs.length-1):0);
   const t=row.querySelector('.ttl i');if(t)t.textContent=i>=0?lab(cs[i]):'—';}
@@ -8491,14 +8823,20 @@ function helpBtn(stage,fig,extra){if(stage.querySelector('.ui-help'))return;cons
   addEventListener('keydown',e=>{if(e.key==='?'||(e.code==='Slash'&&e.shiftKey)){if(fig.offsetParent)b.click();}});}
 function toolBar(stage,groups){let tb=stage.querySelector('.ui-tools');if(!tb){tb=document.createElement('div');tb.className='ui-tools';stage.append(tb);}
   groups.forEach(([name,el])=>{if(!el||el.closest('.ui-tools'))return;const g=document.createElement('div');g.className='grp';g.innerHTML=`<i>${name}</i>`;g.append(el);tb.append(g);});
-  tb.querySelectorAll('.chip').forEach(glyph);
+  tb.querySelectorAll('.chip').forEach(glyph);toolBtn(stage,tb);
   tb.querySelectorAll('.grp').forEach(g=>{const vis=[...g.querySelectorAll('.chip,.tb')].some(c=>!c.classList.contains('lock')&&!c.disabled&&getComputedStyle(c).display!=='none');g.classList.toggle('empty',!vis);});}
+// вузький екран: панелі інструментів сховані за однією кнопкою, відкриваються шторкою (закриття: кнопка, Esc, дотик поза шторкою)
+function toolBtn(stage,tb){if(stage.querySelector(':scope > .ui-tbtn'))return;const b=document.createElement('button');b.type='button';b.className='ui-tbtn';b.title='Інструменти';b.setAttribute('aria-label','Інструменти');b.setAttribute('aria-expanded','false');b.textContent='☰';stage.append(b);
+  const set=on=>{tb.classList.toggle('open',on);b.classList.toggle('on',on);b.textContent=on?'✕':'☰';b.setAttribute('aria-expanded',on?'true':'false');};
+  b.onclick=e=>{e.stopPropagation();set(!tb.classList.contains('open'));};
+  document.addEventListener('pointerdown',e=>{if(tb.classList.contains('open')&&!tb.contains(e.target)&&!b.contains(e.target))set(false);},true);
+  addEventListener('keydown',e=>{if(e.key==='Escape'&&tb.classList.contains('open')){set(false);e.stopPropagation();}},true);}
 function proxy(src,label,gl){const b=document.createElement('button');b.type='button';b.className='tb';b.dataset.tip=label;b.innerHTML=`<b class="gl">${gl}</b>`;b.onclick=()=>src.click();b._src=src;return b;}
 function hangar(){if(!$('#rowA')||!$('#rowA').children.length)return;const fig=$('#aFig'),stage=$('#stage');
-  const ra=wrapRow('#rowA','ui-car','Літальні апарати ПС ЗСУ');{const tt=ra&&ra.querySelector('.ttl');const w=document.body.classList.contains('enemyA')?'Авіація ворога · ПКС РФ':'Літальні апарати ПС ЗСУ';if(tt&&tt.textContent!==w)tt.textContent=w;}const rp=wrapRow('#rowP','ui-step','Фази польоту <i></i>');
+  const ra=wrapRow('#rowA','ui-car','Літальні апарати ПС ЗСУ');{const tt=ra&&ra.querySelector('.ttl');const w=document.body.classList.contains('enemyD')?'БПЛА ворога · ЗС РФ':document.body.classList.contains('enemyA')?'Авіація ворога · ПКС РФ':'Літальні апарати ПС ЗСУ';if(tt&&tt.textContent!==w)tt.textContent=w;}const rp=wrapRow('#rowP','ui-step','Фази польоту <i></i>');
   if(ra&&rp&&rp.nextElementSibling!==ra)ra.before(rp);
   const IC=(window.__HUD||{}).ICON||{},SP=(window.__HUD||{}).SPEC||{};
-  [...$('#rowA').children].forEach(c=>{const k=(c.querySelector('kbd')||{}).textContent;const m=AIRT[k];if(!m)return;card(c,IC[(SP[m[0]]||{}).ic]||'',`0 0 100 100`,m[1]);});
+  [...$('#rowA').children].forEach(c=>{const k=(c.querySelector('kbd')||{}).textContent;const m=AIRT[k];if(!m)return;card(c,IC[(SP[m[0]]||{}).ic]||'',`0 0 100 100`,m[1],'a-'+m[0]);});
   const view=document.createElement('div');view.className='chips';if(!$('#uiViewA')){view.id='uiViewA';
     view.append(proxy($('#hkHolo'),'ТТХ · .','ⓘ'),proxy($('#hkIns'),'Огляд · I','⌕'),proxy($('#hkEsc'),'Закрити картку · Esc','✕'));}
   toolBar(stage,[['Вид',$('#uiViewA')?null:view],['Системи',$('#rowS')],['Вогні',$('#rowL')],['Зброя',$('#rowW')]]);
@@ -8507,7 +8845,7 @@ function hangar(){if(!$('#rowA')||!$('#rowA').children.length)return;const fig=$
 function garage(){if(!$('#gRowV')||!$('#gRowV').children.length)return;const fig=$('#gFig'),stage=$('#gStage');
   const rv=wrapRow('#gRowV','ui-car','Техніка ЗСУ · парк');{const tt=rv&&rv.querySelector('.ttl');const w=document.body.classList.contains('enemy')?'Техніка ворога · ЗС РФ':'Техніка ЗСУ · парк';if(tt&&tt.textContent!==w)tt.textContent=w;}const rm=wrapRow('#gRowM','ui-step','Режим <i></i>');if(rv&&rm&&rm.nextElementSibling!==rv)rv.before(rm);
   const byName={};try{GV_ORDER.forEach(id=>byName[GV[id].n]=id);}catch(e){}
-  [...$('#gRowV').children].forEach(c=>{const id=byName[lab(c)];if(!id)return;const D=GV[id];card(c,GV_ICON[D.ic],'0 0 100 60',D.cls.split('·')[0].trim()+' · '+D.org);});
+  [...$('#gRowV').children].forEach(c=>{const id=byName[lab(c)];if(!id)return;const D=GV[id];card(c,GV_ICON[D.ic],'0 0 100 60',D.cls.split('·')[0].trim()+' · '+D.org,'v-'+id);});
   if(!$('#uiViewG')){const v=document.createElement('div');v.className='chips';v.id='uiViewG';v.append(proxy($('#gkHolo'),'ТТХ · .','ⓘ'),proxy($('#gkLamp'),'Фари · L','☼'));toolBar(stage,[['Вид',v]]);}
   $('#uiViewG').querySelectorAll('.tb').forEach(b=>b.classList.toggle('on',b._src.classList.contains('on')));
   stepProg(rm);helpBtn(stage,fig,[['← →','Попередня / наступна'],['Q … ]','Вибір техніки'],['1 – 6','Режими'],['ЛКМ','Обертати камеру'],['Колесо','Масштаб'],['.','ТТХ'],['L','Фари'],['`','Ангар / гараж'],['?','Ця довідка']]);}

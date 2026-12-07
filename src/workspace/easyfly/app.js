@@ -8,11 +8,13 @@ import { formatDate } from './fly-core.js';
 import { DEMO_TODAY, createDemo } from './fly-demo.js';
 import {
   NAV_ITEMS, PHONE_NAV, applyMutation, backTarget, buildRoute, effectiveSettings, fingerprint, isDirty, navFor, navItemsFor,
-  parseRoute, suggestedFileName, todayIso,
+  migrationBackup, migrationBackupKey, parseRoute, suggestedFileName, todayIso,
 } from './fly-state.js';
 import { createEmpty, parse, serialize } from './fly-store.js';
 import { createProfileSaveQueue } from './fly-save.js';
+import { createShareSync } from './share.js';
 import { icon } from './icons.js';
+import heroStart from './art/heli-start.webp';
 import {
   button, confirmDialog, el, notice, setOverlayRoot, toast, underDevelopment,
 } from './ui.js';
@@ -27,7 +29,8 @@ const SAVE_DELAY_MS = 400;
 /** Файли екранів: import.meta.glob, щоб Vite бачив їх у збірці; відсутній файл — заглушка. */
 const VIEW_MODULES = import.meta.glob('./views/*.js');
 const VIEW_FILES = {
-  summary: 'summary', pilots: 'pilots', pilot: 'pilot', flights: 'flights', chrono: 'chrono', navigator: 'navigator',
+  dashboard: 'dashboard', calendar: 'calendar',
+  pilots: 'pilots', pilot: 'pilot', flights: 'flights', chrono: 'chrono', navigator: 'navigator',
   timing: 'timing', sheet: 'sheet',
   sunmoon: 'sunmoon', import: 'import', reminders: 'reminders', leaves: 'leaves', calculators: 'calculators',
   settings: 'settings', about: 'about', more: 'more',
@@ -48,6 +51,7 @@ export async function mount(container, host) {
   let saveTimer = null;
   let saveFailed = false;
   let route = parseRoute('');
+  let wasDeeper = false; // попередній екран був вкладеним (мав «Назад») — для напрямку руху
   let renderToken = 0;
   let parts = null; // { content, main, nav, bottom, bar }
   let destroyed = false;
@@ -66,6 +70,9 @@ export async function mount(container, host) {
     },
   });
 
+  // Передача змін «я» в колективи зі згодою (2а): лише дані профілю, ніколи демо.
+  const share = createShareSync({ host, getDoc: () => (destroyed ? null : doc) });
+
   // ───────────── стан і контекст для екранів ─────────────
 
   const ctx = {
@@ -74,10 +81,12 @@ export async function mount(container, host) {
     get today() { return doc.today; },
     get route() { return route; },
     get settings() { return effectiveSettings(doc.data); },
+    share,
     go(name, params = {}, options = {}) {
       route = typeof name === 'string' && name.startsWith('#') ? parseRoute(name) : parseRoute(buildRoute(name, params));
       closeMore();
-      renderView({ resetScroll: true, focus: options.focus || '[data-ef-focus]' });
+      // options.keepScroll — лишити прокрутку (вибір дня в Календарі), options.focus — куди повернути фокус.
+      renderView({ resetScroll: !options.keepScroll, focus: options.focus || '[data-ef-focus]' });
     },
     /**
      * Змінює дані: fn(копія) повертає результат редуктора { ok, data } або змінює копію. При ok
@@ -89,11 +98,17 @@ export async function mount(container, host) {
         doc.data = outcome.data;
         syncDirty();
         scheduleSave();
+        share.changed();
         renderView({ resetScroll: false, keepFocus: true });
       }
       return outcome;
     },
     rerender() { renderView({ resetScroll: false, keepFocus: true }); },
+    /** Стан документа й дії з даними для екрана «Ще» (на телефоні верхньої панелі немає). */
+    get doc() {
+      return doc ? { name: doc.name, demo: doc.demo, stored: doc.stored, saving: dirty(), saveFailed } : null;
+    },
+    actions: { exportFile: () => exportFile(), importFromDisk: () => importFromDisk(), newFile: () => newFile(), leaveDemo: () => leaveDemo() },
   };
 
   // Демо-набір ніколи не зберігається, тож «незбережених змін» у ньому немає.
@@ -114,6 +129,8 @@ export async function mount(container, host) {
     host.setDirty?.(false);
     buildShell();
     renderView({ resetScroll: true });
+    // Зміни, внесені після минулої передачі (або до першої), підуть самі за хвилину.
+    if (stored && !demo) share.changed();
   }
 
   /** Відкладений запис у профіль після останньої зміни. */
@@ -141,7 +158,7 @@ export async function mount(container, host) {
     if (!record) return { empty: true };
     const result = parse(new TextEncoder().encode(record.value));
     if (!result.ok) return { error: `Дані EasyFLY у профілі не вдалося прочитати: ${result.errors.slice(0, 3).join(' ')}` };
-    return { data: result.data, warnings: result.warnings, migratedFrom: result.migratedFrom };
+    return { data: result.data, warnings: result.warnings, migratedFrom: result.migratedFrom, raw: record.value };
   }
 
   /** Нова порожня база стає даними профілю. */
@@ -230,7 +247,22 @@ export async function mount(container, host) {
 
   /** З демо — назад до даних профілю (або на початковий екран, якщо їх ще немає). */
   async function leaveDemo() {
-    await bootstrap();
+    await share.load();
+  await bootstrap();
+  }
+
+  /** Перед першим записом оновлених даних — незмінна копія старої версії в профілі (один раз). */
+  async function backupBeforeMigration(stored) {
+    if (!Number.isInteger(stored.migratedFrom)) return;
+    let existing = null;
+    try { existing = await host.profile.read(migrationBackupKey(stored.migratedFrom)); } catch { existing = null; }
+    const backup = migrationBackup({ migratedFrom: stored.migratedFrom, raw: stored.raw, existing });
+    if (!backup) return;
+    try {
+      await host.profile.write(backup.key, backup.value);
+    } catch (error) {
+      toast(`Не вдалося зберегти резервну копію даних перед оновленням: ${error?.message || error}`, 'error');
+    }
   }
 
   async function bootstrap() {
@@ -240,7 +272,10 @@ export async function mount(container, host) {
       openDoc({ data: stored.data, name: 'Дані профілю', stored: true });
       if (stored.warnings?.length) toast(stored.warnings.slice(0, 2).join(' '));
       else if (stored.migratedFrom) toast(`Дані оновлено з версії ${stored.migratedFrom}.`);
-      if (stored.migratedFrom) await persist();
+      if (stored.migratedFrom) {
+        await backupBeforeMigration(stored);
+        await persist();
+      }
       return;
     }
     doc = null;
@@ -256,17 +291,23 @@ export async function mount(container, host) {
   function showStart(unavailable = null) {
     const errorHost = el('div', { class: 'ef-start-errors', role: 'alert' });
     root.className = 'ef-root ef-root-start';
+    const choice = (label, sub, handler, { primary = false, iconName = null } = {}) => el('button', {
+      type: 'button', class: primary ? 'ef-btn ef-btn-primary ef-start-primary' : 'ef-start-choice', onClick: handler,
+    }, iconName ? icon(iconName, 20) : null, primary ? label : el('span', { class: 'ef-start-choice-text' }, el('strong', { text: label }), el('span', { text: sub })));
     root.replaceChildren(el('main', { class: 'ef-start' },
       el('div', { class: 'ef-start-card' },
-        el('div', { class: 'ef-start-logo', 'aria-hidden': 'true' }, icon('shturman', 28)),
-        el('h1', { class: 'ef-start-title' }, el('span', { text: 'easy' }), el('span', { class: 'ef-brand-fly', text: 'FLY' })),
+        el('img', { class: 'ef-start-hero', src: heroStart, alt: '', width: '350', height: '153' }),
+        el('h1', { class: 'ef-start-title', text: 'EasyFLY' }),
         el('p', { class: 'ef-start-lead', text: 'Облік допусків, перевірок і нальоту льотного складу. Дані належать вашому профілю: зберігаються самі, зашифровані на цьому пристрої, інтернет не потрібен.' }),
         errorHost,
         el('div', { class: 'ef-start-actions' },
-          unavailable ? null : button('Створити базу', { variant: 'primary', iconName: 'vnesty', onClick: newFile }),
-          unavailable ? null : button('Імпорт із файлу', { variant: 'secondary', iconName: 'vidkryty', onClick: importFromDisk }),
-          button('Демо-дані (синтетичні)', { variant: unavailable ? 'primary' : 'secondary', iconName: 'moi-piloty', onClick: openDemo })),
-        el('p', { class: 'ef-hint ef-hint-block', text: 'Дані зберігаються в профілі автоматично; файл .easyfly — лише імпорт і копія для перенесення (звичайний JSON, тримайте його лише на власному пристрої). Затвердження й підпису в застосунку немає: паперові документи лишаються юридичним оригіналом.' }))));
+          unavailable ? null : choice('Створити базу', null, newFile, { primary: true }),
+          unavailable ? null : choice('Імпорт із файлу', 'з копії .easyfly', importFromDisk, { iconName: 'vidkryty' }),
+          unavailable
+            ? choice('Демо-дані (синтетичні)', null, openDemo, { primary: true })
+            : choice('Демо-дані (синтетичні)', 'подивитися застосунок без власних даних', openDemo, { iconName: 'moi-piloty' })),
+        el('p', { class: 'ef-hint ef-hint-block', text: 'Дані зберігаються в профілі автоматично; файл .easyfly — лише імпорт і копія для перенесення (звичайний JSON, тримайте його лише на власному пристрої).' }),
+        el('p', { class: 'ef-hint ef-hint-block', text: 'Затвердження й підпису в застосунку немає: паперові документи лишаються юридичним оригіналом.' }))));
     root.__errorHost = errorHost;
     if (unavailable) {
       errorHost.replaceChildren(notice('Дані профілю недоступні', null, { tone: 'red' }), el('p', { class: 'ef-hint', text: `${String(unavailable).replace(/[.\s]+$/, '')}. Створити чи імпортувати базу не можна, поки дані профілю недоступні. Демо-дані відкриваються і працюють без збереження.` }));
@@ -289,7 +330,7 @@ export async function mount(container, host) {
     const node = el('button', {
       type: 'button', class: compact ? 'ef-bnav-item' : 'ef-nav-item', dataset: { route: item.route },
       onClick: () => goNav(item.route),
-    }, icon(item.icon, compact ? 22 : 18), el('span', { class: 'ef-nav-text', text: item.label }));
+    }, icon(item.icon, compact ? 22 : 18), el('span', { class: 'ef-nav-text', text: compact ? (item.short || item.label) : item.label }));
     return node;
   }
 
@@ -369,7 +410,10 @@ export async function mount(container, host) {
     const labels = new Map(navItemsFor(doc?.data).map(item => [item.route, item.label]));
     for (const node of root.querySelectorAll('[data-route]')) {
       const text = node.querySelector('.ef-nav-text');
-      if (text && labels.has(node.dataset.route) && text.textContent !== labels.get(node.dataset.route)) text.textContent = labels.get(node.dataset.route);
+      // У бічному меню — повна назва («Профіль»/«Колектив»), у нижній панелі — коротка з макета («МІЙ»).
+      const compact = node.classList.contains('ef-bnav-item');
+      const wanted = compact ? (NAV_ITEMS.find(i => i.route === node.dataset.route)?.short || labels.get(node.dataset.route)) : labels.get(node.dataset.route);
+      if (text && wanted && text.textContent !== wanted) text.textContent = wanted;
       if (node.dataset.route === active) node.setAttribute('aria-current', 'page');
       else node.removeAttribute('aria-current');
     }
@@ -408,12 +452,19 @@ export async function mount(container, host) {
     const node = await loadView(route.name);
     if (token !== renderToken || !doc || !parts) return;
     const target = backTarget(route, doc.data);
-    if (target && node?.prepend) {
+    // Профіль пілота має власну круглу кнопку «До списку» в шапці (плата 13).
+    if (target && node?.prepend && route.name !== 'pilot') {
       node.prepend(el('button', {
         type: 'button', class: 'ef-back',
         onClick: () => ctx.go(target.name, target.params || {}),
       }, '‹ Назад'));
     }
+    // Рух (макет, плати 61–65): вкладка — на місці; глибше — зсув справа; «Назад» — зліва.
+    if (node?.classList && resetScroll) {
+      if (target) node.classList.add('ef-motion-deeper');
+      else if (wasDeeper) node.classList.add('ef-motion-back');
+    }
+    wasDeeper = Boolean(target);
     parts.content.replaceChildren(node);
     parts.main.scrollTop = resetScroll ? 0 : scroll;
     markActive();
@@ -432,17 +483,20 @@ export async function mount(container, host) {
     if (menu && !menu.hidden) { menu.hidden = true; parts.bar.querySelector('.ef-bar-more')?.setAttribute('aria-expanded', 'false'); }
   };
   const onDocKey = event => {
-    if (event.key === 'Escape' && route?.name === 'more') { event.stopPropagation(); ctx.go('summary'); }
+    if (event.key === 'Escape' && route?.name === 'more') { event.stopPropagation(); ctx.go('dashboard'); }
   };
   document.addEventListener('click', onDocClick);
   document.addEventListener('keydown', onDocKey);
 
   // Запис до закриття вікна: зміни, що чекають паузи, пишуться одразу.
   const flush = () => { if (saveTimer) persist(); };
-  const onHide = () => { if (document.visibilityState === 'hidden') flush(); };
+  // Зміни для колективу, що чекають таймера, при закритті йдуть одразу (без мережі — у черзі Rust).
+  const flushAll = () => { flush(); share.flush(); };
+  const onHide = () => { if (document.visibilityState === 'hidden') flushAll(); };
   document.addEventListener('visibilitychange', onHide);
-  window.addEventListener('pagehide', flush);
+  window.addEventListener('pagehide', flushAll);
 
+  await share.load();
   await bootstrap();
 
   return {
@@ -450,10 +504,11 @@ export async function mount(container, host) {
     // The phone host must finish queued writes before discarding its vault key.
     flush: persist,
     unmount() {
-      flush();
+      flushAll();
+      share.stop();
       destroyed = true;
       document.removeEventListener('visibilitychange', onHide);
-      window.removeEventListener('pagehide', flush);
+      window.removeEventListener('pagehide', flushAll);
       document.removeEventListener('click', onDocClick);
       document.removeEventListener('keydown', onDocKey);
       doc = null;

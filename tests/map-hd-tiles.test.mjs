@@ -71,3 +71,33 @@ test('local-first: онлайн HD-знімки вимкнені за замов
   assert.doesNotMatch(html, /<input id="hd-on"[^>]*checked/);
   assert.match(js, /const HdTiles = \(\(\) => \{[\s\S]*?let enabled = false;/);
 });
+
+test('HD-тайли вирізають базову поверхню й грубіші тайли під собою і вантажаться трьома кільцями', () => {
+  const js = readFileSync(new URL('../src/map-app.js', import.meta.url), 'utf8');
+  // кожна грубіша поверхня відсікається під тоншою: база — всі дірки, внутрішнє кільце HD — жодної
+  assert.match(js, /uniform vec4 uHoles\[96\]; uniform vec4 uHoleZ4\[24\]; uniform int uHoleN; uniform int uHdN; uniform float uMyZ;/);
+  // поза «Супутником» HD-тайли сховано, тож і дірок у рельєфі вони не ріжуть
+  assert.match(js, /holesShown = enabled && uniforms\.uMode\.value === MODE\.sat;/);
+  assert.match(js, /int lim = uHoleMode == 0 \? uHoleN : uHoleMode == 1 \? uFineN : uHoleMode == 2 \? uCityN : uHdN; for \(int i = 0; i < 96; i\+\+\)\{ if \(i >= lim\) break; if \(uHoleMode == 4\)\{ vec4 zq = uHoleZ4\[i\/4\];/);
+  assert.match(js, /const all = hdHoles\.concat\(cityHoles, fineHoles, coarseHoles\)\.slice\(0, 96\);/);
+  assert.match(js, /patchMaterial\(tex, 4, lift, spec\.bbox\)\);[^\n]*\n\s*mesh\.material\.uniforms\.uMyZ = \{value:spec\.z\};/);
+  assert.match(js, /entry\.hole = rectUv\(\{tl:toPlate\(lon0, lat1\), br:toPlate\(lon1, lat0\)\}, 0\);/);
+  // тайли впорядковано від найтоншого зуму; кільця поточного зуму, на два й на чотири рівні грубіші
+  assert.match(js, /\.filter\(t => t\.hole\)\.sort\(\(a, b\) => b\.z - a\.z\)/);
+  assert.match(js, /for \(const zc of \[z - 2, z - 4\]\) if \(zc >= src\.minZoom\) want\.push\(\.\.\.visibleTileSpecs\(_q\[0\], _q\[1\], zc, r, META\)\);/);
+  // вибір користувача запам'ятовується лише на цьому пристрої й лише після явного ввімкнення
+  assert.match(js, /localStorage\.setItem\('ukr3d\.hdOn', '1'\)/);
+  assert.match(js, /localStorage\.getItem\('ukr3d\.hdOn'\) === '1'\) setEnabled\(true, false\)/);
+});
+
+test('HD-тайли вантажаться картинкою (img-src), а не fetch: connect-src застосунку не пускає хости тайлів', () => {
+  const js = readFileSync(new URL('../src/map-app.js', import.meta.url), 'utf8');
+  const hd = js.slice(js.indexOf('const HdTiles = (() => {'), js.indexOf('const HdTiles = (() => {') + 12000);
+  assert.match(hd, /await corsImage\(url,/);
+  assert.doesNotMatch(hd, /\bfetch\(url/);
+  const conf = readFileSync(new URL('../src-tauri/tauri.conf.json', import.meta.url), 'utf8');
+  for (const id of Object.keys(HD_SOURCES)){
+    const host = new URL(HD_SOURCES[id].tileUrl(10, 600, 340)).origin;
+    assert.ok(conf.includes(host), `img-src має дозволяти ${host}`);
+  }
+});

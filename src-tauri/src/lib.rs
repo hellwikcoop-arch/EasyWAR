@@ -63,7 +63,8 @@ use database::{DatabaseStatus, DatabaseStatusStore};
 use excel_forms::commands::{
     doc_table_read, doc_table_snapshot, excel_form_copy_for_date, excel_form_history,
     excel_form_inspect, excel_form_preview, excel_form_read, excel_form_write,
-    table_repo_add_folder, table_repo_list_folders, table_repo_remove_folder, table_repo_scan,
+    table_repo_add_folder, table_repo_journal_append, table_repo_list_folders,
+    table_repo_remove_folder, table_repo_scan,
 };
 use local_model::{
     GenerationRequest, LocalModelRuntime, LocalModelSettings, LocalModelStatus, LocalModelStore,
@@ -1715,6 +1716,24 @@ async fn office_open_file(
     if let Some(pending) = pending {
         let version_id = match pending.source {
             office_files::PendingSource::Library { version_id } => version_id,
+            office_files::PendingSource::Disk { path } => {
+                let read_path = path.clone();
+                let bytes = tauri::async_runtime::spawn_blocking(move || {
+                    office_files::read_regular_file(
+                        &read_path,
+                        office_files::MAX_FILE_BYTES,
+                        &office_files::OfficeFileError::TooLarge.to_string(),
+                    )
+                })
+                .await
+                .map_err(|error| error.to_string())??;
+                let handle = handles.remember(&profile_id, webview.label(), path);
+                return Ok(Some(OfficeOpenedFile {
+                    handle,
+                    name: pending.name,
+                    bytes,
+                }));
+            }
             office_files::PendingSource::Store { dir, id } => {
                 // Зашифрований файл сховища «Робочого середовища»: ключ бібліотеки без
                 // продовження часу до автоблокування; номер запечатує «Зберегти» назад у блоб.
@@ -2279,11 +2298,19 @@ async fn collective_table_read(
     password: String,
     collective: String,
     table: String,
+    refresh: Option<bool>,
 ) -> Result<collective_sync::TableData, String> {
     office_files::ensure_collectives_editor(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     let password = collective_password(&profiles, &profile_id, password).await?;
+    // `refresh` — лише натискання «Оновити таблицю» без пакета оновлення (з пакетом перевірка
+    // вже була в `collective_sync_import`): один раз на дію, спершу автоперевірка вбудованого
+    // сервера, щоб нові конверти вже були в таблиці. Перезбирання після «Доповісти» чи
+    // «Прийняти пакет» передає `false` і в мережу не йде.
+    if refresh == Some(true) {
+        collective_relay_auto(&collectives, &profile_id, &collective, &password).await;
+    }
     collectives
         .read_table(&profile_id, password, &collective, &table)
         .await
@@ -2389,10 +2416,18 @@ async fn collective_join_accept(
         .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     let password = collective_password(&profiles, &profile_id, password).await?;
-    collectives
-        .join_accept(&profile_id, password, &keys, &library_now())
+    let joined = collectives
+        .join_accept(&profile_id, password.clone(), &keys, &library_now())
         .await
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    collective_relay_auto(
+        &collectives,
+        &profile_id,
+        &joined.collective.fingerprint,
+        &password,
+    )
+    .await;
+    Ok(joined)
 }
 
 /// «Підготувати» (SEC-003): Rust перевіряє маршрут і права й тримає намір у себе; JS
@@ -2487,8 +2522,368 @@ async fn collective_sync_import(
         .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     let password = collective_password(&profiles, &profile_id, password).await?;
+    let outcome = collectives
+        .sync_import(&profile_id, password.clone(), &text, Utc::now().timestamp())
+        .await
+        .map_err(|error| error.to_string())?;
+    collective_relay_auto(&collectives, &profile_id, &outcome.collective, &password).await;
+    Ok(outcome)
+}
+
+// --- Колективи: ретранслятор (Cloudflare, E2E-шифрування; рішення власника 05.12.2026) ---
+//
+// Лише вікно редактора. Вузол бачить шифротекст і службові поля; ключ вузла закріплюється за
+// відбитком, який засновник звірив з оператором. Пароль потрібен лише обміну (`relay_sync`).
+
+/// Запитати в вузла його ключ: єдине, що робить крок «Перевірити». Нічого не закріплює.
+#[tauri::command]
+async fn collective_relay_probe(
+    webview: tauri::Webview,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    url: String,
+) -> Result<collective_sync::RelayProbe, String> {
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
+    active_profile_id(&session)?;
     collectives
-        .sync_import(&profile_id, password, &text, Utc::now().timestamp())
+        .relay_probe(&url)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Закріпити вузол за звіреним відбитком (засновник).
+#[tauri::command]
+async fn collective_relay_connect(
+    webview: tauri::Webview,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    collective: String,
+    url: String,
+    node_fingerprint: String,
+) -> Result<collective_sync::RelayStatus, String> {
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
+    let profile_id = active_profile_id(&session)?;
+    collectives
+        .relay_connect(&profile_id, &collective, &url, &node_fingerprint)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Рядок `EWRELAY1.` для інших учасників: адреса й закріплений ключ вузла.
+#[tauri::command]
+async fn collective_relay_share(
+    webview: tauri::Webview,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    collective: String,
+) -> Result<String, String> {
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
+    let profile_id = active_profile_id(&session)?;
+    collectives
+        .relay_share(&profile_id, &collective)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Закріпити вузол із рядка засновника (учасник); мережі немає.
+#[tauri::command]
+async fn collective_relay_join(
+    webview: tauri::Webview,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    collective: String,
+    text: String,
+) -> Result<collective_sync::RelayStatus, String> {
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
+    let profile_id = active_profile_id(&session)?;
+    collectives
+        .relay_join(&profile_id, &collective, &text)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Вимкнути ретранслятор колективу на цьому вузлі (черга й журнал лишаються).
+#[tauri::command]
+async fn collective_relay_disable(
+    webview: tauri::Webview,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    collective: String,
+) -> Result<(), String> {
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
+    let profile_id = active_profile_id(&session)?;
+    collectives
+        .relay_disable(&profile_id, &collective)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Стан ретранслятора колективу: `null`, якщо не налаштовано.
+#[tauri::command]
+async fn collective_relay_status(
+    webview: tauri::Webview,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    collective: String,
+) -> Result<Option<collective_sync::RelayStatus>, String> {
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
+    let profile_id = active_profile_id(&session)?;
+    collectives
+        .relay_status(&profile_id, &collective)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Автоперевірка вбудованого сервера EasyWAR під час дії учасника (вступ, пакет оновлення,
+/// «Оновити таблицю»): якщо засновник уже ввімкнув сервер, ретранслятор вмикається з поміткою
+/// «увімкнено засновником». Один раз на дію: після вступу, у пакеті оновлення й у «Оновити
+/// таблицю» без пакета. Будь-яка помилка автоперевірки не є помилкою дії: результат JS бачить
+/// у стані ретранслятора (`collective_relay_status`).
+async fn collective_relay_auto(
+    collectives: &CollectiveStore,
+    profile_id: &str,
+    collective: &str,
+    password: &zeroize::Zeroizing<String>,
+) {
+    let _ = collectives
+        .relay_auto_check(
+            profile_id,
+            collective,
+            password.clone(),
+            Utc::now().timestamp(),
+        )
+        .await;
+}
+
+/// Перемикач «Обмін через сервер EasyWAR» (засновник, або учасник, який вмикає обмін знову після
+/// вимкнення): адреса й відбиток вбудованого вузла — константи Rust, JS їх не передає. Інший
+/// ключ вузла — помилка, нічого не зберігається.
+#[tauri::command]
+async fn collective_relay_enable_builtin(
+    webview: tauri::Webview,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    profiles: tauri::State<'_, LocalProfileStore>,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    password: String,
+    collective: String,
+) -> Result<collective_sync::RelaySyncOutcome, String> {
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
+    let profile_id = active_profile_id(&session)?;
+    let password = collective_password(&profiles, &profile_id, password).await?;
+    collectives
+        .relay_enable_builtin(&profile_id, &collective, password, Utc::now().timestamp())
+        .await
+        .map_err(|error| error.to_string())
+}
+
+// --- EasyFLY → колектив (рішення власника 05.12.2026, частина 2а) ---
+//
+// Згода й одержувачі — лише вікно «Колективи»; відправка змін — лише вікно EasyFLY; стан
+// згоди бачать обидва. Пароль після згоди тримає Rust у пам'яті цього сеансу входу.
+
+/// Профіль і номер сеансу входу.
+fn active_profile_session(session: &ProfileSession) -> Result<(String, u64), String> {
+    session
+        .current()
+        .ok_or_else(|| dashboard_modules::DashboardModuleError::ProfileRequired.to_string())
+}
+
+/// Вікно редактора з одним із дозволених застосунків.
+fn ensure_editor_app(
+    label: &str,
+    handles: &office_files::OfficeFileHandles,
+    apps: &[&str],
+) -> Result<(), String> {
+    office_files::ensure_editor_window(label).map_err(|error| error.to_string())?;
+    match handles.editor_window_app() {
+        Some(app) if apps.contains(&app) => Ok(()),
+        _ => Err(office_files::OfficeFileError::NotCollectivesApp.to_string()),
+    }
+}
+
+/// Стан згоди ділитися даними EasyFLY з колективом і одержувачі.
+#[tauri::command]
+async fn collective_share_state(
+    webview: tauri::Webview,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    collective: String,
+) -> Result<collective_sync::ShareState, String> {
+    ensure_editor_app(webview.label(), &handles, &["collectives", "easyfly"])?;
+    let (profile_id, number) = active_profile_session(&session)?;
+    collectives
+        .share_state(&profile_id, &collective, number)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Згода (з паролем) чи відмова ділитися даними EasyFLY з колективом.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn collective_share_consent_set(
+    webview: tauri::Webview,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    profiles: tauri::State<'_, LocalProfileStore>,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    collective: String,
+    granted: bool,
+    password: Option<String>,
+) -> Result<collective_sync::ShareState, String> {
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
+    let (profile_id, number) = active_profile_session(&session)?;
+    let password = match (granted, password) {
+        (true, Some(password)) => {
+            Some(collective_password(&profiles, &profile_id, password).await?)
+        }
+        (true, None) => {
+            return Err(collective_store::CollectiveStoreError::WrongPassword.to_string())
+        }
+        (false, _) => None,
+    };
+    collectives
+        .share_consent_set(
+            &profile_id,
+            &collective,
+            granted,
+            password,
+            number,
+            &Utc::now().to_rfc3339(),
+        )
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Засновник позначає учасників «Отримує дані колективу».
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn collective_share_recipients_set(
+    webview: tauri::Webview,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    profiles: tauri::State<'_, LocalProfileStore>,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    collective: String,
+    members: Vec<String>,
+    password: String,
+) -> Result<collective_sync::ShareState, String> {
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
+    let (profile_id, number) = active_profile_session(&session)?;
+    let password = collective_password(&profiles, &profile_id, password).await?;
+    collectives
+        .share_recipients_set(
+            &profile_id,
+            &collective,
+            &members,
+            password,
+            number,
+            Utc::now().timestamp(),
+        )
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Учасник оновлює список одержувачів з підписаних засновником рядків.
+#[tauri::command]
+async fn collective_share_recipients_refresh(
+    webview: tauri::Webview,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    profiles: tauri::State<'_, LocalProfileStore>,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    collective: String,
+    password: String,
+) -> Result<Vec<String>, String> {
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
+    let profile_id = active_profile_id(&session)?;
+    let password = collective_password(&profiles, &profile_id, password).await?;
+    collectives
+        .share_recipients_refresh(&profile_id, &collective, password, &Utc::now().to_rfc3339())
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Зміни даних «я» з EasyFLY — у кожен колектив із чинною згодою (лише вікно EasyFLY).
+#[tauri::command]
+async fn collective_share_push(
+    webview: tauri::Webview,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    changes: String,
+    force: bool,
+) -> Result<collective_sync::SharePushResult, String> {
+    ensure_editor_app(webview.label(), &handles, &["easyfly"])?;
+    let (profile_id, number) = active_profile_session(&session)?;
+    collectives
+        .easyfly_share_push(&profile_id, number, &changes, force, Utc::now().timestamp())
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Вхідні зміни EasyFLY для вкладки «Таблиці» (лише головне вікно): колективи, де цей профіль
+/// одержувач і згода цього сеансу чинна; `refresh` — спершу обмін через вбудований сервер.
+/// `cells` — змінені клітинки теки засновника (2в): ідуть у колективи вище, де в нього згода.
+#[tauri::command]
+async fn collective_share_inbox(
+    window: tauri::WebviewWindow,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    refresh: bool,
+    cells: Option<Vec<collective_sync::CellChange>>,
+) -> Result<collective_sync::ShareInbox, String> {
+    if window.label() != desktop_shell::MAIN_WINDOW_LABEL {
+        return Err("оновлення EasyFLY для таблиць доступні лише в головному вікні".to_owned());
+    }
+    let (profile_id, number) = active_profile_session(&session)?;
+    collectives
+        .share_inbox_with_cells(
+            &profile_id,
+            number,
+            refresh,
+            cells.as_deref().unwrap_or_default(),
+            Utc::now().timestamp(),
+        )
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Обмін через ретранслятор: надсилає чергу, забирає нові конверти. Мережеві відмови — у коді
+/// відповіді, а не помилка команди.
+#[tauri::command]
+async fn collective_relay_sync(
+    webview: tauri::Webview,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    profiles: tauri::State<'_, LocalProfileStore>,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    password: String,
+    collective: String,
+) -> Result<collective_sync::RelaySyncOutcome, String> {
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
+    let profile_id = active_profile_id(&session)?;
+    let password = collective_password(&profiles, &profile_id, password).await?;
+    collectives
+        .relay_sync(&profile_id, password, &collective, Utc::now().timestamp())
         .await
         .map_err(|error| error.to_string())
 }
@@ -4008,6 +4403,85 @@ async fn workspace_files_open(
     })
 }
 
+/// Редактор «Офісу» для файла теки вкладки «Таблиці»: таблиці — EasyGreen, документи — EasyDoc.
+fn table_repo_editor_app(file_name: &str) -> Option<&'static str> {
+    let ext = std::path::Path::new(file_name)
+        .extension()?
+        .to_string_lossy()
+        .to_lowercase();
+    match ext.as_str() {
+        "xlsx" | "xlsm" | "xls" => Some("easygreen"),
+        "docx" | "doc" => Some("easydoc"),
+        _ => None,
+    }
+}
+
+/// Відкриває файл теки вкладки «Таблиці» у вікні EasyGreen чи EasyDoc (як
+/// `workspace_files_open`): файл чекає на перший `office_open_file` редактора й
+/// відкривається на місці. Перед цим його поточні байти лягають у теку історії
+/// (`<назва>.easywar-history/`), якщо там ще немає такої самої копії: «Зберегти» в
+/// редакторі можна відкотити кнопкою «Повернути». .xls і .doc редактор зберігає лише
+/// «Зберегти як…» новим файлом, сам файл не переписується.
+#[tauri::command]
+async fn table_repo_open_in_editor(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    session: tauri::State<'_, ProfileSession>,
+    store: tauri::State<'_, excel_forms::store::TableRepositoryStore>,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    folder_id: String,
+    file_name: String,
+) -> Result<(), String> {
+    if window.label() != desktop_shell::MAIN_WINDOW_LABEL {
+        return Err("редактор відкривається лише з головного вікна".to_owned());
+    }
+    let profile_id = active_profile_id(&session)?;
+    let folder = store
+        .folder(&profile_id, &folder_id)
+        .await
+        .map_err(|error| error.to_string())?;
+    let path = excel_forms::resolve_file(std::path::Path::new(&folder.path), &file_name)
+        .map_err(|error| error.to_string())?;
+    let app_id = table_repo_editor_app(&file_name)
+        .ok_or_else(|| format!("«{file_name}» не відкривається в редакторі «Офісу»"))?;
+    let app_id = office_files::editor_app(app_id).map_err(|error| error.to_string())?;
+    if editor_open(&app, &handles) {
+        return Err(EDITOR_OPEN_MESSAGE.to_owned());
+    }
+    let copy_path = path.clone();
+    let note_name = file_name.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = office_files::read_regular_file(
+            &copy_path,
+            office_files::MAX_FILE_BYTES,
+            &office_files::OfficeFileError::TooLarge.to_string(),
+        )?;
+        excel_forms::files::save_history_copy_if_changed(
+            &copy_path,
+            &bytes,
+            &serde_json::json!({ "action": "editor", "file": note_name }),
+        )
+        .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    let ext = path
+        .extension()
+        .map(|ext| ext.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    handles.set_pending(office_files::PendingFile {
+        profile_id,
+        app: app_id,
+        source: office_files::PendingSource::Disk { path },
+        ext,
+        name: file_name.clone(),
+    });
+    desktop_shell::open_office_editor(&app, &window, app_id, Some(&file_name)).map_err(|error| {
+        handles.clear_pending();
+        error.to_string()
+    })
+}
+
 /// Зберігає порожню базову таблицю в новий файл і прив'язує її до профілю
 /// для того роду військ, чий модуль її відкриває.
 #[tauri::command]
@@ -5352,6 +5826,20 @@ pub fn run() {
             collective_table_read,
             collective_sync_export,
             collective_sync_import,
+            collective_relay_probe,
+            collective_relay_connect,
+            collective_relay_share,
+            collective_relay_join,
+            collective_relay_disable,
+            collective_relay_status,
+            collective_relay_sync,
+            collective_relay_enable_builtin,
+            collective_share_state,
+            collective_share_consent_set,
+            collective_share_recipients_set,
+            collective_share_recipients_refresh,
+            collective_share_push,
+            collective_share_inbox,
             collective_workspace_call,
             clear_profile_database,
             read_profile_database,
@@ -5424,6 +5912,7 @@ pub fn run() {
             table_repo_add_folder,
             table_repo_remove_folder,
             table_repo_scan,
+            table_repo_journal_append,
             excel_form_inspect,
             excel_form_read,
             excel_form_preview,
@@ -5436,6 +5925,7 @@ pub fn run() {
             workspace_files_delete,
             workspace_files_export,
             workspace_files_open,
+            table_repo_open_in_editor,
             workspace_files_list_tables,
             workspace_files_export_table,
             workspace_files_delete_table,
@@ -5460,6 +5950,16 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn table_repo_files_open_in_their_editor() {
+        assert_eq!(table_repo_editor_app("ПММ.xlsx"), Some("easygreen"));
+        assert_eq!(table_repo_editor_app("БР.XLS"), Some("easygreen"));
+        assert_eq!(table_repo_editor_app("Д_1.doc"), Some("easydoc"));
+        assert_eq!(table_repo_editor_app("Звіт.docx"), Some("easydoc"));
+        assert_eq!(table_repo_editor_app("план.pdf"), None);
+        assert_eq!(table_repo_editor_app("без розширення"), None);
+    }
 
     #[test]
     fn profile_data_windows_see_only_what_they_are_allowed() {

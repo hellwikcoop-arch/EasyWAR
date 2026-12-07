@@ -13,6 +13,8 @@ import JSZip from 'jszip';
 import { findInvoke, listenTauriEvent } from './workspace-host.js';
 import { MAX_ITEM_NAME_CHARS, formatDateTime, isLockedError, regenerationPlan, sortItems, validateItemName } from './library-core.js';
 import { SOURCE_KINDS } from './field-dictionary-core.js';
+import { appForExt } from './files-core.js';
+import { fileMark } from './workspace-dom.js';
 import {
   BRANCHES, PASSWORD_MAX, PASSWORD_MIN, archiveResult, defaultDocumentName, errorText, fieldReport, generateDocument, itemBadges, kindLine, libraryApi,
   keyActionResult, libraryScreen, linkDescription, linkStatusMap, newPasswordProblem, openedInEditorText, passwordProblem, readTemplateFields,
@@ -586,7 +588,7 @@ export function mountLibrary(root, { invoke = findInvoke(window), onBadge = () =
       item.link ? button('Оновити з джерела', () => regenerate(item)) : null,
       item.link ? button('Відв’язати', () => { state.confirmUnlink = item.id; renderContent(); }) : null);
     return el('article', { class: 'ws-lib-item' },
-      el('div', { class: 'ws-lib-item-head' }, head, el('span', { class: 'ws-lib-kind', text: kindLine(item) }), badges),
+      el('div', { class: 'ws-lib-item-head' }, fileMark(document, appForExt(item.ext)), head, el('span', { class: 'ws-lib-kind', text: kindLine(item) }), badges),
       el('p', { class: 'ws-lib-meta', text: `Змінено ${formatDateTime(item.updatedAt, { offsetMinutes: localOffset() })} · версій: ${item.versionCount ?? 0}` }),
       item.link ? el('p', { class: 'ws-lib-meta', text: `Джерело: ${linkDescription(item, { items: state.items })}${link?.status === 'source_error' && link.detail ? ` (${link.detail})` : ''}` }) : null,
       snippet ? el('p', { class: 'ws-lib-snippet', text: snippet }) : null,

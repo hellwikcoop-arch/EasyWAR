@@ -515,6 +515,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "collective-core"
+version = "0.0.0"
+dependencies = [
+ "chacha20poly1305",
+ "ed25519-dalek",
+ "fs2",
+ "getrandom 0.2.17",
+ "getrandom 0.4.3",
+ "hkdf",
+ "hmac",
+ "rand_core 0.6.4",
+ "serde_json",
+ "sha2",
+ "spake2",
+ "tempfile",
+ "thiserror 2.0.21",
+ "x25519-dalek",
+ "zeroize",
+]
+
+[[package]]
 name = "combine"
 version = "4.6.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1019,14 +1040,16 @@ checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
 name = "easywar"
-version = "2.3.1"
+version = "2.3.2"
 dependencies = [
  "argon2",
  "base64 0.22.1",
  "block2",
  "calamine",
+ "cfb 0.16.0",
  "chacha20poly1305",
  "chrono",
+ "collective-core",
  "dirs",
  "ed25519-dalek",
  "fs2",
@@ -1515,8 +1538,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ff2abc00be7fca6ebc474524697ae276ad847ad0a6b3faa4bcb027e9a4614ad0"
 dependencies = [
  "cfg-if",
+ "js-sys",
  "libc",
  "wasi",
+ "wasm-bindgen",
 ]
 
 [[package]]

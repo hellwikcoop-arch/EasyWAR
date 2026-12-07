@@ -1,0 +1,33 @@
+/* Шар «Пил у світлі» стартового екрана (див. start-dust.js). Порядок шарів у #view-start:
+   мапа HUD (0) → пил і промені (1) → затемнення під написом (2) → лінії HUD (4) → радар і картки (5+).
+   Шар не перехоплює кліки; без руху лишається нерухомий кадр, затемнення не змінюється. */
+#view-start > .ew-dust,
+#view-start > .ew-dust-scrim {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+#view-start > .ew-dust {
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  mix-blend-mode: screen;
+}
+/* Затемнення: м'яка пляма під радаром із написом easyWAR і віньєтка по краях, щоб промені
+   не висвітлювали текст і контраст лишався достатнім. */
+#view-start > .ew-dust-scrim {
+  z-index: 2;
+  background:
+    radial-gradient(34% 30% at 50% 47%, rgba(4, 8, 17, .62), rgba(4, 8, 17, .28) 62%, transparent 100%),
+    radial-gradient(120% 100% at 50% 50%, transparent 58%, rgba(2, 5, 12, .55) 100%);
+}
+@media (max-width: 640px) {
+  #view-start > .ew-dust-scrim {
+    background:
+      radial-gradient(60% 26% at 50% 40%, rgba(4, 8, 17, .62), rgba(4, 8, 17, .28) 62%, transparent 100%),
+      radial-gradient(140% 100% at 50% 50%, transparent 55%, rgba(2, 5, 12, .55) 100%);
+  }
+}
+/* Світла тема: теплий пил на світлому тлі не читається — шар вимикаємо. */
+html[data-theme="light"] #view-start > .ew-dust,
+html[data-theme="light"] #view-start > .ew-dust-scrim { display: none; }

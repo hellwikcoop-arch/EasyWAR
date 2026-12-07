@@ -1,6 +1,6 @@
 # EasyWAR — Ангар і Гараж: автори моделей і ліцензії
 
-Цей файл містить атрибуцію, якої вимагають ліцензії Creative Commons. У самому застосунку її не показано.
+Цей файл містить атрибуцію, якої вимагають ліцензії Creative Commons. У застосунку її показано у вікні «Ліцензії» (меню «⋯» стартового екрана; дані збирає `node script/licenses.mjs`).
 
 ## Літаки й вертольоти (ангар)
 
@@ -163,3 +163,30 @@
 - Мі-35М — «Russian Mil Mi-35M», 42manako, <https://sketchfab.com/3d-models/russian-mil-mi-35m-cf353814ef14488599336f752b85d5d4>, CC BY 4.0.
 - Ту-95МС, Іл-76МД — українські розпізнавальні знаки з текстур прибрано; червоні зірки накладено декалями EasyWAR. Іл-76МД — та сама модель, що й в ангарі ЗСУ (див. вище).
 - Ка-52 — «Russian Ka-52 Alligator», 42manako, <https://sketchfab.com/3d-models/russian-ka-52-alligator-9b31733ceed24be49b2f621487b35ea9>, CC BY 4.0 (модель з бібліотеки EasyWAR).
+- А-50У — у текстурі прибрано світлий трикутник на верхній кришці обтічника РЛК (артефакт моделі).
+- Ту-22М3, Ту-95МС, Ту-160, А-50У, Іл-76МД показано в ангарі у масштабі вітрини (довжина ≤ 26 м), розміри в ТТХ — реальні.
+- Увага: МіГ-31К, Ту-22М3 («DCS World») і Мі-28Н («War Thunder») — моделі, ймовірно витягнуті з ігор; автор на Sketchfab вказав CC BY 4.0, але права на геометрію можуть належати розробникам ігор (ED / Gaijin).
+
+### Вкладка «Ворог» · дрони — 3D-моделі Sketchfab (усі CC BY 4.0)
+- Shahed-136 / Shahed-131 / Герань-1 / Герань-2 (усі варіанти) — «Iranian Shahed-136 military drone», Chenzoss, <https://sketchfab.com/3d-models/iranian-shahed-136-military-drone-af8ac3d45ade494fb280c99922513ae2>. Shahed-131 і Герань-1 — та сама модель у масштабі 131 (2,6 м), окремої вільної моделі 131 немає. Герань: текстуру перефарбовано в чорний; антена «Комета-М», кронштейн ПЗРК і стійки Starlink — власні деталі EasyWAR (tools/drones.mjs).
+- ПЗРК на Герань-2 — «MANPADS model 9K333 Verba», Ser (s-k_2005), <https://sketchfab.com/3d-models/manpads-model-9k333-verba-d7e05be0f5384e93a96ca47d84f1da07>; ракету, що вилітає, прибрано, перефарбовано в темно-оливковий.
+- Starlink Mini на Герань-2 — «Starlink Mini Dish Antenna - 3D Model (STL)», Salvado_3Dalí (rhitemax), <https://sketchfab.com/3d-models/starlink-mini-dish-antenna-3d-model-stl-faaa245475674e39ae44e4b94dbcad0b>.
+- Shahed-238 / Герань-3 — «Shahed 238 Drone», Rudy (Rudy27), <https://sketchfab.com/3d-models/shahed-238-drone-10b7f80a149247748d8912bd0f59d517>; спрощено до ~4 % трикутників, Герань-3 — чорна.
+- Гербера — «UAV Gerbera [Low-Poly]», Vlarder1, <https://sketchfab.com/3d-models/uav-gerbera-low-poly-0b619df8b433445f8d22f3c4afdf7758>.
+- Молнія — «Молния-1 Molniya-1 Russian UAV low poly», abrekKFC3045, <https://sketchfab.com/3d-models/1-molniya-1-russian-uav-low-poly-c44e05c521c64f40ae0d18ae9e761557>.
+- Ланцет-3 — «Lancet», FLIGHTCLUB (flightclubua), <https://sketchfab.com/3d-models/lancet-9820cfa9d1084d918c85c6dfb6287737>.
+- Орлан-10 — «Orlan-10», FLIGHTCLUB (flightclubua), <https://sketchfab.com/3d-models/orlan-10-e2efb223c1814b7291818a9a7b4e80c5>.
+- ZALA 421-16Е2 — «Zala_421_16E2», Viktor_ (Viktor.Zhuravlev), <https://sketchfab.com/3d-models/zala-421-16e2-25c8c177042340238af814ded16ca24b>.
+- Mohajer-6 — «Qods Mohajer-6 - Iranian Surveillance UAV drone», FLIGHTCLUB (flightclubua), <https://sketchfab.com/3d-models/qods-mohajer-6-iranian-surveillance-uav-drone-454fa50f1c95418ca25e54d44148bb33>.
+- Демонстраційні стійки дронів — процедурні, власної роботи.
+
+### Етап 3 (раунд 6) — техніка ЗСУ: нові моделі та власні збірки
+- КрАЗ-255Б — база «KrAZ-255B», DJutyk145, <https://sketchfab.com/3d-models/kraz-255b-a2d83e051fb442e6a777e23541504280>, CC BY 4.0. Зміни: сітку спрощено з ≈2 млн до ≈195 тис. трикутників (meshopt simplifySloppy), шини виділено в окремий матеріал, фарбування оливою; модель — сідловий тягач, тож бортову платформу з тентом 255Б, лонжерони, ящики й бризковики додано процедурно (kbKraz255).
+- Tatra 815-7 8×8 — база «Tatra T Force 815-7», dugito03, <https://sketchfab.com/3d-models/tatra-t-force-815-7-e9e3064ce7e948d0941838db973c232b>, CC BY 4.0. Модель — голе шасі; підрамник і бортову платформу з тентом додано процедурно (kbTatra815).
+- КамАЗ-4310 (трофейний, ЗСУ) — «Kamaz_4310», trystyrobot, <https://sketchfab.com/3d-models/kamaz-4310-7da12f4bbf8c45889b507c9c2c515b28>, CC BY 4.0. Зміни: SpecGloss → metal/rough, WebP 1024, meshopt; українські хрести замість російських знаків.
+- MAN HX 8×8 — база «Patriot Launcher (MAN 8x8)», xFORTUNAx (див. «ППО»), CC BY 4.0; пускову установку, генератор і задні опори вирізано (tools/cut.mjs → glb/manhx.glb), бортову платформу з тентом додано процедурно (kbManHx).
+- БАТ-2 — процедурна надбудова (kbBat2: броньована кабіна, V-відвал, кран, розпушувач) на корпусі Т-72АВ (42manako / zavod_z, CC BY 4.0; башту приховано). Справжній БАТ-2 — на шасі МТ-Т, тут найближча доступна ходова Т-72.
+- Wisent 1 — процедурна надбудова (kbWisent) на корпусі Leopard 1 (KojfDiscord, CC BY 4.0, модель з War Thunder — див. застереження вище).
+- Т-64БВ з тралом КМТ-7 — процедурний трал (kbKmt7) на моделі Т-64БВ (42manako, CC BY 4.0; автор зазначає, що це ретекстур моделі з War Thunder).
+- МТП-ЛБ — процедурна надбудова (kbMtp) на моделі МТ-ЛБ (Tim Samedov, CC BY 4.0).
+- M58 MICLIC — повністю процедурна модель (kbM58: причіп, контейнер заряду, пускова рейка Mk22); базова сітка Д-30 не відображається.

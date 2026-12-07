@@ -14,8 +14,13 @@ export const PACKAGE_FILES = Object.freeze({
   page: HANGAR_PAGE,
   credits: 'hangar/CREDITS.md',
   modelsDir: 'hangar/models/',
+  cardsDir: 'hangar/cards/',
+  glbDir: 'hangar/aircraft-3d/',
   onboarding: 'onboarding-hangar.js',
 });
+// GLB-моделі, які сторінка ангара читає з aircraft-3d/ поряд із собою, а не з вбудованого base64
+// (копії src/public/aircraft-3d/). Той самий перелік використовує vite.config.js для dist/hangar.
+export const PACKAGE_GLB = Object.freeze(['ka52.glb']);
 
 export const packageFileName = (version) => `EasyWAR-easyWIKI-${checkVersion(version)}.zip`;
 
@@ -39,12 +44,21 @@ export function isModelFile(path) {
   return /^hangar\/models\/g_[\w.-]+\.js$/.test(path);
 }
 
+// Контури моделей для карток вибору (hangar/cards/*.webp).
+export function isCardFile(path) {
+  return /^hangar\/cards\/[\w-]+\.webp$/.test(path);
+}
+
+export function isGlbFile(path) {
+  return /^hangar\/aircraft-3d\/\w+\.glb$/.test(path);
+}
+
 // Шлях у пакеті: лише відомі файли, без абсолютних шляхів і «..».
 export function allowedPackagePath(path) {
   if (typeof path !== 'string' || !path || path.startsWith('/') || path.includes('\\')) return false;
   if (path.split('/').some((part) => part === '' || part === '.' || part === '..')) return false;
   return path === MANIFEST_FILE || path === PACKAGE_FILES.page || path === PACKAGE_FILES.credits
-    || path === PACKAGE_FILES.onboarding || isModelFile(path);
+    || path === PACKAGE_FILES.onboarding || isModelFile(path) || isCardFile(path) || isGlbFile(path);
 }
 
 export function buildManifest({ version, files, builtAt }) {

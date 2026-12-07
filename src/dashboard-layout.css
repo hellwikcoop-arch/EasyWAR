@@ -145,16 +145,250 @@ html:not([data-theme="light"]) .snav-b.on .nb { color: var(--nav-ink); backgroun
   html:not([data-theme="light"]):not(.rocket-ref24) .snav-b.on { background: transparent !important; box-shadow: none !important; }
 }
 
-/* Спільна навігація: назва, вкладки й дії в потоці; самі дашборди не змінюються. */
-.appbar:has(> .tabs) { gap: 6px 12px !important; align-items: center; }
-.appbar:has(> .tabs) > .brand { min-width: 0 !important; }
-.appbar:has(> .tabs) .branch-service-mark { max-height: 34px; max-width: 56px; object-fit: contain; }
-@media (max-width: 1000px) {
-  .appbar:has(> .tabs) { display: flex !important; flex-wrap: wrap !important; padding-block: 6px !important; }
-  .appbar:has(> .tabs) > .tabs {
-    flex: 1 1 100% !important; min-width: 0 !important; max-width: 100%; flex-wrap: wrap !important; gap: 4px;
-  }
-  .appbar:has(> .tabs) > .appbar-right {
-    max-width: 100%; min-width: 0 !important; flex-wrap: wrap !important; gap: 4px !important;
-  }
+/* ---------- Компактна шапка (UI-01). Назва, вкладки й дії в одному потоці; вкладки не займають
+   окремий рядок, а дії за браку місця переносяться правим рядком під ними. ---------- */
+.appbar:has(> .tabs) {
+  display: flex !important; align-items: center;
+  gap: 4px 10px !important; min-height: 0 !important; padding-block: 4px !important;
 }
+.appbar:has(> .tabs) > .brand { width: auto !important; min-width: 0 !important; flex: 0 1 auto; }
+.appbar:has(> .tabs) .branch-service-mark { max-height: 30px; max-width: 52px; object-fit: contain; }
+.appbar:has(> .tabs) > .tabs { flex: 1 1 auto !important; min-width: 0 !important; flex-wrap: nowrap; gap: 2px; }
+.appbar:has(> .tabs) > .tabs .tab { padding: 9px 11px 7px !important; }
+.appbar:has(> .tabs) > .appbar-right { min-width: 0 !important; flex-wrap: nowrap; gap: 6px !important; }
+/* Дії не накладаються на вкладки: шапка переносить рядок на будь-якій ширині, а блок дій
+   тримається правого краю (один рядок, коли все вміщається; інакше — рядок дій під вкладками,
+   як у РВ). Нижче 1240px дії займають увесь другий рядок і самі переносяться. */
+html .appbar:has(> .tabs) { flex-wrap: wrap !important; }
+html .appbar:has(> .tabs) > .appbar-right { margin-left: auto !important; flex: 0 1 auto; }
+@media (max-width: 1240px) {
+  .appbar:has(> .tabs) > .tabs { flex-wrap: wrap !important; }
+  html .appbar:has(> .tabs) > .appbar-right { flex: 1 1 100% !important; flex-wrap: wrap !important; justify-content: flex-end; max-width: 100%; }
+  /* Довга назва файлу не виштовхує «Рід військ» у третій рядок (РВ на 1000px). */
+  html .appbar:has(> .tabs) .filechip { max-width: 230px !important; }
+}
+@media (max-width: 720px) {
+  .appbar:has(> .tabs) > .appbar-right { justify-content: flex-start; }
+}
+
+/* ---------- Компактна шапка блоку KPI (UI-01): заголовок, підзаголовок і «Ефективність» в один
+   рядок; декоративний літак, гасло й тризуб прибрано. Префікс html підвищує вагу правил над
+   вбудованими стилями дашбордів (зокрема .rocket-ref24), щоб ПС і РВ виглядали однаково. ---------- */
+html .kpipanel .kh {
+  display: flex !important; flex-wrap: wrap; align-items: center; gap: 4px 16px;
+  min-height: 0 !important; margin: 0 !important; padding: 4px 6px 10px !important; background: none !important;
+}
+html .kpipanel .kh .kh-l { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-width: 0; flex: 1 1 auto; }
+html .kpipanel .kh h2 { font-size: 17px !important; line-height: 1.1 !important; letter-spacing: .06em !important; }
+html .kpipanel .kh p { margin: 0 !important; font-size: 12.5px !important; max-width: none !important; }
+html .kpipanel .kh .kh-c, html .kpipanel .kh .kh-slogan, html .kpipanel .kh .kh-tr { display: none !important; }
+html .kpipanel .kh .kh-r { display: flex !important; flex: 0 0 auto; gap: 10px !important; }
+html .kpipanel .kh .kh-eff { display: flex !important; align-items: baseline; gap: 8px; padding: 4px 10px !important; text-align: left; }
+html .kpipanel .kh .kh-eff b { font-size: 17px !important; }
+
+/* ---------- Єдина сітка KPI-плиток для всіх дашбордів (UI-02): однакові мінімальна ширина, відступи
+   й розміри шрифту; картка росте від вмісту, а не від фіксованої висоти. ---------- */
+html .kpipanel .kpi-grid { grid-template-columns: repeat(auto-fill, minmax(172px, 1fr)) !important; gap: 8px !important; padding-top: 0 !important; }
+html .kpipanel .kc { min-height: 0 !important; padding: 10px 12px 10px !important; border-radius: 10px !important; }
+html .kpipanel .kc-top { margin-bottom: 4px !important; align-items: center !important; }
+html .kpipanel .kc-top .k-ic { width: 24px !important; height: 24px !important; }
+html .kpipanel .kc .k-l { font-size: 12.5px !important; line-height: 1.1 !important; }
+/* :is(#p-kpis, *) додає вагу ідентифікатора: панель РВ задає розмір чисел правилом з #p-kpis. */
+html .kpipanel .kc:is(#p-kpis, *) .k-v:is(#p-kpis, *) { margin: 0 0 4px !important; font-size: clamp(24px, 1.9vw, 32px) !important; }
+html .kpipanel .kc .kc-dl { margin-bottom: 4px; font-size: 12px; }
+html .kpipanel .kc .kc-d { font-size: 13.5px; }
+html .kpipanel .kc .kc-tiles { gap: 6px; }
+html .kpipanel .kc .kc-t { padding: 6px 8px 5px; }
+html .kpipanel .kc .kc-tv { font-size: 15px; }
+html .kpipanel .kc-art.kc-art-mid { top: 70px; height: 90px; }
+@container (max-width: 620px) { html .kpipanel .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } }
+/* Картки ПС v2 (кільце, стовпчики, велике число): у вужчому вікні правила air.html «розтягували» 5 карток на 2 і 3 колонки
+   й лишали ≈140px порожнечі над кільцем. Кожна картка займає одну комірку; графік і кільце йдуть одразу за числом. */
+html .kpipanel .kpi-grid > .kc { grid-column: auto !important; }
+html .kpipanel .kc .kc-vr { margin: 2px 0 6px !important; gap: 10px !important; }
+html .kpipanel .kc .kc-vr .kc-dl { padding-left: 10px !important; }
+/* Назва й підпис картки переносяться максимум на два рядки замість «ВИЛЬО…»/«всього б…» (порядок, 2026-12-06). */
+html .kpipanel .kc .kc-sub { font-size: 10px; white-space: normal; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
+html .kpipanel .kc .k-l { white-space: normal; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+html .kpipanel .kc .kc-vr .kc-dt { font-size: 11px !important; line-height: 1.15 !important; }
+html .kpipanel .kc .kc-t { grid-template-columns: 16px minmax(0, 1fr) !important; column-gap: 5px !important; }
+html .kpipanel .kc .kc-ti { width: 16px !important; height: 16px !important; }
+html .kpipanel .kc .kc-tv { font-size: 14px !important; } html .kpipanel .kc .kc-tl { font-size: 9.5px !important; }
+html .kpipanel .kc .kc-go { width: 22px; height: 22px; margin-top: 0; }
+html .kpipanel .kc .kc-bars { margin: 4px 0 6px !important; padding-top: 10px !important; }
+html .kpipanel .kc .kc-bsvg { max-height: 120px; }
+html .kpipanel .kc .kc-wide { padding: 6px 10px !important; gap: 8px !important; }
+html .kpipanel .kc .kc-wide .kc-ti { width: 22px !important; height: 22px !important; }
+html .kpipanel .kc .kc-wide span { font-size: 11px !important; } html .kpipanel .kc .kc-wide b { font-size: 13px !important; }
+html .kpipanel .kc .kc-ringrow { margin-top: 10px !important; padding-top: 6px !important; gap: 10px !important; }
+html .kpipanel .kc .kc-ring { width: 64px !important; height: 64px !important; }
+html .kpipanel .kc .kc-ring b { font-size: 17px !important; }
+html .kpipanel .kc .kc-rl { font-size: 12px !important; line-height: 1.3 !important; }
+html .kpipanel .kc .kc-cap { margin-top: 6px !important; font-size: 11px !important; }
+html .kpipanel .kc-art.kc-art-mid { top: 48px; height: 80px; }
+/* Скін РВ (.rocket-ref24) задає карткам результатів постерні розміри правилами з #p-kpis і !important
+   (min-height 318px, число 58px, плитки 72px). Три :is(#p-kpis, *) дають вагу трьох ідентифікаторів:
+   картки РВ стають такими ж кубиками, як у ПС. */
+html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kpi-grid:is(#p-kpis, *) { grid-template-columns: repeat(auto-fill, minmax(172px, 1fr)) !important; }
+html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kc:is(#p-kpis, *) { min-height: 0 !important; padding: 10px 12px 10px !important; border-width: 1px !important; }
+html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kc:is(#p-kpis, *) .kc-top { display: flex !important; width: auto !important; max-width: none !important; min-height: 0 !important; margin: 0 0 4px !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; background: none !important; backdrop-filter: none; }
+html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kc:is(#p-kpis, *) .kc-top .k-ic { width: 24px !important; height: 24px !important; }
+html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kc:is(#p-kpis, *) .kc-top .k-l { font-size: 12.5px !important; line-height: 1.1 !important; }
+html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kc:is(#p-kpis, *) .k-v { margin: 0 0 4px !important; font-size: clamp(24px, 1.9vw, 32px) !important; line-height: 1 !important; }
+html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kc:is(#p-kpis, *) .kc-dl { min-height: 0 !important; margin: 0 0 4px !important; }
+html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kc:is(#p-kpis, *) .kc-d { font-size: 13.5px !important; } html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kc:is(#p-kpis, *) .kc-dt { font-size: 11px !important; }
+html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kc:is(#p-kpis, *) .kc-tiles { gap: 6px !important; }
+html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kc:is(#p-kpis, *) .kc-t { min-height: 0 !important; padding: 6px 8px 5px !important; grid-template-columns: 16px minmax(0, 1fr) !important; column-gap: 5px !important; row-gap: 2px !important; }
+html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kc:is(#p-kpis, *) .kc-ti { width: 16px !important; height: 16px !important; }
+html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kc:is(#p-kpis, *) .kc-tv { font-size: 14px !important; } html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kc:is(#p-kpis, *) .kc-tl { font-size: 9.5px !important; }
+
+/* ---------- Компактні блоки дашборда ПС (UI-02): «Тип ЛА», «Використання боєприпасів», «Активність»
+   без постерних висот: ряд техніки ≈60px, шапка графіка без фото й гасла, менші показники. ---------- */
+html .pl-h { padding: 10px 16px !important; }
+html .pl-h h3 { font-size: 18px !important; }
+html .pl-h .ah-i { width: 22px; height: 22px; font-size: 12px; }
+/* Однакові колонки в кожному рядку: шеврон · фото фіксованої ширини · назва · силует фіксованої ширини (власник: «криве все»). */
+html .pl-row { grid-template-columns: 18px 128px minmax(0, 1fr) 64px !important; min-height: 60px !important; margin: 0 10px !important; padding: 4px 4px 4px 6px !important; gap: 4px 10px !important; }
+html .pl-row .pl-photo { width: 128px !important; height: 50px !important; max-height: 50px !important; margin: 0 !important; object-fit: contain !important; object-position: center !important; }
+html .pl-row .pl-photo.none { display: grid !important; place-items: center !important; opacity: .8 !important; }
+html .pl-row .pl-photo.none .acimg { width: auto !important; height: 34px !important; }
+html .pl-row .pl-sil { width: 64px !important; height: 40px !important; max-height: 40px !important; object-fit: contain !important; }
+html .pl-row .pl-sil.none { display: block; }
+/* Контури й силуети з src/ref-art чорні на прозорому: у темній темі інвертуємо. */
+html:not([data-theme="light"]) .pl-row .pl-photo.art, html:not([data-theme="light"]) .pl-row .pl-sil.art { filter: invert(1) brightness(.92) !important; }
+html .pl-row .pl-photo.art { padding: 4px 8px; box-sizing: border-box; opacity: .92; }
+html .pl-row .pl-name { min-width: 0; }
+html .pl-row .pl-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html .pl-row .pl-name b { font-size: 17px !important; } html .pl-row .pl-name small { font-size: 11.5px !important; }
+html .pl-row .pl-chev { width: 16px; height: 20px; }
+html .rocket-ref24 .pl-row.rocket-platform:is(#p-plat, *) { min-height: 60px !important; padding: 4px 5px 4px 6px !important; }
+html .rocket-ref24 .pl-row.rocket-platform:is(#p-plat, *) .pl-photo { height: 48px !important; }
+html .rocket-ref24 .pl-row.rocket-platform:is(#p-plat, *) .pl-name b { font-size: 17px !important; }
+html .mn2 { padding: 10px 14px 6px !important; }
+html .mn2 .mn-h { margin-bottom: 4px !important; } html .mn2 .mn-h h3 { font-size: 15px !important; }
+html .mn2 .mn-pill { padding: 4px 2px; font-size: 12px; }
+/* Один стиль рядків: назва ліворуч, зображення у фіксованому полі 120×44 по центру, далі кількість, смуга, частка. */
+html .mn2 .mn-row { grid-template-columns: minmax(0, 44%) 3.6em minmax(0, 1fr) 3.2em !important; min-height: 54px !important; padding: 4px 0 !important; gap: 0 10px !important; }
+html .mn2 .mn-id { align-items: center !important; justify-content: space-between !important; gap: 10px !important; }
+html .mn2 .mn-img { flex: none !important; width: 120px !important; height: 44px !important; max-height: 44px !important; max-width: 120px !important; object-fit: contain !important; object-position: center !important; }
+html .mn2 .mn-img.th { display: grid !important; place-items: center !important; } html .mn2 .mn-img.th .munimg { max-height: 34px; max-width: 110px; }
+/* Контури боєприпасів (ref-art, чорне на прозорому) — у темній темі інвертуємо, як .pl-photo.art. */
+html:not([data-theme="light"]) .mn2 .mn-img.art { filter: invert(1) brightness(.92) !important; }
+html .mn2 .mn-img.art { padding: 2px 4px; box-sizing: border-box; opacity: .92; }
+html .mn2 .mn-name { padding-top: 0 !important; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 14px !important; }
+html .mn2 .mn-v { font-size: 16px !important; } html .mn2 .mn-p { font-size: 13px !important; }
+html .mn2 .mn-bar { height: 8px; }
+html .a2-head { padding: 10px 16px 8px !important; gap: 10px !important; }
+html .a2-head .a2-t1 h3 { font-size: 17px !important; letter-spacing: .06em !important; }
+html .a2-head .a2-t1 p { margin: 2px 0 0 !important; font-size: 12.5px !important; }
+html .a2-head .a2-hc, html .a2-head .a2-hr { display: none !important; }
+html .a2-kpis { gap: 8px !important; padding: 0 12px !important; }
+html .a2-k, html .a2-pbtn, html .a2-s { min-height: 0 !important; padding: 8px 12px !important; gap: 10px !important; }
+html .a2-k > .k-ic, html .a2-s > .k-ic, html .a2-s > .ic { width: 28px !important; height: 28px !important; }
+html .a2-pbtn .ic { width: 24px !important; height: 24px !important; }
+html .a2-kv b { font-size: 24px !important; } html .a2-kv span { font-size: 11px !important; }
+html .a2-kd { margin-left: 4px; } html .a2-kd small { font-size: 11px !important; }
+html .a2-pv b { font-size: 14px !important; }
+html .a2-cp { margin: 0 12px !important; padding: 8px 12px 4px !important; }
+html .a2-leg { gap: 16px !important; font-size: 13px !important; }
+html .a2-seg button { min-height: 30px !important; padding: 0 12px !important; font-size: 13px !important; }
+html .a2-bot { gap: 8px !important; padding: 0 12px !important; }
+html .a2-sl span { font-size: 12px !important; } html .a2-sn b { font-size: 20px !important; }
+html .a2-q { padding: 6px 10px !important; gap: 10px !important; }
+html .a2-q img { width: 36% !important; max-width: 160px !important; }
+html .a2-q p { font-size: 13px !important; }
+
+/* ---------- Компактні шапки ПВК та УДШВ (UI-01): назва дашборда вже є в шапці сторінки, тому
+   банер стискається до одного рядка з емблемою, заголовком і діями. ---------- */
+:root .pvk-hero, :root .pvk-base-hero, :root .ud-hero {
+  min-height: 0 !important; padding: 10px 16px !important; gap: 12px 16px !important; align-items: center !important;
+  border-radius: 14px !important; flex-direction: row !important;
+}
+:root .pvk-hero::before, :root .ud-hero::before { width: 44px !important; }
+:root .pvk-hero > div, :root .pvk-base-hero > div, :root .ud-hero > div:first-child {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-width: 0; flex: 1 1 0;
+}
+:root .pvk-hero h1, :root .pvk-base-hero h1, :root .ud-hero h1 { margin: 0 !important; font-size: 20px !important; }
+:root .pvk-hero p, :root .pvk-base-hero p, :root .ud-hero p { margin: 0 !important; font-size: 12.5px !important; }
+:root .pvk-hero .pvk-eyebrow, :root .pvk-base-hero .pvk-eyebrow, :root .ud-hero .ud-eyebrow { flex: 1 1 100%; font-size: 11px; }
+:root .ud-hero > .ud-hero-actions { flex: 0 0 auto !important; }
+:root .ud-hero-actions .ud-btn { flex: 0 0 auto !important; }
+html:not([data-theme="light"]) .pvk-hero { background-size: min(40%, 420px) 100%, auto, auto, auto, auto; }
+html:not([data-theme="light"]) :is(.ud-hero, .pvk-hero)::after { left: 16px; right: 16px; }
+
+/* Бічна панель ПС: власник — «зливається колір шрифту і фон». Напівпрозора темна підкладка з розмиттям над постером і світліший текст. */
+@media (min-width: 900px) {
+  html[data-ew-module="air"] #view-dash.shell > .side { background: color-mix(in srgb, var(--bg) 82%, transparent) !important; backdrop-filter: blur(12px) saturate(1.1); -webkit-backdrop-filter: blur(12px) saturate(1.1); border-right: 1px solid color-mix(in srgb, var(--line) 80%, transparent) !important; }
+  html[data-ew-module="air"] .snav-b { color: var(--ink) !important; text-shadow: 0 1px 2px rgba(0, 0, 0, .55); }
+  html[data-ew-module="air"] .snav-b:hover { background: color-mix(in srgb, var(--surface-2) 75%, transparent) !important; }
+  html[data-theme="light"][data-ew-module="air"] #view-dash.shell > .side { background: color-mix(in srgb, var(--surface) 90%, transparent) !important; }
+  html[data-theme="light"][data-ew-module="air"] .snav-b { text-shadow: none; }
+}
+
+/* Згортання бічного меню ПС: кнопка «Згорнути» зверху; згорнуте меню — смужка 56px лише з піктограмами, підписи й нижній блок сховані. */
+.side-toggle { display: none; }
+@media (min-width: 900px) {
+  html[data-ew-module="air"] .side-toggle { display: flex; align-items: center; gap: 8px; width: 100%; margin: 0 0 6px; padding: 6px 10px; min-height: 32px; font-family: inherit; font-weight: 600; font-size: 12px; line-height: 1; color: var(--muted); background: transparent; border: 1px solid transparent; border-radius: 9px; cursor: pointer; }
+  html[data-ew-module="air"] .side-toggle:hover { color: var(--ink); background: color-mix(in srgb, var(--surface-2) 75%, transparent); }
+  html[data-ew-module="air"] .side-toggle-ic { flex: none; width: 18px; height: 18px; border: 1.6px solid currentColor; border-radius: 4px; box-sizing: border-box; position: relative; }
+  html[data-ew-module="air"] .side-toggle-ic::before { content: ""; position: absolute; top: 2px; bottom: 2px; left: 2px; width: 4px; border-radius: 1px; background: currentColor; }
+  html[data-side-collapsed="1"][data-ew-module="air"] { --sw: 56px; }
+  html[data-side-collapsed="1"][data-ew-module="air"] #view-dash.shell > .side { padding-left: 6px !important; padding-right: 6px !important; }
+  html[data-side-collapsed="1"][data-ew-module="air"] .side-toggle { justify-content: center; padding: 6px 0; }
+  html[data-side-collapsed="1"][data-ew-module="air"] .side-toggle > span, html[data-side-collapsed="1"][data-ew-module="air"] .snav-b > span, html[data-side-collapsed="1"][data-ew-module="air"] .side-foot, html[data-side-collapsed="1"][data-ew-module="air"] .snav-ind { display: none !important; }
+  html[data-side-collapsed="1"][data-ew-module="air"] .snav-b { justify-content: center; padding: 8px 0 !important; gap: 0 !important; }
+  html[data-side-collapsed="1"][data-ew-module="air"] .snav-b.on { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent) !important; }
+}
+
+/* ---------- Ручний розмір KPI-плиток (dashboard-tiles.js, власник 2026-12-05): сітка стає рядками з переносом,
+   кожна картка тримає свою ширину/висоту (--kt-w/--kt-h з localStorage), типова ширина менша за колишні 172px.
+   Три :is(#p-kpis, *) перекривають постерний скін РВ так само, як правила вище. ---------- */
+html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kpi-grid.kt:is(#p-kpis, *) { display: flex !important; flex-wrap: wrap !important; align-items: stretch !important; align-content: flex-start; gap: 8px !important; }
+html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kpi-grid.kt:is(#p-kpis, *) > .kc { position: relative; flex: 0 0 var(--kt-w, var(--kt-default-w, 150px)) !important; width: var(--kt-w, var(--kt-default-w, 150px)) !important; max-width: 100% !important; min-height: var(--kt-h, 0) !important; height: auto !important; box-sizing: border-box; }
+/* Порядок (власник 2026-12-06 «наведи порядок на всіх дашбордах»): плитка без ручної ширини росте й заповнює ряд,
+   щоб назви не обрізались «ВИЛЬО…», а праворуч не лишалась порожнеча; ручна ширина (--kt-w) і далі фіксована. */
+html .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kpi-grid.kt:is(#p-kpis, *) > .kc:not([style*="--kt-w"]) { flex: 1 1 var(--kt-default-w, 150px) !important; width: auto !important; min-width: min(100%, var(--kt-default-w, 150px)); }
+html .kpipanel .kpi-grid.kt > .kc.kt-drag { transition: none !important; user-select: none; }
+html .kpipanel .kpi-grid.kt > .kc > .kt-h { position: absolute; right: 2px; bottom: 2px; z-index: 3; width: 14px; height: 14px; cursor: nwse-resize; opacity: .3; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; border-radius: 0 0 4px 0; touch-action: none; transition: opacity .15s; }
+html .kpipanel .kpi-grid.kt > .kc:hover > .kt-h, html .kpipanel .kpi-grid.kt > .kc.kt-drag > .kt-h { opacity: .9; }
+@media (max-width: 640px) { html .kpipanel .kpi-grid.kt > .kc { flex-basis: calc(50% - 4px) !important; width: calc(50% - 4px) !important; } html .kpipanel .kpi-grid.kt > .kc > .kt-h { display: none; } }
+
+/* РВ: блоки «Платформа» і «Використані боєприпаси» показують контур із src/ref-art (m142/m270, m30/m31/m26/atacms)
+   замість фото-банера; у світлій темі лінії лишаються чорними (власник: «краще силуети, довідник з фото»). */
+.pl2.rcard .rc-media.art { background: #22291f; aspect-ratio: 1400/520 !important; }
+/* `.rcard .rc-media img` у rocket.html ставить padding:0 і filter:none з !important, а висота фігури
+   задана лише aspect-ratio, тож відсоткова висота картинки не розв'язується — звідси absolute і !important. */
+html .pl2.rcard .rc-media img.art { position: absolute; inset: 0; width: 100% !important; height: 100% !important; object-fit: contain !important; object-position: center !important; padding: 3% 4% !important; box-sizing: border-box; opacity: .94; }
+.mx-ban.art { background: #0e1310; }
+.mx-ban img.art { object-fit: contain; object-position: right center; padding: 5% 4% 5% 40%; box-sizing: border-box; opacity: .94; }
+html:not([data-theme="light"]) .pl2.rcard .rc-media img.art, html:not([data-theme="light"]) .mx-ban img.art { filter: invert(1) brightness(.92) !important; }
+html[data-theme="light"] .pl2.rcard .rc-media.art { background: #e9ecdf; }
+html[data-theme="light"] .mx-ban.art { background: #f1f2ea; }
+html[data-theme="light"] .mx-ban.art::before { background: linear-gradient(90deg, rgba(241, 242, 234, .96) 0, rgba(241, 242, 234, .6) 30%, transparent 55%); }
+html[data-theme="light"] .mx-ban.art .mx-ov b, html[data-theme="light"] .mx-ban.art .mx-il { color: #1b1f17; }
+
+/* ---------- Перемикач «3D рельєф / 2D карта» над картою операцій: на постері блакитна «кнопка»
+   з білим текстом не читалась; натиснута — білий текст на суцільному акценті, інша — звичайне чорнило. ---------- */
+html .m3-toggle button { color: var(--ink) !important; }
+html .m3-toggle button[aria-pressed="true"] { color: #fff !important; background: var(--accent) !important; box-shadow: none !important; text-shadow: 0 1px 2px rgba(0, 0, 0, .45); }
+html .m3-toggle.has-thumb button[aria-pressed="true"] { background: transparent !important; }
+html .m3-toggle .seg-thumb { background: var(--accent) !important; box-shadow: none !important; }
+html[data-theme="light"] .m3-toggle button[aria-pressed="true"] { color: var(--accent-ink, #fff) !important; text-shadow: none; }
+
+/* ---------- Порядок на дашбордах (власник 2026-12-06 «наведи порядок на всіх дашбордах»): у вузьких картках
+   ряду з трьох блоків числа «Глибини ураження» не ламаються на два рядки, а таблиця «Повторні цілі» вміщається
+   без горизонтальної прокрутки. ---------- */
+html .dp-k b { white-space: nowrap; font-size: clamp(14px, 1.15vw, 17px); }
+html #p-repeat .rep-tbl :is(th, td) { padding-left: 6px; padding-right: 6px; }
+html #p-repeat .rep-tbl th:nth-child(3), html #p-repeat .rep-tbl td:nth-child(3) { padding-right: 8px; }
+/* «Топ-5 підрозділів»: довгий заголовок поступається посиланню «Докладніше», яке раніше обрізалось до «Докладні». */
+html #p-units .ph { flex-wrap: nowrap; min-width: 0; }
+html #p-units .ph h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html #p-units .ph .link { flex: none; }
+/* Картка «Не відомо»: світлий дим за числом робив зміну «+60%» нечитабельною. */
+html .kpipanel .kc-art.kc-art-mid { opacity: .4; }
+/* Шапка KPI-картки однакової висоти (до двох рядків назви й двох рядків підпису), щоб великі числа стояли в один ряд. */
+html[data-ew-module="air"] .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kpi-grid.kt:is(#p-kpis, *) > .kc:is(#p-kpis, *) > .kc-top { min-height: 58px !important; }
+/* РВ: назва (зокрема «Пошкоджено / подавлено») і опис картки займають однакову висоту в усіх картках ряду. */
+html[data-ew-module="rocket"] .kpipanel:is(#p-kpis, *):is(#p-kpis, *) .kpi-grid.kt:is(#p-kpis, *) > .kc:is(#p-kpis, *) > .kc-top { min-height: 30px !important; }
+html[data-ew-module="rocket"] #p-kpis .kpi-grid.kt > .kc.kc > .ewr-ksub { min-height: 3.6em; }

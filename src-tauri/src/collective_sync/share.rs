@@ -55,6 +55,134 @@ pub struct SyncOutcome {
     pub rejected: usize,
 }
 
+/// Підсумок приймання конвертів: нові (записані) і вже відомі номери, відкладені (ще не можна
+/// перевірити: журнал складу, таблиця або ключ епохи ще не дійшли) і відхилені назавжди.
+#[derive(Debug, Default)]
+pub(super) struct Accepted {
+    pub fresh: Vec<[u8; ID_LEN]>,
+    pub known: Vec<[u8; ID_LEN]>,
+    pub pending: Vec<[u8; ID_LEN]>,
+    pub rejected: usize,
+}
+
+/// Розбір порції конвертів без бази.
+#[derive(Default)]
+struct Verified {
+    fresh: Vec<([u8; ID_LEN], [u8; ID_LEN], Vec<u8>)>,
+    seen: Vec<[u8; ID_LEN]>,
+    pending: Vec<[u8; ID_LEN]>,
+    rejected: usize,
+}
+
+/// Чи може відмова стати прийняттям пізніше: ключ епохи ще не дійшов або журнал складу
+/// відстає більше, ніж на `DEFER_HORIZON`. Конверт автора чи таблиці з журналу, що ще не
+/// дійшов, `replay` і так відкладає (`Deferred`): запис таблиці приходить пакетом разом із
+/// журналом, де її `GrantTable`.
+fn retry_later(reason: &crate::collective::Reason) -> bool {
+    use crate::collective::Reason;
+    matches!(reason, Reason::UnknownEpoch | Reason::DeferLimit)
+}
+
+/// Права запису (таблиця, власник, хто пише) і стовпці таблиць, за якими перевіряються конверти.
+pub(super) type Rights = Vec<([u8; ID_LEN], MemberId, Vec<MemberId>)>;
+pub(super) type Columns = Vec<([u8; ID_LEN], Vec<String>)>;
+
+/// Права й стовпці збережених таблиць.
+pub(super) fn rules(tables: &[StoredTable]) -> (Rights, Columns) {
+    (
+        tables.iter().map(|t| t.rights()[0].clone()).collect(),
+        tables
+            .iter()
+            .map(|t| (t.attestation.table_id, t.columns.clone()))
+            .collect(),
+    )
+}
+
+/// Перевірити конверти (без бази): колектив, `replay::receive` (підпис пристрою, право запису
+/// на `membership_seq`, епоха, повтори) і формат зміни за стовпцями таблиці. Повертає нові
+/// `(номер, таблиця, байти)`, уже відомі й відкладені номери та кількість відхилених.
+#[allow(clippy::too_many_arguments)]
+fn verify_envelopes(
+    collective_id: &CollectiveId,
+    membership: &InMemoryMembership,
+    rights: &Rights,
+    columns: &Columns,
+    keys: &[EpochKey],
+    known: &HashSet<Vec<u8>>,
+    envelopes: &[Vec<u8>],
+    my_scope: &[u8; ID_LEN],
+) -> Verified {
+    let view = TableRights {
+        membership,
+        tables: rights,
+    };
+    let mut journals = Journals::new();
+    let mut out = Verified::default();
+    // Копії однієї зміни, запечатані різним одержувачам, журнал повторів вважає однією:
+    // спершу перевіряємо адресовані мені, щоб застосувалась саме моя копія, а не чужа
+    // (чужу копію таблиці EasyFLY далі відкидає `accept_envelopes`).
+    let mut ordered: Vec<&Vec<u8>> = envelopes.iter().collect();
+    ordered.sort_by_key(|bytes| {
+        !Envelope::from_bytes(bytes)
+            .is_ok_and(|envelope| &envelope.header.recipient_scope == my_scope)
+    });
+    for bytes in ordered {
+        let Ok(envelope) = Envelope::from_bytes(bytes) else {
+            out.rejected += 1;
+            continue;
+        };
+        if &envelope.header.collective_id != collective_id {
+            out.rejected += 1;
+            continue;
+        }
+        let id = envelope.header.envelope_id;
+        if known.contains(id.as_slice()) {
+            out.seen.push(id);
+            continue;
+        }
+        let decision = replay::receive(
+            &mut journals,
+            &view,
+            RevokedPolicy::Reject,
+            |epoch| {
+                keys.get(epoch as usize)
+                    .map(|key| EpochKey::from_bytes(*key.as_bytes()))
+            },
+            bytes,
+        );
+        let signed = match decision {
+            Decision::Apply(signed) => signed,
+            Decision::SkipDuplicateEnvelope | Decision::Idempotent => {
+                out.seen.push(id);
+                continue;
+            }
+            Decision::Deferred(_) => {
+                out.pending.push(id);
+                continue;
+            }
+            Decision::Rejected(reason) if retry_later(&reason) => {
+                out.pending.push(id);
+                continue;
+            }
+            Decision::Quarantine(_) | Decision::Rejected(_) => {
+                out.rejected += 1;
+                continue;
+            }
+        };
+        let table_id = signed.payload.table_id;
+        let valid = columns
+            .iter()
+            .find(|(id, _)| id == &table_id)
+            .is_some_and(|(_, cols)| parse_change(&signed.payload.op, cols).is_ok());
+        if !valid {
+            out.rejected += 1;
+            continue;
+        }
+        out.fresh.push((id, table_id, bytes.clone()));
+    }
+    out
+}
+
 struct TableUpsert {
     record: TableRecord,
     bytes: Vec<u8>,
@@ -256,15 +384,8 @@ impl CollectiveStore {
         }
         let before = membership.latest_seq();
         let tables = self.tables(profile_id, &collective_id).await?;
-        let known: Vec<Vec<u8>> = sqlx::query_scalar(
-            "SELECT envelope_id FROM collective_table_ops WHERE profile_id = ? AND collective_id = ?",
-        )
-        .bind(profile_id)
-        .bind(collective_id.as_slice())
-        .fetch_all(&self.pool)
-        .await?;
         let my_id = me.member_id;
-        let (membership, upserts, fresh, known_changes, rejected_parts) = self
+        let (membership, upserts, rights, columns, envelope_list, keys, rejected_parts) = self
             .with_secrets(profile_id, password, move |unlocked, _, _| {
                 let mut membership = membership;
                 let keys = epoch_keys(unlocked, &collective_id, membership.current_epoch())?;
@@ -307,12 +428,7 @@ impl CollectiveStore {
 
                 let mut rejected_parts = 0usize;
                 // Права й стовпці: відомі таблиці плюс прийняті записи.
-                let mut rights: Vec<([u8; ID_LEN], MemberId, Vec<MemberId>)> =
-                    tables.iter().map(|t| t.rights()[0].clone()).collect();
-                let mut columns: Vec<([u8; ID_LEN], Vec<String>)> = tables
-                    .iter()
-                    .map(|t| (t.attestation.table_id, t.columns.clone()))
-                    .collect();
+                let (mut rights, mut columns) = rules(&tables);
                 let mut upserts: Vec<TableUpsert> = Vec::new();
                 for bytes in &table_list {
                     let Ok(record) = TableRecord::from_bytes(bytes) else {
@@ -356,63 +472,22 @@ impl CollectiveStore {
                     });
                 }
 
-                let known: HashSet<Vec<u8>> = known.into_iter().collect();
-                let view = TableRights {
-                    membership: &membership,
-                    tables: &rights,
-                };
-                let mut journals = Journals::new();
-                let mut fresh: Vec<([u8; ID_LEN], [u8; ID_LEN], Vec<u8>)> = Vec::new();
-                let mut known_changes = 0usize;
-                for bytes in &envelope_list {
-                    let Ok(envelope) = Envelope::from_bytes(bytes) else {
-                        rejected_parts += 1;
-                        continue;
-                    };
-                    if envelope.header.collective_id != collective_id {
-                        rejected_parts += 1;
-                        continue;
-                    }
-                    if known.contains(envelope.header.envelope_id.as_slice()) {
-                        known_changes += 1;
-                        continue;
-                    }
-                    let decision = replay::receive(
-                        &mut journals,
-                        &view,
-                        RevokedPolicy::Reject,
-                        |epoch| {
-                            keys.get(epoch as usize)
-                                .map(|key| EpochKey::from_bytes(*key.as_bytes()))
-                        },
-                        bytes,
-                    );
-                    let Decision::Apply(signed) = decision else {
-                        if !matches!(
-                            decision,
-                            Decision::SkipDuplicateEnvelope | Decision::Idempotent
-                        ) {
-                            rejected_parts += 1;
-                        }
-                        continue;
-                    };
-                    let table_id = signed.payload.table_id;
-                    let valid = columns
-                        .iter()
-                        .find(|(id, _)| id == &table_id)
-                        .is_some_and(|(_, cols)| parse_change(&signed.payload.op, cols).is_ok());
-                    if !valid {
-                        rejected_parts += 1;
-                        continue;
-                    }
-                    fresh.push((envelope.header.envelope_id, table_id, bytes.clone()));
-                }
-                Ok((membership, upserts, fresh, known_changes, rejected_parts))
+                Ok((
+                    membership,
+                    upserts,
+                    rights,
+                    columns,
+                    envelope_list,
+                    keys,
+                    rejected_parts,
+                ))
             })
             .await?;
 
         let now = unix_text(now_unix);
         let after = membership.latest_seq();
+        // Адреса «мені» — до транзакції (у ній зайняте єдине з'єднання сховища).
+        let my_scope = member_scope(&collective_id, &self.me(profile_id).await?.member_id);
         let mut tx = self.pool.begin().await?;
         if after > before {
             append_records(
@@ -457,6 +532,94 @@ impl CollectiveStore {
             .execute(&mut *tx)
             .await?;
         }
+        if after > before || !upserts.is_empty() {
+            // Новий журнал або таблиці: пропущене ретранслятором може тепер пройти перевірку.
+            Self::rewind_relay(&mut tx, profile_id, &collective_id).await?;
+        }
+        let accepted = self
+            .accept_envelopes(
+                &mut tx,
+                profile_id,
+                collective_id,
+                membership,
+                (rights, columns),
+                keys,
+                envelope_list,
+                my_scope,
+                now_unix,
+            )
+            .await?;
+        tx.commit().await?;
+        Ok(SyncOutcome {
+            collective: fingerprint(&collective_id),
+            new_records: (after - before) as usize,
+            tables: upserts.len(),
+            new_changes: accepted.fresh.len(),
+            known_changes: accepted.known.len(),
+            // У пакеті відкладених не буває корисно розрізняти: що не прийнято — відхилено.
+            rejected: rejected_parts + accepted.rejected + accepted.pending.len(),
+        })
+    }
+
+    /// Перевірити конверти й записати нові (`INSERT OR IGNORE` у `collective_table_ops`) у
+    /// транзакції `tx`. Спільне для пакета оновлення й ретранслятора. Перевірка — у
+    /// окремому потоці (підписи й розшифрування не тримають рушій).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn accept_envelopes(
+        &self,
+        tx: &mut Transaction<'_, Sqlite>,
+        profile_id: &str,
+        collective_id: CollectiveId,
+        membership: InMemoryMembership,
+        (rights, columns): (Rights, Columns),
+        keys: Vec<EpochKey>,
+        envelopes: Vec<Vec<u8>>,
+        my_scope: [u8; ID_LEN],
+        now_unix: i64,
+    ) -> Result<Accepted> {
+        let known: HashSet<Vec<u8>> = sqlx::query_scalar(
+            "SELECT envelope_id FROM collective_table_ops WHERE profile_id = ? AND collective_id = ?",
+        )
+        .bind(profile_id)
+        .bind(collective_id.as_slice())
+        .fetch_all(&mut **tx)
+        .await?
+        .into_iter()
+        .collect();
+        let Verified {
+            fresh,
+            seen: known,
+            pending,
+            rejected,
+        } = tokio::task::spawn_blocking(move || {
+            verify_envelopes(
+                &collective_id,
+                &membership,
+                &rights,
+                &columns,
+                &keys,
+                &known,
+                &envelopes,
+                &my_scope,
+            )
+        })
+        .await
+        .map_err(|error| CollectiveStoreError::Io(error.to_string()))?;
+        // Дані EasyFLY запечатані кожному одержувачу окремо: чужий конверт цієї таблиці (з
+        // пакета оновлення чи підроблений) не зберігаємо — його не мав би бачити ніхто, крім
+        // адресата (рішення власника 05.12.2026, AGENTS.md).
+        let easyfly = crate::collective::send_gate::easyfly_updates_table_id(&collective_id);
+        let before = fresh.len();
+        let fresh: Vec<_> = fresh
+            .into_iter()
+            .filter(|(_, table_id, bytes)| {
+                *table_id != easyfly
+                    || Envelope::from_bytes(bytes)
+                        .is_ok_and(|envelope| envelope.header.recipient_scope == my_scope)
+            })
+            .collect();
+        let rejected = rejected + (before - fresh.len());
+        let now = unix_text(now_unix);
         for (envelope_id, table_id, bytes) in &fresh {
             sqlx::query(
                 "INSERT OR IGNORE INTO collective_table_ops
@@ -469,17 +632,14 @@ impl CollectiveStore {
             .bind(envelope_id.as_slice())
             .bind(bytes.as_slice())
             .bind(&now)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
         }
-        tx.commit().await?;
-        Ok(SyncOutcome {
-            collective: fingerprint(&collective_id),
-            new_records: (after - before) as usize,
-            tables: upserts.len(),
-            new_changes: fresh.len(),
-            known_changes,
-            rejected: rejected_parts,
+        Ok(Accepted {
+            fresh: fresh.into_iter().map(|(id, _, _)| id).collect(),
+            known,
+            pending,
+            rejected,
         })
     }
 }

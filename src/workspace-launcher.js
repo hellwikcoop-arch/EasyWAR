@@ -3,6 +3,7 @@
 // Усе працює без мережі. Перед закриттям накладка питає модуль (EW_WORKSPACE.requestClose), чи
 // немає незбережених змін; закриття вивантажує сторінку разом із застосунком.
 import './workspace-launcher.css';
+import { OPEN_TABLES_MESSAGE, workspaceTablesUrl } from './workspace/tables-mine-core.js';
 
 const WORKSPACE_URL = 'workspace/index.html';
 // Те саме значення, що CLOSE_MESSAGE у src/workspace/workspace-core.js.
@@ -56,6 +57,15 @@ function initializeWorkspaceLauncher() {
   };
   openButton.addEventListener('click', () => {
     frame.src = `${WORKSPACE_URL}?branch=${lastBranch}`;
+    overlay.hidden = false;
+    frame.focus();
+  });
+  // Плитка «Таблиці Excel» на «Мій дашборд» (рамка модуля) просить відкрити дашборд таблиць теки.
+  const moduleFrame = source => [...document.querySelectorAll('iframe.module-frame')].some(item => item.contentWindow === source);
+  window.addEventListener('message', (event) => {
+    if (event.origin !== window.location.origin || event.data?.type !== OPEN_TABLES_MESSAGE || !moduleFrame(event.source)) return;
+    rememberBranch();
+    frame.src = workspaceTablesUrl(WORKSPACE_URL, lastBranch, event.data);
     overlay.hidden = false;
     frame.focus();
   });

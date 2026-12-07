@@ -82,6 +82,27 @@ pub struct Status {
     pub message: Option<String>,
 }
 
+/// Контур моделі для картки вибору: `hangar/cards/<id>.webp`.
+pub fn is_card_file(path: &str) -> bool {
+    path.strip_prefix("hangar/cards/")
+        .and_then(|name| name.strip_suffix(".webp"))
+        .is_some_and(|stem| {
+            !stem.is_empty()
+                && stem
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+        })
+}
+
+/// Зовнішня GLB-модель, яку сторінка читає поряд із собою: `hangar/aircraft-3d/<name>.glb`.
+pub fn is_glb_file(path: &str) -> bool {
+    path.strip_prefix("hangar/aircraft-3d/")
+        .and_then(|name| name.strip_suffix(".glb"))
+        .is_some_and(|stem| {
+            !stem.is_empty() && stem.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        })
+}
+
 pub fn is_model_file(path: &str) -> bool {
     let Some(name) = path.strip_prefix("hangar/models/g_") else {
         return false;
@@ -111,6 +132,8 @@ pub fn allowed_path(path: &str) -> bool {
         || path == CREDITS
         || path == ONBOARDING
         || is_model_file(path)
+        || is_card_file(path)
+        || is_glb_file(path)
 }
 
 fn version_ok(version: &str) -> bool {
@@ -357,6 +380,10 @@ pub fn content_type(path: &str) -> &'static str {
         "text/javascript; charset=utf-8"
     } else if path.ends_with(".md") {
         "text/markdown; charset=utf-8"
+    } else if path.ends_with(".webp") {
+        "image/webp"
+    } else if path.ends_with(".glb") {
+        "model/gltf-binary"
     } else {
         "application/octet-stream"
     }
@@ -434,6 +461,10 @@ mod tests {
         assert!(allowed_path(PAGE));
         assert!(allowed_path("hangar/models/g_t-72b3.js"));
         assert!(allowed_path(ONBOARDING));
+        assert!(allowed_path("hangar/cards/a-ka52.webp"));
+        assert!(allowed_path("hangar/aircraft-3d/ka52.glb"));
+        assert!(!allowed_path("hangar/cards/evil.js"));
+        assert!(!allowed_path("hangar/aircraft-3d/x.bin"));
         assert!(!allowed_path("hangar/models/evil.js"));
         assert!(!allowed_path("../onboarding-hangar.js"));
         assert!(!allowed_path("/hangar/EasyWAR_hangar.html"));
@@ -595,6 +626,11 @@ mod tests {
         }
         assert_eq!(content_type(PAGE), "text/html; charset=utf-8");
         assert_eq!(content_type(ONBOARDING), "text/javascript; charset=utf-8");
+        assert_eq!(content_type("hangar/cards/a-ka52.webp"), "image/webp");
+        assert_eq!(
+            content_type("hangar/aircraft-3d/ka52.glb"),
+            "model/gltf-binary"
+        );
         assert!(base_url().ends_with("localhost/"));
         assert!(PAGE_CSP.contains("frame-src 'none'") && !PAGE_CSP.contains("https:"));
         assert!(PAGE_CSP.contains("'wasm-unsafe-eval'") && !PAGE_CSP.contains("'unsafe-eval'"));

@@ -63,7 +63,9 @@ script/easygreen/build.sh /шлях/до/gridcraft-main.zip
 ```
 
 Потрібні Rust із ціллю `wasm32-unknown-unknown`, `trunk` 0.21, `wasm-bindgen` 0.2.129 і `wasm-opt`
-у `PATH`. Архів розпаковується в тимчасову теку поза репозиторієм. SHA-256 архіву, з якого зібрано
+у `PATH` (перевірено binaryen 132: старий wasm-opt 108 з apt ламає таблицю посилань, редактор не запускається
+з «WebAssembly.Table.grow()»; придатний — пакет npm `binaryen`). Скрипт накладає й патч емблеми
+EasyGreen у шапці таблиці (`script/easygreen/easygreen-mark.patch`, `script/office-marks/`). Архів розпаковується в тимчасову теку поза репозиторієм. SHA-256 архіву, з якого зібрано
 прототип: `e279dd082c0a107f534a45d6941e6d01963930ce32bbf226ae2908c463da127f`.
 
 ## Що перевірено і що ні

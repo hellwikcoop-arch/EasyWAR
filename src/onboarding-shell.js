@@ -34,6 +34,7 @@ const STEPS = {
 
 const CSS = `
 .ew-help-rail{display:flex;justify-content:flex-end;padding:4px 12px}
+.appbar>.ew-help-trigger{margin-inline-start:auto}.hx-mode .ew-help-trigger{flex:0 0 36px;width:36px;height:36px;padding:0;border-radius:50%}
 .ew-help-trigger{display:inline-grid;place-items:center;box-sizing:border-box;flex:0 0 36px;width:36px;height:36px;min-width:36px;min-height:36px;padding:0;border:1px solid #b69c54;border-radius:50%;background:#14202a;color:#fff5d9;font:700 19px/1 system-ui;cursor:pointer;align-self:center}
 .ew-help-trigger[hidden]{display:none}
 .ew-help-highlight{outline:3px solid #f2c230!important;outline-offset:3px}

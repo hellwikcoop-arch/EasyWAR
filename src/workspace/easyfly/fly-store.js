@@ -3,10 +3,12 @@
 //
 // Файл — JSON у UTF-8, до 5 МБ:
 //   { version, unit:{ name, airfield, signers, settings }, persons, checks, admissions, flights, shifts,
-//     navFlights?, leaves? }
+//     navFlights?, leaves?, marks }
 // `navFlights` — збережені розрахунки штурмана ({ id, title, savedAt?, flight }); `leaves` — відпустки
 // ({ id, personId, kind: basic|ubd|other, from, to, status?: planned|approved|taken, note? }). Обидві
-// колекції необов'язкові при читанні (у старих файлах їх немає — отримується []). У `flight` немає ПІБ: підписантів
+// колекції необов'язкові при читанні (у старих файлах їх немає — отримується []).
+// `marks` (з версії схеми 2) — особисті позначки календаря «я»: { id, personId, kind, from, to, note? },
+// дати включно, kind — з MARK_KINDS (з версії 3 без відпусток: вони лише в `leaves`). У `flight` немає ПІБ: підписантів
 // документів беруть із налаштувань частини, а поля commander/navigator/checker/captain тощо не зберігаються.
 //
 // Принцип мінімізації даних: особа ідентифікується ПОЗИВНИМ (callsign), а не прізвищем і
@@ -17,23 +19,25 @@
 
 import {
   AIRCRAFT_KINDS, ARTICLE_205_IDS, CLASS_QUALS, FLIGHT_SOURCES, LEAVE_KIND_IDS, LEAVE_STATUSES, MEDICAL_KINDS,
-  ROLES, admissionKindById, checkTypeById, normalizeDate, normalizeExercise,
+  ROLES, admissionKindById, checkTypeById, markKindById, normalizeDate, normalizeExercise,
 } from './fly-core.js';
 
 /** Поточна версія схеми файлу. */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 3;
 export const FILE_EXTENSION = 'easyfly';
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_CALLSIGN_LEN = 40;
 export const MAX_NOTE_LEN = 500;
 export const MAX_NAV_TITLE_LEN = 120;
+/** Найдовша позначка календаря, днів (включно). */
+export const MAX_MARK_DAYS = 366;
 /** Розмір одного збереженого розрахунку штурмана (JSON), байт. */
 export const MAX_NAV_FLIGHT_BYTES = 20000;
 /** Поля опису польоту з іменами людей: у файлі не зберігаються (принцип позивного). */
 export const NAV_FLIGHT_NAME_FIELDS = Object.freeze(['commander', 'navigator', 'checker', 'captain', 'captainRankGen', 'iasChief', 'seniorNav']);
 
 /** Колекції верхнього рівня, що є масивами записів з полем `id`. */
-export const COLLECTIONS = Object.freeze(['persons', 'checks', 'admissions', 'flights', 'shifts', 'navFlights', 'leaves', 'timings', 'sheets']);
+export const COLLECTIONS = Object.freeze(['persons', 'checks', 'admissions', 'flights', 'shifts', 'navFlights', 'leaves', 'timings', 'sheets', 'marks']);
 /** Колекції, яких може не бути в старих файлах: при читанні доповнюються порожнім масивом. */
 const OPTIONAL_COLLECTIONS = Object.freeze(['navFlights', 'leaves', 'timings', 'sheets']);
 
@@ -56,6 +60,7 @@ export function createEmpty() {
     leaves: [],
     timings: [],
     sheets: [],
+    marks: [],
   };
 }
 
@@ -76,10 +81,21 @@ export function serialize(data) {
 
 /**
  * Міграції зі старих версій: `MIGRATIONS[n]` перетворює дані версії n на версію n+1.
- * Поки є лише версія 1, тож таблиця порожня; новий крок додається разом із підвищенням
- * SCHEMA_VERSION і тестом.
+ * 1 → 2: колекція особистих позначок календаря `marks`.
+ * 2 → 3: позначки «Відпустка» переходять у `leaves` (основна, «Заплановано», з тими самими датами
+ *        й приміткою): відпустки ведуться лише у «Відпустках», календар їх показує.
  */
-export const MIGRATIONS = Object.freeze({});
+export const MIGRATIONS = Object.freeze({
+  1: data => ({ ...data, marks: Array.isArray(data?.marks) ? data.marks : [] }),
+  2: data => {
+    const marks = Array.isArray(data?.marks) ? data.marks : [];
+    let leaves = Array.isArray(data?.leaves) ? data.leaves : [];
+    for (const m of marks.filter(x => x?.kind === 'vacation')) {
+      leaves = [...leaves, { id: nextId('l', leaves), personId: m.personId, kind: 'basic', from: m.from, to: m.to, status: 'planned', note: m.note ?? null }];
+    }
+    return { ...data, leaves, marks: marks.filter(x => x?.kind !== 'vacation') };
+  },
+});
 
 /** Піднімає дані до поточної версії. Повертає { data, from } або { error }. */
 export function migrate(data) {
@@ -377,6 +393,21 @@ export function validate(data) {
     if (s.dates !== undefined && !Array.isArray(s.dates)) fail(`${at}.dates`, 'Дати мають бути масивом.');
   });
 
+  const dayNo = iso => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 86400000;
+  (data.marks || []).forEach((m, i) => {
+    const at = `marks[${i}]`;
+    personRef(`${at}.personId`, m.personId);
+    if (!markKindById(m.kind)) fail(`${at}.kind`, 'Невідомий тип позначки.');
+    const before = errors.length;
+    dateField(`${at}.from`, m.from, { required: true });
+    dateField(`${at}.to`, m.to, { required: true });
+    if (errors.length === before) {
+      if (m.to < m.from) fail(`${at}.to`, 'Дата «по» раніше за «з».');
+      else if (dayNo(m.to) - dayNo(m.from) + 1 > MAX_MARK_DAYS) fail(`${at}.to`, `Позначка довша за ${MAX_MARK_DAYS} днів.`);
+    }
+    noteField(`${at}.note`, m.note);
+  });
+
   return { ok: errors.length === 0, errors, warnings };
 }
 
@@ -407,8 +438,8 @@ export function removeById(items, id) {
 }
 
 /**
- * Видаляє пілота разом із пов'язаними перевірками, допусками й відпустками; у польотах посилання
- * на нього замінюється на null (запис польоту лишається).
+ * Видаляє пілота разом із пов'язаними перевірками, допусками, відпустками й позначками календаря;
+ * у польотах посилання на нього замінюється на null (запис польоту лишається).
  */
 export function removePerson(data, personId) {
   return {
@@ -418,5 +449,6 @@ export function removePerson(data, personId) {
     admissions: data.admissions.filter(a => a.personId !== personId),
     flights: data.flights.map(f => (f.personId === personId ? { ...f, personId: null } : f)),
     leaves: (data.leaves || []).filter(l => l.personId !== personId),
+    marks: (data.marks || []).filter(m => m.personId !== personId),
   };
 }

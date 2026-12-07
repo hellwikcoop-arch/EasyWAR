@@ -94,7 +94,9 @@
 |---|---|
 | `src/*.js`, `src/public/*.js`, `tests/` | `npm run test:unit` |
 | `src/*.html` (legacy) | правила «Legacy HTML editing» в `AGENTS.md`; синтаксис кожного inline-скрипта; `npm run test:unit` (`desktop-frontend`, `module-editor`, `pwa-viewer`) ; `npm run build` |
-| `src-tauri/src/**` | `cargo test --locked`, `cargo clippy --locked --all-targets --all-features -- -D warnings`, `cargo fmt --check` (з `--manifest-path src-tauri/Cargo.toml`; `--locked`, як у CI, не дає мовчки переписати `Cargo.lock`) |
+| `src-tauri/src/**`, `src-tauri/crates/collective-core/**` | `cargo test --locked`, `cargo clippy --locked --all-targets --all-features -- -D warnings`, `cargo fmt --all --check` (з `--manifest-path src-tauri/Cargo.toml`: робочий простір має два крейти, `--all` обов'язковий; `--locked`, як у CI, не дає мовчки переписати `Cargo.lock`) |
+| `src-tauri/crates/collective-core/**` (додатково) | збірка ядра для wasm: `cargo build --locked --manifest-path src-tauri/crates/collective-core/Cargo.toml --target wasm32-unknown-unknown --no-default-features` (потрібна ціль `rustup target add wasm32-unknown-unknown`) |
+| `relay-worker/**` (окремий робочий простір і `Cargo.lock`) | `cargo fmt --all --manifest-path relay-worker/Cargo.toml --check`, `cargo clippy --locked --manifest-path relay-worker/Cargo.toml --target wasm32-unknown-unknown -- -D warnings`, `cargo test --locked --manifest-path relay-worker/Cargo.toml`, `cargo build --locked --manifest-path relay-worker/Cargo.toml --target wasm32-unknown-unknown --release`; розгортання — `docs/RELAY_CLOUDFLARE.md` (потрібен обліковий запис Cloudflare, у CI й хмарній сесії не виконується) |
 | `src-tauri/migrations/` | усе з попереднього рядка + тест міграції + `DATABASE.md` + `migrations/README.md` |
 | `vite.config.js`, `script/build_standalone.mjs`, `package.json` | `npm run build`, `npm run test:unit` (`standalone-build`, `pwa-viewer`) |
 | `runner/` (рушій мовної моделі), `script/build_runner.sh`, `tauri.runner.conf.json` | `script/build_runner.sh` для хоста + `script/runner_smoke.sh <runner>` (потрібні cmake, git, g++/MSVC/Xcode, python3); у PR це ж робить `runner.yml`; `tests/build-runner-script.test.mjs` перевіряє, які файли скрипт кладе для кожного triple (для `universal-apple-darwin` — ще й копії для `aarch64` і `x86_64`, їх вимагає Tauri). Збірку macOS/Windows з sidecar у PR не запускають: перед тегом її перевіряють «Run workflow» (`desktop-build.yml`) на гілці. Якщо змінено протокол — також `local_model.rs` і `docs/ASSISTANT.md` |
@@ -102,7 +104,8 @@
 | Будь-що з UI | ручна перевірка в запущеному застосунку, де можливо (локально `npm run tauri dev`; у хмарі — скіл `run-easywar` зі скриншотами) |
 
 CI (`desktop-build.yml`) на кожен PR і push у `main` виконує на Linux: перевірку версій,
-`cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, `test:unit`, `build` (job
+`cargo fmt --all --check`, `cargo clippy -D warnings`, `cargo test`, збірки `collective-core` і
+`relay-worker` для wasm32 (формат, clippy, тести й збірка Worker), `test:unit`, `build` (job
 `checks`) та job `audit` — `npm audit --omit=dev` через `script/npm_audit_gate.mjs`
 (прийняті невиправні advisory перелічені там із причиною) і `cargo audit` (винятки з причинами —
 у `.cargo/audit.toml`; попередження про непідтримувані крейти не блокують). `audit` також

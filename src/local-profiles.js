@@ -24,6 +24,7 @@ import {
   profileDatabaseHandle,
   profileTablePath,
   purgeConfirmationMatches,
+  profileTableOpenFailure,
   readProfileDatabase,
   renameLocalProfile,
   setLocalProfileModules,
@@ -809,6 +810,22 @@ function initializeLocalProfiles() {
       }
       return loadProfileDatabase(profile, branch, true);
     },
+    tableState(branch) {
+      const profile = activeProfile();
+      const profileOpen = Boolean(profile) && !isProfileLocked(profile, sessionProfileId);
+      const path = profileOpen ? profileTablePath(profile, branch) : null;
+      return { profileOpen, fileName: path ? databaseFileName(path) : '' };
+    },
+    bind(branch) {
+      const profile = activeProfile();
+      if (!profile || isProfileLocked(profile, sessionProfileId)) {
+        openButton.click();
+        status.textContent = 'Створіть або оберіть профіль, щоб прив’язати до нього таблицю.';
+        return Promise.resolve(false);
+      }
+      if (!branchInfo(branch)) return Promise.resolve(false);
+      return bindDatabase(profile, branch);
+    },
   };
 
   // «Наші втрати» читаються лише для перегляду: байти йдуть на вкладку дашборда командування,
@@ -879,9 +896,11 @@ function initializeLocalProfiles() {
       loadedDatabaseFor[branch] = profile.id;
       dashboard.toast?.(`Відкрито таблицю профілю: ${name}`, 'ok');
     } catch (error) {
-      const message = `Не вдалося відкрити таблицю профілю «${name}»: ${String(error)}`;
-      status.textContent = message;
-      dashboard.showError?.(message);
+      const failure = profileTableOpenFailure(name, error, manual);
+      status.textContent = failure.message;
+      // Зниклий файл під час автоматичного відкриття: дашборд лишається порожнім, без червоного банера.
+      if (failure.quiet) dashboard.toast?.(failure.short, 'warn');
+      else dashboard.showError?.(failure.message);
     } finally {
       loadingDatabaseFor[branch] = null;
     }

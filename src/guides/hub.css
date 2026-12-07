@@ -7,17 +7,25 @@
   color-scheme:dark;
 }
 *{box-sizing:border-box}
-html,body{background:radial-gradient(65% 45% at 20% 0%,rgba(216,196,142,.08),transparent 70%),var(--bg);color:var(--fg)}
+html{background:var(--bg)}
+/* фон easyWIKI (власника): тризуб у прицілі, піксельний камуфляж; затемнення, щоб картки читалися */
+body{background:linear-gradient(180deg,rgba(10,12,14,.38),rgba(10,12,14,.62)),url("./hub-bg.webp") center/cover fixed no-repeat,var(--bg);min-height:100vh;color:var(--fg)}
 body{font-family:var(--sans);padding:20px}
 .hub{max-width:1180px;margin:0 auto;display:grid;gap:20px}
 header{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 16px;border-bottom:1px solid var(--line);padding-bottom:14px}
 header h1{margin:0;font:600 24px/1.2 var(--sans);letter-spacing:-.01em}
+header h1{display:flex;align-items:center;gap:10px}
+header .hub-mark{display:block;width:34px;height:34px;filter:drop-shadow(0 0 8px rgba(170,230,40,.28))}
+header .hub-wordmark{display:block;height:30px;width:auto}
 header p{margin:0;font:500 11px/1.4 var(--mono);letter-spacing:.12em;color:var(--faint);text-transform:uppercase}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
 .card{display:flex;flex-direction:column;gap:8px;min-height:176px;padding:18px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(180deg,rgba(255,255,255,.03),transparent 55%),var(--panel);box-shadow:0 1px 0 rgba(255,255,255,.05) inset,0 10px 28px rgba(0,0,0,.22);color:inherit;text-decoration:none;transition:border-color .18s ease,background .18s ease,box-shadow .24s cubic-bezier(.22,1,.36,1),transform .24s cubic-bezier(.22,1,.36,1)}
 .card:hover,.card:focus-visible{border-color:var(--accent);background:linear-gradient(180deg,rgba(216,196,142,.07),transparent 60%),#191b20;box-shadow:0 1px 0 rgba(255,255,255,.08) inset,0 18px 38px rgba(0,0,0,.36),0 0 24px rgba(216,196,142,.12);transform:translateY(-2px);outline:none}
 .card:focus-visible{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--accent)}
-.card h2{margin:0;font:600 18px/1.25 var(--sans)}
+.card .thumb{display:block;width:calc(100% + 36px);max-width:none;margin:-18px -18px 6px;aspect-ratio:16/9;object-fit:cover;border-radius:15px 15px 0 0;border-bottom:1px solid var(--line);background:#0c0d10;transition:filter .24s ease}
+.card:hover .thumb,.card:focus-visible .thumb{filter:brightness(1.08)}
+.card h2{margin:0;font:600 18px/1.25 var(--sans);display:flex;align-items:center;gap:10px}
+.card h2 .title-ico{flex:none;width:28px;height:28px}
 .card .count{margin:0;font:500 11px/1.4 var(--mono);letter-spacing:.08em;color:var(--accent);text-transform:uppercase}
 .card .note{margin:0;font:400 13px/1.5 var(--sans);color:var(--dim)}
 .card ul{margin:auto 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px 6px}

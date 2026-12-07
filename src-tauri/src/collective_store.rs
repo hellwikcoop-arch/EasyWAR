@@ -144,6 +144,10 @@ pub struct CollectiveStore {
     pub(crate) secrets_dir: PathBuf,
     pub(crate) params: KdfParams,
     pub(crate) intents: crate::collective_sync::IntentStore,
+    pub(crate) share_sessions: crate::collective_sync::ShareSessions,
+    /// Черга відправки: запечатування EasyFLY, відправка на вузол і прибирання після
+    /// відкликання згоди не перетинаються (інакше конверт міг би піти вже після відкликання).
+    pub(crate) outbox_lock: tokio::sync::Mutex<()>,
 }
 
 impl CollectiveStore {
@@ -153,6 +157,8 @@ impl CollectiveStore {
             secrets_dir,
             params: KdfParams::PRODUCTION,
             intents: Default::default(),
+            share_sessions: Default::default(),
+            outbox_lock: Default::default(),
         }
     }
 
@@ -163,6 +169,8 @@ impl CollectiveStore {
             secrets_dir,
             params: KdfParams::FOR_TESTS,
             intents: Default::default(),
+            share_sessions: Default::default(),
+            outbox_lock: Default::default(),
         }
     }
 
@@ -566,35 +574,7 @@ pub fn secret_store_path(dir: &Path, profile_id: &str) -> PathBuf {
     dir.join(format!("{name}.ewkeys"))
 }
 
-const BASE32: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-
-pub(crate) fn base32(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len().div_ceil(5) * 8);
-    let mut buffer: u32 = 0;
-    let mut bits = 0;
-    for &byte in bytes {
-        buffer = (buffer << 8) | u32::from(byte);
-        bits += 8;
-        while bits >= 5 {
-            bits -= 5;
-            out.push(BASE32[((buffer >> bits) & 31) as usize] as char);
-        }
-    }
-    if bits > 0 {
-        out.push(BASE32[((buffer << (5 - bits)) & 31) as usize] as char);
-    }
-    out
-}
-
-/// Відбиток для інтерфейсу: перші 10 символів base32 без роздільника, `ABCDEFGHIJ`
-/// (50 біт; коротший відбиток зробив би підбір ключа з тим самим відбитком дешевшим).
-pub const FINGERPRINT_LEN: usize = 10;
-
-pub fn fingerprint(bytes: &[u8]) -> String {
-    let mut text = base32(bytes);
-    text.truncate(FINGERPRINT_LEN);
-    text
-}
+pub use collective_core::{base32, fingerprint, FINGERPRINT_LEN};
 
 /// Ключ відновлення для показу: base32 групами по чотири.
 fn recovery_text(bytes: &[u8; KEY_LEN]) -> String {
@@ -655,12 +635,7 @@ mod tests {
     }
 
     #[test]
-    fn base32_and_fingerprint_match_rfc4648() {
-        // RFC 4648, розділ 10.
-        assert_eq!(base32(b""), "");
-        assert_eq!(base32(b"f"), "MY");
-        assert_eq!(base32(b"foobar"), "MZXW6YTBOI");
-        assert_eq!(fingerprint(b"foobar"), "MZXW6YTBOI");
+    fn recovery_text_groups_base32_by_four() {
         let recovery = recovery_text(&[0u8; KEY_LEN]);
         assert_eq!(recovery.len(), 52 + 12);
         assert!(recovery.starts_with("AAAA-AAAA-"));

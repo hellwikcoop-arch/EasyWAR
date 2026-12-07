@@ -12,9 +12,8 @@
 // профілю в теці на диску (команди workspace_files_*). З 2026-12-04 кнопку вкладки сховано
 // (`hidden` в index.html, рішення власника): сховище й «Таблиці дашбордів» працюють далі через
 // «Профілі», а код вкладки лишається, щоб повернути її або замінити на «Таблиці».
-// Вкладка «Таблиці» (лише в головному вікні) — tables.js, окремий чанк: репозиторій таблиць
-// користувача (теки на диску без копіювання, команди table_repo_* / excel_form_* / doc_table_*):
-// внесення даних у форми .xlsx з «було → стане» й резервною копією, .xls — перегляд, .docx — знімок.
+// Таблиці (репозиторій тек і дашборд, tables.js) з 2026-12-06 — окремий застосунок easyBASE розділу «Дані»
+// (src/workspace/easybase, iframe головного вікна); посилання ?tab=tables… відкриває його з тим самим режимом.
 // У вікні редактора смуга підказує, як відкрити документ, що чекає з бібліотеки (EasyDoc, EasySlide).
 import {
   CLOSE_MESSAGE,
@@ -32,7 +31,8 @@ import {
   titleParts,
 } from './workspace-core.js';
 import { findInvoke, findPendingFile } from './workspace-host.js';
-import { appIcon, arrowIcon, element as make } from './workspace-dom.js';
+import { easybaseQuery, tablesDeepLink } from './tables-mine-core.js';
+import { appCover, appIcon, arrowIcon, element as make, hasAppMark, isAppArt } from './workspace-dom.js';
 import { isConnected } from './workspace-registry.js';
 
 // Акцент роду військ, з якого відкрили модуль (?branch=<id>, див. workspace-core.js).
@@ -56,7 +56,6 @@ const tabs = document.getElementById('ws-tabs');
 const libraryPanel = document.getElementById('ws-library');
 const libraryBadge = document.getElementById('ws-library-badge');
 const filesPanel = document.getElementById('ws-files');
-const tablesPanel = document.getElementById('ws-tables');
 const notice = document.getElementById('ws-notice');
 
 const invoke = findInvoke(window);
@@ -67,9 +66,22 @@ let pendingConfirm = null; // resolve смуги підтвердження
 let pendingClose = null;   // проміс, який чекає на відповідь
 let library = null;        // проміс { activate } вкладки «Бібліотека» після першого відкриття
 let files = null;          // проміс { activate } вкладки «Файли» після першого відкриття
-let tables = null;         // проміс { activate } вкладки «Таблиці» після першого відкриття
 
 const element = (tag, className, text) => make(document, tag, className, text);
+
+// Назва картки; для застосунків з емблемою — двоколірна, як на логотипі: «Easy» + назва
+// кольором застосунку (великими літерами лише через CSS, текст лишається «EasyGreen»).
+function cardName(app, marked) {
+  const name = element('strong', 'ws-card-name');
+  const brand = marked && /^Easy(.+)$/.exec(app.title);
+  if (!brand) {
+    name.textContent = app.title;
+    return name;
+  }
+  name.classList.add('is-brand');
+  name.append(element('span', 'ws-card-name-easy', 'Easy'), element('span', 'ws-card-name-brand', brand[1]));
+  return name;
+}
 
 function appCard(app) {
   const connected = isConnected(app.id);
@@ -83,8 +95,10 @@ function appCard(app) {
   }
   const spine = element('span', 'ws-card-spine');
   spine.setAttribute('aria-hidden', 'true');
-  const tile = element('span', 'ws-icon-tile');
-  tile.append(appIcon(document, app.id, 48));
+  const marked = hasAppMark(app.id);
+  const art = isAppArt(app.id);
+  const tile = element('span', art ? 'ws-icon-tile has-art' : marked ? 'ws-icon-tile has-mark' : 'ws-icon-tile');
+  tile.append(appIcon(document, app.id, art ? 70 : 48));
   const top = element('span', 'ws-card-top');
   top.append(tile, element('span', 'ws-card-type', app.kind.toUpperCase()));
   const arrow = element('span', 'ws-card-arrow');
@@ -93,10 +107,12 @@ function appCard(app) {
   else arrow.textContent = '—';
   const action = element('span', 'ws-card-action');
   action.append(element('span', '', connected ? 'Відкрити' : 'У розробці'), arrow);
+  const cover = appCover(document, app.id);
+  if (cover) card.classList.add('has-cover');
   card.append(
-    spine,
+    ...(cover ? [cover] : [spine]),
     top,
-    element('strong', 'ws-card-name', app.title),
+    cardName(app, marked),
     element('span', 'ws-card-desc', app.hint),
     element('span', 'ws-card-formats', formatsLabel(app) || 'Без файлів'),
     action,
@@ -130,7 +146,7 @@ function renderSections() {
   }
 }
 
-// Вкладки «Розділи», «Бібліотека» і «Таблиці» (шаблон WAI-ARIA tabs: стрілки, Home, End); схована кнопка
+// Вкладки «Розділи» і «Бібліотека» (шаблон WAI-ARIA tabs: стрілки, Home, End); схована кнопка
 // («Файли») до переліку не входить, тож стрілки й Home/End її минають.
 const tabButtons = () => [...tabs.querySelectorAll('[role="tab"]')].filter(tab => !tab.hidden);
 
@@ -144,10 +160,8 @@ function selectTab(id, focus = false) {
   sections.hidden = id !== 'office';
   libraryPanel.hidden = id !== 'library';
   filesPanel.hidden = id !== 'files';
-  tablesPanel.hidden = id !== 'tables';
   if (id === 'library') openLibrary();
   if (id === 'files') openFiles();
-  if (id === 'tables') openTables();
 }
 
 function setLibraryBadge(count) {
@@ -184,18 +198,8 @@ function openFiles() {
   });
 }
 
-function openTables() {
-  if (shell.mode !== 'desktop') {
-    if (!tablesPanel.childElementCount) tablesPanel.append(element('p', 'ws-lib-note', 'Репозиторій таблиць доступний лише в застосунку EasyWAR.'));
-    return;
-  }
-  if (!tables) tables = import('./tables.js').then(module => module.mountTables(tablesPanel, { invoke }));
-  tables.then(mounted => mounted.activate()).catch(error => {
-    console.error(error);
-    tables = null;
-    tablesPanel.replaceChildren(element('p', 'ws-lib-note', 'Не вдалося відкрити репозиторій таблиць. Закрийте «Робоче середовище» й відкрийте його знову.'));
-  });
-}
+// Адреса з плитки «Мого дашборда» (?tab=tables&mode=dash&folder=…): одразу easyBASE з тим самим режимом.
+let tablesLink = tablesDeepLink(location.search);
 
 tabs.addEventListener('click', event => {
   const tab = event.target.closest('[role="tab"]');
@@ -243,7 +247,9 @@ function openApp(id, card) {
   current = { app, dirty: false, card };
   iconNode.replaceChildren(appIcon(document, app.id, 24));
   showTitle(app, '', false);
-  frame.src = appPageUrl(id, branch);
+  const query = id === 'easybase' ? easybaseQuery(tablesLink) : '';
+  if (id === 'easybase') tablesLink = null; // посилання з плитки діє лише на перше відкриття
+  frame.src = appPageUrl(id, branch) + query;
   home.hidden = true;
   view.hidden = false;
   back.focus();
@@ -351,4 +357,5 @@ if (shell.mode === 'editor') {
     // Закриття «Робочого середовища» в головному вікні блокує бібліотеку: ключі в Rust знищуються.
     window.addEventListener('pagehide', () => { invoke('library_lock').catch(() => {}); });
   }
+  if (tablesLink && shell.mode === 'desktop') openApp('easybase', null);
 }

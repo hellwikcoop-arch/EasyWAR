@@ -192,6 +192,35 @@ receive in the `EWSYNC1.` update package.
 and `table_repository_writes` (journal of form writes: file, sheet, record
 key, changed cell references, file digests before/after, backup copy name).
 Both cascade with the profile; files and cell values are not stored.
+`0025_collective_relay.sql` (owner decision 2026-12-05, Cloudflare relay for collectives) adds
+`collective_relays`: one row per profile and collective (cascading with `collectives`) with the
+relay `url`, the pinned 32-byte `node_key`, the fetch cursors `cursor_member` and
+`cursor_collective`, and the last exchange (`last_sync_at`, `last_code`). The key is pinned only
+after a fingerprint check or from the founder's `EWRELAY1.` text; the table holds no secrets or
+plaintext data.
+
+`0026_collective_relay_retries.sql` (same decision) adds `collective_relay_retries`: one row per
+relay envelope that could not be verified yet (its author or table is in a membership journal
+that has not arrived, or its epoch key is missing), with `attempts` (exchanges it has held the
+fetch cursor) and `first_seen_at` (Unix time). After `RELAY_RETRY_LIMIT` (5) exchanges the cursor
+moves on and the envelope is skipped; the table's history arrives with the update package. Rows
+cascade with `collective_relays`, are pruned after the relay's 7-day envelope lifetime plus a
+day, and hold no envelope content. Importing an update package that adds journal records or
+tables resets both relay cursors to 0 and deletes the collective's rows (skipped envelopes still
+on the relay are fetched again).
+
+`0027_collective_relay_origin.sql` (owner decision 2026-12-05, EasyWAR server built into the app)
+adds `collective_relays.origin` (`user`, default for existing rows, or `founder` when the
+automatic check during a member's action found the collective on the built-in server) and
+`collective_relay_optout` (one row per profile and collective, cascading with `collectives`):
+the user switched the relay off, so the automatic check does not re-enable it until the user
+enables it again.
+
+`0028_collective_share.sql` (owner decision 2026-12-05, EasyFLY → collective) adds
+`collective_share_consent` (one row per profile and collective: the member's yes/no to sending
+EasyFLY data to that collective automatically) and `collective_share_recipients` (local cache of
+members the founder marked «Отримує дані колективу», rebuilt from the founder's signed table
+«Одержувачі даних»). Both cascade with `collectives`. No password or key is stored.
 
 The `dashboard_data_<id>` tables of user-created dashboard modules are not
 migration objects: Rust creates them at runtime from a validated catalog

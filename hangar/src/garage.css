@@ -67,4 +67,6 @@ body.enemy .hx-mode .en-sub{display:flex}
 body.enemy .hx-mode .en-sub button{color:#ffb0b4;font-size:11px}
 body.enemyA #rowA .chip:not([data-side="en"]){display:none}
 body:not(.enemyA) #rowA .chip[data-side="en"]{display:none}
+body.enemyD #rowA .chip:not([data-side="dr"]){display:none}
+body:not(.enemyD) #rowA .chip[data-side="dr"]{display:none}
 body.enemy .hx-head .bar{border-color:var(--hx-y)}

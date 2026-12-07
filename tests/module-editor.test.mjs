@@ -183,7 +183,8 @@ test('the shipped access file holds only a strong salted hash', async () => {
 test('everyone can add units and weapons; the rest of the editor needs the owner password', async () => {
   const source = await read('../src/public/module-editor.js');
   const start = source.slice(source.indexOf('function start() {'), source.indexOf('window.EWModuleEditor ='));
-  assert.match(start, /mountButton\(\)/, 'the public button is there from the start');
+  assert.match(start, /mountButton\(\)/);
+  assert.match(source, /if \(!unlocked\) \{ if \(b\) b\.remove\(\); return; \}/, 'no header button until the owner unlocks');
   assert.match(source, /const PUBLIC_TABS = \['units', 'weapons'\];/);
   assert.match(source, /const allowedTab = id => unlocked \|\| PUBLIC_TABS\.includes\(id\);/);
   assert.match(source, /if \(tab && !allowedTab\(tab\)\) \{ requestAccess\(tab\); return; \}/, 'owner tabs ask for the password');

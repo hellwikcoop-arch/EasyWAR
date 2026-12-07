@@ -10,15 +10,15 @@ def rep(s,a,b):
 h=rep(h,'/*__GARAGE_CSS__*/',open(S+'garage.css').read()+'\n'+open(S+'ui.css').read())
 h=rep(h,'<style>/*__FONTS__*/</style>','<style>'+open(B+'lib/fonts_inline.css').read()+'</style>')
 toggle='''<div class="hx-mode" id="hxMode"><span>EasyWAR</span><div class="seg" role="tablist">
-<button type="button" id="mAir" class="on" role="tab">Ангар <kbd>`</kbd></button><button type="button" id="mGar" role="tab">Гараж <kbd>`</kbd></button><button type="button" id="mEn" role="tab">Ворог</button></div>
-<div class="seg en-sub" id="enSub"><button type="button" id="eG">Наземна</button><button type="button" id="eA">Авіація</button></div>
+<button type="button" id="mAir" class="on" role="tab" title="Клавіша `">Ангар</button><button type="button" id="mGar" role="tab" title="Клавіша `">Гараж</button><button type="button" id="mEn" role="tab">Ворог</button></div>
+<div class="seg en-sub" id="enSub"><button type="button" id="eG">Наземна</button><button type="button" id="eA">Авіація</button><button type="button" id="eD">БПЛА</button></div>
 <span id="mHint">літальні апарати ПС ЗСУ</span></div>
 <div class="fig" id="aFig">'''
 assert h.count('<div class="fig">')==1
 h=h.replace('<div class="fig">',toggle,1)
 foot_i=h.index('<p class="foot">')
 gar=open(S+'garage.html').read()
-gfoot='''<p class="foot" id="gFoot" hidden>Гараж: Q W E R T Y U I O P [ ] — техніка (M142 HIMARS, M270 MLRS, «Вільха», «Сапсан», M984A2, M1084A1P2, пакетовоз HEMTT, Bergepanzer 2, M2A3 Bradley, Marder 1A3, M1 Abrams, Patriot); 1–6 — режими (стоянка, огляд, запуск двигуна, виїзд, бойове положення, заряджання); ← → — гортати; L — фари; «.» — ТТХ; ` — ангар/гараж. Перелік техніки — з довідника EasyWAR (docs/reference/AIR_REFERENCE.md, модуль «Повітряні сили» + наземні війська й ППО), ТТХ — округлені відкриті дані; де даних немає у відкритому доступі, стоїть «н/д».<br>
+gfoot='''<p class="foot" id="gFoot" hidden>Гараж: Q W E R T Y U I O P [ ] — техніка (M142 HIMARS, M270 MLRS, «Вільха», «Сапсан», M984A2, M1084A1P2, пакетовоз HEMTT, Bergepanzer 2, M2A3 Bradley, Marder 1A3, M1 Abrams, Patriot); 1–6 — режими (стоянка, огляд, запуск двигуна, виїзд, бойове положення, заряджання); ← → — гортати; L — фари; «.» — ТТХ; ` — ангар/гараж. Перелік техніки — з довідника EasyWAR (docs/reference/AIR_REFERENCE.md, модуль «Повітряні сили» + наземні війська й ППО), ТТХ — округлені відкриті дані.<br>
 Моделі: HIMARS, M270, «Вільха», M1084A1P2, M984A2, Bergepanzer 2, пакетовоз HEMTT — процедурні моделі EasyWAR; «Сапсан» і Patriot — власна робота автора проєкту EasyWAR; M2A3 Bradley, Marder 1A3 — 42manako / Arrafi (Sketchfab, CC BY 4.0); M1 Abrams — Jeyhun1985 (Sketchfab, ліцензію в джерелі не вказано); Су-25 і JAS 39 Gripen — Sketchfab (див. CREDITS.md EasyWAR). Бокс, освітлення й реквізит гаража — процедурні, власної роботи; текстури намальовано кодом.</p>
 '''
 h=h[:foot_i]+gar+'\n'+h[foot_i:]
@@ -58,27 +58,27 @@ libs=''.join(f'<script>{open(B+"lib/"+n).read()}</script>\n' for n in ['three.r1
 h=rep(h,'<!--__LIBS__-->','\n'.join(data)+'\n'+shim+'\n'+libs)
 mode='''<script>
 (()=>{const $=s=>document.querySelector(s);const a=$('#aFig'),g=$('#gFig');
-function set(gar,en,air){en=!!en;air=!!(en&&air);if(en&&!air)gar=true;if(air)gar=false;window.__GAR=gar;a.hidden=gar;
+function set(gar,en,air){en=!!en;const dr=en&&air==='dr';air=!!(en&&air);if(en&&!air)gar=true;if(air)gar=false;window.__GAR=gar;a.hidden=gar;
   $('#mAir').classList.toggle('on',!gar&&!en);$('#mGar').classList.toggle('on',gar&&!en);$('#mEn').classList.toggle('on',en);
-  $('#eG').classList.toggle('on',en&&!air);$('#eA').classList.toggle('on',air);
+  $('#eG').classList.toggle('on',en&&!air);$('#eA').classList.toggle('on',air&&!dr);$('#eD').classList.toggle('on',dr);
   document.body.classList.toggle('enemy',en);
-  $('#mHint').textContent=air?'авіація ворога · ПКС РФ · довідник розпізнавання':en?'техніка ворога · ЗС РФ · довідник розпізнавання':gar?'наземна техніка · парк бойових машин':'літальні апарати ПС ЗСУ';
+  $('#mHint').textContent=dr?'БПЛА ворога · ударні, розвідувальні, імітатори · довідник розпізнавання':air?'авіація ворога · ПКС РФ · довідник розпізнавання':en?'техніка ворога · ЗС РФ · довідник розпізнавання':gar?'наземна техніка · парк бойових машин':'літальні апарати ПС ЗСУ';
   document.querySelectorAll('.foot').forEach(f=>f.hidden=(f.id==='gFoot')!==gar);
-  try{window.HSIDE&&window.HSIDE(air?'en':'ua');}catch(e){console.warn(e);}
+  try{window.HSIDE&&window.HSIDE(dr?'dr':air?'en':'ua');}catch(e){console.warn(e);}
   const pick=set.pick;set.pick=null;const cat=set.cat;set.cat=null;
   if(gar){GAR.setSide(en?'en':'ua');if(pick)GAR.want=pick;GAR.show();if(cat&&GAR.setCat)GAR.setCat(cat,!pick);if(pick&&GAR.set)GAR.set(pick);}
   else{GAR.hide();window.dispatchEvent(new Event('resize'));if(pick&&window.__setAircraft){try{window.__setAircraft(pick);}catch(e){console.warn(e);}}}
-  try{history.replaceState(null,'',air?'#enemy-air':en?'#enemy':gar?'#garage':'#hangar');}catch(e){}}
+  try{history.replaceState(null,'',dr?'#enemy-drones':air?'#enemy-air':en?'#enemy':gar?'#garage':'#hangar');}catch(e){}}
 $('#mAir').onclick=()=>set(false);$('#mGar').onclick=()=>set(true);$('#mEn').onclick=()=>set(true,true,false);
-$('#eG').onclick=()=>set(true,true,false);$('#eA').onclick=()=>set(false,true,true);
+$('#eG').onclick=()=>set(true,true,false);$('#eA').onclick=()=>set(false,true,true);$('#eD').onclick=()=>set(false,true,'dr');
 addEventListener('keydown',e=>{if(e.code==='Backquote'&&!e.ctrlKey&&!e.metaKey){set(!window.__GAR);e.preventDefault();}});
 window.__setMode=set;
 const hq=new URLSearchParams(location.search),parts=(location.hash||'').replace(/^#/,'').split('/');
 set.pick=parts[1]||hq.get('v')||null;set.cat=hq.get('cat')||null;const hs=parts[0];
-if(hs==='garage')set(true);else if(hs==='enemy')set(true,true);else if(hs==='enemy-air')set(false,true,true);else if(hs==='hangar'&&(set.pick||set.cat))set(false);})();
+if(hs==='garage')set(true);else if(hs==='enemy')set(true,true);else if(hs==='enemy-air')set(false,true,true);else if(hs==='enemy-drones')set(false,true,'dr');else if(hs==='hangar'&&(set.pick||set.cat))set(false);})();
 </script>'''
 i=h.rindex('</body>') if '</body>' in h else len(h)
-h=h[:i]+'<script>'+gjs+'</script>\n'+mode+'\n<script>'+open(S+'ui.js').read()+'</script>\n'+h[i:]
+h=h[:i]+'<script>'+gjs+'</script>\n'+mode+'\n<script>'+open(S+'ui.js').read()+'</script>\n<script type="module" src="../onboarding-hangar.js"></script>\n'+h[i:]
 import re as _re
 h=_re.sub(r'<p class="foot"[^>]*>.*?</p>','',h,flags=_re.S)
 open(B+'EasyWAR_hangar.html','w').write(h)

@@ -9,6 +9,7 @@
 //
 // Підключення: src/workspace/easygreen/app.js → mountEasyGreen(container, { host, appUrl }) → { destroy(), isDirty() }.
 import './easygreen.css';
+import { appIcon } from '../workspace-dom.js';
 import {
   EASYGREEN_APP_QUERY, EASYGREEN_TITLE, failedStatus, keepsWorkbook, openIntoFrame, parseFrameMessage, saveAction, saveStatus, shouldAutoOpen,
   unsavedAfterSave,
@@ -31,6 +32,7 @@ export function mountEasyGreen(container, options = {}) {
   root.setAttribute('aria-label', EASYGREEN_TITLE);
   root.innerHTML = `
     <div class="ew-easygreen-bar">
+      <span class="ew-easygreen-mark" aria-hidden="true"></span>
       <span class="ew-easygreen-title">${EASYGREEN_TITLE}</span>
       <span class="ew-easygreen-badge">прототип</span>
       <button type="button" class="ew-easygreen-btn" data-act="open" disabled>Відкрити файл…</button>
@@ -38,6 +40,8 @@ export function mountEasyGreen(container, options = {}) {
     </div>
     <iframe class="ew-easygreen-frame" title="${EASYGREEN_TITLE}"></iframe>`;
   container.append(root);
+  // Емблема EasyGreen у шапці перед назвою.
+  root.querySelector('.ew-easygreen-mark').append(appIcon(document, 'easygreen', 22));
 
   const frame = root.querySelector('iframe');
   const openFileButton = root.querySelector('[data-act="open"]');

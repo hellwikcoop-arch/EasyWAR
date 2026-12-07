@@ -19,17 +19,20 @@ import {
 import { TIMING_NOTE, applyTimingEvent, confirmTimingRecord, editTimingEvent, timingFlights } from './timing-core.js';
 import {
   MAX_CALLSIGN_LEN, MAX_NAV_TITLE_LEN, MAX_NOTE_LEN, NAV_FLIGHT_NAME_FIELDS,
-  nextId, removeById, removePerson, upsertById, validate,
+  createEmpty, nextId, removeById, removePerson, upsertById, validate,
 } from './fly-store.js';
 
 // ───────────────────────────── Маршрути ─────────────────────────────
 
-/** Пункти навігації. На телефоні перші чотири — нижня панель, «Ще» відкриває решту. */
+/** Пункти навігації. На телефоні нижня панель — PHONE_NAV, «Ще» відкриває решту.
+ *  «Сьогодні» замінено ДАШБОРДОМ (рішення власника 2026-12-05): старий `#/summary` веде на дашборд.
+ *  `short` — підпис у нижній панелі (макет «світіння»: ДАШБОРД · МІЙ · Польоти · Штурман · Ще). */
 export const NAV_ITEMS = Object.freeze([
-  { route: 'summary', label: 'Сьогодні', icon: 'zvedennia' },
-  { route: 'pilots', label: 'Пілоти', icon: 'moi-piloty' },
-  { route: 'flights', label: 'Польоти', icon: 'khronometrazh' },
-  { route: 'navigator', label: 'Штурман', icon: 'shturman' },
+  { route: 'dashboard', label: 'Дашборд', short: 'ДАШБОРД', icon: 'zvedennia' },
+  { route: 'calendar', label: 'Календар', icon: 'kalendar' },
+  { route: 'pilots', label: 'Колектив', short: 'МІЙ', icon: 'moi-piloty' },
+  { route: 'flights', label: 'Польоти', short: 'Польоти', icon: 'khronometrazh' },
+  { route: 'navigator', label: 'Штурман', short: 'Штурман', icon: 'shturman' },
   { route: 'chrono', label: 'Хронометраж', icon: 'khronometrazh' },
   { route: 'sunmoon', label: 'Сонце і Місяць', icon: 'sontse-misiats' },
   { route: 'import', label: 'Імпорт з Excel', icon: 'import-excel' },
@@ -41,8 +44,9 @@ export const NAV_ITEMS = Object.freeze([
   { route: 'more', label: 'Ще', icon: 'more' },
 ]);
 
-/** Нижня навігація телефона: Сьогодні, Пілоти, Польоти, Штурман. Решта — екран «Ще». */
-export const PHONE_NAV = Object.freeze(['summary', 'pilots', 'flights', 'navigator']);
+/** Нижня навігація телефона (макет «світіння»: ДАШБОРД · МІЙ · Польоти · Штурман); решта, зокрема Календар, — екран «Ще».
+ *  «МІЙ» — мій профіль; з підлеглими — список «Колектив» (navItemsFor). */
+export const PHONE_NAV = Object.freeze(['dashboard', 'pilots', 'flights', 'navigator']);
 
 /** Вкладки профілю пілота. «Комісація» є в кожного, не лише коли пілот один. */
 export const PILOT_TABS = Object.freeze([
@@ -60,7 +64,7 @@ const TAB_IDS = PILOT_TABS.map(tab => tab.id);
 
 /**
  * Розбирає hash усередині контейнера: `#/pilot/p01/admissions` → { name:'pilot', params:{ id, tab } }.
- * `#/navigator/p01` — штурман для пілота p01 (params.pilot). Невідоме — зведення.
+ * `#/navigator/p01` — штурман для пілота p01 (params.pilot); `#/calendar/2026-11-02` — календар з обраним днем. Невідоме — дашборд.
  */
 export function parseRoute(hash) {
   const text = String(hash ?? '').replace(/^#/, '');
@@ -73,9 +77,10 @@ export function parseRoute(hash) {
     return { name: 'pilot', params: { id: parts[1], tab: TAB_IDS.includes(parts[2]) ? parts[2] : 'komis' } };
   }
   if (name === 'navigator') return { name, params: parts[1] ? { pilot: parts[1] } : {} };
+  if (name === 'calendar') return { name, params: /^\d{4}-\d{2}-\d{2}$/.test(parts[1] || '') ? { date: parts[1] } : {} };
   if (name === 'flights') return { name, params: parts[1] ? { date: parts[1] } : {} };
   if (ROUTE_NAMES.includes(name) || EXTRA_ROUTES.includes(name)) return { name, params: {} };
-  return { name: 'summary', params: {} };
+  return { name: 'dashboard', params: {} };
 }
 
 /** Складає hash за назвою маршруту й параметрами (обернено до parseRoute). */
@@ -87,8 +92,9 @@ export function buildRoute(name, params = {}) {
     return `#/pilot/${enc(params.id)}/${tab}`;
   }
   if (name === 'navigator') return params.pilot ? `#/navigator/${enc(params.pilot)}` : '#/navigator';
+  if (name === 'calendar') return params.date ? `#/calendar/${enc(params.date)}` : '#/calendar';
   if (name === 'flights') return params.date ? `#/flights/${enc(params.date)}` : '#/flights';
-  return ROUTE_NAMES.includes(name) || EXTRA_ROUTES.includes(name) ? `#/${name}` : '#/summary';
+  return ROUTE_NAMES.includes(name) || EXTRA_ROUTES.includes(name) ? `#/${name}` : '#/dashboard';
 }
 
 /** Залишено для старих тестів і підпису: вкладка профілю, а не пункт меню. */
@@ -114,11 +120,11 @@ export function navItemsFor(data) {
   });
 }
 
-/** Який пункт сайдбару підсвічувати для маршруту (профіль → «Мої пілоти»). */
+/** Який пункт сайдбару підсвічувати для маршруту (профіль → «Колектив»). */
 export function navFor(route) {
   if (route?.name === 'pilot') return 'pilots';
   if (route?.name === 'timing' || route?.name === 'sheet') return 'navigator';
-  return route?.name || 'summary';
+  return route?.name || 'dashboard';
 }
 
 /** Куди веде «Назад» з вкладеного екрана. Головні вкладки кнопки не мають. */
@@ -126,7 +132,7 @@ export function backTarget(route, data) {
   const name = route?.name;
   if (name === 'timing' || name === 'sheet') return { name: 'navigator', params: {} };
   if (name === 'pilot' && hasSubordinates(data)) return { name: 'pilots', params: {} };
-  if (['chrono', 'sunmoon', 'import', 'reminders', 'leaves', 'settings', 'about'].includes(name)) {
+  if (['calendar', 'chrono', 'sunmoon', 'import', 'reminders', 'leaves', 'settings', 'about'].includes(name)) {
     return { name: 'more', params: {} };
   }
   return null;
@@ -186,6 +192,8 @@ export function effectiveSettings(data) {
     airfieldLon: Number.isFinite(raw.airfieldLon) ? raw.airfieldLon : null,
     airfield: data.unit?.airfield || '',
     unitName: data.unit?.name || '',
+    // «я» для «ДАШБОРД»: лише якщо така особа ще є в списку
+    mePersonId: raw.mePersonId && personById(data, raw.mePersonId) ? raw.mePersonId : null,
   };
 }
 
@@ -265,7 +273,14 @@ export function updatePerson(data, id, patch = {}) {
 export function deletePerson(data, id, { confirmed = false } = {}) {
   if (!confirmed) return fail('Видалення потрібно підтвердити.');
   if (!personById(data, id)) return fail('Пілота не знайдено.');
-  return { ok: true, data: removePerson(data, id) };
+  const next = removePerson(data, id);
+  // Видалили «я» — прибираємо й «Мій позивний», щоб новий пілот із тим самим id не став «мною».
+  if (next.unit?.settings?.mePersonId === id) {
+    const settings = { ...next.unit.settings };
+    delete settings.mePersonId;
+    next.unit = { ...next.unit, settings };
+  }
+  return { ok: true, data: next };
 }
 
 // ───────────────────────────── Перевірки ─────────────────────────────
@@ -702,7 +717,7 @@ export function sanitizeNavFlight(flight) {
 }
 
 function checkNavRecord(record) {
-  const probe = { version: 1, unit: {}, persons: [], checks: [], admissions: [], flights: [], shifts: [], navFlights: [record] };
+  const probe = { ...createEmpty(), navFlights: [record] };
   const result = validate(probe);
   return result.ok ? null : result.errors.map(e => e.message);
 }
@@ -744,6 +759,71 @@ export function removeNavFlight(data, id, { confirmed = false } = {}) {
   if (!confirmed) return fail('Видалення потрібно підтвердити.');
   if (!(data.navFlights || []).some(n => n.id === id)) return fail('Збережений розрахунок не знайдено.');
   return { ok: true, data: { ...data, navFlights: removeById(data.navFlights, id) } };
+}
+
+// ───────────────────────────── Позначки календаря ─────────────────────────────
+
+/** Ключ профілю для незмінної копії даних версії 1 перед оновленням (історична назва). */
+export const MIGRATION_BACKUP_KEY = 'easyfly.backup.v1';
+
+/** Ключ резервної копії даних версії from: easyfly.backup.v1, easyfly.backup.v2… */
+export function migrationBackupKey(from) {
+  return `easyfly.backup.v${from}`;
+}
+
+/**
+ * Що записати як резервну копію перед першим збереженням оновлених даних профілю:
+ * { key, value } або null (не міграція, немає сирого запису чи копія цієї версії вже є).
+ */
+export function migrationBackup({ migratedFrom, raw, existing } = {}) {
+  if (!Number.isInteger(migratedFrom) || migratedFrom < 1 || typeof raw !== 'string' || raw === '' || existing) return null;
+  return { key: migrationBackupKey(migratedFrom), value: raw };
+}
+
+/** Перевіряє позначки в контексті даних; → масив повідомлень або null. */
+function checkMarks(data, marks) {
+  const result = validate({ ...data, marks });
+  const errors = result.errors.filter(e => e.path.startsWith('marks'));
+  return errors.length ? errors.map(e => e.message) : null;
+}
+
+const meId = data => effectiveSettings(data).mePersonId;
+
+/** Додає позначку «я». input: kind, from, to (порожнє — як from), note. */
+export function addMark(data, input = {}) {
+  const personId = meId(data);
+  if (!personId) return fail('Спершу оберіть себе в Налаштуваннях.');
+  const list = data.marks || [];
+  const id = nextId('m', list);
+  const from = text(input.from);
+  const record = { id, personId, kind: text(input.kind), from, to: text(input.to) || from };
+  if (orNull(input.note)) record.note = text(input.note);
+  const marks = [...list, record];
+  const errors = checkMarks(data, marks);
+  if (errors) return fail(errors);
+  return { ok: true, id, data: { ...data, marks } };
+}
+
+/** Змінює позначку «я» (patch: kind, from, to, note; порожня примітка прибирається). */
+export function updateMark(data, id, patch = {}) {
+  const current = (data.marks || []).find(m => m.id === id && m.personId === meId(data));
+  if (!current) return fail('Позначку не знайдено.');
+  const record = { ...current };
+  for (const key of ['kind', 'from', 'to']) if (patch[key] !== undefined) record[key] = text(patch[key]);
+  if (patch.note !== undefined) {
+    if (orNull(patch.note)) record.note = text(patch.note); else delete record.note;
+  }
+  const marks = upsertById(data.marks, record);
+  const errors = checkMarks(data, marks);
+  if (errors) return fail(errors);
+  return { ok: true, data: { ...data, marks } };
+}
+
+/** Видаляє позначку «я» (з підтвердженням). */
+export function deleteMark(data, id, { confirmed = false } = {}) {
+  if (!confirmed) return fail('Видалення потрібно підтвердити.');
+  if (!(data.marks || []).some(m => m.id === id && m.personId === meId(data))) return fail('Позначку не знайдено.');
+  return { ok: true, data: { ...data, marks: removeById(data.marks, id) } };
 }
 
 // ───────────────────────────── Відпустки ─────────────────────────────
@@ -929,7 +1009,7 @@ function groupState(person, data, today, group) {
   return { states, status: worstStatus(states.map(s => s.status)) };
 }
 
-/** Рядок таблиці «Мої пілоти»: клітинки-статуси за колонками макета й нальоти. */
+/** Рядок таблиці «Колектив»: клітинки-статуси за колонками макета й нальоти. */
 export function pilotOverview(person, data, today) {
   const settings = effectiveSettings(data);
   const med = medicalState(person, today, settings.soonDays);
@@ -1300,6 +1380,12 @@ export function updateUnit(data, patch = {}) {
     if (s.ovpMonths !== undefined) { const v = intInRange(s.ovpMonths, 1, 60, 'Строк ОВП (міс.)', errors); if (v !== undefined) unit.settings.ovpMonths = v; }
     if (s.article205Months !== undefined) { const v = intInRange(s.article205Months, 1, 60, 'Строк Статті 205 (міс.)', errors); if (v !== undefined) unit.settings.article205Months = v; }
     if (s.ovpBlocks !== undefined) unit.settings.ovpBlocks = Boolean(s.ovpBlocks);
+    if (s.mePersonId !== undefined) {
+      const id = text(s.mePersonId);
+      if (!id) delete unit.settings.mePersonId;
+      else if (personById(data, id)) unit.settings.mePersonId = id;
+      else errors.push('Пілота не знайдено.');
+    }
     if (s.subordinates !== undefined) unit.settings.subordinates = s.subordinates === true;
     if (s.keMonths && typeof s.keMonths === 'object') {
       const next = { ...(unit.settings.keMonths || {}) };

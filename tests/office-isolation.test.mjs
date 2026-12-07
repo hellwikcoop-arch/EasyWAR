@@ -22,7 +22,13 @@ const EDITOR_COMMANDS = ['office_open_file', 'office_save_file', 'office_save_fi
   'collective_detail', 'collective_table_set', 'collective_invite_create', 'collective_join_request',
   'collective_invite_admit', 'collective_join_accept', 'collective_report_prepare', 'collective_report_confirm',
   'collective_table_read', 'collective_sync_export', 'collective_sync_import',
+  'collective_relay_probe', 'collective_relay_connect', 'collective_relay_share', 'collective_relay_join',
+  'collective_relay_disable', 'collective_relay_status', 'collective_relay_sync',
+  'collective_relay_enable_builtin', 'collective_share_state', 'collective_share_consent_set',
+  'collective_share_recipients_set', 'collective_share_recipients_refresh', 'collective_share_push',
   'collective_workspace_call'];
+// Команди, які, крім «Колективів», відкриває й вікно EasyFLY (згода й автоматична передача даних пілота).
+const SHARED_WITH_EASYFLY = ['collective_share_state', 'collective_share_push'];
 // Дані профілю: вікно редактора бачить лише простір імен свого застосунку (Rust: profile_data_window_allows).
 const PROFILE_EDITOR_COMMANDS = ['profile_data_get', 'profile_data_set', 'profile_data_remove', 'profile_data_list'];
 const EDITOR_GRANTED = [...EDITOR_COMMANDS, ...PROFILE_EDITOR_COMMANDS];
@@ -108,7 +114,10 @@ test('команди редактора перевіряють мітку Tauri,
   const lib = await read('src-tauri/src/lib.rs');
   for (const command of EDITOR_COMMANDS) {
     const body = lib.slice(lib.indexOf(`fn ${command}(`)).split('\n#[tauri::command]')[0];
-    if (command.startsWith('collective_')) {
+    if (SHARED_WITH_EASYFLY.includes(command)) {
+      // Згоду бачать і «Колективи», і EasyFLY; надсилає зміни лише EasyFLY (ensure_editor_app).
+      assert.match(body, /ensure_editor_app\(webview\.label\(\), &handles, &\[("collectives", )?"easyfly"\]\)/, command);
+    } else if (command.startsWith('collective_')) {
       assert.match(body, /office_files::ensure_collectives_editor\(webview\.label\(\), &handles\)/, command);
     } else {
       assert.match(body, /office_files::ensure_editor_window\((webview|window)\.label\(\)\)/, command);
@@ -126,6 +135,9 @@ test('команди редактора перевіряють мітку Tauri,
   }
   const status = lib.slice(lib.indexOf('fn profile_data_status(')).split('\n#[tauri::command]')[0];
   assert.match(status, /window\.label\(\) != desktop_shell::MAIN_WINDOW_LABEL/);
+  const appGuard = lib.slice(lib.indexOf('fn ensure_editor_app(')).split('\n}\n')[0];
+  assert.match(appGuard, /office_files::ensure_editor_window\(label\)/);
+  assert.match(appGuard, /Some\(app\) if apps\.contains\(&app\) => Ok\(\(\)\)/);
   const files = await read('src-tauri/src/office_files.rs');
   assert.match(files, /pub const EDITOR_WINDOW_LABEL: &str = "office-editor";/);
   assert.match(files, /pub fn ensure_collectives_editor\(/);
@@ -179,11 +191,11 @@ test('вікно редактора відкриває всі підключен
   const allowed = [...list[2].matchAll(/"([a-z0-9]+)"/g)].map(match => match[1]);
   assert.equal(Number(list[1]), allowed.length, 'довжина масиву збігається зі списком');
   const connected = [];
-  // Застосунки без файлів («Обстановка», «Колектив (демо)») лишаються в головному вікні й у вікно
+  // easyBASE (команди таблиць) і застосунки без файлів («Обстановка», «Колектив (демо)») лишаються в головному вікні й у вікно
   // редактора не потрапляють — те саме правило, що й в оболонці (opensInEditorWindow).
   // Явний перелік застосунків головного вікна: якщо opensInEditorWindow помилково виключить застосунок
   // «Офісу», тест це помітить (зауваження C3 до PR #196).
-  const MAIN_WINDOW_APPS = ['weather', 'sun', 'collective-demo'];
+  const MAIN_WINDOW_APPS = ['easybase', 'weather', 'sun', 'collective-demo'];
   for (const entry of WORKSPACE_APPS) assert.equal(opensInEditorWindow(entry.id), !MAIN_WINDOW_APPS.includes(entry.id), `${entry.id}: вікно`);
   for (const app of WORKSPACE_APPS.filter(entry => !MAIN_WINDOW_APPS.includes(entry.id))) {
     const present = await access(new URL(`src/workspace/${app.id}/app.js`, root)).then(() => true, () => false);
@@ -202,6 +214,8 @@ test('SEC-003: «Доповісти» не приймає з вікна ні п�
     assert.doesNotMatch(confirm[1], new RegExp(`\\b${name}`), name);
   assert.doesNotMatch(lib, /async fn collective_report\(/, 'однокрокової команди немає');
   const sync = await read('src-tauri/src/collective_sync.rs');
-  assert.match(sync, /reviewed_by_human: true,/, 'підтвердження ставить Rust');
+  // Rust виводить прапорець із політики відправки: «Доповісти» (ReviewEachReport) — переглянуто людиною;
+  // автоматична передача EasyFLY після згоди (AutoAfterLocalApproval) — ні. Вікно його не передає.
+  assert.match(sync, /reviewed_by_human: plan\.policy == OutboundPolicy::ReviewEachReport,/, 'підтвердження ставить Rust');
   assert.doesNotMatch(sync, /reviewed_by_human: reviewed/);
 });

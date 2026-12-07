@@ -303,3 +303,11 @@
 - Шрифти Oswald, PT Sans, JetBrains Mono, IBM Plex Sans і IBM Plex Mono лежать у `src/guides/fonts/` (з пакетів @fontsource), ліцензія SIL OFL 1.1, тексти ліцензій — у `src/guides/fonts/licenses/`.
 - `src/guides/room-env.js` — копія класу `RoomEnvironment` із three.js r160 (MIT, © three.js authors): у новішому three цей клас дає інше освітлення, а довідники налаштовано під старе.
 <!-- guides-credits:end -->
+
+## Моделі цілей 3D-карти (`src/public/map-assets/flight/`)
+
+Шар МУЛЯЖ-ПЛАНШЕТ на 3D-карті показує ці моделі над мітками цілей (`src/map-flight-models.js`, `FLIGHT_GLB`); це копії моделей ангара easyWIKI (`hangar/models/g_a_*.js`), автори ті самі, що в `hangar/CREDITS.md`. Підпис карти (`src/map.html`, `#credits`) називає авторів.
+
+- `geran-2.glb` — Шахед / Герань-2: «Iranian Shahed-136 military drone», Chenzoss, <https://sketchfab.com/3d-models/iranian-shahed-136-military-drone-af8ac3d45ade494fb280c99922513ae2>, CC BY 4.0; текстуру перефарбовано в чорний.
+- `geran-3.glb` — реактивний Шахед / Герань-3: «Shahed 238 Drone», Rudy (Rudy27), <https://sketchfab.com/3d-models/shahed-238-drone-10b7f80a149247748d8912bd0f59d517>, CC BY 4.0; спрощено, чорний.
+- `orlan-10.glb` — розвідувальний БпЛА: «Orlan-10», FLIGHTCLUB (flightclubua), <https://sketchfab.com/3d-models/orlan-10-e2efb223c1814b7291818a9a7b4e80c5>, CC BY 4.0.

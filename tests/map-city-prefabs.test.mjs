@@ -131,3 +131,17 @@ test('3D-карта не відкриває сайт DIMAP: цілі прихо�
   assert.match(app, /id = 'dimap-live'/);
   assert.match(bridge, /m\.type === 'dimap'/);
 });
+
+test('3D-карта: мітки цілей DIMAP — кругла мітка з підписом, висота польоту й пунктир до землі', () => {
+  const app = readSrc('map-app.js');
+  const css = readSrc('map.css');
+  assert.match(app, /const ALT = \{shahed:120[^}]*ballistic:600[^}]*aircraft:1500\}/);
+  assert.match(app, /const altOf = item =>/);
+  assert.match(app, /\(sampleH\(lon, lat\) \* uniforms\.uExag\.value \+ alt\) \* SCALE/, 'висота польоту не множиться на перебільшення рельєфу');
+  assert.match(app, /item\.name \|\| item\.typeLabel/);
+  assert.match(css, /#dimap-live \.mk \.disc\s*\{/);
+  assert.match(css, /#dimap-live \.mk \.lbl\s*\{/);
+  // підпис цілі (значка й моделі) прихований і з'являється при наведенні або фокусі
+  assert.match(css, /#dimap-live \.mk \.lbl\{opacity:0;visibility:hidden/);
+  assert.match(css, /#dimap-live \.mk:hover \.lbl,#dimap-live \.mk:focus-within \.lbl\{opacity:1;visibility:visible/);
+});

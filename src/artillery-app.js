@@ -6,6 +6,8 @@ import {
 import { mount as mountRef } from './ref-wiki.js';
 import * as ART_REF from './artillery-ref-data.js';
 import { emblemOf } from './unit-emblems.js';
+import { createGradientBackground } from './dashboard-gradient-bg.js';
+import { plasmaForBranch } from './dashboard-gradient-bg-core.js';
 import { ammoFile, chargeIconFile } from './artillery-icons-core.js';
 
 // Емблеми підрозділів: спільний модуль unit-emblems.js (файли в unit-art), його ж використовує дашборд УДШВ.
@@ -804,5 +806,10 @@ window.addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.
 window.addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('drag'); const f = e.dataTransfer?.files?.[0]; if (f) fromFile(f); });
 window.addEventListener('beforeunload', e => { const p = pendingEdits(); if (p && p.edits.length) { e.preventDefault(); e.returnValue = ''; } });
 if (window.showOpenFilePicker && window.indexedDB) idbGet(HANDLE_KEY).then(fh => { if (fh && fh.kind === 'file') { S.storedHandle = fh; if (!S.model) renderAll(); } }).catch(() => {});
+// Живий фон «Плазма» в бурштиновому кольорі артилерії — ледь помітним шаром поверх плаката: одне полотно позаду вмісту.
+const plasma = createGradientBackground({ config: plasmaForBranch('artillery'), maxRatio: 0.5 });
+plasma.canvas.classList.add('ewmc-bg-page');
+document.body.prepend(plasma.canvas);
+document.documentElement.classList.add('ew-plasma');
 window.__artillery = { S, load };          // для перевірок у браузері
 renderAll();

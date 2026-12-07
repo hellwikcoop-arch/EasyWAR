@@ -55,6 +55,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);overf
 #city-search::placeholder{color:var(--muted)}
 #city-search:focus{border-color:var(--accent);background:rgba(127,127,127,.14)}
 /* Панель опційних онлайн HD-знімків */
+.hd-opt{padding-left:7px!important;padding-right:7px!important;margin-left:-4px;font-size:13px!important}
 .hd-note{margin:0 0 11px;font:400 12px/1.45 var(--body);color:var(--muted)}
 .hd-switch{display:flex;align-items:center;gap:9px;padding:9px 11px;margin-bottom:11px;border:1px solid var(--line);border-radius:10px;background:rgba(127,127,127,.08);font:600 12.5px/1.2 var(--body);color:var(--fg);cursor:pointer}
 .hd-switch input{width:16px;height:16px;accent-color:var(--accent);margin:0;cursor:pointer}
@@ -111,6 +112,15 @@ body.measuring #stage canvas{cursor:crosshair!important}
 #h-layers small{font-size:10px;flex:none}
 #h-layers small[data-state="error"]{color:var(--warn)}
 body.hud-open #credits{display:none}
+/* Проста панель: замість картки й довгої смуги кнопок — 3D/2D, промальовка, погода */
+.simple-bar{display:none}
+body.simple .simple-bar{display:flex}
+/* Підписи джерел перенесено в пункт «Ліцензії» застосунку; на карті їх немає. */
+body.simple #credits,body.simple.embed #credits{display:none}
+.simple-bar .strip{flex-direction:column;gap:7px;padding:9px 12px}
+.simple-togs{display:flex;gap:6px}
+body.simple .bar:not(.simple-bar),body.simple .card{display:none}
+
 @media (max-width:640px){#hud{left:16px;right:16px;top:auto;bottom:calc(78px + env(safe-area-inset-bottom,0px));width:auto;max-height:min(52vh,420px)}}
 .card{position:fixed;left:16px;top:calc(16px + env(safe-area-inset-top,0px));max-width:min(350px,calc(100vw - 32px));padding:14px 16px;border:1px solid var(--line);border-radius:16px;background:var(--panel);backdrop-filter:blur(16px) saturate(1.2);-webkit-backdrop-filter:blur(16px) saturate(1.2);box-shadow:var(--glass-shadow);pointer-events:none;user-select:none;-webkit-user-select:none}
 h1{font:700 clamp(18px,2.4vw,24px)/1.08 var(--display);margin:0;letter-spacing:-.015em;text-wrap:balance}
@@ -148,7 +158,7 @@ body.in-launcher #credits,body.in-launcher #hud{top:calc(108px + env(safe-area-i
 @media (prefers-reduced-motion:reduce){#loader,.seg button,.tog{transition:none}}
 
 /* Вбудований режим (?embed=1): карта стоїть усередині вкладки «Карта» модулів ПС і РВ. Заголовок і підписи джерел бере на себе модуль. */
-body.embed .card,body.embed .sep,body.embed #t-wire,body.embed #t-rot,body.embed #t-prof,body.embed #t-reset,body.embed #t-bld,body.embed #t-c3d,body.embed #t-views,body.embed #t-hd,body.embed #t-water,body.embed #t-meas,body.embed #meas-panel,body.embed #pop2,body.embed #pop3,body.embed #pop-hd,body.embed #hud,body.embed .group:has(#sun),body.embed .group:has(#exag){display:none!important}
+body.embed .card,body.embed .sep,body.embed #t-wire,body.embed #t-rot,body.embed #t-prof,body.embed #t-reset,body.embed #t-bld,body.embed #t-c3d,body.embed #t-views,body.embed #t-hd,body.embed #t-hd-opt,body.embed #t-water,body.embed #t-forest,body.embed #t-fields,body.embed #t-grass,body.embed #t-clouds,body.embed #t-wind,body.embed #t-birds,body.embed #windbox,body.embed #t-meas,body.embed #meas-panel,body.embed #pop2,body.embed #pop3,body.embed #pop-hd,body.embed #hud,body.embed .group:has(#sun),body.embed .group:has(#exag){display:none!important}
 body.embed .bar{padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px))}
 body.embed .strip{flex-wrap:nowrap;justify-content:flex-start;overflow-x:auto;gap:8px}
 body.embed #pop{bottom:calc(78px + env(safe-area-inset-bottom,0px))}
@@ -158,7 +168,24 @@ body.embed .bar{padding-bottom:calc(20px + env(safe-area-inset-bottom,0px))}
 @media (max-width:640px){body.embed .bar{padding-bottom:calc(46px + env(safe-area-inset-bottom,0px))}}
 @media (max-width:420px){body.embed .bar{padding-bottom:calc(70px + env(safe-area-inset-bottom,0px))}}
 #dimap-live{position:fixed;inset:0;pointer-events:none;z-index:2}
-#dimap-live .mk{position:absolute;width:18px;height:18px;pointer-events:auto}
-#dimap-live .mk svg{display:block;width:18px;height:18px;overflow:visible}
+#dimap-live .mk{position:absolute;width:22px;height:22px;pointer-events:auto}
+#dimap-live .mk .disc{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;box-shadow:0 0 0 2px rgba(255,255,255,.85),0 2px 6px rgba(0,0,0,.45)}
+#dimap-live .mk svg{display:block;width:14px;height:14px;overflow:visible}
+#dimap-live .mk .lbl{position:absolute;left:28px;top:50%;transform:translateY(-50%);white-space:nowrap;padding:2px 7px;border-radius:7px;background:rgba(18,22,30,.82);color:#fff;font:600 12px/1.3 var(--body, system-ui);letter-spacing:.01em;box-shadow:0 1px 4px rgba(0,0,0,.35)}
 #dimap-live .halo{position:absolute;width:64px;height:64px;border-radius:50%;pointer-events:none}
 #dimap-live .tracks{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+#windbox{position:fixed;right:16px;top:calc(112px + env(safe-area-inset-top,0px));display:flex;align-items:center;gap:10px;max-width:300px;padding:8px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);font:500 11px/1.35 var(--body);color:var(--fg);pointer-events:none;user-select:none;-webkit-user-select:none;z-index:2}
+#windbox[hidden]{display:none}
+#windbox .wb-arrow{flex:none;width:30px;height:30px;fill:var(--accent);transition:transform .25s ease}
+body.in-launcher #windbox{top:calc(204px + env(safe-area-inset-top,0px))}
+body.hud-open #windbox{display:none}
+@media (max-width:640px){#windbox{top:auto;bottom:calc(132px + env(safe-area-inset-bottom,0px));right:12px;max-width:calc(100vw - 24px)}}
+#dimap-live .mk.m3d .disc{opacity:0}
+#dimap-live .mk.m3d .lbl{left:30px;top:-6px}
+/* підпис цілі на 3D-карті (і значка, і моделі) — лише при наведенні (чи фокусі): постійні підписи закривали карту */
+#dimap-live .mk::before{content:'';position:absolute;inset:-8px;border-radius:50%}
+#dimap-live .mk.m3d::before{inset:-12px}
+#dimap-live .mk .lbl{opacity:0;visibility:hidden;transition:opacity .15s ease,visibility 0s linear .15s}
+#dimap-live .mk:hover .lbl,#dimap-live .mk:focus-within .lbl{opacity:1;visibility:visible;transition:opacity .15s ease}
+/* Підпис джерел у простій панелі — дрібний рядок у правому нижньому куті, і у вбудованій карті теж */
+body.simple.embed .bar{padding-bottom:calc(8px + env(safe-area-inset-bottom,0px))}

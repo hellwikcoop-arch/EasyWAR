@@ -139,3 +139,22 @@ test('guardRecentFiles не пускає імена файлів у сховищ
   assert.equal(written[2][1], 'не json');
   assert.equal(guardRecentFiles(null), false);
 });
+
+test('збірка EasyDoc без брендингу WordCraft: немає вікна «Про WordCraft», Discord і зовнішніх посилань', async () => {
+  const script = await read('script/build_easydoc.sh');
+  assert.match(script, /easydoc-branding\.patch/);
+  assert.match(script, /gsub\(\/WordCraft\/, "EasyDoc", \$3\)/, 'назва в українських написах — EasyDoc');
+  const patch = await read('script/easydoc/easydoc-branding.patch');
+  const added = patch.split('\n').filter(l => l.startsWith('+') && !l.startsWith('+++')).join('\n');
+  const removed = patch.split('\n').filter(l => l.startsWith('-') && !l.startsWith('---')).join('\n');
+  for (const link of ['getartcraft.com', 'discord.gg', 'github.com/storytold']) {
+    assert.ok(!added.includes(link), `патч не додає ${link}`);
+  }
+  assert.match(removed, /"About", "Contributors", "Models"/, 'вкладки Contributors/Models прибрано');
+  assert.match(removed, /hyperlink_to\(tl!\("Join us on Discord/, 'посилання з вікна «Про програму» прибрано');
+  assert.match(removed, /"Community\\nDiscord", "ui\.discord"/, 'кнопку Discord на стрічці прибрано');
+  assert.match(added, /author: "Користувач EasyDoc"/);
+  assert.match(added, /Ліцензії/, 'атрибуція WordCraft лишається з посиланням на «Ліцензії»');
+  const licenses = await read('src/licenses-data.json');
+  assert.match(licenses, /Офіс: EasyDoc \(на основі WordCraft/);
+});

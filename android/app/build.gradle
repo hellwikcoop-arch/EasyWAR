@@ -1,0 +1,37 @@
+// EasyFLY для Android: оболонка WebView навколо офлайн-сторінки EasyFLY.html (спільна з iOS).
+// Без залежностей і без дозволу INTERNET: застосунок фізично не може вийти в мережу.
+plugins {
+    id "com.android.application"
+}
+
+android {
+    namespace "ua.easywar.easyfly"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "ua.easywar.easyfly"
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName "1.0"
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // Підпис релізу задає власник (див. android/README.md); без нього збирається debug-APK.
+        }
+    }
+
+    // Одна копія сторінки на обидва телефони: ios/EasyFLY/Web/EasyFLY.html (npm run build:easyfly-ios).
+    sourceSets {
+        main {
+            assets.srcDirs += ["../../ios/EasyFLY/Web"]
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

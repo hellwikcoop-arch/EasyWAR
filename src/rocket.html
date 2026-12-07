@@ -65,6 +65,7 @@ html[data-command="dshv"]:not(:has(body.udshv-open)) .filechip { border-color: #
 <title>easyWAR — дашборд і внесення доповідей</title>
 <script src="./map-3d-bridge.js"></script>
 <script src="./map-hexbin.js"></script>
+<script src="./map-borders.js"></script>
 <script src="./dimap-layer-core.js"></script>
 <script src="./dimap-layer.js"></script>
 <script>try { document.documentElement.dataset.theme = localStorage.getItem('aviahub.theme') === 'light' ? 'light' : 'dark'; } catch (e) { document.documentElement.dataset.theme = 'dark'; }
@@ -3057,6 +3058,8 @@ html[data-theme="light"] .kh{background:#151a0f!important}
 .fb-v { text-align: right; font-variant-numeric: tabular-nums; }
 .fb-s { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 .fb-sum { grid-column: 1 / -1; margin: 0; }
+.fb-r.fb-zero { opacity: .45; }
+.fb-none { margin: 0; line-height: 1.4; }
 </style>
 <link rel="stylesheet" href="./ui-kit.css">
 <script src="./ui-kit.js" defer></script>
@@ -3068,7 +3071,7 @@ html[data-theme="light"] .kh{background:#151a0f!important}
     <button type="button" class="tab" role="tab" id="tab-dash" aria-controls="view-dash" aria-selected="true">Дашборд</button>
     <button type="button" class="tab" role="tab" id="tab-base" aria-controls="view-base" aria-selected="false" tabindex="-1">База даних</button>
     <button type="button" class="tab" role="tab" id="tab-entry" aria-controls="view-entry" aria-selected="false" tabindex="-1">Внесення доповідей</button>
-    <button type="button" class="tab" role="tab" id="tab-ref" aria-controls="view-ref" aria-selected="false" tabindex="-1">Довідник</button>
+    <button type="button" class="tab" role="tab" id="tab-ref" aria-haspopup="dialog" aria-selected="false" tabindex="-1" title="easyWIKI: ангар, гараж, ворог, БпАК, бригади">easyWIKI</button>
   </nav>
   <div class="appbar-right">
     <span id="fileChip"></span>
@@ -6132,14 +6135,11 @@ function pick(px, py) {
 }
 function schedule() { if (!M.raf) M.raf = requestAnimationFrame(() => { M.raf = 0; drawMap(); }); }
 function fitMap() {
-  const P = M.pts; M.outside = 0;
-  if (!P.length) { M.cx = 0; M.cy = 0; M.ppk = 8; return; }
-  const q = (arr, f) => arr[Math.min(arr.length - 1, Math.max(0, Math.round(f * (arr.length - 1))))];
-  const xs = P.map(p => p.x).sort((a, b) => a - b), ys = P.map(p => p.y).sort((a, b) => a - b);
-  const lo = P.length >= 30 ? 0.02 : 0, hi = 1 - lo;
-  const x0 = q(xs, lo), x1 = q(xs, hi), y0 = q(ys, lo), y1 = q(ys, hi);
-  const bw = Math.max(x1 - x0, 3), bh = Math.max(y1 - y0, 3);
-  M.ppk = Math.min(MW / (bw * 1.2), MH / (bh * 1.2)); M.cx = (x0 + x1) / 2; M.cy = (y0 + y1) / 2;
+  // Базове положення карти — уся Україна з Кримом у кадрі (рішення власника 05.12.2026), а не лише точки таблиці.
+  try { camStop(); } catch (e) { /* анімацію камери ще не оголошено */ } // незавершений політ камери не перебиває базове положення
+  const P = M.pts, UA = { w: 21.9, e: 40.4, s: 44.1, n: 52.5 };
+  const x0 = (UA.w - ORG.lon) * ORG.kx, x1 = (UA.e - ORG.lon) * ORG.kx, y0 = -(UA.n - ORG.lat) * ORG.ky, y1 = -(UA.s - ORG.lat) * ORG.ky;
+  M.ppk = Math.min(MW / ((x1 - x0) * 1.08), MH / ((y1 - y0) * 1.08)); M.cx = (x0 + x1) / 2; M.cy = (y0 + y1) / 2;
   M.outside = P.filter(p => { const x = (p.x - M.cx) * M.ppk + MW / 2, y = (p.y - M.cy) * M.ppk + MH / 2; return x < 0 || x > MW || y < 0 || y > MH; }).length;
 }
 function showSel() {
@@ -6192,6 +6192,8 @@ function drawMap() {
   for (let la = Math.ceil(latAt(MH) / stepDeg) * stepDeg; la <= latAt(0); la += stepDeg) { const y = sy(-(la - ORG.lat) * ORG.ky); g.append(h('svg:line', { x1: 0, x2: MW, y1: y, y2: y, style: gl }), h('svg:text', { x: 6, y: y - 4, style: gt }, la.toFixed(dec) + '°N')); }
   for (let lo = Math.ceil(lonAt(0) / stepDeg) * stepDeg; lo <= lonAt(MW); lo += stepDeg) { const x = sx((lo - ORG.lon) * ORG.kx); g.append(h('svg:line', { x1: x, x2: x, y1: 0, y2: MH, style: gl }), h('svg:text', { x: x + 4, y: MH - 8, style: gt }, lo.toFixed(dec) + '°E')); }
   svg.append(g);
+  // державний кордон і межі областей (public/map-borders.js, локальний файл map-assets/oblast-borders.json)
+  if (window.EWBorders) EWBorders.paint(svg, (lon, lat) => ({ x: sx((lon - ORG.lon) * ORG.kx), y: sy(-(lat - ORG.lat) * ORG.ky) }), { onImagery: T.on || !!BASE, redraw: () => { if (el.mapSvg && el.mapSvg.isConnected) drawMap(); } });
   // зони відповідальності
   if (ZR.items.length) {
     const vx0 = M.cx - MW / 2 / M.ppk, vx1 = M.cx + MW / 2 / M.ppk, vy0 = M.cy - MH / 2 / M.ppk, vy1 = M.cy + MH / 2 / M.ppk, labs = [];
@@ -6206,11 +6208,13 @@ function drawMap() {
     for (const it of labs) { const x = sx((it.center[0] - ORG.lon) * ORG.kx), y = sy(-(it.center[1] - ORG.lat) * ORG.ky); if (x > 20 && x < MW - 20 && y > 14 && y < MH - 14) svg.append(h('svg:text', { x: x.toFixed(1), y: y.toFixed(1), style: 'font: 700 13px var(--sans); fill: #fff; paint-order: stroke; stroke: rgba(0,0,0,.8); stroke-width: 3.5px; text-anchor: middle; dominant-baseline: middle; pointer-events: none' }, it.name)); }
     { const al = Math.max(0, ...labs.map(i => i._a || 0)); if (al < 0.999) for (let q = nLb; q < svg.childNodes.length; q++) svg.childNodes[q].setAttribute('opacity', al.toFixed(3)); }
   }
-  // зони ураження
+  // зони ураження (підписи ліній розводяться по вертикалі, щоб не накладались)
+  const zlab = [];
   for (const [on, k, col, name, lk] of [[ZONE.on62, ZONE.k62, '#3aa9f0', 'ATACMS'], [ZONE.on39, ZONE.k39, '#f5a524', 'GMLRS'], [ZONE.onN && ZONE.kN > 0, ZONE.kN, '#a78bfa', 'M26', 'nf']]) {
     const ls = ZONE.lines[lk || k], aZ = lfx('zl' + name + k, !!(on && ls && ls.length)); if (!ls || !ls.length || aZ <= 0.002) continue; const nZ = svg.childNodes.length; let d = '', best = null, bd = Infinity;
     for (const l of ls) l.forEach((c, i) => { const x = sx((c[0] - ORG.lon) * ORG.kx), y = sy(-(c[1] - ORG.lat) * ORG.ky); d += (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1); if (x > 70 && x < MW - 70 && y > 30 && y < MH - 30) { const q = (x - MW * 0.72) ** 2 + (y - MH * 0.4) ** 2; if (q < bd) { bd = q; best = [x, y]; } } });
     svg.append(h('svg:path', { d, style: 'fill: none; stroke: rgba(0,0,0,.55); stroke-width: 4.4; stroke-linejoin: round; stroke-linecap: round; pointer-events: none' }), h('svg:path', { d, style: 'fill: none; stroke: ' + col + '; stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round; pointer-events: none' }));
+    if (best) { let ly = best[1] - 8; for (let guard = 0; guard < 6 && zlab.some(([ax, ay]) => Math.abs(ax - best[0]) < 130 && Math.abs(ay - ly) < 15); guard++) ly -= 16; zlab.push([best[0], ly]); best = [best[0], ly + 8]; }
     if (best) svg.append(h('svg:text', { x: best[0].toFixed(1), y: (best[1] - 8).toFixed(1), style: 'font: 700 12.5px var(--sans); fill: ' + col + '; paint-order: stroke; stroke: rgba(0,0,0,.85); stroke-width: 3.5px; text-anchor: middle; pointer-events: none' }, name + ' · ' + k + ' км'));
     fxApply(nZ, aZ);
   }
@@ -6473,12 +6477,13 @@ function renderMunPanel(A) {
   box.append(h('header',{class:'mx-h'},h('span',{class:'mx-hi','aria-hidden':'true',text:'▮▮▮'}),h('span',{class:'mx-ht',text:'Використані боєприпаси'}),periodMenu([svgIc(CAL_IC,'ic'),h('span',{text:periodLabel()})],'mx-pill','Вибрати період')));
   if(!ent.length){box.append(h('p',{class:'empty-note',text:'Немає даних про боєприпаси.'}));return;}
   const [name,value]=ent[0],key=munKey(name),inf=MUN_INFO[key],sp=MUN_SPEC[key]||{};
-  const exact=/^M30A2$/i.test(String(name).replace(/\s/g,''));
-  const img=exact?MUN_BAN_M30A2:(MUN_BANNER&&MUN_BANNER[key])||(inf&&(inf.src||IMG[inf.img]));
+  const ART=window.__EW_REF_ART||{},art=key&&ART['./ref-art/'+key+'-lin.webp']||null;
+  const exact=!art&&/^M30A2$/i.test(String(name).replace(/\s/g,''));
+  const img=art||(exact?MUN_BAN_M30A2:(MUN_BANNER&&MUN_BANNER[key])||(inf&&(inf.src||IMG[inf.img])));
   const dpi=rows.filter(r=>r.munition===name&&r.dpi).length;
-  box.append(h('div',Object.assign({class:'mx-ban'+(exact?' baked':'')},rowKey(()=>openView('mun',null,name))),img?h('img',{src:img,alt:name+' — ілюстрація',draggable:'false'}):null,
+  box.append(h('div',Object.assign({class:'mx-ban'+(exact?' baked':'')+(art?' art':'')},rowKey(()=>openView('mun',null,name))),img?h('img',{class:art?'art':'',src:img,alt:name+(art?' — контур':' — ілюстрація'),draggable:'false'}):null,
     exact?null:h('div',{class:'mx-ov'},h('span',{class:'mx-tag',text:key==='atacms'?'ATACMS':key==='m26'?'MLRS':'GMLRS'}),h('b',{text:name}),h('small',{text:(sp.desc||'боєприпас').toUpperCase()})),
-    exact?null:h('span',{class:'mx-il',text:'Ілюстрація'})));
+    exact?null:h('span',{class:'mx-il',text:art?'Контур':'Ілюстрація'})));
   const spec=(ic,l,v)=>h('div',{class:'mx-sp'},svgIc(ic,'ic'),h('div',{},h('span',{text:l}),h('b',{text:v||'—'})));
   const IC_R='<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 12l6-6" stroke="currentColor" stroke-width="1.7"/>';
   const IC_G='<circle cx="12" cy="12" r="6.5" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>';
@@ -6537,8 +6542,8 @@ function renderFirePanel(A) {
     return h('div', attrs,
       h('header', { class: 'fb-h' }, h('b', { class: 'fb-t', text: none ? 'Бригаду не вказано' : g.key }), h('small', { text: none ? 'записи без вогневої бригади' : 'вогнева бригада' })),
       h('div', { class: 'fb-tot' }, h('b', { class: 'fb-big', text: N0(g.mun) }), h('span', { text: plural(g.mun, ['боєприпас', 'боєприпаси', 'боєприпасів']) + ' · ' + N0(g.n) + ' ' + plural(g.n, ['операція', 'операції', 'операцій']) })),
-      crews.map((name, i) => crewRow(name, g.by[i], 'fb-c' + i, Math.max(30, 100 - i * 18))),
-      g.other.n ? crewRow('Інші', g.other, 'fb-other', null) : null);
+      g.by.some(c => c.n) ? crews.map((name, i) => crewRow(name, g.by[i], 'fb-c' + i + (g.by[i].n ? '' : ' fb-zero'), Math.max(30, 100 - i * 18))) : h('p', { class: 'fb-none small muted', text: 'У записах цієї бригади не вказано підрозділ (від кого машина): рядки за ' + crews.join(', ') + ' порожні.' }),
+      g.other.n && g.by.some(c => c.n) ? crewRow('Інші', g.other, 'fb-other', null) : null);
   };
   for (const g of list) box.append(card(g));
   const sum = i => list.reduce((s, g) => s + g.by[i].mun, 0);
@@ -6551,15 +6556,17 @@ function renderPlatPanel(A) {
   const ent=sorted(A.byPlat),total=ent.reduce((s,e)=>s+e[1],0);
   box.append(h('header',{class:'rc-h'},h('span',{text:'Платформа'}),h('button',{type:'button',class:'rc-link',onclick:()=>openView('eff','aircraft')},'Детальніше →')));
   if(!ent.length){box.append(h('p',{class:'empty-note',text:'Немає даних про РСЗВ.'}));return;}
-  const [k,v]=ent[0],key=carrierKey(k),src=key==='m142'?PLAT_BANNER_M142:ROCKET_PLATFORM_MEDIA[key];
+  // Контур із src/ref-art у стилі «Типу ЛА» дашборда ПС (власник: «краще силуети, довідник з фото»); фото-банер — лише коли контуру немає.
+  const [k,v]=ent[0],key=carrierKey(k),ART=window.__EW_REF_ART||{},art=key&&ART['./ref-art/'+key+'-lin.webp']||null,src=art||(key==='m142'?PLAT_BANNER_M142:ROCKET_PLATFORM_MEDIA[key]);
   const title=key==='m142'?'M142 HIMARS':key==='m270'?'M270 MLRS':k;
   const units=[...new Set((A.rows||[]).filter(r=>r.aircraft===k).map(r=>r.firingUnit||r.unit).filter(Boolean))];
   const unitText=units.length===1?'Підрозділ · '+units[0]:units.length>1?'Підрозділів · '+N0(units.length):'Підрозділ · —';
   box.append(h('div',Object.assign({class:'rc-body',title:title+' · '+N0(v)+' '+plural(v,['пуск','пуски','пусків'])+' · '+pctTxt(v,total)},rowKey(()=>{D.acSel=k;openView('eff','aircraft',k);})),
-    h('figure',{class:'rc-media rc-media-platform'},src?h('img',{src,alt:title+' — ілюстрація',draggable:'false',decoding:'async'}):h('div',{class:'rc-no-photo'},icon('rocket'),h('span',{text:'Зображення не додано'})),src?h('figcaption',{class:'rc-tag',text:'Ілюстрація',title:'Ілюстративний матеріал, не фото з цієї операції'}):null),
+    h('figure',{class:'rc-media rc-media-platform'+(art?' art':'')},src?h('img',{class:art?'art':'',src,alt:title+(art?' — контур':' — ілюстрація'),draggable:'false',decoding:'async'}):h('div',{class:'rc-no-photo'},icon('rocket'),h('span',{text:'Зображення не додано'})),src?h('figcaption',{class:'rc-tag',text:'Ілюстрація',title:'Ілюстративний матеріал, не фото з цієї операції'}):null),
     h('div',{class:'rc-foot'},h('div',{class:'rc-tl'},h('b',{text:title}),h('small',{text:unitText})))));
   if(ent.length>1)box.append(h('div',{class:'rc-more'},ent.slice(1).map(([n,c])=>h('button',{type:'button',class:'rc-chip',onclick:()=>{D.acSel=n;openView('eff','aircraft',n);}},h('span',{text:n}),h('b',{text:N0(c)})))));
 }
+document.addEventListener('ew:ref-art', () => { if (el.plat && el.plat.childElementCount && ROWS.length) renderAll(); });
 /* --- «Тип цілі» --- */
 function renderTypesPanel(A) {
   const box = el.types; box.textContent = ''; box.className = 'tt2';
@@ -7344,7 +7351,14 @@ function renderBase() {
   root.append(hero, h('section', { class: 'dpanel bs-panel' }, h('div', { class: 'dtools bs-tools' }, q, reset, h('span', { class: 'sp' }), info, refresh, exp), host));
 }
 const VORDER = ['dash', 'base', 'entry', 'ref'];
+/* Вкладка easyWIKI замість «Довідника» (власник, 2026-12-05): відкриває хаб easyWIKI в накладці лаунчера, вигляд не перемикається. */
+function wikiOpen() {
+  let guides = null;
+  try { guides = window.parent && window.parent !== window ? window.parent.EW_GUIDES : null; } catch (e) { guides = null; }
+  if (guides && guides.open) guides.open(); else window.location.assign('guides/index.html');
+}
 function showView(v) {
+  if (v === 'ref' && !document.documentElement.dataset.command) { wikiOpen(); return; }
   if (!VORDER.includes(v) || ((v === 'ref' || v === 'base') && document.documentElement.dataset.command)) v = 'dash';
   const dash = v === 'dash', prev = VORDER.find(k => !$('#view-' + k).hidden);
   for (const k of VORDER) { $('#view-' + k).hidden = k !== v; const t = $('#tab-' + k); t.setAttribute('aria-selected', String(k === v)); t.tabIndex = k === v ? 0 : -1; }
@@ -7544,7 +7558,7 @@ function init() {
     try { const vt = document.startViewTransition(() => setTheme(t)); vt.ready.then(() => document.documentElement.animate({ clipPath: ['circle(0px at ' + x + 'px ' + y + 'px)', 'circle(' + R + 'px at ' + x + 'px ' + y + 'px)'] }, { duration: 800, easing: 'cubic-bezier(.22,1,.36,1)', pseudoElement: '::view-transition-new(root)' })).catch(() => {}); } catch (e) { setTheme(t); }
   });
   setTheme(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
-  { const m = /^#ref(?:\/([\w-]+))?$/.exec(location.hash); if (m) REF.pending = m[1] || ''; showView(location.hash === '#entry' ? 'entry' : location.hash === '#base' ? 'base' : m ? 'ref' : 'dash'); }
+  { const m = /^#ref(?:\/([\w-]+))?$/.exec(location.hash); if (m) REF.pending = m[1] || ''; showView(location.hash === '#entry' ? 'entry' : location.hash === '#base' ? 'base' : 'dash'); }
   let rt = 0; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { motionLayout(); if (AV.S.wb && !$('#view-dash').hidden && sizeMap()) { fitMap(); drawMap(); } }, 120); });
   const ts = store('aviahub.tiles'); if (ts && TSRC[ts]) { T.on = true; T.src = ts; }
   { const ab = document.querySelector('.appbar'), setAb = () => document.documentElement.style.setProperty('--ab', Math.ceil(ab.getBoundingClientRect().height) + 'px'); setAb(); if (window.ResizeObserver) new ResizeObserver(setAb).observe(ab); else window.addEventListener('resize', setAb); }
@@ -7607,7 +7621,9 @@ document.addEventListener('DOMContentLoaded', init);
 <script type="module" src="./rv-kpi.js"></script>
 <script type="module" src="./udshv-dashboard.js"></script>
 <script type="module" src="./group-presentation.js"></script>
+<script type="module" src="./ref-art-expose.js"></script>
 <script type="module" src="./ref-wiki.js"></script>
+<script type="module" src="./dashboard-tiles.js"></script>
 <script type="module" src="./manual-entry.js"></script>
 <script type="module" src="./dashboard-module-catalog.js"></script>
 <script type="module" src="./onboarding.js"></script>
