@@ -1,0 +1,138 @@
+/* Вигляд «Колонки» стартового екрана (launcher-columns.js). Змінні --hud-* — з launcher-hud.css.
+   Рух вимикається html[data-motion="off"] і системним «зменшити рух». */
+
+.hud-view-seg { display: inline-flex; padding: 2px; border: 1px solid rgba(148, 163, 184, .28); border-radius: 999px; background: rgba(8, 16, 30, .72); }
+.hud-view-btn {
+  appearance: none; cursor: pointer; border: 0; background: none; color: var(--hud-muted);
+  border-radius: 999px; padding: 5px 12px; font: 600 12px/1.2 var(--hud-sans); letter-spacing: .02em;
+}
+.hud-view-btn[aria-pressed="true"] { background: rgba(56, 189, 248, .18); color: var(--hud-text); }
+.hud-view-btn:focus-visible { outline: 2px solid var(--hud-cyan); outline-offset: 1px; }
+
+/* У вигляді «Колонки» радар із картками сховано; його розмітка лишається джерелом стану. */
+#view-start.hud-ready.hud-view-columns > .start-box { display: none !important; }
+#view-start.hud-view-columns .hud-space svg { display: none; }
+
+.ew-cols {
+  position: relative; z-index: 5; width: min(1520px, 100%); min-height: 0; align-self: stretch;
+  display: flex; gap: 2px; border: 1px solid var(--hud-line); border-radius: 14px; overflow: hidden;
+  background: #05080f;
+}
+.ew-cols[hidden] { display: none; }
+.ew-col {
+  appearance: none; cursor: pointer; position: relative; flex: 1 1 0; min-width: 0; min-height: 420px;
+  padding: 0; border: 0; background: #070b14; color: var(--hud-text); overflow: hidden; isolation: isolate;
+  font-family: var(--hud-sans); text-align: center;
+  transition: flex-grow 520ms var(--hud-ease);
+}
+.ew-col[hidden] { display: none; }
+.ew-col-art {
+  position: absolute; inset: 0; z-index: -2; background-size: cover; background-position: 50% 50%;
+  filter: grayscale(1) brightness(1.35) contrast(1.05);
+  transition: filter 420ms ease, transform 900ms var(--hud-ease);
+}
+/* згасання: темне небо під підписами вгорі, «туман» у тло внизу */
+.ew-col::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(4, 8, 17, .86) 0%, rgba(4, 8, 17, .28) 30%, transparent 52%, rgba(4, 8, 17, .35) 82%, rgba(4, 8, 17, .92) 100%);
+}
+/* під мишею фото показує власні кольори; від роду військ лишається рамка й смужка згори (без заливки) */
+.ew-col::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: 0;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent), inset 0 2px 0 0 var(--accent);
+  transition: opacity 320ms ease;
+}
+/* чорно-біле фото (data-mono): колір роду лягає на серпанок біля горизонту, як на кольорових кадрах;
+   шар лежить усередині фото, тож у спокої його гасить той самий grayscale */
+.ew-col[data-mono] .ew-col-art::after,
+.ew-col-stage[data-mono] .ew-col-stage-art::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; mix-blend-mode: color;
+  background: linear-gradient(180deg, transparent 34%, color-mix(in srgb, var(--accent) 52%, transparent) 74%, color-mix(in srgb, var(--accent) 26%, transparent) 100%);
+}
+.ew-col:hover, .ew-col:focus-visible { flex-grow: 1.7; outline: none; }
+.ew-col:hover .ew-col-art, .ew-col:focus-visible .ew-col-art { filter: none; transform: scale(1.04); }
+.ew-col[data-mono]:hover .ew-col-art, .ew-col[data-mono]:focus-visible .ew-col-art { filter: brightness(1.08); }
+.ew-col:hover::after, .ew-col:focus-visible::after { opacity: 1; }
+.ew-col:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+
+.ew-col-head { position: absolute; left: 0; right: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 26px 8px 0; }
+.ew-col-emblem { width: 44px; height: 44px; object-fit: contain; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, .6)); }
+.ew-col-code { margin-top: 6px; font: 800 clamp(20px, 2.1vw, 30px)/1 var(--hud-sans); letter-spacing: .14em; text-indent: .14em; }
+.ew-col-name { max-width: 100%; color: var(--hud-muted); font: 500 12px/1.3 var(--hud-sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ew-col-state { margin-top: 2px; color: var(--hud-dim); font: 600 10px/1.2 var(--hud-mono); letter-spacing: .1em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.ew-col-state[data-tone="bound"] { color: #86efac; }
+.ew-col-state[data-tone="wait"] { color: #fbbf24; }
+.ew-col:hover .ew-col-code, .ew-col:focus-visible .ew-col-code { color: var(--accent); }
+
+/* поява колонок по черзі після завантаження */
+body.is-booting .ew-col { animation: ew-col-rise 700ms var(--hud-ease) backwards; }
+body.is-booting .ew-col:nth-child(2) { animation-delay: 60ms; }
+body.is-booting .ew-col:nth-child(3) { animation-delay: 120ms; }
+body.is-booting .ew-col:nth-child(4) { animation-delay: 180ms; }
+body.is-booting .ew-col:nth-child(5) { animation-delay: 240ms; }
+body.is-booting .ew-col:nth-child(6) { animation-delay: 300ms; }
+body.is-booting .ew-col:nth-child(7) { animation-delay: 360ms; }
+body.is-booting .ew-col:nth-child(8) { animation-delay: 420ms; }
+@keyframes ew-col-rise { from { opacity: 0; translate: 0 26px; } }
+
+/* розгорнута колонка */
+.ew-col-stage {
+  position: fixed; inset: 0; z-index: 20; overflow: hidden; background: #04070d; color: var(--hud-text);
+  font-family: var(--hud-sans); isolation: isolate;
+  transition: clip-path 520ms var(--hud-ease);
+}
+.ew-col-stage[hidden] { display: none; }
+.ew-col-stage.is-closing { transition-duration: 440ms; }
+.ew-col-stage-art { position: absolute; inset: 0; z-index: -2; background-size: cover; background-position: 50% 50%; }
+.ew-col-stage::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    linear-gradient(90deg, rgba(4, 7, 13, .94) 0%, rgba(4, 7, 13, .72) 30%, transparent 58%),
+    linear-gradient(180deg, rgba(4, 7, 13, .55), transparent 30%, transparent 70%, rgba(4, 7, 13, .8));
+}
+.ew-col-ghost {
+  position: absolute; right: 4vw; top: 8vh; z-index: -1; pointer-events: none;
+  color: color-mix(in srgb, var(--accent) 70%, #fff); opacity: 0;
+  font: 800 clamp(96px, 17vw, 300px)/.9 var(--hud-sans); letter-spacing: .02em; white-space: nowrap;
+  translate: 40px 0; transition: opacity 600ms ease 220ms, translate 800ms var(--hud-ease) 220ms;
+}
+.ew-col-stage.is-open .ew-col-ghost { opacity: .16; translate: 0 0; }
+.ew-col-body {
+  position: absolute; left: clamp(22px, 6vw, 96px); top: 50%; translate: 0 -46%; width: min(520px, 86vw);
+  display: flex; flex-direction: column; align-items: flex-start; gap: 10px;
+  opacity: 0; transition: opacity 420ms ease 260ms, translate 620ms var(--hud-ease) 260ms;
+}
+.ew-col-stage.is-open .ew-col-body { opacity: 1; translate: 0 -50%; }
+.ew-col-back { margin-bottom: 22px; }
+.ew-col-emblem-big { width: 72px; height: 72px; object-fit: contain; filter: drop-shadow(0 6px 16px rgba(0, 0, 0, .6)); }
+.ew-col-stage-code { color: var(--accent); font: 700 13px/1 var(--hud-mono); letter-spacing: .24em; }
+.ew-col-title { margin: 0; font: 800 clamp(30px, 4vw, 54px)/1.05 var(--hud-sans); letter-spacing: .01em; text-transform: uppercase; }
+.ew-col-desc { margin: 4px 0 0; color: #cbd5e1; font: 400 15px/1.55 var(--hud-sans); }
+.ew-col-status { margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font: 600 11px/1.4 var(--hud-mono); letter-spacing: .08em; }
+.ew-col-status b { color: var(--hud-muted); font-weight: 700; }
+.ew-col-status b[data-tone="bound"] { color: #86efac; }
+.ew-col-status b[data-tone="wait"] { color: #fbbf24; }
+.ew-col-status span { color: var(--hud-muted); letter-spacing: .02em; overflow-wrap: anywhere; }
+.ew-col-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 16px; }
+.ew-col-open {
+  appearance: none; cursor: pointer; border: 1px solid var(--accent); border-radius: 10px; padding: 12px 18px;
+  background: color-mix(in srgb, var(--accent) 22%, rgba(8, 16, 30, .8)); color: #fff;
+  font: 700 14px/1.2 var(--hud-sans); letter-spacing: .02em;
+}
+.ew-col-open:hover, .ew-col-open:focus-visible { background: color-mix(in srgb, var(--accent) 38%, rgba(8, 16, 30, .8)); outline: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
+
+@media (max-width: 900px) {
+  .ew-cols { flex-wrap: wrap; }
+  .ew-col { flex: 1 1 24%; min-height: 300px; }
+  .ew-col:hover, .ew-col:focus-visible { flex-grow: 1; }
+}
+@media (max-width: 560px) { .ew-col { flex-basis: 49%; min-height: 240px; } }
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-motion="full"]) :is(.ew-col, .ew-col-art, .ew-col-stage, .ew-col-ghost, .ew-col-body) { transition: none !important; animation: none !important; }
+}
+html[data-motion="off"] :is(.ew-col, .ew-col-art, .ew-col-stage, .ew-col-ghost, .ew-col-body) { transition: none !important; animation: none !important; }
+html[data-motion="off"] .ew-col::after { transition: none !important; }
+html[data-motion="off"] .ew-col:hover .ew-col-art, html[data-motion="off"] .ew-col:focus-visible .ew-col-art { transform: none; }
+html[data-motion="off"] .ew-col:hover, html[data-motion="off"] .ew-col:focus-visible { flex-grow: 1; }
