@@ -2142,6 +2142,25 @@ mod tests {
             .unwrap();
         assert_eq!(twice.received, 0);
 
+        // Вузол учасника бачив підписані запити засновника: інтерфейс знає, хто саме поруч.
+        let status = guest.lan_status(GUEST, 1, &collective, now).await.unwrap();
+        assert_eq!(
+            status.nearby_members,
+            vec![founder_fingerprint(&owner, &collective).await]
+        );
+        assert!(!status.active);
+        let stale = guest
+            .lan_status(
+                GUEST,
+                1,
+                &collective,
+                // Запас на час самого тесту: вузол позначає запит справжнім годинником.
+                now + crate::collective_lan::PEER_TTL_SECONDS + 60,
+            )
+            .await
+            .unwrap();
+        assert!(stale.nearby_members.is_empty());
+
         // Засновник підтвердив на вузлі учасника — черга учасника порожня, WAN не потрібен.
         let done = guest
             .lan_round(GUEST, collective_id, &guest_keys, &guest_node, &[], now)

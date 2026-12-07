@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  isRelayShareText, lanStatusLine, relayCodeText, relayEnableResult, relaySummary, relaySwitch, relaySyncText, relayTransport,
+  isRelayShareText, lanStatusLine, relayCodeText, rosterTree, relayEnableResult, relaySummary, relaySwitch, relaySyncText, relayTransport,
 } from '../src/workspace/collectives/secure-core.js';
 
 test('relaySummary: без налаштування — вимкнено', () => {
@@ -199,4 +199,41 @@ test('lanStatusLine: до пароля, нікого поруч, учасник�
   const many = lanStatusLine({ active: true, nearby: 7 });
   assert.equal(many.state, 'near');
   assert.match(many.text, /поруч 7 застосунків учасників/);
+});
+
+test('rosterTree: засновник угорі, стан зв’язку кожного учасника й порядок', () => {
+  const detail = { outbox: 2, members: [
+    { fingerprint: 'F', name: 'Синтетик Власник', founder: true, me: false, role: 'leader' },
+    { fingerprint: 'A', name: 'Синтетик Перший', founder: false, me: false, role: 'user' },
+    { fingerprint: 'B', name: '', founder: false, me: false, role: 'junior_leader' },
+    { fingerprint: 'M', name: 'Синтетик Я', founder: false, me: true, role: 'user' },
+  ] };
+  const lan = { active: true, nearby: 2, nearbyMembers: ['B', 'F'] };
+  const tree = rosterTree(detail, lan, { url: 'https://x', builtin: true, lastSyncAt: null });
+  assert.equal(tree.founder.fingerprint, 'F');
+  assert.deepEqual(tree.founder.link, { state: 'near', text: 'Поруч у мережі' });
+  assert.deepEqual(tree.members.map(item => [item.fingerprint, item.link.state]),
+    [['M', 'me'], ['B', 'near'], ['A', 'relay']]);
+  assert.equal(tree.members[1].name, 'Учасник без імені');
+  assert.equal(tree.members[1].role, 'Молодший керівник');
+  assert.equal(tree.rail, true);
+  assert.deepEqual(tree.strip.map(cell => cell.value),
+    ['локальна мережа, поруч: 2; сервер EasyWAR', 'ще не було', '2']);
+  // Без сервера й без сусідів: «Не на зв’язку»; про мережу учасника застосунок не вигадує.
+  const off = rosterTree(detail, { active: true, nearby: 0, nearbyMembers: [] }, null);
+  assert.equal(off.members.find(item => item.fingerprint === 'A').link.text, 'Не на зв’язку');
+  assert.equal(off.strip[0].value, 'локальна мережа, поруч нікого; сервер вимкнено');
+  assert.equal(off.strip[1].value, '—');
+  assert.equal(rosterTree(detail, null, null).strip[0].value, 'локальна мережа — після пароля профілю; сервер вимкнено');
+});
+
+test('rosterTree: лінії до карток лише для одного ряду; порожній колектив не ламається', () => {
+  const many = { members: [{ fingerprint: 'F', founder: true, me: true }, ...Array.from({ length: 5 },
+    (_, index) => ({ fingerprint: `P${index}`, founder: false, me: false }))] };
+  assert.equal(rosterTree(many, null, null).rail, false);
+  assert.equal(rosterTree(many, null, null).founder.link.state, 'me');
+  const alone = rosterTree({ members: [{ fingerprint: 'F', founder: true, me: true }] }, null, null);
+  assert.equal(alone.rail, false);
+  assert.deepEqual(alone.members, []);
+  assert.deepEqual(rosterTree(null, null, null).founder, null);
 });

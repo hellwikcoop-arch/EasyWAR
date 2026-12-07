@@ -117,3 +117,27 @@
 .ec-audit-text{color:var(--text);flex:1;min-width:200px}
 
 .ec-check-list{display:flex;flex-direction:column;gap:6px;margin:6px 0}
+/* «Дерево складу»: засновник угорі, учасники під ним, лінії лише коли учасники стають в один ряд. */
+.ec-tree{--tree-gap:10px;--tree-drop:16px;display:grid;gap:0;min-width:0}
+.ec-tree-strip{margin:0 0 22px;display:grid;grid-template-columns:1.5fr 1.2fr .9fr;border:1px solid var(--line-2);border-radius:10px;background:var(--raised)}
+.ec-tree-strip>div{padding:10px 14px;min-width:0}
+.ec-tree-strip>div+div{border-left:1px solid var(--line-2)}
+.ec-tree-strip dt{font-size:10px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.ec-tree-strip dd{margin:4px 0 0;font-size:13px;overflow-wrap:anywhere}
+.ec-tree-top{position:relative;display:flex;justify-content:center}
+.ec-tree-top>.ec-tree-card{width:min(100%,440px);padding-top:20px;border-color:var(--accent)}
+.ec-tree-top[data-stem="true"]::after{content:"";position:absolute;left:50%;top:100%;width:1px;height:var(--tree-drop);background:var(--interactive-line)}
+.ec-tree-kicker{position:absolute;top:-9px;left:14px;padding:1px 8px;border-radius:999px;border:1px solid var(--accent);background:var(--panel);color:var(--accent);font-size:10px;font-weight:700;letter-spacing:.12em}
+.ec-tree-card{position:relative;display:flex;align-items:flex-start;gap:12px;padding:12px 14px;border:1px solid var(--line-2);border-radius:10px;background:var(--raised);min-width:0}
+.ec-tree-card[data-me="true"]{border-color:var(--accent)}
+.ec-tree-members{position:relative;list-style:none;margin:calc(var(--tree-drop)*2) 0 0;padding:0;display:grid;gap:var(--tree-gap);grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
+.ec-tree-members::before{content:"";position:absolute;top:calc(var(--tree-drop)*-1);left:0;right:0;height:1px;background:var(--interactive-line)}
+.ec-tree[data-rail="true"] .ec-tree-members{grid-template-columns:repeat(var(--cols,1),minmax(0,1fr))}
+.ec-tree[data-rail="true"] .ec-tree-members::before{left:calc((100% - (var(--cols,1) - 1)*var(--tree-gap))/(var(--cols,1)*2));right:calc((100% - (var(--cols,1) - 1)*var(--tree-gap))/(var(--cols,1)*2))}
+.ec-tree[data-rail="true"] .ec-tree-members>li::before{content:"";position:absolute;left:50%;top:calc(var(--tree-drop)*-1 - 1px);width:1px;height:var(--tree-drop);background:var(--interactive-line)}
+.ec-link{justify-self:start;display:inline-flex;align-items:center;gap:6px;margin-top:4px;padding:2px 8px;border-radius:999px;border:1px solid var(--interactive-line);font-size:11px;font-weight:700;color:var(--muted)}
+.ec-link::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.ec-link[data-state="near"]{color:#63d08a;border-color:#63d08a}
+.ec-link[data-state="relay"],.ec-link[data-state="me"]{color:var(--text)}
+.ec-link[data-state="me"]::before{background:var(--accent)}
+@media(max-width:720px){.ec-tree-strip{grid-template-columns:1fr}.ec-tree-strip>div+div{border-left:0;border-top:1px solid var(--line-2)}.ec-tree .ec-tree-members,.ec-tree[data-rail="true"] .ec-tree-members{grid-template-columns:1fr;margin-top:var(--tree-gap)}.ec-tree-top::after,.ec-tree-members::before,.ec-tree-members>li::before{display:none}}

@@ -145,6 +145,8 @@ pub struct LanShared {
     peers: Mutex<HashMap<CollectiveId, HashMap<[u8; KEY_LEN], LanPeer>>>,
     /// Повне прочитання «усіх» на нашому вузлі: колектив і учасник → коли.
     fetched: Mutex<HashMap<(CollectiveId, MemberId), i64>>,
+    /// Будь-який підписаний запит учасника до нашого вузла: колектив і учасник → коли.
+    seen: Mutex<HashMap<(CollectiveId, MemberId), i64>>,
     /// Конверти, які адресат підтвердив на нашому вузлі.
     acked: Mutex<HashSet<[u8; ID_LEN]>>,
     /// Коли конверт уперше ліг у наш вузол.
@@ -232,6 +234,15 @@ impl LanShared {
             .copied()
     }
 
+    /// Чи звертався учасник до нашого вузла за останні [`PEER_TTL_SECONDS`] (він поруч у
+    /// локальній мережі). Маяк учасника не називає, тому це єдине, що прив'язує сусіда до імені.
+    pub fn member_nearby(&self, collective_id: &CollectiveId, member: &MemberId, now: i64) -> bool {
+        self.seen.lock().is_ok_and(|seen| {
+            seen.get(&(*collective_id, *member))
+                .is_some_and(|at| *at >= now - PEER_TTL_SECONDS)
+        })
+    }
+
     pub fn note_ack(&self, envelope_id: [u8; ID_LEN]) {
         if let Ok(mut acked) = self.acked.lock() {
             acked.insert(envelope_id);
@@ -279,6 +290,9 @@ impl LanShared {
                 else {
                     return;
                 };
+                if let Ok(mut seen) = self.seen.lock() {
+                    seen.insert((collective_id, request.auth.member_id), now);
+                }
                 if request.scope == COLLECTIVE_SCOPE && !page.has_more {
                     self.note_fetch(collective_id, request.auth.member_id, now);
                 }
