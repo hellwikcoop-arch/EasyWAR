@@ -571,6 +571,8 @@ test('host.collectives: команди обміну передають лише 
   await host.collectives.lanRangesSave('пароль-профілю', ['100.64.0.0/10', 7, null]);
   await host.collectives.pairStart('пароль-профілю', 'ABCDEFGHIJ');
   await host.collectives.pairStatus();
+  await host.collectives.pairDecide(true);
+  await host.collectives.pairDecide('так');
   await host.collectives.pairCancel();
   await host.collectives.pairJoin('пароль-профілю', '482731', 'Синтетик');
   await host.collectives.relaySync('пароль-профілю', 'ABCDEFGHIJ');
@@ -603,6 +605,8 @@ test('host.collectives: команди обміну передають лише 
     ['collective_lan_ranges_save', { password: 'пароль-профілю', ranges: ['100.64.0.0/10', '7', ''] }],
     ['collective_pair_start', { password: 'пароль-профілю', collective: 'ABCDEFGHIJ' }],
     ['collective_pair_status', undefined],
+    ['collective_pair_decide', { allow: true }],
+    ['collective_pair_decide', { allow: false }],
     ['collective_pair_cancel', undefined],
     ['collective_pair_join', { password: 'пароль-профілю', code: '482731', memberName: 'Синтетик' }],
     ['collective_relay_sync', { password: 'пароль-профілю', collective: 'ABCDEFGHIJ' }],

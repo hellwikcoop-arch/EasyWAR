@@ -82,6 +82,7 @@ const COMMANDS: &[&str] = &[
     "collective_lan_ranges_save",
     "collective_pair_start",
     "collective_pair_status",
+    "collective_pair_decide",
     "collective_pair_cancel",
     "collective_pair_join",
     "collective_relay_sync",

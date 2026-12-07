@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  isRelayShareText, lanRangesLine, lanStatusLine, pairCodeDigits, pairInviteView, parseLanRanges, relayCodeText, rosterTree, relayEnableResult, relaySummary, relaySwitch, relaySyncText, relayTransport,
+  isRelayShareText, lanRangesLine, lanStatusLine, pairCodeDigits, pairInviteView, pairJoinedHint, parseLanRanges, relayCodeText, rosterTree, relayEnableResult, relaySummary, relaySwitch, relaySyncText, relayTransport,
 } from '../src/workspace/collectives/secure-core.js';
 
 test('relaySummary: без налаштування — вимкнено', () => {
@@ -281,7 +281,7 @@ test('адреси локальної мережі: розбір поля і п�
   assert.match(save, /collective_password_held\(/, 'зміна адрес — лише з паролем профілю');
 });
 
-test('вступ за кодом: розбір введеного коду й слова для запрошувача; код створює й перевіряє Rust', async () => {
+test('вступ за кодом: розбір коду, «Впустити?» у запрошувача, підсумок у нового учасника; рішення — у Rust', async () => {
   assert.equal(pairCodeDigits('482 731'), '482731');
   assert.equal(pairCodeDigits(' 482-731 '), '482731');
   assert.equal(pairCodeDigits('48273'), null);
@@ -295,34 +295,56 @@ test('вступ за кодом: розбір введеного коду й с
   assert.equal(waiting.code, '482 731');
   assert.match(waiting.text, /Код діє ще 2:05/);
   assert.match(waiting.hint, /одній локальній мережі/);
+  assert.match(waiting.hint, /вирішите, чи впускати/);
   assert.equal(waiting.cancel, true);
+  assert.equal(waiting.decide, false);
+  assert.match(pairInviteView({ state: 'waiting', code: '1', expiresAt: 10, viaServer: true }, 0).hint, /через сервер EasyWAR/);
   assert.match(pairInviteView({ state: 'waiting', code: '482 731', expiresAt: 10 }, 99).text, /минає/);
+  const ask = pairInviteView({ state: 'confirm', memberName: 'Синтетик', memberFingerprint: 'AAAAA-BBBBB' }, 0);
+  assert.equal(ask.decide, true);
+  assert.equal(ask.code, null);
+  assert.match(ask.text, /Код увів «Синтетик», відбиток AAAAA-BBBBB\. Впустити в колектив\?/);
+  assert.match(ask.hint, /Відхилити/);
+  assert.match(pairInviteView({ state: 'confirm', memberFingerprint: 'AAAAA-BBBBB' }, 0).text, /учасник без імені/);
+  assert.match(pairInviteView({ state: 'admitting', memberName: 'Синтетик' }, 0).text, /Впускаю «Синтетик»/);
   const joined = pairInviteView({ state: 'joined', memberName: 'Синтетик', memberFingerprint: 'AAAAA-BBBBB' }, 0);
   assert.match(joined.text, /Вступив «Синтетик», відбиток AAAAA-BBBBB/);
-  assert.equal(joined.code, null);
-  assert.match(pairInviteView({ state: 'joined', memberFingerprint: 'AAAAA-BBBBB' }, 0).text, /учасник без імені/);
-  const failed = pairInviteView({ state: 'failed', message: 'Хтось увів не той код.' }, 0);
-  assert.equal(failed.text, 'Хтось увів не той код.');
+  assert.equal(pairInviteView({ state: 'failed', message: 'Хтось увів не той код.' }, 0).text, 'Хтось увів не той код.');
+
+  assert.match(pairJoinedHint({ collective: { name: 'Група' }, via: 'lan', tablesReceived: true }), /«Група»: ви в колективі \(вступ у локальній мережі\)\. Таблиці колективу вже у вас\./);
+  assert.match(pairJoinedHint({ collective: { name: 'Група' }, via: 'server', tablesReceived: false }), /через сервер EasyWAR.*пакет оновлення/);
 
   const read = async path => (await import('node:fs/promises')).readFile(new URL(`../${path}`, import.meta.url), 'utf8');
   const app = await read('src/workspace/collectives/app.js');
   assert.match(app, /passwordForm\('Запросити за кодом'/);
   assert.match(app, /passwordForm\('Вступити за кодом'/);
+  assert.match(app, /button\('Впустити'\)/);
+  assert.match(app, /button\('Відхилити'\)/);
+  assert.match(app, /host\.collectives\.pairDecide\(yes\)/);
   assert.match(app, /pairJoin\(password, code, pairName\.value\)/);
   assert.match(app, /'Не поруч\? Запрошення текстом'/, 'три тексти лишаються запасним способом');
-  // Rust: код одноразовий, контрольний номер не питається (рішення власника), сервер зустрічі —
-  // лише в локальній мережі й лише на час запрошення; обидві команди вимагають пароль.
+  // Rust: запрошувач вирішує сам, ключі — лише після його згоди; через інтернет — лише вбудований
+  // ретранслятор EasyWAR (relay_accepted), інші сервери зустрічі закриті; обидві команди з паролем.
   const pairing = await read('src-tauri/src/collective_pair.rs');
-  assert.match(pairing, /serve_pair_only\(listener/);
+  assert.match(pairing, /let allowed = \(self\.ask\)\(pending\)\.await;/);
+  assert.match(pairing, /serve_pair_only\(listener, rendezvous/);
   assert.match(pairing, /PairServer::new_lan\(addr, &ranges\)/);
-  assert.doesNotMatch(pairing, /PairServer::new\(/, 'через інтернет цей шлях не ходить');
-  assert.match(pairing, /async fn confirm\(&self, _safety: &str\) -> bool \{\s*true/);
+  assert.match(pairing, /PairServer::new_relay\(&self\.base, &GatePolicy::CURRENT\)/);
+  assert.match(pairing, /base: crate::collective_sync::BUILTIN_RELAY_URL\.to_owned\(\)/);
+  assert.doesNotMatch(pairing, /PairServer::new\(/, 'загальний клієнт сервера зустрічі не використовується');
+  assert.match(await read('src-tauri/src/pair_relay.rs'), /http_client\(base, policy\.relay_accepted\)/);
   const lib = await read('src-tauri/src/lib.rs');
   for (const name of ['collective_pair_start', 'collective_pair_join']) {
     const from = lib.indexOf(`async fn ${name}(`);
     const body = lib.slice(from, lib.indexOf('#[tauri::command]', from));
     assert.match(body, /ensure_collectives_editor/, name);
     assert.match(body, /collective_password_held\(/, name);
+    // Картка LAN на сервер не ходить.
+    assert.match(body, /collectives_lan_only\(&handles\)/, name);
   }
   assert.match(await read('src-tauri/src/collective_lan.rs'), /pairs\.cancel_all\(\)/, 'вихід із профілю закриває запрошення');
+  const worker = await read('relay-worker/src/lib.rs');
+  assert.match(worker, /handle_request\(&mut self\.rendezvous\.borrow_mut\(\)/, 'Worker говорить тим самим протоколом');
+  assert.match(worker, /Rendezvous::with_limits\(RendezvousLimits::worker\(\)\)/);
+  assert.match(await read('relay-worker/wrangler.toml'), /class_name = "RelayPair"/);
 });

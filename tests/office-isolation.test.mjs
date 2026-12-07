@@ -24,7 +24,7 @@ const EDITOR_COMMANDS = ['office_open_file', 'office_save_file', 'office_save_fi
   'collective_table_read', 'collective_sync_export', 'collective_sync_import',
   'collective_relay_probe', 'collective_relay_connect', 'collective_relay_share', 'collective_relay_join',
   'collective_relay_disable', 'collective_relay_status', 'collective_lan_status', 'collective_lan_ranges',
-  'collective_lan_ranges_save', 'collective_pair_start', 'collective_pair_status', 'collective_pair_cancel',
+  'collective_lan_ranges_save', 'collective_pair_start', 'collective_pair_status', 'collective_pair_decide', 'collective_pair_cancel',
   'collective_pair_join', 'collective_relay_sync',
   'collective_relay_enable_builtin', 'collective_share_state', 'collective_share_consent_set',
   'collective_share_recipients_set', 'collective_share_recipients_refresh', 'collective_share_push',

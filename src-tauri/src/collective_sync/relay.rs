@@ -2416,19 +2416,35 @@ mod tests {
         }
     }
 
-    /// Вступ за кодом у локальній мережі: запрошувач показує код, новий учасник його вводить —
-    /// і стає учасником із таблицями колективу, без жодного пересланого тексту.
+    /// Вступ за кодом у локальній мережі: запрошувач показує код, новий учасник його вводить,
+    /// запрошувач підтверджує — і новий учасник у колективі з таблицями, без пересланих текстів.
     #[tokio::test]
-    async fn pair_by_code_in_lan_admits_the_guest_and_brings_the_tables() {
-        use crate::collective_pair::{guest_join, host_open, host_run};
+    async fn pair_by_code_in_lan_admits_the_guest_after_the_inviter_confirms() {
+        use crate::collective_pair::{answer, guest_join, host_open, host_run};
         let (owner, _guest, _dirs, collective, table) = owner_guest_table().await;
         let (newbie, _n) = node(NEWBIE).await;
         let lan = pair_lan().await;
-        let open = host_open().await.unwrap();
+        let open = host_open(None).await.unwrap();
+        assert!(!open.via_server());
         let code = open.code();
         assert_eq!(code.chars().filter(char::is_ascii_digit).count(), 6);
+        // Запрошувач бачить, кого саме впускає.
+        let asked = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let seen = asked.clone();
+        let ask: crate::collective_pair::Asker = std::sync::Arc::new(move |who| {
+            *seen.lock().unwrap() = Some(who);
+            Box::pin(async { true })
+        });
         let (admitted, joined) = tokio::join!(
-            host_run(&owner, OWNER, password(), &collective, open, &lan.targets),
+            host_run(
+                &owner,
+                OWNER,
+                password(),
+                &collective,
+                open,
+                &lan.targets,
+                ask
+            ),
             guest_join(
                 &newbie,
                 NEWBIE,
@@ -2436,38 +2452,97 @@ mod tests {
                 &code,
                 "Синтетик Новачок",
                 &lan,
+                None,
                 std::time::Duration::from_secs(15),
             ),
         );
         let (admitted, joined) = (admitted.unwrap(), joined.unwrap());
+        let asked = asked.lock().unwrap().clone().unwrap();
+        assert_eq!(asked.name.as_deref(), Some("Синтетик Новачок"));
+        assert_eq!(asked.fingerprint, admitted.fingerprint);
         assert_eq!(admitted.name.as_deref(), Some("Синтетик Новачок"));
-        assert_eq!(joined.collective.fingerprint, collective);
+        assert_eq!(joined.joined.collective.fingerprint, collective);
+        assert!(joined.tables_received);
+        assert_eq!(joined.via, "lan");
         let seen = owner.detail(OWNER, &collective, UNIX).await.unwrap();
         assert!(seen
             .members
             .iter()
             .any(|member| member.fingerprint == admitted.fingerprint));
-        // Таблиці прийшли тим самим каналом (пакет оновлення після ключів).
         let detail = newbie.detail(NEWBIE, &collective, UNIX).await.unwrap();
         assert_eq!(detail.members.len(), 3);
         assert_eq!(detail.tables.len(), 1);
         assert_eq!(detail.tables[0].fingerprint, table);
+        let _ = answer(true);
     }
 
-    /// Код одноразовий: одна спроба з не тим кодом закриває запрошення, ніхто не вступає.
+    /// Запрошувач відхилив: ключів ніхто не отримує, у журналі нікого нового.
     #[tokio::test]
-    async fn pair_by_code_wrong_code_closes_the_invitation_and_admits_nobody() {
-        use crate::collective_pair::{guest_join, host_open, host_run};
+    async fn pair_by_code_declined_by_the_inviter_admits_nobody() {
+        use crate::collective_pair::{answer, guest_join, host_open, host_run};
         let (owner, _guest, _dirs, collective, _table) = owner_guest_table().await;
         let (newbie, _n) = node(NEWBIE).await;
         let lan = pair_lan().await;
-        let open = host_open().await.unwrap();
+        let open = host_open(None).await.unwrap();
+        let code = open.code();
+        let (host, guest) = tokio::join!(
+            host_run(
+                &owner,
+                OWNER,
+                password(),
+                &collective,
+                open,
+                &lan.targets,
+                answer(false)
+            ),
+            guest_join(
+                &newbie,
+                NEWBIE,
+                password(),
+                &code,
+                "Синтетик Чужий",
+                &lan,
+                None,
+                std::time::Duration::from_secs(15),
+            ),
+        );
+        assert!(host.unwrap_err().contains("не впустили"));
+        assert!(guest.unwrap_err().contains("не підтвердив"));
+        assert_eq!(
+            owner
+                .detail(OWNER, &collective, UNIX)
+                .await
+                .unwrap()
+                .members
+                .len(),
+            2
+        );
+        assert!(newbie.lan_collectives(NEWBIE).await.is_empty());
+    }
+
+    /// Код одноразовий: одна спроба з не тим кодом закриває запрошення, ніхто не вступає,
+    /// і запрошувача навіть не питають.
+    #[tokio::test]
+    async fn pair_by_code_wrong_code_closes_the_invitation_and_admits_nobody() {
+        use crate::collective_pair::{answer, guest_join, host_open, host_run};
+        let (owner, _guest, _dirs, collective, _table) = owner_guest_table().await;
+        let (newbie, _n) = node(NEWBIE).await;
+        let lan = pair_lan().await;
+        let open = host_open(None).await.unwrap();
         let digits: Vec<char> = open.code().chars().filter(char::is_ascii_digit).collect();
         // Та сама скринька (перші дві цифри), інший секрет.
         let last = char::from_digit((digits[5].to_digit(10).unwrap() + 1) % 10, 10).unwrap();
         let wrong: String = digits[..5].iter().chain([&last]).collect();
         let (host, guest) = tokio::join!(
-            host_run(&owner, OWNER, password(), &collective, open, &lan.targets),
+            host_run(
+                &owner,
+                OWNER,
+                password(),
+                &collective,
+                open,
+                &lan.targets,
+                answer(true)
+            ),
             guest_join(
                 &newbie,
                 NEWBIE,
@@ -2475,6 +2550,7 @@ mod tests {
                 &wrong,
                 "Синтетик Чужий",
                 &lan,
+                None,
                 std::time::Duration::from_secs(4),
             ),
         );
@@ -2492,6 +2568,64 @@ mod tests {
         assert!(newbie.lan_collectives(NEWBIE).await.is_empty());
     }
 
+    /// Через сервер EasyWAR: поруч запрошувача немає, новий учасник знаходить скриньку на
+    /// сервері за тим самим кодом (сервер зустрічі — локальний `pair_relay::serve`).
+    #[tokio::test]
+    async fn pair_by_code_through_the_server_when_the_inviter_is_not_nearby() {
+        use crate::collective_pair::{answer, guest_join, host_open, host_run, PairWan};
+        let (owner, _guest, _dirs, collective, _table) = owner_guest_table().await;
+        let (newbie, _n) = node(NEWBIE).await;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let wan = PairWan {
+            base: format!("http://{}/", listener.local_addr().unwrap()),
+        };
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        tokio::spawn(crate::pair_relay::serve(listener, None, async {
+            let _ = stopped.await;
+        }));
+        let open = host_open(Some(&wan)).await.unwrap();
+        assert!(open.via_server());
+        let code = open.code();
+        // Маяки запрошувача йдуть туди, де новий учасник не слухає: «не поруч».
+        let host_lan = pair_lan().await;
+        let guest_lan = pair_lan().await;
+        let (admitted, joined) = tokio::join!(
+            host_run(
+                &owner,
+                OWNER,
+                password(),
+                &collective,
+                open,
+                &host_lan.targets,
+                answer(true)
+            ),
+            guest_join(
+                &newbie,
+                NEWBIE,
+                password(),
+                &code,
+                "Синтетик Далекий",
+                &guest_lan,
+                Some(&wan),
+                std::time::Duration::from_millis(600),
+            ),
+        );
+        let (admitted, joined) = (admitted.unwrap(), joined.unwrap());
+        assert_eq!(joined.via, "server");
+        assert!(joined.tables_received);
+        assert_eq!(admitted.name.as_deref(), Some("Синтетик Далекий"));
+        assert_eq!(
+            newbie
+                .detail(NEWBIE, &collective, UNIX)
+                .await
+                .unwrap()
+                .members
+                .len(),
+            3
+        );
+        let _ = stop.send(());
+    }
+
     /// Нікого поруч: зрозуміла відмова, а не зависання; хибний код відсіюється одразу.
     #[tokio::test]
     async fn pair_by_code_without_a_host_nearby_says_so() {
@@ -2506,12 +2640,22 @@ mod tests {
             "12 3456",
             "Синтетик",
             &lan,
+            None,
             wait,
         )
         .await;
         assert!(alone.unwrap_err().contains("Поруч не знайдено"));
-        let malformed =
-            guest_join(&newbie, NEWBIE, password(), "12345", "Синтетик", &lan, wait).await;
+        let malformed = guest_join(
+            &newbie,
+            NEWBIE,
+            password(),
+            "12345",
+            "Синтетик",
+            &lan,
+            None,
+            wait,
+        )
+        .await;
         assert!(malformed.unwrap_err().contains("6 цифр"));
     }
 

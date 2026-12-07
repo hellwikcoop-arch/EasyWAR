@@ -16,7 +16,7 @@ import {
   checkPassword, createCollectiveWorkspace, deleteWorkspaceFile, detailLine, expectText,
   formatAuditLine, formatInviteCode, isRelayShareText, issueInviteCode, keyStoreText, memberInitials,
   memberLine, membersWord, mergeWorkspaceStates, parseInviteCode,
-  lanRangesLine, lanStatusLine, pairCodeDigits, pairInviteView, parseLanRanges, pickCollective, preparedText, redeemInviteCode, relayEnableResult, relaySwitch, relaySyncText, shareView,
+  lanRangesLine, lanStatusLine, pairCodeDigits, pairInviteView, pairJoinedHint, parseLanRanges, pickCollective, preparedText, redeemInviteCode, relayEnableResult, relaySwitch, relaySyncText, shareView,
   relayTransport, removeWorkspaceMember, reportText, rosterTree,
   roleLabel, rolePermissions, saveWorkspaceFile, syncExportText, syncImportText, tableLine,
 } from './secure-core.js';
@@ -964,18 +964,20 @@ export async function mount(container, host, options = {}) {
   // Запрошення за кодом: стан тримає Rust; тут — показ коду, відлік і опитування, поки чекаємо.
   let pair = null;
   let pairTextEl = null;
+  const PAIR_LIVE = ['waiting', 'confirm', 'admitting'];
   setInterval(async () => {
-    if (pair?.state !== 'waiting' || !host.collectives.pairStatus) return;
+    if (!PAIR_LIVE.includes(pair?.state) || !host.collectives.pairStatus) return;
     const next = await host.collectives.pairStatus().catch(() => null);
     if (!next) return;
-    if (next.state === 'waiting') {
-      pair = next;
+    const changed = next.state !== pair.state;
+    pair = next.state === 'none' ? null : next;
+    if (!changed) {
       const view = pairInviteView(pair, Date.now() / 1000);
       if (view && pairTextEl?.isConnected) pairTextEl.textContent = view.text;
       return;
     }
-    pair = next.state === 'none' ? null : next;
-    // Хтось вступив або запрошення закрилось: оновити склад і картку запрошення.
+    // Питання «Впустити?» з'явилось, хтось вступив або запрошення закрилось.
+    if (PAIR_LIVE.includes(next.state)) { openSections.add('invite'); renderSecure(); return; }
     if (!secureBusy) secureAction(async () => {});
     else renderSecure();
   }, 1000);
@@ -1205,18 +1207,20 @@ export async function mount(container, host, options = {}) {
     const pairName = memberNameInput();
     more.append(section('join-request', 'Вступити в колектив', [
       ...(host.collectives.pairJoin ? [
-        $('p', 'ec-caption', 'Запрошувач поруч, у тій самій локальній мережі? Введіть 6 цифр, які він назвав, і своє ім’я. Пошук запрошувача триває до 10 секунд.'),
+        $('p', 'ec-caption', `${lanOnly
+          ? 'Запрошувач поруч, у тій самій локальній мережі? Введіть 6 цифр, які він назвав, і своє ім’я.'
+          : 'Введіть 6 цифр, які назвав запрошувач, і своє ім’я. Застосунок шукає його поруч, а потім через сервер EasyWAR.'} Потім запрошувач побачить ваше ім’я й відбиток${secureState.identity?.fingerprint ? ` (${secureState.identity.fingerprint})` : ''} і підтвердить, що це ви: назвіть їх йому, якщо спитає. Зачекайте, поки він натисне «Впустити» — до 3 хвилин.`),
         withError(passwordForm('Вступити за кодом', [field('Код запрошення', pairCode), field('Ваше ім’я в колективі', pairName)], async password => {
           const code = pairCodeDigits(pairCode.value);
           if (!code) throw new Error('Код запрошення — це 6 цифр, наприклад 482 731.');
           const joined = await host.collectives.pairJoin(password, code, pairName.value);
           exchangeFp = joined.collective.fingerprint;
           shared = { title: 'ВИ В КОЛЕКТИВІ', text: joined.members.map(memberLine).join('\n'),
-            hint: `«${joined.collective.name}»: учасники за перевіреним журналом. Таблиці колективу вже у вас.` };
+            hint: pairJoinedHint(joined) };
           pairCode.value = '';
         }, 'pair-join'), 'pair-join'),
       ] : []),
-      textWay('join-text', ['join-request', 'join-accept'], [
+      textWay('join-text', ['join-request', 'join-accept'], lanOnly ? 'Не поруч? Запрошення текстом' : 'Запрошення текстом (без коду)', [
         $('p', 'ec-caption', 'Крок 1. Вставте запрошення й вкажіть своє ім’я: з’явиться відповідь для запрошувача.'),
         withError(passwordForm('Підготувати відповідь', [field('Текст запрошення', invitation), field('Ваше ім’я в колективі', me)], async password => {
           expectText(invitation.value, 'invitation');
@@ -1237,8 +1241,8 @@ export async function mount(container, host, options = {}) {
     ], { open: ['join-accept', 'pair-join'].includes(secureErrorAt) }));
     secure.append(more);
     secure.append($('p', 'ec-caption', lanOnly
-      ? 'Зміни таблиць доходять учасникам поруч локальною мережею. Новий учасник поруч вступає за 6-значним кодом; тому, хто не поруч, запрошення й пакети оновлення ви передаєте самі.'
-      : 'Зміни таблиць доходять учасникам поруч локальною мережею, решті — через сервер EasyWAR. Новий учасник поруч вступає за 6-значним кодом; тому, хто не поруч, запрошення ви передаєте самі.'));
+      ? 'Зміни таблиць доходять учасникам поруч локальною мережею. Новий учасник поруч вступає за 6-значним кодом із вашим підтвердженням; тому, хто не поруч, запрошення й пакети оновлення ви передаєте самі.'
+      : 'Зміни таблиць доходять учасникам поруч локальною мережею, решті — через сервер EasyWAR. Новий учасник вступає за 6-значним кодом із вашим підтвердженням — поруч чи з іншого міста.'));
   }
 
   // Обмін у колективі: склад, таблиці з класом, запрошення, вступ і «Доповісти».
@@ -1258,6 +1262,24 @@ export async function mount(container, host, options = {}) {
     pairTextEl = view.state === 'waiting' ? text : null;
     box.append(text);
     if (view.hint) box.append($('p', 'ec-caption', view.hint));
+    if (view.decide) {
+      const row = $('div', 'ec-pair-actions');
+      const allow = button('Впустити');
+      const deny = button('Відхилити');
+      allow.dataset.active = 'true';
+      for (const [el, yes] of [[allow, true], [deny, false]]) {
+        el.addEventListener('click', async () => {
+          allow.disabled = true; deny.disabled = true;
+          try { pair = await host.collectives.pairDecide(yes); }
+          catch (error) { pair = { state: 'failed', message: String(error?.message || error) }; }
+          renderSecure();
+        });
+      }
+      row.append(allow, deny);
+      box.append(row);
+      return [box];
+    }
+    if (view.state === 'admitting') return [box];
     const close = button(view.cancel ? 'Скасувати запрошення' : 'Сховати');
     close.addEventListener('click', async () => {
       await host.collectives.pairCancel?.().catch(() => {});
@@ -1268,10 +1290,10 @@ export async function mount(container, host, options = {}) {
     return [box];
   }
   // Старий спосіб (три тексти, які люди передають самі) — для тих, хто не в одній мережі.
-  function textWay(key, errorKeys, body) {
+  function textWay(key, errorKeys, title, body) {
     const box = $('details', 'ec-textway');
     box.dataset.section = key;
-    const summary = $('summary', 'ec-textway-head', 'Не поруч? Запрошення текстом');
+    const summary = $('summary', 'ec-textway-head', title);
     box.append(summary, ...body);
     box.open = openSections.has(key) || errorKeys.includes(secureErrorAt);
     box.addEventListener('toggle', event => {
@@ -1399,14 +1421,16 @@ export async function mount(container, host, options = {}) {
     const actions = $('div', 'ec-sections');
     actions.append(section('invite', 'Запросити учасника', [
       ...(host.collectives.pairStart ? [
-        $('p', 'ec-caption', 'Новий учасник поруч, у тій самій локальній мережі? Натисніть «Запросити за кодом» і назвіть йому 6 цифр. Більше нічого передавати не треба: решту застосунки зроблять самі.'),
+        $('p', 'ec-caption', lanOnly
+          ? 'Новий учасник поруч, у тій самій локальній мережі? Натисніть «Запросити за кодом» і назвіть йому 6 цифр. Коли він введе код, ви побачите його ім’я й відбиток і підтвердите, що це він. Більше нічого передавати не треба.'
+          : 'Натисніть «Запросити за кодом» і назвіть новому учасникові 6 цифр — особисто чи телефоном. Код діє поруч і через сервер EasyWAR. Коли він введе код, ви побачите його ім’я й відбиток і підтвердите, що це він. Більше нічого передавати не треба.'),
         withError(passwordForm('Запросити за кодом', [], async password => {
           pair = await host.collectives.pairStart(password, exchangeFp);
           openSections.add('invite');
         }, 'pair-start'), 'pair-start'),
         ...pairBox(),
       ] : []),
-      textWay('invite-text', ['invite', 'admit'], [
+      textWay('invite-text', ['invite', 'admit'], lanOnly ? 'Не поруч? Запрошення текстом' : 'Запрошення текстом (без коду)', [
         $('p', 'ec-caption', 'Крок 1. Створіть одноразове запрошення й передайте його поза EasyWAR.'),
         withError(passwordForm('Створити запрошення', [field('Строк, годин', hours)], async password => {
           const made = await host.collectives.inviteCreate(password, exchangeFp, checkHours(hours.value));
