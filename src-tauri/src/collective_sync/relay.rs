@@ -2298,6 +2298,141 @@ mod tests {
         assert_eq!(lan_outbox(&owner, OWNER, &collective).await, 0);
     }
 
+    /// Передача далі: автора вже немає поруч, а третій учасник забирає його зміну з вузла
+    /// того, хто встиг її отримати. Конверт одному адресатові так не передається.
+    #[tokio::test]
+    async fn lan_third_member_gets_the_change_from_a_member_who_already_has_it() {
+        let (owner, guest, _dirs, collective, table) = owner_guest_table().await;
+        let (newbie, _n) = admit(&owner, OWNER, &collective, NEWBIE, "Синтетик Новачок").await;
+        share_package(&owner, OWNER, &guest, GUEST, &collective).await;
+        share_package(&owner, OWNER, &newbie, NEWBIE, &collective).await;
+        let (collective_id, _) = owner.find_collective(OWNER, &collective).await.unwrap();
+        let (owner_node, owner_peer, _a) = lan_node(&owner).await;
+        let (guest_node, guest_peer, _b) = lan_node(&guest).await;
+        let (newbie_node, _newbie_peer, _c) = lan_node(&newbie).await;
+        let mut keys = Vec::new();
+        for (store, profile) in [(&owner, OWNER), (&guest, GUEST), (&newbie, NEWBIE)] {
+            keys.push(
+                store
+                    .lan_secrets(profile, password(), collective_id)
+                    .await
+                    .unwrap(),
+            );
+        }
+        let now = real_now();
+        // Зміна засновника — усім; доповідь учасника — лише засновникові.
+        report_via(
+            &owner,
+            OWNER,
+            &collective,
+            &table,
+            "lan",
+            &change("від засновника"),
+            now,
+        )
+        .await;
+        owner
+            .lan_round(OWNER, collective_id, &keys[0], &owner_node, &[], now - 5)
+            .await
+            .unwrap();
+        let got = guest
+            .lan_round(
+                GUEST,
+                collective_id,
+                &keys[1],
+                &guest_node,
+                &[owner_peer],
+                now - 3,
+            )
+            .await
+            .unwrap();
+        // Отримане за цей самий захід ще не виставлене: воно лягає у вузол наступним.
+        assert_eq!((got.received, got.forwarded), (1, 0));
+        report_via(
+            &guest,
+            GUEST,
+            &collective,
+            &table,
+            "lan",
+            &change("від гостя"),
+            now,
+        )
+        .await;
+        let passed = guest
+            .lan_round(GUEST, collective_id, &keys[1], &guest_node, &[], now - 2)
+            .await
+            .unwrap();
+        assert_eq!((passed.published, passed.forwarded), (1, 1));
+        // Повторний захід нічого не дублює.
+        let again = guest
+            .lan_round(GUEST, collective_id, &keys[1], &guest_node, &[], now - 1)
+            .await
+            .unwrap();
+        assert_eq!((again.published, again.forwarded), (0, 0));
+
+        // Засновника поруч уже немає: новачок бачить лише вузол гостя.
+        let late = newbie
+            .lan_round(
+                NEWBIE,
+                collective_id,
+                &keys[2],
+                &newbie_node,
+                &[guest_peer],
+                now,
+            )
+            .await
+            .unwrap();
+        assert_eq!((late.received, late.peers), (1, 1));
+        let data = newbie
+            .read_table(NEWBIE, password(), &collective, &table)
+            .await
+            .unwrap();
+        assert_eq!(data.changes.len(), 1);
+        assert_eq!(
+            data.changes[0].rows[0]
+                .values
+                .get("Стан")
+                .map(String::as_str),
+            Some("від засновника")
+        );
+        // Доповідь гостя засновникові у вузлі гостя є, але новачкові вона не дісталась.
+        let ops: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM collective_table_ops WHERE profile_id = ?")
+                .bind(NEWBIE)
+                .fetch_one(&newbie.pool)
+                .await
+                .unwrap();
+        assert_eq!(ops, 1);
+    }
+
+    /// Передаються далі лише конверти, записані тут за останні 7 діб.
+    #[tokio::test]
+    async fn lan_forwarding_skips_envelopes_older_than_a_week() {
+        let (owner, _guest, _dirs, collective, table) = owner_guest_table().await;
+        let (collective_id, _) = owner.find_collective(OWNER, &collective).await.unwrap();
+        let (owner_node, _peer, _a) = lan_node(&owner).await;
+        let keys = owner
+            .lan_secrets(OWNER, password(), collective_id)
+            .await
+            .unwrap();
+        let now = real_now();
+        report_via(
+            &owner,
+            OWNER,
+            &collective,
+            &table,
+            "lan",
+            &change("давня"),
+            now - RELAY_MAX_TTL_SECONDS - 60,
+        )
+        .await;
+        let round = owner
+            .lan_round(OWNER, collective_id, &keys, &owner_node, &[], now)
+            .await
+            .unwrap();
+        assert_eq!(round.forwarded, 0);
+    }
+
     /// «LAN спершу, WAN запасний»: поки поруч є учасник колективу, конверт на сервер не йде;
     /// сусід зник — іде одразу.
     #[tokio::test]

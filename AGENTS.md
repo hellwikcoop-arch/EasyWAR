@@ -88,6 +88,18 @@ See also `docs/PROJECT_CONTEXT.md` (project brief, glossary), `docs/WORKFLOW.md`
   `office_files::ensure_collectives_wan`, not only hidden in the UI). Owner's words:
   «Користувач не робить технічні дії, все автоматично в залежності від дій»; «Вони просто є у
   колективі, дані кружляють і оновлюється самі»; «LAN спершу, WAN запасний».
+- Owner decision (2026-12-07, forwarding in the local network): a member's app also keeps in its
+  local node the envelopes **addressed to the whole collective** that it already holds (its own and
+  those received from others), for up to 7 days after it recorded them, so a member who was not
+  nearby when the author was can fetch them from any other member. Automatic, no switch, no
+  separate consent (this replaces the «separate explicit consent» of
+  `docs/adr/collective-store-forward.md`, point 4, for this one case; JE-19 and JE-20 are answered
+  «yes» within these limits). Limits: envelopes addressed to one member (reports to the founder,
+  EasyFLY data) are never forwarded, only their author serves them; the node answers only members
+  on the verified journal; the forwarder is always itself a recipient, so nothing reaches a
+  computer that would not have it anyway; local network only, nothing extra goes to the EasyWAR
+  relay; the node's disk quota (64 MB) and the 7-day term bound it. Owner's answer to «передавати
+  зміни через третього учасника, коли автора вже немає поруч?»: «Так, автоматично».
 - Ukrainian UI only.
 
 ## Source-of-truth rule
