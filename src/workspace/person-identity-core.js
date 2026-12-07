@@ -3,7 +3,8 @@
 // завжди дорівнює personKey запису, тож EasyFLY (знімок клітинок, позначки «внесено», зіставлення
 // з оновленнями) і easyBASE не розходяться в тому, хто є хто. Уточнення лише розрізняє тезок.
 // EasyFLY зараз викликає personIdentity і sameName; personKeyOf, identityId і sameIdentity —
-// інтерфейс для easyBASE (P3), поведінково доведений тестом (personKeyOf = personKey).
+// інтерфейс easyBASE (з P2 ним користується набір даних buildDataset), поведінково доведений тестом
+// (personKeyOf = personKey).
 // Перевірка — tests/person-identity-core.test.mjs (лише синтетичні дані).
 import { personKey } from './tables-dashboard-core.js';
 
