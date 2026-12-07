@@ -90,14 +90,33 @@ needs an entry in the test's `FAMILIES` table.
 
 ## Startup splash
 
-A short intro covers the launcher from the first paint and then fades into it.
+A short intro covers the launcher from the first paint and then fades into it. Since
+2026-12-07 it is built in code, not played from a video, and it plays the start view
+the user picked on the launcher (`ew.startView`, read by `splashView()`; «Радар» by default):
+
+- «Радар»: radar rings, the EW monogram, the easyWAR wordmark, «Обери свій рід
+  військ», then the start modules (`START_CARDS`: without the hidden ССО and ВЛАСН)
+  with their emblems in the same two columns, 3/3.
+- «Колонки»: the logo in the centre, then a panel placed exactly over the launcher's
+  `.ew-cols` rect, and the columns revealed left to right: the same grayscale photo
+  (from the bottom, with a scan line), number, code in «EW Columns» and name. The
+  shown columns are taken from `#view-start .ew-cols .ew-col:not([hidden])`, so a
+  module hidden in the profile is not in the intro either; the rect is re-measured
+  every 300 ms and on resize.
+
+Either way the cross-fade into the launcher keeps the picture. Owner's requests:
+«Інтро треба замінити на те, яке підійде під стартові модулі»; «Так інтро вже треба
+під цей лаунчер робити» (the «Колонки» launcher).
 
 | File | Role |
 | --- | --- |
-| `src/startup-splash-core.js` | pure timings, tile list, progress rules (tested in `tests/startup-splash.test.mjs`) |
-| `src/startup-splash.js` | DOM: video, tiles, «Завантаження…» bar, skip button; loaded as a module after `launcher-tools.js` |
-| `src/startup-splash.css` | overlay styles, ultrawide rule, CSS failsafe that hides the overlay after 20 s even if the script never runs |
-| `src/splash/easywar-intro.mp4` | 5.33 s, silent, H.264 High, 1280×720, 24 fps, ≈0.5 MB |
+| `src/startup-splash-core.js` | pure timings (`SPLASH` for «Радар», `SPLASH_COLUMNS` for «Колонки», `introStage(clock, plan, count)`), module lists `SPLASH_TILES` (criss-cross rows) and `SPLASH_COLUMN_TILES` (left to right, with `columnNumber`) derived from `START_CARDS` (same code, colour, column; names = the launcher `<h3>`), `splashView()`, progress rules (tested in `tests/startup-splash.test.mjs`) |
+| `src/startup-splash.js` | DOM: both intro scenes, «Завантаження…» bar, skip button; loaded as a module after `launcher-tools.js` |
+| `src/startup-splash.css` | overlay and intro styles for both views, narrow-window rules (radar: emblems and codes only below 760 px; columns wrap like the launcher below 900 px), CSS failsafe that hides the overlay after 20 s even if the script never runs |
+
+Images are the launcher's own: `brand-art/easywar-ew.svg`, `brand-art/emblems/<id>.webp`
+and `brand-art/columns/<id>.webp`. No video, no network; the splash only reads the
+start view and stores nothing.
 
 `src/index.html` carries only three anchored additions: the stylesheet link, an
 empty `<div class="ew-splash" id="ew-splash">` right after `<body>`, and the
@@ -105,31 +124,21 @@ module script before `</body>`. `script/import_unified_html.mjs` rewrites
 `index.html`, so after an import re-apply those three lines;
 `tests/startup-splash.test.mjs` fails if any of them is lost.
 
-- The video is fetched and played from a blob, because WKWebView on macOS may
-  not play media from the `tauri://` scheme without Range support. If the fetch
-  fails it falls back to the plain URL; if the video errors or does not start
-  within 2.5 s, the splash is removed at once.
-- Tiles are labels only (no navigation). The loading bar holds at 90 % until the
+- «Радар» timeline (ms from the first frame): rings 150 → EW 700 → wordmark 1350 →
+  subtitle 1750 → modules from 2150, 170 apart, rows criss-cross (left, right…) →
+  slogan 3750 → loading bar at 4600.
+- «Колонки» timeline: EW 300 → wordmark 850 → subtitle 1200 → panel 1850 → logo
+  leaves 1950 → columns from 2100, 170 apart → slogan 3500 → loading bar at 4600.
+- Parts get `is-in` / `is-out` classes from `introStage()`; the motion itself is CSS
+  transitions.
+- Adding or renaming a start module: change `HUD_CARDS` and the `<h3>` in
+  `index.html`, add the name to `LABELS` in the core and the emblem and column photo
+  to `EMBLEM_SRC` / `PHOTO_SRC` in `startup-splash.js`; the tests check them.
+- Modules are labels only (no navigation). The loading bar holds at 90 % until the
   page and fonts are loaded.
-- `prefers-reduced-motion: reduce` skips the splash. The launcher is `inert`
-  while it is shown.
-- The clip has a slogan baked in («ОБЕРИ СВІЙ РІД ВІЙСЬК», types in from ≈2.6 s) that
-  cannot be edited. `.ew-splash__plate` (inside `.ew-splash__stage`) is an opaque
-  plate that closes over it at `SPLASH.plateInMs` and then shows `SPLASH_SLOGAN`
-  from the core. The stage has the size of the visible video frame and is scaled
-  by `videoZoom()` (the video slowly zooms out 1.07 → 1.0 around 50% / 37.5%), so
-  the plate stays glued to the same spot. Change the text only in `SPLASH_SLOGAN`.
-  If the clip is replaced, re-measure the plate position (`top: 71.9%`, height,
-  width in `startup-splash.css`) and `VIDEO_ZOOM_KEYS` in the core.
-- `vite.config.js` keeps `.mp4` out of the phone viewer's offline cache.
-- Source clip: generated by the owner with an AI video tool and trimmed to its
-  first 5.33 s; the original is not stored in the repository. To replace the
-  video keep it silent and small, and re-encode with
-  `ffmpeg -i in.mp4 -t 5.3 -an -vf scale=1280:720,format=yuv420p -c:v libx264 -profile:v high -preset veryslow -crf 28 -r 24 -movflags +faststart src/splash/easywar-intro.mp4`
-  (adjust `SPLASH.videoMs` and the tile timings in the core if the length changes).
-  Every committed version stays in git history and ships in each update package
-  (backlog P2-6), so do not commit iterations.
-
+- `prefers-reduced-motion: reduce` skips the splash; «Анімація: вимк.» stops the
+  background drift and the sweep. The launcher is `inert` while it is shown.
+- Change the slogan only in `SPLASH_SLOGAN`.
 
 ## Ознайомлення
 
@@ -193,13 +202,13 @@ ends, and the launcher stays `inert` until sign-in.
 | `src/profile-gate.js` | DOM: login, three-step registration (profile → modules → tables), error screen; `html.ew-locked` + `inert` on the page; no network, no browser storage |
 | `src/profile-gate.css` | gate styles; `.ew-module-off` hides unchosen module cards (selectors carry `#view-start` because `index.html` uses `!important` ids) |
 | `src/local-profiles.js` | creates the gate, hides unchosen modules (`applyModules`), keeps the profile dialog; sign-out sets the splash skip flag and reloads |
-| `src/startup-splash-core.js` | `requestSplashSkip` / `consumeSplashSkip`: one-shot `sessionStorage` flag so sign-out does not replay the video |
+| `src/startup-splash-core.js` | `requestSplashSkip` / `consumeSplashSkip`: one-shot `sessionStorage` flag so sign-out does not replay the intro |
 
 - Module cards and tiles are found by the selectors in `GATE_MODULES` (`cards`
   and `tiles`, one per module of the row); `tests/profile-gate.test.mjs` fails if
   one disappears from `index.html`, so re-check it after
-  `script/import_unified_html.mjs`. The splash tiles (`startup-splash-core.js`)
-  follow the same rows: «Командування військ» and «Власний модуль».
+  `script/import_unified_html.mjs`. The splash modules (`startup-splash-core.js`)
+  are the eight launcher cards (`HUD_CARDS`).
 - «Армійська авіація» (`army`): the launcher card `[data-branch="army"]` opens
   `src/air.html?module=army` in `#frame-army`. The Air Force page sets
   `html[data-module="army"]` from that query (`easywar-command-mode` script), takes
