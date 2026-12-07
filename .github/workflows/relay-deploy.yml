@@ -93,9 +93,14 @@ jobs:
         run: |
           set -u
           status() { curl -s -o /tmp/body -w '%{http_code}' -X POST "$RELAY_URL$1"; }
-          node=$(status /v1/relay/node)
-          pair=$(status /v1/pair/open)
-          pair_bytes=$(wc -c < /tmp/body)
+          # Нова версія розходиться мережею Cloudflare кілька секунд: перевіряємо до хвилини.
+          for attempt in $(seq 1 12); do
+            node=$(status /v1/relay/node)
+            pair=$(status /v1/pair/open)
+            pair_bytes=$(wc -c < /tmp/body)
+            if [ "$node" = 200 ] && [ "$pair" = 200 ] && [ "$pair_bytes" = 17 ]; then break; fi
+            sleep 5
+          done
           {
             echo "### Ретранслятор розгорнуто"
             echo
