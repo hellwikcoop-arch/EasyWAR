@@ -11,6 +11,7 @@ import { SYNTHETIC_FILES, SYNTHETIC_FOLDER, SYNTHETIC_SURNAMES, SYNTHETIC_TODAY,
 import { cargoAvailable, readBooks } from './helpers/easybase-reader.mjs';
 import { makeContract } from './helpers/easybase-view-contract.mjs';
 import { moduleSheetViews } from './helpers/easybase-module-sheets.mjs';
+import { NOW } from './helpers/easybase-boundaries.mjs';
 import { GKP_MISSING_REASON, LINK_UNIT, buildDataset, gkpReason } from '../src/workspace/easybase/easybase-data-core.js';
 import { ART_KINDS, CATALOG, CATALOG_SECTIONS, COPY_LIMIT, LABELS, MODULE_IDS, MSG, catalogFor, moduleOf } from '../src/workspace/easybase/easybase-catalog-core.js';
 import { deserialize, serialize } from '../src/workspace/easybase/easybase-doc-core.js';
@@ -1184,9 +1185,12 @@ test('у коді ядра немає «зараз», мережі, DOM, сто�
   for (const banned of ['ПРОТОТИП', 'Про прототип', 'Скинути прототип', 'Заповнити прикладом', 'Показати, як буде', 'є сьогодні', 'пропозиція:', 'stroke-dasharray']) {
     assert.equal(source.includes(banned), false, `«${banned}»`);
   }
-  assert.doesNotMatch(source, /Date\.now\s*\(|new Date\(\s*\)|Math\.random/);
+  assert.doesNotMatch(source, /Date\.now\s*\(|Math\.random/);
+  for (const [pattern, label] of NOW) assert.doesNotMatch(source, pattern, label);
   assert.doesNotMatch(source, /\b(?:document|window|localStorage|sessionStorage|indexedDB|fetch|XMLHttpRequest|WebSocket)\b/);
   assert.doesNotMatch(source, /innerHTML|insertAdjacentHTML|outerHTML|https?:\/\//);
-  for (const surname of SYNTHETIC_SURNAMES) assert.equal(source.includes(surname), false, surname);
+  for (const surname of SYNTHETIC_SURNAMES) {
+    for (const form of [surname, surname.toLocaleUpperCase('uk')]) assert.equal(source.includes(form), false, form);
+  }
   assert.doesNotMatch(source, /\b20[0-9]{2}\b(?!-)/u, 'роки в коді не вписано');
 });

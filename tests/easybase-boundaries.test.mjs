@@ -9,6 +9,7 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { SYNTHETIC_SURNAMES } from './fixtures/easybase-synthetic.mjs';
+import { NOW, personPattern } from './helpers/easybase-boundaries.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const EASYBASE = join(ROOT, 'src', 'workspace', 'easybase');
@@ -52,10 +53,23 @@ test('межі easyBASE: чисті ядра без «зараз», випадк
   for (const path of cores) {
     const source = read(path);
     assert.doesNotMatch(source, /\bDate\.now\s*\(/u, `${name(path)}: Date.now()`);
-    assert.doesNotMatch(source, /\bnew Date\s*\(\s*\)/u, `${name(path)}: new Date() без аргументу`);
+    for (const [pattern, label] of NOW) assert.doesNotMatch(source, pattern, `${name(path)}: ${label}`);
     assert.doesNotMatch(source, /\bMath\.random\s*\(/u, `${name(path)}: Math.random()`);
     assert.doesNotMatch(source, /\b(?:document|window)\s*\./u, `${name(path)}: DOM`);
   }
+});
+
+test('межі easyBASE: перевірки «зараз» і записів осіб ловлять усі написання', () => {
+  const now = source => NOW.some(([pattern]) => pattern.test(source));
+  for (const bad of ['new Date()', 'new  Date ( )', 'const d = new Date;', 'const d = new Date\n', 'String(Date())', 'x = Date ()']) assert.ok(now(bad), bad);
+  for (const fine of ['new Date(Date.UTC(2026, 0, 1))', 'new Date(ms)', 'Date.UTC(2026, 0, 1)', 'isDate(value)', 'toDate(x)', 'lastDate (x)', 'obj.Date()']) {
+    assert.equal(now(fine), false, fine);
+  }
+  const person = personPattern(['Тестенко']);
+  for (const bad of ['Тестенко Іван Іванович', 'ТЕСТЕНКО Іван Петрович', 'ТЕСТЕНКО ІВАН ІВАНОВИЧ', 'ТЕСТЕНКО І.І.', '«ТЕСТЕНКО І. П.»']) {
+    assert.match(bad, person, bad);
+  }
+  for (const fine of ['Тестенко', 'ТЕСТЕНКО', 'Тестенко — прізвище', '«Тестенко І. П.» → «ТІ»', 'ТЕСТЕНКО І.']) assert.doesNotMatch(fine, person, fine);
 });
 
 test('межі easyBASE: без пунктирних ліній і текстів лише для прототипу', () => {
@@ -73,8 +87,9 @@ test('межі easyBASE: вигаданих прізвищ тестових на
       for (const form of [surname, surname.toLocaleUpperCase('uk')]) assert.equal(source.includes(form), false, `${name(path)}: ${form}`);
     }
   }
-  // Повне ім'я з тестового набору («Прізвище Ім'я По батькові») — це вже запис особи, а не приклад у коментарі.
-  const person = new RegExp(`(?<!\\p{L})(?:${SPEC_SURNAMES.join('|')})\\s+\\p{Lu}[\\p{Ll}’']+\\s+\\p{Lu}[\\p{Ll}’']+(?:ович|евич|івна|ївна|овна)(?!\\p{L})`, 'u');
+  // Повне ім'я чи прізвище з ініціалами з тестового набору (як у Д-02 і як у Ф-21, великими літерами) — це вже
+  // запис особи, а не приклад у коментарі.
+  const person = personPattern(SPEC_SURNAMES);
   for (const path of walk(join(ROOT, 'src')).filter(item => /\.(?:js|mjs|html|css)$/u.test(item))) {
     assert.doesNotMatch(read(path), person, name(path));
   }

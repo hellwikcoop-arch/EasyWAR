@@ -1176,9 +1176,11 @@ SPEC прототипу; доступність — на синтетичних 
 періоді, своєму періоді, фільтрі й їх поєднанні, і перевірка, що зіпсований вид він відкидає.
 `tests/easybase-boundaries.test.mjs` — межі `src/workspace/easybase/**`: без `localStorage`,
 `sessionStorage`, `indexedDB`, `fetch(`, адрес `http(s)://`, `XMLHttpRequest`, `WebSocket`, `innerHTML`,
-`insertAdjacentHTML`, `outerHTML`, без `Date.now()`, `new Date()` без аргументу й `Math.random()` у
-`*-core.js`, без `stroke-dasharray`, текстів лише для прототипу й вигаданих прізвищ тестових наборів;
-записів осіб із тестових наборів (прізвище, ім'я, по батькові) немає й у решті `src/`.
+`insertAdjacentHTML`, `outerHTML`, без `Date.now()`, «зараз» без аргументу (`new Date()`, `new Date` без
+дужок, `Date()` без `new`) й `Math.random()` у `*-core.js`, без `stroke-dasharray`, текстів лише для
+прототипу й вигаданих прізвищ тестових наборів; записів осіб із тестових наборів немає й у решті `src/` — ні
+повного імені («Тестенко Іван Іванович», «ТЕСТЕНКО Іван Іванович», великими літерами), ні короткого запису
+Ф-21 («ТЕСТЕНКО І.І.»). Шаблони — `tests/helpers/easybase-boundaries.mjs`, з перевіркою на підкладених рядках.
 
 ## EasyFLY (розділ «Авіація»)
 
