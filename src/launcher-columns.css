@@ -1,0 +1,298 @@
+/* Вигляд «Колонки» стартового екрана (launcher-columns.js). Змінні --hud-* — з launcher-hud.css.
+   Рух вимикається html[data-motion="off"] і системним «зменшити рух». */
+
+/* Oswald (OFL; файли й ліцензія — src/guides/fonts/) під власною назвою, щоб решта сторінки не змінилась.
+   Ним набрано лише шапки колонок і великі написи розгорнутої колонки; опис і службові рядки — шрифт HUD. */
+@font-face { font-family: "EW Columns"; font-style: normal; font-weight: 500; font-display: swap; src: url("./guides/fonts/oswald-cyrillic-500-normal.woff2") format("woff2"); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+@font-face { font-family: "EW Columns"; font-style: normal; font-weight: 500; font-display: swap; src: url("./guides/fonts/oswald-latin-500-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "EW Columns"; font-style: normal; font-weight: 600; font-display: swap; src: url("./guides/fonts/oswald-cyrillic-600-normal.woff2") format("woff2"); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+@font-face { font-family: "EW Columns"; font-style: normal; font-weight: 600; font-display: swap; src: url("./guides/fonts/oswald-latin-600-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+
+.hud-view-seg { display: inline-flex; padding: 2px; border: 1px solid rgba(148, 163, 184, .28); border-radius: 999px; background: rgba(8, 16, 30, .72); }
+.hud-view-btn {
+  appearance: none; cursor: pointer; border: 0; background: none; color: var(--hud-muted);
+  border-radius: 999px; padding: 5px 12px; font: 600 12px/1.2 var(--hud-sans); letter-spacing: .02em;
+}
+.hud-view-btn[aria-pressed="true"] { background: rgba(56, 189, 248, .18); color: var(--hud-text); }
+.hud-view-btn:focus-visible { outline: 2px solid var(--hud-cyan); outline-offset: 1px; }
+
+/* У вигляді «Колонки» радар із картками сховано; його розмітка лишається джерелом стану. */
+#view-start.hud-ready.hud-view-columns > .start-box { display: none !important; }
+#view-start.hud-view-columns .hud-space svg { display: none; }
+
+.ew-cols, .ew-col-stage {
+  --ew-display: "EW Columns", "Arial Narrow", "Roboto Condensed", var(--hud-sans);
+  --ew-idle: #b8c2d0; /* стан без тону: світліший за --hud-dim, щоб читався й на фото */
+  --ew-ink: 0 1px 2px rgba(2, 6, 12, .9), 0 0 14px rgba(2, 6, 12, .75);
+}
+.ew-cols {
+  --ew-col-gap: 2px;
+  --ew-col-grow: 1.7; /* у стільки разів ширшає колонка під мишею чи з фокусом */
+  position: relative; z-index: 5; width: min(1520px, 100%); min-height: 0; align-self: stretch;
+  display: flex; gap: var(--ew-col-gap); border: 1px solid var(--hud-line); border-radius: 14px; overflow: hidden;
+  background: #05080f; container-type: inline-size;
+}
+.ew-cols[hidden] { display: none; }
+.ew-col {
+  appearance: none; cursor: pointer; position: relative; flex: 1 1 0; min-width: 0; min-height: 420px;
+  padding: 0; border: 0; background: #070b14; color: var(--hud-text); overflow: hidden; isolation: isolate;
+  font-family: var(--hud-sans); text-align: center;
+  transition: flex-grow 520ms var(--hud-ease);
+}
+.ew-col[hidden] { display: none; }
+.ew-col-art {
+  position: absolute; inset: 0; z-index: -2; background-size: cover; background-position: 50% 50%;
+  filter: grayscale(1) brightness(1.35) contrast(1.05);
+  transition: filter 420ms ease, transform 900ms var(--hud-ease);
+}
+/* згасання: темне небо під підписами вгорі, «туман» у тло внизу */
+.ew-col::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(4, 8, 17, .86) 0%, rgba(4, 8, 17, .28) 30%, transparent 52%, rgba(4, 8, 17, .35) 82%, rgba(4, 8, 17, .92) 100%);
+}
+/* під мишею фото показує власні кольори; від роду військ лишається рамка й смужка згори (без заливки) */
+.ew-col::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: 0;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent), inset 0 2px 0 0 var(--accent);
+  transition: opacity 320ms ease;
+}
+/* чорно-біле фото (data-mono): колір роду лягає на серпанок біля горизонту, як на кольорових кадрах;
+   шар лежить усередині фото, тож у спокої його гасить той самий grayscale */
+.ew-col[data-mono] .ew-col-art::after,
+.ew-col-stage[data-mono] .ew-col-stage-art::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; mix-blend-mode: color;
+  background: linear-gradient(180deg, transparent 34%, color-mix(in srgb, var(--accent) 52%, transparent) 74%, color-mix(in srgb, var(--accent) 26%, transparent) 100%);
+}
+.ew-col:hover, .ew-col:focus-visible { flex-grow: var(--ew-col-grow); outline: none; }
+/* розширена завжди одна колонка: коли миша на іншій, колонка з фокусом звужується (кільце на ній лишається) —
+   ширина назви й стану нижче розрахована на одну розширену колонку в ряду */
+.ew-cols:has(.ew-col:hover) .ew-col:focus-visible:not(:hover) { flex-grow: 1; }
+.ew-col:hover .ew-col-art, .ew-col:focus-visible .ew-col-art { filter: none; transform: scale(1.04); }
+.ew-col[data-mono]:hover .ew-col-art, .ew-col[data-mono]:focus-visible .ew-col-art { filter: brightness(1.08); }
+.ew-col:hover::after, .ew-col:focus-visible::after { opacity: 1; }
+/* Фокус із клавіатури — подвійне кільце на шарі над фото: тінь самої кнопки лежить під фото й не видна. */
+.ew-col:focus-visible::after {
+  box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 0 4px rgba(4, 8, 17, .92), inset 0 0 0 6px #f8fafc;
+}
+
+/* Шапка колонки зверху вниз: номер, риска, скорочення, назва (місце на два рядки), стан. Піктограм немає. */
+.ew-col-head {
+  --ew-head-top: clamp(16px, calc(6.6vh - 30px), 30px); /* у низькому вікні шапка стискається, щоб не лягати на фото */
+  --ew-head-pad: 6px;
+  position: absolute; left: 0; right: 0; top: 0; display: flex; flex-direction: column; align-items: center;
+  padding: var(--ew-head-top) var(--ew-head-pad) 0;
+}
+.ew-col-index {
+  display: block; min-width: 18px; color: #aab6c6;
+  font: 500 11px/1 var(--ew-display); letter-spacing: .24em; text-indent: .24em; font-variant-numeric: tabular-nums;
+  text-shadow: var(--ew-ink);
+}
+/* риска під номером: у спокої нейтральна, колір роду — лише під мишею чи з фокусом, разом зі скороченням */
+.ew-col-index::after { content: ""; display: block; width: 18px; height: 2px; margin: 9px auto 0; background: rgba(203, 213, 225, .5); }
+.ew-col:hover .ew-col-index::after, .ew-col:focus-visible .ew-col-index::after { background: var(--accent); }
+/* рядок скорочення вищий за літери (в Oswald високі виносні), щоб нічого не виходило за його межі;
+   від'ємні поля на чверть кегля повертають літери на те саме місце */
+.ew-col-code {
+  margin: calc(clamp(10px, calc(4vh - 20px), 16px) - .25em) 0 -.25em; color: #fff; white-space: nowrap;
+  font: 600 clamp(24px, 2.3vw, 34px)/1.5 var(--ew-display); letter-spacing: .08em; text-indent: .08em; text-transform: uppercase;
+  text-shadow: var(--ew-ink);
+}
+/* назва: щонайбільше два врівноважені рядки без трьох крапок; місце на два рядки є завжди,
+   тож стани всіх колонок стоять на одній лінії */
+.ew-col-name {
+  max-width: 100%; min-height: 2.6em; margin-top: 8px; color: #b3bdcb;
+  font: 500 clamp(11px, .83vw, 12px)/1.3 var(--ew-display); letter-spacing: .07em; text-transform: uppercase;
+  text-wrap: balance; overflow-wrap: break-word; text-shadow: var(--ew-ink);
+}
+/* стан: квадратна лампочка кольору тексту й підпис; довгий підпис переноситься, а не обрізається */
+.ew-col-state {
+  max-width: 100%; margin-top: 8px; color: var(--ew-idle);
+  font: 500 11px/1.25 var(--ew-display); letter-spacing: .16em;
+  text-wrap: balance; overflow-wrap: break-word; text-shadow: var(--ew-ink);
+}
+/* до першої синхронізації з HUD підпис порожній: лампочки без тексту не буває */
+.ew-col-state:not(:empty)::before, .ew-col-status b:not(:empty)::before {
+  content: ""; display: inline-block; width: 5px; height: 5px; margin-right: 7px; vertical-align: .12em; background: currentColor;
+}
+.ew-col-state[data-tone="bound"] { color: #86efac; }
+.ew-col-state[data-tone="wait"] { color: #fbbf24; }
+.ew-col:hover .ew-col-code, .ew-col:focus-visible .ew-col-code { color: var(--accent); }
+.ew-col:hover .ew-col-name, .ew-col:focus-visible .ew-col-name { color: #f8fafc; }
+/* Ширина назви й стану рахується від найвужчої колонки ряду (коли сусідню розширено),
+   тому перенос не стрибає під мишею. Кількість видимих колонок --ew-col-n ставить launcher-columns.js. */
+@supports (width: 1cqw) {
+  @media (min-width: 901px) {
+    .ew-col-name, .ew-col-state {
+      max-width: calc((100cqw - (var(--ew-col-n, 8) - 1) * var(--ew-col-gap)) / (var(--ew-col-n, 8) - 1 + var(--ew-col-grow)) - 2 * var(--ew-head-pad));
+    }
+  }
+}
+/* вузькі колонки: менше полів і розрядки, щоб «Сили спеціальних операцій» лишалась у двох рядках (кегль не менший за 11px) */
+@media (min-width: 901px) and (max-width: 1399px) { .ew-col-head { --ew-head-pad: 3px; } }
+@media (min-width: 901px) and (max-width: 1100px) { .ew-col-name { letter-spacing: .04em; } }
+@media (min-width: 901px) and (max-width: 980px) { .ew-col-head { --ew-head-pad: 2px; } .ew-col-name { letter-spacing: 0; } }
+
+/* поява колонок по черзі після завантаження */
+body.is-booting .ew-col { animation: ew-col-rise 700ms var(--hud-ease) backwards; }
+body.is-booting .ew-col:nth-child(2) { animation-delay: 60ms; }
+body.is-booting .ew-col:nth-child(3) { animation-delay: 120ms; }
+body.is-booting .ew-col:nth-child(4) { animation-delay: 180ms; }
+body.is-booting .ew-col:nth-child(5) { animation-delay: 240ms; }
+body.is-booting .ew-col:nth-child(6) { animation-delay: 300ms; }
+body.is-booting .ew-col:nth-child(7) { animation-delay: 360ms; }
+body.is-booting .ew-col:nth-child(8) { animation-delay: 420ms; }
+@keyframes ew-col-rise { from { opacity: 0; translate: 0 26px; } }
+
+/* розгорнута колонка */
+.ew-col-stage {
+  position: fixed; inset: 0; z-index: 20; overflow: hidden; background: #04070d; color: var(--hud-text);
+  font-family: var(--hud-sans); isolation: isolate;
+  transition: clip-path 520ms var(--hud-ease);
+}
+.ew-col-stage[hidden] { display: none; }
+.ew-col-stage.is-closing { transition-duration: 440ms; }
+.ew-col-stage-art { position: absolute; inset: 0; z-index: -2; background-size: cover; background-position: 50% 50%; }
+/* Сцена не кладе текст на предмет фото. Межі предмета — частки ширини кадру (--ew-subject-l / -r, без тонких
+   антен і лопатей): кадр зсувається праворуч рівно настільки, щоб між текстом найбільшої ширини й предметом
+   лишалось --ew-gap, але не далі, ніж у кадру є запас ліворуч і ніж увесь предмет (до --ew-fit-r: станини
+   гармати теж) уміщається у вікні (24px до краю). Якщо зсуву не вистачає (вікно 8:5 і ширше, запасу немає),
+   звужується блок тексту, але не вужче за 260px. Низька широка частина предмета (крила Су-27, колеса й приціл
+   гармати) має ліву межу --ew-low-l і верх --ew-low-top (частка висоти кадру): коли текст доходить до неї по
+   горизонталі, його низ стоїть над нею з тим самим проміжком, а верх — не ближче 16px до краю вікна.
+   Ширина кадру cover — більша з ширини вікна й 159,9vh, висота — .6255 ширини (кадр 1586×992, по центру).
+   Фото не змінюється. На плитках правила немає. */
+.ew-col-stage {
+  --ew-subject-l: .38; --ew-subject-r: .62;
+  --ew-fit-r: var(--ew-subject-r); --ew-low-l: var(--ew-subject-l); --ew-low-top: 2; /* 2 — низької частини немає */
+}
+.ew-col-stage[data-card="pvk"] { --ew-subject-l: .374; --ew-subject-r: .63; }
+.ew-col-stage[data-card="air"] { --ew-subject-l: .369; --ew-subject-r: .637; --ew-low-l: .145; --ew-low-top: .68; }
+.ew-col-stage[data-card="army"] { --ew-subject-l: .3625; --ew-subject-r: .632; }
+.ew-col-stage[data-card="artillery"] { --ew-subject-l: .317; --ew-subject-r: .682; --ew-fit-r: .802; --ew-low-top: .59; }
+.ew-col-stage[data-card="dshv"] { --ew-subject-l: .387; --ew-subject-r: .612; }
+.ew-col-stage[data-card="rocket"] { --ew-subject-l: .371; --ew-subject-r: .659; }
+.ew-col-stage[data-card="custom"] { --ew-subject-l: .378; --ew-subject-r: .624; }
+.ew-col-stage[data-card="sso"] { --ew-subject-l: .445; --ew-subject-r: .55; }
+@media (min-width: 901px) {
+  .ew-col-stage {
+    --ew-img-w: max(100vw, 159.9vh);
+    --ew-pad: clamp(22px, 6vw, 96px);
+    --ew-measure-max: clamp(300px, 32vw, 520px);
+    --ew-gap: 32px;
+    --ew-subject-x: calc(50vw + (var(--ew-subject-l) - .5) * var(--ew-img-w));
+    --ew-shift-max: max(0px, min(var(--ew-img-w) / 2 - 50vw, 50vw - 24px - (var(--ew-fit-r) - .5) * var(--ew-img-w)));
+    --ew-shift: clamp(0px, var(--ew-pad) + var(--ew-measure-max) + var(--ew-gap) - var(--ew-subject-x), var(--ew-shift-max));
+    --ew-measure: clamp(260px, var(--ew-subject-x) + var(--ew-shift) - var(--ew-pad) - var(--ew-gap), var(--ew-measure-max));
+    /* Низ тексту — не нижче за верх низької частини мінус --ew-gap (від середини вікна). Доданок знімає обмеження,
+       поки текст стоїть лівіше від цієї частини: кожен піксель відстані по горизонталі опускає межу на 40px. */
+    --ew-low-x: calc(50vw + (var(--ew-low-l) - .5) * var(--ew-img-w) + var(--ew-shift));
+    --ew-text-floor: calc((var(--ew-low-top) - .5) * .6255 * var(--ew-img-w) - var(--ew-gap) + max(0px, var(--ew-low-x) - var(--ew-pad) - var(--ew-measure)) * 40);
+    /* зсув блоку тексту від середини вікна (відсотки — від його власної висоти): у спокої — по центру, як і без
+       правила; .ew-col-body бере його через var() із запасним -46% / -50% */
+    --ew-body-y0: max(16px - 50vh, min(-46%, var(--ew-text-floor) - 96%));
+    --ew-body-y: max(16px - 50vh, min(-50%, var(--ew-text-floor) - 100%));
+  }
+  /* запасні значення: зламаний ланцюжок змінних повертає фото в центр і звичайну ширину тексту */
+  .ew-col-stage-art { background-position-x: calc(50% + var(--ew-shift, 0px)); }
+  .ew-col-stage .ew-col-body { width: var(--ew-measure, min(520px, 86vw)); }
+  /* ПВК: вежа з антенами сягає верху кадру, тож кегль блідого скорочення не більший, ніж дає місце праворуч від
+     ліхтаря (права межа ліхтаря — .622 ширини кадру, проміжок 16px, відступ напису right: 3vw, «ПВК» — 1,76em
+     завширшки), але й не менший за 96px: у високому вікні напис тоді стоїть упритул до лінії ліхтаря, над ним
+     лише тонкі антени */
+  .ew-col-stage[data-card="pvk"] { --ew-ghost-cap: calc((47vw - 16px - (.622 - .5) * var(--ew-img-w) - var(--ew-shift)) / 1.76); }
+}
+/* затемнення зліва під текстом тане на 58% ширини; у вікні, вужчому за 760px, текст займає більшу частку ширини,
+   тож затемнення тягнеться далі (з 600px і вужче — на всю ширину): опис і рядок файла не лягають на світле фото */
+.ew-col-stage::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    linear-gradient(90deg, rgba(4, 7, 13, .94) 0%, rgba(4, 7, 13, .72) 30%, transparent max(58%, calc(1200px - 100%))),
+    linear-gradient(180deg, rgba(4, 7, 13, .55), transparent 30%, transparent 70%, rgba(4, 7, 13, .8));
+}
+/* велике бліде скорочення в небі праворуч: суцільне, без контуру, тане донизу; розмір обмежено,
+   щоб п'ять літер вміщались на телефоні й напис не лягав на предмет фото */
+.ew-col-ghost {
+  position: absolute; right: 3vw; top: 5vh; z-index: -1; pointer-events: none;
+  color: #e6ebf2; color: color-mix(in srgb, var(--accent) 22%, #fff); opacity: 0;
+  font: 600 clamp(96px, min(17vw, var(--ew-ghost-cap, 260px)), 260px)/.9 var(--ew-display); letter-spacing: .01em; text-transform: uppercase; white-space: nowrap;
+  -webkit-mask-image: linear-gradient(180deg, #000 30%, transparent 98%);
+  mask-image: linear-gradient(180deg, #000 30%, transparent 98%);
+  translate: 40px 0; transition: opacity 600ms ease 220ms, translate 800ms var(--hud-ease) 220ms;
+}
+.ew-col-stage.is-open .ew-col-ghost { opacity: .17; translate: 0 0; }
+.ew-col-body {
+  position: absolute; left: clamp(22px, 6vw, 96px); top: 50%; translate: 0 var(--ew-body-y0, -46%); width: min(520px, 86vw);
+  display: flex; flex-direction: column; align-items: flex-start;
+  opacity: 0; transition: opacity 420ms ease 260ms, translate 620ms var(--hud-ease) 260ms;
+}
+.ew-col-stage.is-open .ew-col-body { opacity: 1; translate: 0 var(--ew-body-y, -50%); }
+/* «назад» і «Таблиця й файли…» — ті самі пігулки HUD; ціль натискання не нижча за 34px */
+.ew-col-stage .hud-chip { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; }
+/* «Таблиця й файли…» схована (hidden) для модулів без таблиці: display вище не має її показувати */
+.ew-col-stage .hud-chip[hidden] { display: none; }
+.ew-col-stage .hud-chip:hover, .ew-col-stage .hud-chip:focus-visible { border-color: var(--accent); }
+.ew-col-stage .hud-chip:focus-visible, .ew-col-open:focus-visible { outline: 2px solid #f8fafc; outline-offset: 2px; }
+.ew-col-back { margin-bottom: clamp(18px, 4vh, 36px); }
+/* стрілки — шрифтом HUD: у наборі Oswald їх немає */
+.ew-col-arrow { font: 600 14px/1 var(--hud-sans); letter-spacing: 0; }
+/* надрядок «номер — код» з рискою кольору роду */
+.ew-col-stage-code {
+  display: inline-flex; align-items: center; gap: 12px; white-space: nowrap;
+  color: var(--accent); color: color-mix(in srgb, var(--accent) 72%, #fff);
+  font: 500 14px/1 var(--ew-display); letter-spacing: .22em; text-transform: uppercase;
+}
+.ew-col-stage-code::before { content: ""; flex: none; width: 28px; height: 2px; background: var(--accent); }
+/* назва: ширину обмежено, щоб рядок закінчувався до предмета фото в центрі кадру */
+.ew-col-title {
+  margin: 14px 0 0; max-width: min(100%, max(300px, 31vw));
+  font: 500 clamp(32px, 4vw, 58px)/1.1 var(--ew-display); letter-spacing: .025em; text-transform: uppercase; text-wrap: balance;
+  text-shadow: 0 2px 18px rgba(2, 6, 12, .55);
+}
+.ew-col-desc { margin: 16px 0 0; max-width: 46ch; color: #cbd5e1; font: 400 15px/1.6 var(--hud-sans); text-shadow: 0 1px 3px rgba(2, 6, 12, .8); }
+.ew-col-status { margin: 14px 0 0; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font: 700 11px/1.4 var(--hud-sans); letter-spacing: .12em; text-shadow: 0 1px 3px rgba(2, 6, 12, .8); }
+.ew-col-status b { color: var(--ew-idle); font-weight: 700; }
+.ew-col-status b[data-tone="bound"] { color: #86efac; }
+.ew-col-status b[data-tone="wait"] { color: #fbbf24; }
+/* рядок файла — кольором опису: сірий --hud-muted на світлих місцях фото не дотягував до 4,5:1 */
+.ew-col-status span { color: #cbd5e1; font-weight: 400; font-size: 13px; letter-spacing: .01em; overflow-wrap: anywhere; }
+.ew-col-actions { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: center; margin-top: 24px; }
+/* головна дія — єдина кнопка з написом Oswald */
+.ew-col-open {
+  appearance: none; cursor: pointer; display: inline-flex; align-items: center; gap: 10px; min-height: 44px; white-space: nowrap;
+  border: 1px solid var(--accent); border-radius: 10px; padding: 10px 20px;
+  background: color-mix(in srgb, var(--accent) 22%, rgba(8, 16, 30, .8)); color: #fff;
+  font: 500 15px/1.2 var(--ew-display); letter-spacing: .12em; text-transform: uppercase;
+}
+.ew-col-open:hover, .ew-col-open:focus-visible { background: color-mix(in srgb, var(--accent) 38%, rgba(8, 16, 30, .8)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
+
+/* плитки: по чотири в ряд (п'ять-шість — по три, див. нижче), на телефоні дві; ряд із плитками росте за вмістом,
+   і екран гортається */
+@media (max-width: 900px) {
+  #view-start.hud-ready.hud-view-columns { grid-template-rows: auto minmax(min-content, 1fr) auto; }
+  .ew-cols { flex-wrap: wrap; }
+  .ew-col { flex: 1 1 24%; min-height: 300px; }
+  .ew-col:hover, .ew-col:focus-visible { flex-grow: 1; }
+  /* м'яке затемнення під шапкою: назва й стан не залежать від того, що на фото під ними */
+  .ew-col-head {
+    --ew-head-top: 18px; padding-bottom: 36px;
+    background: linear-gradient(180deg, rgba(4, 8, 17, .68) 0, rgba(4, 8, 17, .68) calc(100% - 36px), transparent 100%);
+  }
+  /* рамка й кільце фокуса — над затемненням шапки: під ним вони тьмяніли */
+  .ew-col::after { z-index: 1; }
+  .ew-col-code { margin-top: calc(12px - .25em); font-size: 26px; }
+  .ew-col-name { font-size: 12px; margin-top: 7px; }
+  .ew-col-state { margin-top: 6px; }
+}
+/* шість плиток — 3 + 3, а не 4 + 2; сім-вісім лишаються по чотири. Число в ряду ставить sync() у data-tile-row
+   (tileRowSize) разом із прихованістю колонок, тож ряд перебудовується в тому самому кадрі. На телефоні — по дві. */
+@media (min-width: 561px) and (max-width: 900px) { .ew-cols[data-tile-row="3"] .ew-col { flex-basis: 32%; } }
+@media (max-width: 560px) { .ew-col { flex-basis: 49%; min-height: 264px; } }
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-motion="full"]) :is(.ew-col, .ew-col-art, .ew-col-stage, .ew-col-ghost, .ew-col-body) { transition: none !important; animation: none !important; }
+}
+html[data-motion="off"] :is(.ew-col, .ew-col-art, .ew-col-stage, .ew-col-ghost, .ew-col-body) { transition: none !important; animation: none !important; }
+html[data-motion="off"] .ew-col::after { transition: none !important; }
+html[data-motion="off"] .ew-col:hover .ew-col-art, html[data-motion="off"] .ew-col:focus-visible .ew-col-art { transform: none; }
+html[data-motion="off"] .ew-col:hover, html[data-motion="off"] .ew-col:focus-visible { flex-grow: 1; }

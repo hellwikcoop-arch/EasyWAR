@@ -90,14 +90,33 @@ needs an entry in the test's `FAMILIES` table.
 
 ## Startup splash
 
-A short intro covers the launcher from the first paint and then fades into it.
+A short intro covers the launcher from the first paint and then fades into it. Since
+2026-12-07 it is built in code, not played from a video, and it plays the start view
+the user picked on the launcher (`ew.startView`, read by `splashView()`; «Радар» by default):
+
+- «Радар»: radar rings, the EW monogram, the easyWAR wordmark, «Обери свій рід
+  військ», then the start modules (`START_CARDS`: without the hidden ССО and ВЛАСН)
+  with their emblems in the same two columns, 3/3.
+- «Колонки»: the logo in the centre, then a panel placed exactly over the launcher's
+  `.ew-cols` rect, and the columns revealed left to right: the same grayscale photo
+  (from the bottom, with a scan line), number, code in «EW Columns» and name. The
+  shown columns are taken from `#view-start .ew-cols .ew-col:not([hidden])`, so a
+  module hidden in the profile is not in the intro either; the rect is re-measured
+  every 300 ms and on resize.
+
+Either way the cross-fade into the launcher keeps the picture. Owner's requests:
+«Інтро треба замінити на те, яке підійде під стартові модулі»; «Так інтро вже треба
+під цей лаунчер робити» (the «Колонки» launcher).
 
 | File | Role |
 | --- | --- |
-| `src/startup-splash-core.js` | pure timings, tile list, progress rules (tested in `tests/startup-splash.test.mjs`) |
-| `src/startup-splash.js` | DOM: video, tiles, «Завантаження…» bar, skip button; loaded as a module after `launcher-tools.js` |
-| `src/startup-splash.css` | overlay styles, ultrawide rule, CSS failsafe that hides the overlay after 20 s even if the script never runs |
-| `src/splash/easywar-intro.mp4` | 5.33 s, silent, H.264 High, 1280×720, 24 fps, ≈0.5 MB |
+| `src/startup-splash-core.js` | pure timings (`SPLASH` for «Радар», `SPLASH_COLUMNS` for «Колонки», `introStage(clock, plan, count)`), module lists `SPLASH_TILES` (criss-cross rows) and `SPLASH_COLUMN_TILES` (left to right, with `columnNumber`) derived from `START_CARDS` (same code, colour, column; names = the launcher `<h3>`), `splashView()`, progress rules (tested in `tests/startup-splash.test.mjs`) |
+| `src/startup-splash.js` | DOM: both intro scenes, «Завантаження…» bar, skip button; loaded as a module after `launcher-tools.js` |
+| `src/startup-splash.css` | overlay and intro styles for both views, narrow-window rules (radar: emblems and codes only below 760 px; columns wrap like the launcher below 900 px), CSS failsafe that hides the overlay after 20 s even if the script never runs |
+
+Images are the launcher's own: `brand-art/easywar-ew.svg`, `brand-art/emblems/<id>.webp`
+and `brand-art/columns/<id>.webp`. No video, no network; the splash only reads the
+start view and stores nothing.
 
 `src/index.html` carries only three anchored additions: the stylesheet link, an
 empty `<div class="ew-splash" id="ew-splash">` right after `<body>`, and the
@@ -105,31 +124,21 @@ module script before `</body>`. `script/import_unified_html.mjs` rewrites
 `index.html`, so after an import re-apply those three lines;
 `tests/startup-splash.test.mjs` fails if any of them is lost.
 
-- The video is fetched and played from a blob, because WKWebView on macOS may
-  not play media from the `tauri://` scheme without Range support. If the fetch
-  fails it falls back to the plain URL; if the video errors or does not start
-  within 2.5 s, the splash is removed at once.
-- Tiles are labels only (no navigation). The loading bar holds at 90 % until the
+- «Радар» timeline (ms from the first frame): rings 150 → EW 700 → wordmark 1350 →
+  subtitle 1750 → modules from 2150, 170 apart, rows criss-cross (left, right…) →
+  slogan 3750 → loading bar at 4600.
+- «Колонки» timeline: EW 300 → wordmark 850 → subtitle 1200 → panel 1850 → logo
+  leaves 1950 → columns from 2100, 170 apart → slogan 3500 → loading bar at 4600.
+- Parts get `is-in` / `is-out` classes from `introStage()`; the motion itself is CSS
+  transitions.
+- Adding or renaming a start module: change `HUD_CARDS` and the `<h3>` in
+  `index.html`, add the name to `LABELS` in the core and the emblem and column photo
+  to `EMBLEM_SRC` / `PHOTO_SRC` in `startup-splash.js`; the tests check them.
+- Modules are labels only (no navigation). The loading bar holds at 90 % until the
   page and fonts are loaded.
-- `prefers-reduced-motion: reduce` skips the splash. The launcher is `inert`
-  while it is shown.
-- The clip has a slogan baked in («ОБЕРИ СВІЙ РІД ВІЙСЬК», types in from ≈2.6 s) that
-  cannot be edited. `.ew-splash__plate` (inside `.ew-splash__stage`) is an opaque
-  plate that closes over it at `SPLASH.plateInMs` and then shows `SPLASH_SLOGAN`
-  from the core. The stage has the size of the visible video frame and is scaled
-  by `videoZoom()` (the video slowly zooms out 1.07 → 1.0 around 50% / 37.5%), so
-  the plate stays glued to the same spot. Change the text only in `SPLASH_SLOGAN`.
-  If the clip is replaced, re-measure the plate position (`top: 71.9%`, height,
-  width in `startup-splash.css`) and `VIDEO_ZOOM_KEYS` in the core.
-- `vite.config.js` keeps `.mp4` out of the phone viewer's offline cache.
-- Source clip: generated by the owner with an AI video tool and trimmed to its
-  first 5.33 s; the original is not stored in the repository. To replace the
-  video keep it silent and small, and re-encode with
-  `ffmpeg -i in.mp4 -t 5.3 -an -vf scale=1280:720,format=yuv420p -c:v libx264 -profile:v high -preset veryslow -crf 28 -r 24 -movflags +faststart src/splash/easywar-intro.mp4`
-  (adjust `SPLASH.videoMs` and the tile timings in the core if the length changes).
-  Every committed version stays in git history and ships in each update package
-  (backlog P2-6), so do not commit iterations.
-
+- `prefers-reduced-motion: reduce` skips the splash; «Анімація: вимк.» stops the
+  background drift and the sweep. The launcher is `inert` while it is shown.
+- Change the slogan only in `SPLASH_SLOGAN`.
 
 ## Ознайомлення
 
@@ -162,7 +171,8 @@ module script before `</body>`. `script/import_unified_html.mjs` rewrites
 | `src/start-tech-core.js` | чиста логіка: кількість і рух вузлів, лінії між ними, позиція курсора, коли анімувати, текст годинника (тести — `tests/start-tech.test.mjs`) |
 | `src/start-tech.js` | DOM: додає `canvas.ew-tech-field`, `.ew-hud`, `.ew-radar` (усі `aria-hidden`) і обробник `pointermove` на `.branch-cards` |
 | `src/start-tech.css` | стилі шару; бірюзовий акцент `#60dde8` узято із заставки |
-| `src/launcher-hud.js`, `src/launcher-hud-core.js`, `src/launcher-hud.css` | радіально-орбітальний HUD: картки модулів обабіч радара, панель захоплення, годинник, значки кнопок верхньої смуги `src/brand-art/tool-icons/{workspace,easywiki,map3d}.webp` (тести — `tests/launcher-hud.test.mjs`) |
+| `src/launcher-hud.js`, `src/launcher-hud-core.js`, `src/launcher-hud.css` | радіально-орбітальний HUD: картки модулів обабіч радара, панель захоплення, годинник, значки кнопок верхньої смуги `src/brand-art/tool-icons/{workspace,easywiki,map3d}.webp` (тести — `tests/launcher-hud.test.mjs`). Склад карток — `HUD_CARDS` (вісім записів, порядок задає номери «Колонок»; `side` — колонка радара: ліворуч ПВК, ПС, АА, праворуч АРТВ, УДШВ, РВ). Записи з `hidden: true` (ВЛАСН і ССО, рішення власника 07.12.2026) лишаються в переліку й у `hudCard()`, але стартовий екран бере `START_CARDS` (шість без схованих) для циклу радара, ряду запуску `data-hud-launch` і «Колонок»; ССО лежить у схованих `.branch-cards` без `data-hud`. `REVEAL_CARDS` (схована з `reveal: true`, зараз лише ВЛАСН) монтується в обох виглядах, але має клас `ew-start-hidden` і `inert`, доки `customCardShown({ customKnown, customCount }, othersShown)` не поверне `true`: стан відомий і в активному профілі ≥1 модуль `custom` (`list_dashboard_modules`); невідомо (браузер, до входу, помилка) — схована; якщо жодної іншої картки не видно — показана (запобіжник порожнього екрана). Лічильник перечитується на `ew-profiles-changed` (зі скиданням при зміні профілю й лічильником запитів проти гонки) і після повернення на стартовий екран (`MutationObserver` на `data-active-branch` у `body`: таблиці створюють і видаляють у самому модулі). Схована картка (`ew-module-off` або `ew-start-hidden`) не є ціллю радара, не наводиться, не відкривається подвійним кліком і не бере `Tab`; захоплену картку, яку сховано, `syncStartCards()` відпускає. Коли змінюється набір видимих карток, `syncStartCards()` шле `resize`, і `fitStart` з `index.html` переміряє масштаб `.start-box`. До 1040px (радар угорі, дві колонки під ним) колонки вирівняно за верхом, а середній ряд `#view-start` — `minmax(min-content, 1fr)`: що не вміщується навіть у масштабі, гортається, а не заходить під панелі. Правило `#view-start.hud-ready .orb-col .orb-card.ew-module-off, ….ew-start-hidden { display: none !important }` (специфічність 1,4,0) сильніше за `display: grid !important` карток у колонці (1,3,0), яке раніше перебивало `#view-start .ew-module-off` з `profile-gate.css` (1,1,0) |
+| `src/launcher-columns.js`, `src/launcher-columns-core.js`, `src/launcher-columns.css` | вигляд «Колонки» (перемикач `.hud-view-seg` «Радар / Колонки» у `.hud-top-right`, вибір у `localStorage` `ew.startView`): `div.ew-cols` із кнопками `.ew-col` перед `.hud-dock`, клас `hud-view-columns` на `#view-start` ховає `.start-box`; назва, стан і прихованість читаються з карток HUD (`[data-hud]`, `MutationObserver` на `.orbital`), тож власного стану немає. Колонки будуються для `[...START_CARDS, ...REVEAL_CARDS]`; `sync()` ховає колонку, якщо картка має `ew-module-off` або `ew-start-hidden`, і згортає розгорнуту сцену схованої колонки. Шапка колонки `.ew-col-head` — лише текст, емблем немає: `.ew-col-index` (сталий номер `columnNumber(HUD_CARDS, id)` за місцем картки в переліку, не серед видимих колонок: 01–06, ВЛАСН — 07; риска під ним — `::after`), `.ew-col-code`, `.ew-col-name` (щонайбільше два рядки, `text-wrap: balance`, місце на два рядки, без трьох крапок, не дрібніше за 11px) і `.ew-col-state` (лампочка 5px — `:not(:empty)::before` кольору тексту; тони `data-tone` `bound`/`wait` ті самі, що в HUD). `sync()` ставить на `.ew-cols` змінну `--ew-col-n` (кількість видимих колонок): від неї й `--ew-col-grow` CSS рахує ширину назви й стану в найвужчій колонці ряду (`100cqw`, під `@supports`), тож перенос не стрибає, коли сусідню колонку розширено. Шрифт шапок і великих написів сцени — Oswald 500/600 під власною назвою `"EW Columns"` (`@font-face` у `launcher-columns.css` з відносними посиланнями на `src/guides/fonts/oswald-*.woff2`, змінна `--ew-display`); опис, службовий рядок і пігулки `.hud-chip` лишаються на `--hud-sans`. Фокус із клавіатури — подвійне кільце на `.ew-col:focus-visible::after` (тінь самої кнопки лежить під шаром фото й не видна). Клік розгортає `section.ew-col-stage` через `clip-path: inset()` від рамки колонки (`insetFromRect`): бліде скорочення `.ew-col-ghost`, надрядок `stageEyebrow(номер, код)` у `.ew-col-stage-code`, назва, опис, стан; стрілки кнопок — окремі `span.ew-col-arrow` з `aria-hidden` поза назвою кнопки; дії — `EW_LAUNCHER.openBranch` і клік по картці HUD (панель захоплення). До 900px колонки стають плитками: рядок сітки `#view-start` — `minmax(min-content, 1fr)`, екран гортається, під шапкою плитки — затемнення. Скільки плиток у ряду (561–900px), задає `tileRowSize(видимих)`: п'ять-шість — по три (`.ew-cols[data-tile-row="3"]`, `flex-basis: 32%`), інакше по чотири; `sync()` ставить `data-tile-row` в тому самому проході, що й `hidden` колонок, тож ряд перебудовується без стрибка. На телефоні (до 560px) — по дві. Фото — `src/brand-art/columns/<id>.webp` (1586×992, набір власника, оновлений 07.12.2026; розгорнута сцена показує саме їх, `PHOTO_SRC`). Смуги ПВК, ПС, АА, АРТВ і РВ беруть похідні `<id>-column.webp` (`COLUMN_PHOTO_SRC[id] || PHOTO_SRC[id]`): предмет зменшено навколо точки опори до розміру парашутиста УДШВ (≈400 px висоти кадру, ±10%), лінія землі на місці, небо, земля й боки добудовано з того самого кадру; генератор — `script/column_photos.py` (`python3 -I`, лише Pillow і numpy; таблиця параметрів і порядок перезапуску — у шапці скрипта). Сцена від 901px: `fillStage` ставить `stage.dataset.card`, а CSS — межі предмета `--ew-subject-l` / `--ew-subject-r` (частки ширини кадру, без тонких антен і лопатей; без рядка для картки — .38 / .62). Одна формула дає `--ew-shift` (зсув `background-position-x` праворуч, щоб між текстом ширини `--ew-measure-max` = `clamp(300px, 32vw, 520px)` і предметом лишалось `--ew-gap` 32px, але не більший за запас кадру ліворуч і за місце до правого краю мінус 24px для всього предмета до `--ew-fit-r`; без рядка — `--ew-subject-r`, в АРТВ — .802, кінець станин) і `--ew-measure` (ширина `.ew-col-body`, не вужча за 260px) для вікон 8:5 і ширших, де зсувати нікуди; головна кнопка `.ew-col-open` не переноситься (`white-space: nowrap`). Низька широка частина предмета — ліва межа `--ew-low-l` (без рядка — `--ew-subject-l`) і верх `--ew-low-top` (частка висоти кадру; 2 — немає): у ПС це крила Су-27 (.145 / .68), в АРТВ — колеса з прицілом (.59). Коли текст доходить до неї по горизонталі, `--ew-text-floor` тримає низ блоку над нею з проміжком `--ew-gap`, а `--ew-body-y0` / `--ew-body-y` (зсув `translate` блоку до й після появи) — верх не ближче 16px до краю вікна; інакше блок по центру, як і без правила. Усі змінні беруться через `var()` із запасними значеннями (центр кадру, `min(520px, 86vw)`, -46% / -50%), тож зламаний ланцюжок не розсипає сцену. Вежа ПВК сягає верху кадру, тож для неї `--ew-ghost-cap` обмежує кегль `.ew-col-ghost` місцем праворуч від ліхтаря (`clamp(96px, min(17vw, var(--ew-ghost-cap, 260px)), 260px)`; у високому вікні діє нижня межа 96px, напис тоді впритул до лінії ліхтаря, над ним лише антени; в інших картках обмеження немає). Межі розраховано на кадр 1586×992 (тест читає розмір із заголовка WebP): нове фото власника — того самого розміру, а межі `--ew-subject-*`, `--ew-fit-r` і `--ew-low-*` переміряти. Нова картка зі сценою — новий рядок `--ew-subject-*` у `launcher-columns.css`; чорно-білі кадри перелічено в `MONO_PHOTOS` (`data-mono`: тон `--accent` через `mix-blend-mode: color` усередині шару фото, суцільної заливки колонки кольором роду немає); тести — `tests/launcher-columns.test.mjs` |
 | `src/launcher-radar-core.js` | чиста логіка фосфорного радара: кут променя, азимут картки, сила спалаху, детермінований рельєф і ізолінії (marching squares); тести — `tests/launcher-radar-core.test.mjs` |
 | `src/start-dust-core.js`, `src/start-dust.js`, `src/start-dust.css` | шар «Пил у світлі»: `canvas.ew-dust` (z-index 1, помаранчевий промінь, серпанок та іскри, ≈30 кадрів/с) і `.ew-dust-scrim` (z-index 2, затемнення під написом easyWAR і віньєтка); обидва `aria-hidden`, без мережі; настрій узято з фону «Dust in Light» каталогу AnimatedWebs, але відео не використовується (тести — `tests/start-dust.test.mjs`) |
 | `src/launcher-radar.js` | `canvas.ring-phosphor` усередині `.hud-radar`: промінь домальовує рельєф з післясвіченням і ставить картці `--ping` (0…1); без руху — статичний тьмяний рельєф, без `--ping` |
@@ -192,13 +202,13 @@ ends, and the launcher stays `inert` until sign-in.
 | `src/profile-gate.js` | DOM: login, three-step registration (profile → modules → tables), error screen; `html.ew-locked` + `inert` on the page; no network, no browser storage |
 | `src/profile-gate.css` | gate styles; `.ew-module-off` hides unchosen module cards (selectors carry `#view-start` because `index.html` uses `!important` ids) |
 | `src/local-profiles.js` | creates the gate, hides unchosen modules (`applyModules`), keeps the profile dialog; sign-out sets the splash skip flag and reloads |
-| `src/startup-splash-core.js` | `requestSplashSkip` / `consumeSplashSkip`: one-shot `sessionStorage` flag so sign-out does not replay the video |
+| `src/startup-splash-core.js` | `requestSplashSkip` / `consumeSplashSkip`: one-shot `sessionStorage` flag so sign-out does not replay the intro |
 
 - Module cards and tiles are found by the selectors in `GATE_MODULES` (`cards`
   and `tiles`, one per module of the row); `tests/profile-gate.test.mjs` fails if
   one disappears from `index.html`, so re-check it after
-  `script/import_unified_html.mjs`. The splash tiles (`startup-splash-core.js`)
-  follow the same rows: «Командування військ» and «Власний модуль».
+  `script/import_unified_html.mjs`. The splash modules (`startup-splash-core.js`)
+  are the eight launcher cards (`HUD_CARDS`).
 - «Армійська авіація» (`army`): the launcher card `[data-branch="army"]` opens
   `src/air.html?module=army` in `#frame-army`. The Air Force page sets
   `html[data-module="army"]` from that query (`easywar-command-mode` script), takes
@@ -217,7 +227,10 @@ ends, and the launcher stays `inert` until sign-in.
   tokens, opens the 3D map as `map.html?embed=1&module=army` (green `--bg`/`--grid` in `map.css`), and switches «Дашборд ПС»,
   the blue KPI tone (`CC.blue`, `KCOL`) and the side-menu capsule to green. The test budget of that file was raised
   from 5 MB to 10 MB on the owner's decision (2026-10-30); it is ≈5 MB now.
-- «Власний модуль» (`custom`): a launcher card `[data-branch="custom"]` opens
+- «Власний модуль» (`custom`): a launcher card `[data-branch="custom"]` (on the
+  start screen only while the active profile has ≥1 `custom` module: `customCardShown`
+  in `launcher-hud-core.js`, see the `launcher-hud.js` row; folding it into easyBASE is
+  `docs/BACKLOG.md` P2-32) opens
   `src/custom.html` in `#frame-custom` (`MODULE_SRC`, `BRANCH_TITLE`, Vite input
   `custom`). The page (`custom.css` tokens with a teal accent, `custom-app.js`
   for the shared theme switch and the hint) has only an app bar with the

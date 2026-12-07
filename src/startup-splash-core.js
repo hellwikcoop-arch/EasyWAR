@@ -1,63 +1,123 @@
-// Чиста логіка заставки easyWAR: таймінги, перелік плиток, прогрес завантаження.
+// Чиста логіка заставки easyWAR: таймінги, склад модулів, прогрес завантаження.
 // Без DOM, щоб її можна було перевірити в node --test. Інтерфейс — у startup-splash.js.
+import { HUD_CARDS, START_CARDS } from './launcher-hud-core.js';
+import { columnNumber, readStartView } from './launcher-columns-core.js';
 
-// Мілісекунди від початку відео. Відео має ту саму довжину (5,33 с), плитки
-// починають з'являтися під його кінець, смужка завантаження — одразу після нього.
+// Мілісекунди від старту заставки, вигляд «Радар». Інтро збирає той самий кадр, що й стартовий екран:
+// кільця радара → монограма EW → напис easyWAR → «Обери свій рід військ» → модулі стартового
+// екрана по своїх колонках → слоган. Далі смужка завантаження і плавний перехід на стартовий екран.
 export const SPLASH = Object.freeze({
-  videoMs: 5333,
-  // Слоган, вшитий у відео («ОБЕРИ СВІЙ РІД ВІЙСЬК»), набирається приблизно з 2,6 с.
-  // Табличка з новим текстом накриває його до цього моменту, текст з'являється, коли логотип уже зібрався.
-  plateInMs: 2450,
-  sloganInMs: 3500,
-  tilesStartMs: 4800,
-  tileStaggerMs: 280,
+  introMs: 4600,
+  ringInMs: 150,
+  markInMs: 700,
+  wordInMs: 1350,
+  subtitleInMs: 1750,
+  sweepInMs: 1500,
+  tilesStartMs: 2150,
+  tileStaggerMs: 170,
+  sloganInMs: 3750,
   progressMinMs: 1300,
   holdMs: 250,
   fadeOutMs: 550,
-  // Якщо відео не стартувало за цей час, заставка не затримує запуск.
-  startTimeoutMs: 2500,
 });
 
-// Ті самі рядки, що на екрані вибору модулів: роди військ, командування і власний модуль. Лише підписи, без посилань:
-// заставка не є навігацією.
-export const SPLASH_TILES = Object.freeze([
-  Object.freeze({ id: 'air', label: 'Повітряні Сили' }),
-  Object.freeze({ id: 'rocket', label: 'Ракетні Війська' }),
-  Object.freeze({ id: 'artillery', label: 'Артилерія' }),
-  Object.freeze({ id: 'army', label: 'Армійська авіація' }),
-  Object.freeze({ id: 'command', label: 'Командування військ' }),
-  Object.freeze({ id: 'custom', label: 'Власний модуль' }),
-]);
+// Назви модулів — ті самі, що на картках стартового екрана (index.html, <h3>).
+const LABELS = Object.freeze({
+  pvk: 'Повітряне командування',
+  air: 'Повітряні Сили',
+  army: 'Армійська Авіація',
+  artillery: 'Артилерія',
+  dshv: 'Командування ДШВ',
+  rocket: 'Ракетні Війська',
+  custom: 'Власний модуль',
+  sso: 'Сили спеціальних операцій',
+});
+
+// Модулі стартового екрана (START_CARDS: без схованих ССО й ВЛАСН) з тим самим кодом, кольором і
+// колонкою, що в лаунчері. У «Радарі» поява йде рядками навхрест (лівий, правий, лівий…), щоб кадр
+// наповнювався рівно. Лише підписи, без посилань: заставка не є навігацією.
+const tileOf = card => Object.freeze({
+  id: card.id,
+  code: card.code,
+  side: card.side,
+  accent: card.accent,
+  soon: Boolean(card.soon),
+  label: LABELS[card.id] || card.code,
+  number: columnNumber(HUD_CARDS, card.id),
+});
+
+export const SPLASH_TILES = Object.freeze((() => {
+  const left = START_CARDS.filter(card => card.side === 'left');
+  const right = START_CARDS.filter(card => card.side === 'right');
+  const order = [];
+  for (let row = 0; row < Math.max(left.length, right.length); row += 1) {
+    if (left[row]) order.push(left[row]);
+    if (right[row]) order.push(right[row]);
+  }
+  return order.map(tileOf);
+})());
+
+// «Колонки»: ті самі модулі зліва направо в порядку лаунчера, з номером колонки (01…06).
+export const SPLASH_COLUMN_TILES = Object.freeze(START_CARDS.map(tileOf));
+
+/**
+ * Вигляд стартового екрана, під який грає інтро: той, що збережено в лаунчері («Радар» за замовчуванням).
+ * Лише читає вибір лаунчера; заставка нічого не зберігає.
+ */
+export function splashView(storage = defaultStorage()) {
+  return readStartView(storage);
+}
+
+function defaultStorage() {
+  try { return globalThis.localStorage ?? null; } catch { return null; }
+}
+
+// Таймінги інтро для «Колонок»: логотип по центру → панель → колонки по черзі зліва направо
+// (фото проявляється знизу вгору) → слоган. Смужка завантаження — з того самого моменту, що й у «Радарі».
+export const SPLASH_COLUMNS = Object.freeze({
+  introMs: 4600,
+  ringInMs: 0,
+  markInMs: 300,
+  wordInMs: 850,
+  subtitleInMs: 1200,
+  sweepInMs: 0,
+  brandOutMs: 1950,
+  panelInMs: 1850,
+  tilesStartMs: 2100,
+  tileStaggerMs: 170,
+  sloganInMs: 3500,
+  progressMinMs: 1300,
+  holdMs: 250,
+  fadeOutMs: 550,
+});
 
 // Слоган під логотипом. Змінити текст можна тут, більше ніде.
 export const SPLASH_SLOGAN = 'Аналітика, Контроль, Ефективність';
-
-// Відео повільно віддаляється від центру (≈ 50% × 37,5% кадру): масштаб 1,07 → 1,0.
-// Виміряно за шириною слова «easyWAR» і старого слогана. Табличка зі слоганом їде за тим самим
-// масштабом, тож відстань до логотипа не змінюється. Ключі: [мс від початку відео, масштаб].
-export const VIDEO_ZOOM_KEYS = Object.freeze([[0, 1.07], [3600, 1.07], [4000, 1.054], [5333, 1.0]]);
-
-export function videoZoom(clockMs, keys = VIDEO_ZOOM_KEYS) {
-  if (clockMs <= keys[0][0]) return keys[0][1];
-  for (let i = 1; i < keys.length; i += 1) {
-    const [t1, z1] = keys[i];
-    if (clockMs <= t1) {
-      const [t0, z0] = keys[i - 1];
-      return z0 + ((z1 - z0) * (clockMs - t0)) / (t1 - t0);
-    }
-  }
-  return keys[keys.length - 1][1];
-}
 
 export function tileDelayMs(index, plan = SPLASH) {
   return plan.tilesStartMs + Math.max(0, index) * plan.tileStaggerMs;
 }
 
-// Скільки плиток уже має бути видно в момент clockMs.
+// Скільки модулів уже має бути видно в момент clockMs.
 export function visibleTileCount(clockMs, count = SPLASH_TILES.length, plan = SPLASH) {
   let shown = 0;
   for (let i = 0; i < count; i += 1) if (clockMs >= tileDelayMs(i, plan)) shown = i + 1;
   return shown;
+}
+
+// Які частини сцени вже показано в момент clockMs (класи is-in вмикає startup-splash.js).
+export function introStage(clockMs, plan = SPLASH, count = SPLASH_TILES.length) {
+  return {
+    ring: clockMs >= plan.ringInMs,
+    mark: clockMs >= plan.markInMs,
+    word: clockMs >= plan.wordInMs,
+    subtitle: clockMs >= plan.subtitleInMs,
+    sweep: clockMs >= plan.sweepInMs,
+    slogan: clockMs >= plan.sloganInMs,
+    brandOut: plan.brandOutMs !== undefined && clockMs >= plan.brandOutMs,
+    panel: plan.panelInMs !== undefined && clockMs >= plan.panelInMs,
+    tiles: visibleTileCount(clockMs, count, plan),
+  };
 }
 
 // Заставка потрібна, якщо користувач не просив менше руху.
@@ -76,11 +136,9 @@ export function splashFinished(loadingElapsedMs, ready, plan = SPLASH) {
   return Boolean(ready) && loadingElapsedMs >= plan.progressMinMs + plan.holdMs;
 }
 
-// Годинник заставки: поки відео йде — його поточний час, після кінця (або помилки) — час,
-// що минув від кінця, плюс довжина відео, щоб плитки й смужка не залежали від відео.
-export function splashClockMs({ videoTimeSec, videoEnded, msSinceEnd }, plan = SPLASH) {
-  if (videoEnded) return plan.videoMs + Math.max(0, msSinceEnd || 0);
-  return Math.min(plan.videoMs, Math.max(0, (videoTimeSec || 0) * 1000));
+// Годинник заставки: мілісекунди від першого кадру, не менше нуля.
+export function splashClockMs(elapsedMs) {
+  return Number.isFinite(elapsedMs) ? Math.max(0, elapsedMs) : 0;
 }
 
 // Після виходу з профілю вікно перезавантажується, щоб екран входу відкрився на чистому стані.
