@@ -102,6 +102,11 @@
       "tinyText": 2,
       "smallText": 7
     },
+    "src/launcher-columns.css": {
+      "glow": 3,
+      "textShadow": 7,
+      "smallText": 2
+    },
     "src/launcher-hud.css": {
       "blur": 4,
       "glow": 7,
@@ -183,9 +188,9 @@
       "textShadow": 2
     },
     "src/startup-splash.css": {
-      "blur": 4,
-      "glow": 3,
-      "textShadow": 1,
+      "blur": 2,
+      "glow": 5,
+      "textShadow": 3,
       "tinyText": 1,
       "smallText": 1
     },
@@ -207,13 +212,10 @@
       "photoBackground": 1,
       "smallText": 1
     },
-    "src/workspace/collective-demo/collective-demo.css": {
-      "smallText": 10
-    },
     "src/workspace/collectives/collectives.css": {
       "glow": 1,
-      "tinyText": 2,
-      "smallText": 18
+      "tinyText": 5,
+      "smallText": 20
     },
     "src/workspace/easybase/easybase.css": {
       "blur": 1,
