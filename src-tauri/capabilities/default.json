@@ -145,6 +145,8 @@
     "allow-excel-form-write",
     "allow-excel-form-copy-for-date",
     "allow-excel-form-history",
+    "allow-excel-form-folder-journal",
+    "allow-excel-form-check-extras",
     "allow-doc-table-read",
     "allow-doc-table-snapshot",
     "allow-table-repo-open-in-editor",

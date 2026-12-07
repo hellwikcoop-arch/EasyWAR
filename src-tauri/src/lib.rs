@@ -63,10 +63,10 @@ use dashboard_modules::{
 };
 use database::{DatabaseStatus, DatabaseStatusStore};
 use excel_forms::commands::{
-    doc_table_read, doc_table_snapshot, excel_form_copy_for_date, excel_form_history,
-    excel_form_inspect, excel_form_preview, excel_form_read, excel_form_write,
-    table_repo_add_folder, table_repo_journal_append, table_repo_list_folders,
-    table_repo_remove_folder, table_repo_scan,
+    doc_table_read, doc_table_snapshot, excel_form_check_extras, excel_form_copy_for_date,
+    excel_form_folder_journal, excel_form_history, excel_form_inspect, excel_form_preview,
+    excel_form_read, excel_form_write, table_repo_add_folder, table_repo_journal_append,
+    table_repo_list_folders, table_repo_remove_folder, table_repo_scan,
 };
 use local_model::{
     GenerationRequest, LocalModelRuntime, LocalModelSettings, LocalModelStatus, LocalModelStore,
@@ -6236,6 +6236,8 @@ pub fn run() {
             excel_form_write,
             excel_form_copy_for_date,
             excel_form_history,
+            excel_form_folder_journal,
+            excel_form_check_extras,
             doc_table_read,
             doc_table_snapshot,
             workspace_files_add,

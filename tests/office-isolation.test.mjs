@@ -8,6 +8,8 @@
 // 5) Rust перевіряє мітку вікна в кожній команді office_*;
 // 6) команди захищеної бібліотеки (library_*, видалення профілю з бібліотекою) дозволені
 //    лише головному вікну: редактор отримує документ бібліотеки тільки через office_open_file.
+// 7) команди «Таблиць» (excel_forms/commands.rs) дозволені лише головному вікну, і кожна першою
+//    дією перевіряє мітку вікна.
 // Поведінку справжнього webview цей тест не доводить: див. docs/WORKSPACE.md, «Ізоляція».
 import assert from 'node:assert/strict';
 import { access, readFile, readdir } from 'node:fs/promises';
@@ -196,6 +198,30 @@ test('команди захищеної бібліотеки дозволені 
   const lib = await read('src-tauri/src/lib.rs');
   const open = lib.slice(lib.indexOf('fn library_open_in_editor(')).split('\n#[tauri::command]')[0];
   assert.match(open, /window\.label\(\) != desktop_shell::MAIN_WINDOW_LABEL/);
+});
+
+test('команди «Таблиць» (excel_forms) дозволені лише головному вікну й перевіряють мітку в Rust', async () => {
+  const source = await read('src-tauri/src/excel_forms/commands.rs');
+  assert.match(source, /fn main_window_label\(label: &str\)[\s\S]*?label == desktop_shell::MAIN_WINDOW_LABEL/);
+  const commands = source.split('#[tauri::command]').slice(1);
+  const names = commands.map(chunk => chunk.match(/pub(?:\(crate\))? async fn ([a-z0-9_]+)\(/)?.[1]);
+  assert.ok(names.length >= 15 && names.every(Boolean), 'кожна команда знайдена за назвою');
+  for (const name of ['excel_form_folder_journal', 'excel_form_check_extras']) assert.ok(names.includes(name), name);
+  for (const [index, chunk] of commands.entries()) {
+    const body = chunk.slice(chunk.indexOf('{'));
+    const firstStatement = body.slice(1).trim().split('\n')[0];
+    assert.equal(firstStatement, 'main_window(&window)?;', `${names[index]}: перша дія — перевірка вікна`);
+  }
+  const handler = await handlerCommands();
+  const manifest = await manifestCommands();
+  const caps = await capabilities();
+  for (const name of names) {
+    assert.ok(handler.includes(name), `${name} у generate_handler!`);
+    assert.ok(manifest.includes(name), `${name} у build.rs`);
+    assert.ok(!EDITOR_GRANTED.includes(name), `${name} не для редактора`);
+    const granting = caps.filter(cap => (cap.permissions ?? []).includes(permission(name))).map(cap => cap.name);
+    assert.deepEqual(granting, ['default.json'], name);
+  }
 });
 
 test('вікно редактора відкриває всі підключені застосунки модуля, і лише їх', async () => {

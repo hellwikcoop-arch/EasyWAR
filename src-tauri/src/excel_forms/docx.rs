@@ -1,7 +1,9 @@
 //! Таблиця в документі Word (`.docx`): читання й «знімок за дату» з шаблону.
 //!
-//! `.doc` (Word 97–2003) EasyWAR не пише й не читає: користувач зберігає його як
-//! `.docx` у Word. Правиться лише `word/document.xml`, решта частин без змін.
+//! `.doc` (Word 97–2003) сюди приходить уже перетвореним у `.docx` у пам'яті
+//! (`doc_binary::doc_to_docx`): EasyWAR його читає, а знімки й копії зберігає новими
+//! файлами `.docx`; сам `.doc` ніколи не змінюється. Правиться лише `word/document.xml`,
+//! решта частин без змін.
 
 use super::xlsx_patch::{escape_xml, read_entries, write_entries};
 use super::ExcelFormError;
