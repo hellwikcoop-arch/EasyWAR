@@ -352,9 +352,38 @@ test('реєстр погоджується з сьогоднішніми вир
       assert.equal(detectLabel(label, { kind }).role, role, `${name}: «${label}»`);
     }
   }
-  // «Наліт» без року й без «загальний» реєстр не вгадує: дашборд бере таку графу лише тоді, коли інших нема.
+  // «Наліт» без року й без «загальний» дашборд бере лише тоді, коли інших граф нальоту нема; реєстр —
+  // так само: пропозиція «Загальний наліт», якщо на аркуші немає іншого нальоту.
   assert.ok(literal('FLIGHT').test('наліт'));
-  assert.equal(detectLabel('Наліт').state, 'unknown');
+  assert.deepEqual([detectLabel('Наліт').role, detectLabel('Наліт').state], ['hoursTotal', 'proposed']);
+});
+
+test('просто «Наліт»: пропозиція «Загальний наліт», лише коли на аркуші немає іншого нальоту', () => {
+  for (const label of ['Наліт', 'Наліт, год', 'Наліт (год.)', 'наліт годин']) {
+    const alone = columnOf(detectSheet(sheet(['П.І.Б.', label]), { today: TODAY }), label);
+    assert.deepEqual([alone.role, alone.state], ['hoursTotal', 'proposed'], label);
+    assert.equal(carries(alone), true, `${label}: дає роль модулям`);
+  }
+  for (const other of ['Загальний наліт', 'Наліт за 2026', 'Тип-1 / Наліт', 'Наліт за політ']) {
+    const result = detectSheet(sheet(['П.І.Б.', other, 'Наліт']), { today: TODAY });
+    assert.deepEqual([columnOf(result, 'Наліт').role, columnOf(result, 'Наліт').state], [null, 'unknown'], `поруч «${other}»`);
+  }
+  assert.equal(detectLabel('Наліт', { kind: 'fuel' }).role, null, 'у книзі ПММ — ні');
+  assert.equal(detectLabel('Наліт у польотах на полігон').role, null, 'інший текст — ні');
+  // Пропозиція не вмикає й не вимикає умов `needs` інших граф.
+  const gkp = detectSheet(sheet(['П.І.Б.', 'Наліт', 'Дата перевірки']), { today: TODAY });
+  assert.equal(columnOf(gkp, 'Дата перевірки').role, 'checkDate');
+});
+
+test('«<тип> / Наліт у <рік>» — наліт на типі за цей рік (yearRole), роки теки — і з таких граф', () => {
+  const result = detectFolder([sheet(['Прізвище та ініціали', 'Ан-26 / Наліт у 2026 році', 'Ан-24, Мі-8 / Наліт у 2025 році',
+    'Тип-1 / Наліт у 2019 році', 'Тип-1 / Наліт'], { kind: 'training', name: '1 ае' })], { today: TODAY });
+  assert.deepEqual(result.years, { hoursYear: 2026, hoursYearPrev: 2025, current: 2026 });
+  const [, current, previous, old, total] = result.sheets[0].columns;
+  assert.deepEqual([current.role, current.year, current.yearRole, current.acType], ['typeHours', 2026, 'hoursYear', 'Ан-26']);
+  assert.deepEqual([previous.role, previous.year, previous.yearRole, previous.acType], ['typeHours', 2025, 'hoursYearPrev', 'Ан-24, Мі-8']);
+  assert.deepEqual([old.role, old.yearRole, old.note], ['typeHours', undefined, 'other-year']);
+  assert.deepEqual([total.role, total.year, total.yearRole], ['typeHours', undefined, undefined]);
 });
 
 test('чисті ядра easyBASE без DOM, «зараз», сховищ і мережі', () => {

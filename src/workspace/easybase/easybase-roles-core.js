@@ -6,7 +6,10 @@
 // переважають розпізнавання, а відхилена роль не повертається, навіть якщо розпізнавання зміниться.
 // Телефони (/телефон/) виключено зовсім, особисті графи («Сімейний стан», «Забезп. житлом»)
 // позначено `personal`: значень із них easyBASE не бере. Рік у «Наліт за <рік>» стає роллю
-// hoursYear / hoursYearPrev за сьогоднішньою датою, яку передають ззовні. Чиста логіка без DOM.
+// hoursYear / hoursYearPrev за сьогоднішньою датою, яку передають ззовні; рік у «<тип> / Наліт у <рік>»
+// позначає графу нальоту на типі як частину нальоту за цей рік (`yearRole`). Просто «Наліт» без року
+// й без «загальний» — пропозиція «Загальний наліт», лише коли на аркуші немає іншого нальоту (так само
+// дашборд бере таку графу, коли інших немає). Чиста логіка без DOM.
 // Перевірка — tests/easybase-roles-core.test.mjs (лише вигадані підписи).
 import { cleanLabel, columnKeys, tableKey } from '../tables-label-core.js';
 import { aircraftHours } from '../tables-aircraft-core.js';
@@ -34,9 +37,13 @@ const typeSegment = segment => aircraftHours(segment).length > 0 || TYPE_LIKE.te
 const typeHours = t => t.segments.length > 1 && /наліт/u.test(t.last) && !/середн/u.test(t.last)
   && t.rawSegments.slice(0, -1).some(typeSegment);
 
+// «Наліт», «Наліт, год», «Наліт (год)» — без року, без «загальний», без типу.
+const PLAIN_HOURS = { re: /^наліт(?:\s*[,(]?\s*(?:год\S*|годин\S*)\)?)?$/u, kinds: ['roster', 'training', 'unknown'], lacks: ['hoursTotal', 'hoursYear', 'typeHours', 'flightHours'] };
+
 /**
  * Реєстр ролей. `detect` — певні ознаки (регулярний вираз за підписом у вигляді `matchText`, або
- * `{ re, kinds }` лише для форм цих видів, або функція), `weak` — слабкі (стан «пропозиція»),
+ * `{ re, kinds, lacks }` лише для форм цих видів і лише коли на аркуші немає ролей `lacks`, або
+ * функція), `weak` — слабкі (стан «пропозиція»),
  * `doubt` — ознака сумніву («кілька ролей»), `beats` — які ролі ця перемагає, якщо збіглися обидві,
  * `needs` — умова на інші ролі того самого аркуша, `kinds` — лише для форм цих видів.
  */
@@ -62,7 +69,10 @@ export const ROLES = Object.freeze([
   },
   { id: 'birthDate', label: 'Дата народження', type: 'date', detect: [/народж/u] },
   { id: 'education', label: 'Освіта', type: 'text', detect: [/^освіта/u, /навчальн\S* (?:військов\S* )?заклад/u, /^рік випуску/u] },
-  { id: 'hoursTotal', label: 'Загальний наліт', type: 'number', detect: [{ re: /загальн\S* наліт/u, kinds: ['roster', 'training', 'unknown'] }], beats: ['hoursYear'] },
+  {
+    id: 'hoursTotal', label: 'Загальний наліт', type: 'number', beats: ['hoursYear'],
+    detect: [{ re: /загальн\S* наліт/u, kinds: ['roster', 'training', 'unknown'] }], weak: [PLAIN_HOURS],
+  },
   { id: 'hoursYear', label: 'Наліт за рік', type: 'number', detect: [/наліт\D*20\d\d/u] },
   { id: 'hoursYearPrev', label: 'Наліт за попередній рік', type: 'number', system: true },
   { id: 'typeHours', label: 'Наліт на типі', type: 'number', detect: [typeHours], beats: ['hoursTotal', 'hoursYear'] },
@@ -135,10 +145,10 @@ function textOf(label) {
 }
 
 const kindAllowed = (kinds, kind) => !kinds || kinds.includes(kind || 'unknown');
-function hit(test, t, kind) {
+function hit(test, t, kind, present = new Set()) {
   if (typeof test === 'function') return test(t);
   if (test instanceof RegExp) return test.test(t.text);
-  return kindAllowed(test.kinds, kind) && test.re.test(t.text);
+  return kindAllowed(test.kinds, kind) && !(test.lacks ?? []).some(role => present.has(role)) && test.re.test(t.text);
 }
 const needsMet = (needs, present) => !needs
   || ((!needs.has || needs.has.some(role => present.has(role))) && (!needs.lacks || !needs.lacks.some(role => present.has(role))));
@@ -167,11 +177,11 @@ export function detectLabel(label, { kind = 'unknown', present = new Set() } = {
   let doubt = null;
   for (const entry of ROLES) {
     if (!kindAllowed(entry.kinds, kind) || !needsMet(entry.needs, present)) continue;
-    if ((entry.detect ?? []).some(test => hit(test, t, kind))) {
+    if ((entry.detect ?? []).some(test => hit(test, t, kind, present))) {
       strong.push(entry.id);
       const found = (entry.doubt ?? []).find(item => item.re.test(t.text));
       if (found) doubt = found.text;
-    } else if ((entry.weak ?? []).some(test => hit(test, t, kind))) weak.push(entry.id);
+    } else if ((entry.weak ?? []).some(test => hit(test, t, kind, present))) weak.push(entry.id);
   }
   const base = { secondRow: t.secondRow, personal: false, excluded: false, provides: [] };
   // Телефон і особисте переважають усе: такі графи не дають значень жодному модулю.
@@ -189,7 +199,7 @@ export function detectLabel(label, { kind = 'unknown', present = new Set() } = {
   const state = candidates.length > 1 || (doubt && role === 'klass') ? 'ambiguous' : strong.length ? 'confirmed' : 'proposed';
   const result = { ...base, role, state, candidates, provides: [...(ROLE_BY_ID[role].provides ?? [])] };
   if (state === 'ambiguous') result.ambiguity = candidates.length > 1 ? `Схоже на кілька ролей: ${candidates.map(roleLabel).join(', ')}` : doubt;
-  if (['hoursYear', 'planHours', 'planFlights'].includes(role)) {
+  if (['hoursYear', 'planHours', 'planFlights', 'typeHours'].includes(role)) {
     const years = t.text.match(YEAR);
     if (years) result.year = Number(years[years.length - 1]);
   }
@@ -213,6 +223,11 @@ export function hoursYears(years = [], today = '') {
 }
 
 function resolveYear(column, years) {
+  if (column.role === 'typeHours' && column.year != null) {
+    if (column.year === years.hoursYear) return { ...column, yearRole: 'hoursYear' };
+    if (years.hoursYearPrev != null && column.year === years.hoursYearPrev) return { ...column, yearRole: 'hoursYearPrev' };
+    return { ...column, note: 'other-year' };
+  }
   if (column.role === 'hoursYear') {
     if (column.year === years.hoursYear) return column;
     if (years.hoursYearPrev != null && column.year === years.hoursYearPrev) return { ...column, role: 'hoursYearPrev', candidates: ['hoursYearPrev'] };
@@ -253,7 +268,8 @@ function firstPass(sheet) {
   const fields = (Array.isArray(fieldsOf(sheet)) ? fieldsOf(sheet) : []).filter(field => field && typeof field.id === 'string');
   const keys = columnKeys(sheet?.fileName, sheetNameOf(sheet), fields.map(field => field.label));
   const plain = fields.map(field => detectLabel(field.label, { kind }));
-  const present = new Set(plain.map(item => item.role).filter(Boolean));
+  // Умови `needs` і `lacks` дивляться лише на певні ролі аркуша: пропозиція не вмикає й не вимикає іншу.
+  const present = new Set(plain.filter(item => item.state !== 'proposed').map(item => item.role).filter(Boolean));
   return fields.map((field, index) => {
     const found = detectLabel(field.label, { kind, present });
     const label = cleanLabel(field.label);
@@ -296,13 +312,14 @@ export function columnsByRole(columns = []) {
  * `decisions` — `{ roles: { [columnKey]: 'confirmed' | 'rejected' } }` (документ теки).
  * → { years: { hoursYear, hoursYearPrev, current }, sheets: [{ fileName, sheet, kind, tableKey,
  *     columns: [{ key, id, label, kind, isKey, role, state, candidates, detected, decided,
- *     personal, excluded, provides, secondRow, year?, markKey?, klassLevel?, acType?, ambiguity?, note? }],
+ *     personal, excluded, provides, secondRow, year?, yearRole?, markKey?, klassLevel?, acType?, ambiguity?, note? }],
  *     roles }] }.
  */
 export function detectFolder(sheets = [], { today = '', decisions = null, years = null } = {}) {
   const roleDecisions = normalizeRoleDecisions(decisions?.roles);
   const passes = (Array.isArray(sheets) ? sheets : []).map(sheet => ({ sheet, columns: firstPass(sheet) }));
-  const found = passes.flatMap(item => item.columns).filter(column => column.role === 'hoursYear').map(column => column.year);
+  const found = passes.flatMap(item => item.columns)
+    .filter(column => column.role === 'hoursYear' || (column.role === 'typeHours' && column.year != null)).map(column => column.year);
   const resolved = years ?? hoursYears(found, today);
   return {
     years: resolved,
