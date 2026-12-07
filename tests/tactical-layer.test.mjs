@@ -87,3 +87,7 @@ test('РВ/УДШВ: банер «Ракетні удари», картки KPI 
   assert.match(css, /#p-kpis \.kc\.ewr-kc\.ewr-kc\.ewr-kc, \.tt-row\.ewr-tt\.ewr-tt\) \{[^}]*background:\s*var\(--tp-surface-card\)\s*!important[^}]*border-color:\s*var\(--tp-line-quiet\)/);
   assert.match(css, /\.kc-t\.kc-t \{[^}]*box-shadow:\s*none/);
 });
+
+test('РВ/УДШВ: картку-постер із QR у бічному меню приховано шаром (rocket.html не змінено)', () => {
+  assert.match(css, /:root\.rocket-ref24:not\(\[data-ds="legacy"\]\) body \.side \.side-foot\.side-foot \{\s*display:\s*none\s*!important/);
+});

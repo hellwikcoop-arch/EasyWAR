@@ -155,6 +155,9 @@
   background: var(--tp-surface-card) !important;
   box-shadow: none !important;
 }
+/* РВ/УДШВ: картку-постер «Ракетні війська» з QR у низу бічного меню прибрано (рішення власника
+   07.12.2026, брендинг не робоча поверхня). Діє і у світлій темі; вимикається лише data-ds="legacy". */
+:root.rocket-ref24:not([data-ds="legacy"]) body .side .side-foot.side-foot { display: none !important; }
 
 /* ---------- 3. DS-008: без кольорового світіння ---------- */
 :root:not([data-ds="legacy"]) :is(.ws-card:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"])), .ws-card:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"])):hover, .ws-card:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"])):focus-visible, .ws-card:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"])) .ws-icon-tile, .ws-dash-strack i.is-ok) {
