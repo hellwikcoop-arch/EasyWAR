@@ -11,7 +11,7 @@ import { findInvoke } from './workspace-host.js';
 import { createProfileStore } from './profile-store.js';
 import { loadDashboardBooks } from './tables-dashboard-core.js';
 import {
-  APPLIED_KEY, CELL_BASELINE_KEY, POLL_MS, RESULT_WRITTEN, advanceCellBaseline, cellsForInbox, mergeApplied, normalizeApplied, planEasyflyWrites, selfUpdateMark, spansApplied, statusText, tableCellChanges,
+  APPLIED_KEY, CELL_BASELINE_KEY, POLL_MS, RESULT_WRITTEN, cellsForInbox, mergeApplied, mergeBaselineCells, normalizeApplied, planEasyflyWrites, selfUpdateMark, spansApplied, statusText, tableCellChanges, unsentCells,
 } from './tables-easyfly-core.js';
 import {
   buildChanges, buildWriteRequest, canOpen, editorFor, errorText, openedInEditorText, fieldBlocks, fileChip, filterRecords, formFields, formatLabel, markFieldIds, recordSummary,
@@ -716,7 +716,9 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
     if (easyfly.running || !folderId || state.blocked || !profile.available || !tabVisible()) return;
     easyfly.running = true;
     try {
-      // Зміни клітинок таблиць засновника (2в): знімок теки порівнюється з попереднім.
+      // Зміни клітинок таблиць засновника (2в): знімок теки порівнюється з попереднім. Знімок несе
+      // ревізію читача й підписи розмаху людей: зміна читання (нова ревізія, запис став на інші
+      // рядки) лише запам'ятовується, нічого не шлеться (tableCellChanges, `rebased`).
       let books = null;
       let cellChanges = { changes: [], next: null };
       const baselines = await readJson(CELL_BASELINE_KEY);
@@ -735,7 +737,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
         return;
       }
       let baseline = cellChanges.next
-        ? advanceCellBaseline(baselines[folderId], cellChanges.next, cellChanges.changes, inbox.cellsTaken ?? 0)
+        ? mergeBaselineCells(cellChanges.next, unsentCells(cellChanges.changes, inbox.cellsTaken ?? 0))
         : baselines[folderId];
       const offline = (inbox.offline ?? []).length > 0;
       const all = await readJson(APPLIED_KEY);
@@ -759,7 +761,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
             journal = journal.concat(write.journal);
             written += write.journal.filter(entry => entry.result === RESULT_WRITTEN).length;
             applied = mergeApplied(applied, write.applied);
-            if (baseline) baseline = { ...baseline, ...write.cells };
+            if (baseline) baseline = mergeBaselineCells(baseline, write.cells);
           } catch {
             failed += 1;
           }
