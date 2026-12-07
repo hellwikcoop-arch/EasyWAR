@@ -6,28 +6,8 @@
 import './launcher-columns.css';
 import { hudCard } from './launcher-hud-core.js';
 import { insetFromRect, stageEyebrow, tileRowSize } from './launcher-columns-core.js';
+import { PHOTO_SRC, stripPhoto } from './launcher-photos.js';
 import { startState } from './launcher-start-state.js';
-
-// Лише через new URL(..., import.meta.url): так Vite кладе файли у dist/assets.
-const PHOTO_SRC = {
-  pvk: new URL('./brand-art/columns/pvk.webp', import.meta.url).href,
-  air: new URL('./brand-art/columns/air.webp', import.meta.url).href,
-  army: new URL('./brand-art/columns/army.webp', import.meta.url).href,
-  artillery: new URL('./brand-art/columns/artillery.webp', import.meta.url).href,
-  dshv: new URL('./brand-art/columns/dshv.webp', import.meta.url).href,
-  rocket: new URL('./brand-art/columns/rocket.webp', import.meta.url).href,
-  custom: new URL('./brand-art/columns/custom.webp', import.meta.url).href,
-  sso: new URL('./brand-art/columns/sso.webp', import.meta.url).href,
-};
-// Лише для смуг: той самий кадр, у якому предмет віддалено до розміру парашутиста УДШВ, а небо, землю й
-// боки добудовано (script/column_photos.py). Розгорнутий вигляд показує фото власника з PHOTO_SRC.
-const COLUMN_PHOTO_SRC = {
-  pvk: new URL('./brand-art/columns/pvk-column.webp', import.meta.url).href,
-  air: new URL('./brand-art/columns/air-column.webp', import.meta.url).href,
-  army: new URL('./brand-art/columns/army-column.webp', import.meta.url).href,
-  artillery: new URL('./brand-art/columns/artillery-column.webp', import.meta.url).href,
-  rocket: new URL('./brand-art/columns/rocket-column.webp', import.meta.url).href,
-};
 
 // Чорно-білі кадри: під мишею їм додається тон роду військ (CSS, атрибут data-mono).
 const MONO_PHOTOS = new Set(['dshv']);
@@ -62,7 +42,7 @@ if (view && topRight && dock) {
     column.toggleAttribute('data-mono', MONO_PHOTOS.has(card.id));
     const art = el('span', 'ew-col-art');
     art.setAttribute('aria-hidden', 'true');
-    art.style.backgroundImage = `url("${COLUMN_PHOTO_SRC[card.id] || PHOTO_SRC[card.id]}")`;
+    art.style.backgroundImage = `url("${stripPhoto(card.id)}")`;
     const head = el('span', 'ew-col-head');
     // Номер сталий: з місця картки в HUD_CARDS (01–06, ВЛАСН — 07), тож вимкнений чи схований
     // модуль не перенумеровує решту.
@@ -217,14 +197,17 @@ if (view && topRight && dock) {
     if (event.detail > 1) return;
     const id = openId;
     collapse(false);
-    window.EW_HUD?.openPanel?.(id); // панель захоплення HUD: прив'язка таблиці, наші втрати, файл для телефона
+    // Панель захоплення: прив'язка таблиці, наші втрати, файл для телефона; після закриття фокус — на колонку.
+    window.EW_HUD?.openPanel?.(id, { returnFocus: columns.get(id)?.column });
   });
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && openId) { event.stopPropagation(); collapse(); }
   }, true);
+  let leftBranch = ''; // модуль, відкритий зі стартового екрана: після повернення фокус стає на його колонку
   // Модуль відкрито не кнопкою сцени (наприклад, з КОМБАТа): сцену прибираємо одразу,
   // щоб перший Escape у модулі не дістався їй і щоб після повернення вона не закривала колонки.
-  window.addEventListener('ew:branch-open', () => {
+  window.addEventListener('ew:branch-open', (event) => {
+    leftBranch = event?.detail?.branch || '';
     if (!openId) return;
     openId = '';
     view.classList.remove('ew-col-opened');
@@ -233,6 +216,18 @@ if (view && topRight && dock) {
     stage.classList.remove('is-open', 'is-closing');
     stage.style.clipPath = '';
   });
+
+  // Повернення з модуля (showBranches знімає data-active-branch): фокус, що лишився на схованому iframe
+  // чи кнопці «додому», падає на body, і Tab почав би з початку сторінки. Ставимо його на колонку модуля.
+  new MutationObserver(() => {
+    if (document.body.dataset.activeBranch || !leftBranch) return;
+    const column = columns.get(leftBranch)?.column;
+    leftBranch = '';
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (column && !column.hidden && !column.inert && (!active || active === document.body)) column.focus({ preventScroll: true });
+    });
+  }).observe(document.body, { attributes: true, attributeFilter: ['data-active-branch'] });
 
   // Стан карток змінюється після входу в профіль, прив'язки таблиці й читання лічильника ВЛАСН:
   // переносимо його в колонки не частіше за кадр.
@@ -246,7 +241,6 @@ if (view && topRight && dock) {
   // Радар прибрано (рішення власника 07.12.2026): стартовий екран — лише колонки. Старий вибір вигляду
   // більше ніхто не читає, тож ключ тихо прибираємо.
   try { window.localStorage.removeItem('ew.startView'); } catch { /* сховища немає: прибирати нічого */ }
-  view.classList.add('hud-view-columns');
   sync();
   // Готовність ставить той, хто намалював середину екрана: без колонок index.html на load покаже
   // запасні картки (hud-failed), а не порожній екран зі смугами. Колонки вже в DOM синхронно —

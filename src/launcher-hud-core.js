@@ -1,50 +1,49 @@
-// Чиста логіка HUD лаунчера: склад карток, підписи стану таблиці, модель карток стартового екрана
-// і азимут променя радара. Без DOM і без вигаданих чисел.
+// Чиста логіка стартового екрана: склад карток, підписи стану таблиці, рядки панелі захоплення й
+// модель карток для «Колонок», панелі та заставки. Без DOM і без вигаданих чисел.
 import { columnNumber } from './launcher-columns-core.js';
 
 // name — назва картки, та сама, що в <h3> картки index.html (тест перевіряє збіг): її показують
 // колонки, панель і заставка, тож назву з DOM ніхто не читає.
-// side — колонка радара: ліворуч авіація (ПВК, ПС, АА), праворуч наземні (АРТВ, УДШВ, РВ), по три.
 // Порядок у переліку задає порядок і номери «Колонок» (01–06), тож артилерія лишається четвертою.
 // hidden — картки немає на стартовому екрані (рішення власника 07.12.2026); запис, розмітку, фото
 // і код картки збережено, hudCard() її знаходить. reveal — схована картка повертається за станом
 // профілю (customCardShown нижче).
 export const HUD_CARDS = Object.freeze([
   Object.freeze({
-    id: 'pvk', name: 'Повітряне командування', side: 'left', code: 'ПВК', accent: '#38bdf8', phone: true, losses: true, slot: 'pvk',
+    id: 'pvk', name: 'Повітряне командування', code: 'ПВК', accent: '#38bdf8', phone: true, losses: true, slot: 'pvk',
     description: 'Дашборд ПВК, аркуші АА / ПС / Об’єкти, журнал «Таблиця 1» та експорт для телефона.', // нерозривний пробіл: назва аркуша не рветься між рядками
   }),
   Object.freeze({
-    id: 'air', name: 'Повітряні Сили', side: 'left', code: 'ПС', accent: '#60a5fa', phone: false, losses: false, slot: 'air',
+    id: 'air', name: 'Повітряні Сили', code: 'ПС', accent: '#60a5fa', phone: false, losses: false, slot: 'air',
     description: 'База вильотів «Зведена», 3D-карта рельєфу, внесення зі звіту та 3D-довідник авіації.',
   }),
   Object.freeze({
-    id: 'army', name: 'Армійська Авіація', side: 'left', code: 'АА', accent: '#10b981', phone: false, losses: false, slot: 'army',
+    id: 'army', name: 'Армійська Авіація', code: 'АА', accent: '#10b981', phone: false, losses: false, slot: 'army',
     description: 'Окремий контур Мі-8 / Мі-24 у зеленій темі, власна таблиця та 3D-карта.',
   }),
   Object.freeze({
-    id: 'artillery', name: 'Артилерія', side: 'right', code: 'АРТВ', accent: '#f97316', phone: false, losses: false, slot: '',
+    id: 'artillery', name: 'Артилерія', code: 'АРТВ', accent: '#f97316', phone: false, losses: false, slot: '',
     description: 'Облік боєприпасів на 17:00/24:00, заряди, ВгЗ / КББ та матриця калібрів.',
   }),
   Object.freeze({
-    id: 'dshv', name: 'Командування ДШВ', side: 'right', code: 'УДШВ', accent: '#f43f5e', phone: true, losses: true, slot: 'dshv',
+    id: 'dshv', name: 'Командування ДШВ', code: 'УДШВ', accent: '#f43f5e', phone: true, losses: true, slot: 'dshv',
     description: 'Втрати о/с та ОВТ противника, підрозділи, витрата БК та перевірка даних ДШВ.',
   }),
   Object.freeze({
-    id: 'rocket', name: 'Ракетні Війська', side: 'right', code: 'РВ', accent: '#fbbf24', phone: false, losses: false, slot: 'rocket',
+    id: 'rocket', name: 'Ракетні Війська', code: 'РВ', accent: '#fbbf24', phone: false, losses: false, slot: 'rocket',
     description: 'Ракетні удари, вогневі бригади (РУК / ГРВ), типи цілей та 3D-рельєф.',
   }),
   Object.freeze({
-    id: 'custom', name: 'Власний модуль', side: 'right', code: 'ВЛАСН', accent: '#2dd4bf', phone: false, losses: false, slot: '', hidden: true, reveal: true,
+    id: 'custom', name: 'Власний модуль', code: 'ВЛАСН', accent: '#2dd4bf', phone: false, losses: false, slot: '', hidden: true, reveal: true,
     description: 'Конструктор власних таблиць SQLite та «Мій дашборд» без прив’язки до XLSX.',
   }),
   Object.freeze({
-    id: 'sso', name: 'Сили спеціальних операцій', side: 'right', code: 'ССО', accent: '#94a3b8', phone: false, losses: false, slot: '', soon: true, hidden: true,
+    id: 'sso', name: 'Сили спеціальних операцій', code: 'ССО', accent: '#94a3b8', phone: false, losses: false, slot: '', soon: true, hidden: true,
     description: 'Контур у розробці.',
   }),
 ]);
 
-/** Картки, які стартовий екран показує завжди (радар, «Колонки», ряд запуску КОМБАТа): без схованих. */
+/** Картки, які стартовий екран показує завжди («Колонки», ряд запуску КОМБАТа): без схованих. */
 export const START_CARDS = Object.freeze(HUD_CARDS.filter(card => !card.hidden));
 
 /** Сховані картки, які стартовий екран монтує, але показує лише за станом профілю (зараз лише ВЛАСН). */
@@ -96,15 +95,6 @@ const BY_ID = new Map(HUD_CARDS.map(card => [card.id, card]));
 
 export function hudCard(id) {
   return BY_ID.get(id) || null;
-}
-
-export function cardIdFromButton(button) {
-  const branch = button?.dataset?.branch;
-  if (branch) return branch;
-  const controls = button?.getAttribute?.('aria-controls') || '';
-  if (controls === 'pvk-tile') return 'pvk';
-  if (controls === 'dshv-tile') return 'dshv';
-  return '';
 }
 
 function uaCount(n, one, few, many) {
@@ -176,52 +166,4 @@ export function lockLines(card, state = {}, losses = null) {
       : { tone: 'wait', text: 'Наші втрати: не прив’язано (окремий слот)' });
   }
   return lines;
-}
-
-/** Азимут від центру радара до точки, градуси за годинниковою стрілкою від вертикалі вгору. */
-export function azimuthDeg(from, to) {
-  if (!from || !to) return 0;
-  const deg = Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI + 90;
-  return Math.round(((deg % 360) + 360) % 360);
-}
-
-/** Точка внутрішнього краю картки: правий край лівої колонки, лівий край правої. */
-export function cardEdgePoint(rect, side) {
-  const y = rect.top + rect.height / 2;
-  return side === 'left' ? { x: rect.right, y } : { x: rect.left, y };
-}
-
-/** Підпис під радаром: лише що обрано, без декоративних «азимутів». */
-export function readoutText(card) {
-  if (!card) return 'ОБЕРІТЬ МОДУЛЬ';
-  return `ОБРАНО: ${card.code}`;
-}
-
-/**
- * Нахил картки за курсором (паралакс) і точка світіння краю.
- * rect — рамка картки, x/y — курсор у тих самих координатах, max — найбільший кут, градуси.
- * Повертає кути rx/ry (бік під курсором піднімається до глядача: так його край не тікає з-під
- * курсора і наведення не мерехтить біля краю), зсув емблеми px/py (−1…1)
- * і положення світіння mx/my у відсотках. Курсор за межами картки обрізається до краю.
- */
-export function cardTilt(rect, x, y, max = 5) {
-  const w = Number(rect?.width) || 0;
-  const h = Number(rect?.height) || 0;
-  if (w <= 0 || h <= 0 || !Number.isFinite(x) || !Number.isFinite(y)) {
-    return { rx: 0, ry: 0, px: 0, py: 0, mx: 50, my: 50 };
-  }
-  const clamp = v => Math.min(1, Math.max(0, v));
-  const fx = clamp((x - rect.left) / w);
-  const fy = clamp((y - rect.top) / h);
-  const px = fx * 2 - 1;
-  const py = fy * 2 - 1;
-  const round = v => Math.round(v * 100) / 100 || 0;
-  return {
-    rx: round(py * max),
-    ry: round(-px * max),
-    px: round(px),
-    py: round(py),
-    mx: Math.round(fx * 100),
-    my: Math.round(fy * 100),
-  };
 }

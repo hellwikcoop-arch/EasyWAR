@@ -1,35 +1,28 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import * as hudCore from '../src/launcher-hud-core.js';
 import {
   HUD_CARDS,
   REVEAL_CARDS,
   START_CARDS,
-  azimuthDeg,
   bindLabel,
-  cardEdgePoint,
-  cardIdFromButton,
   cardStatus,
   customCardShown,
   hudCard,
   lockLines,
-  readoutText,
   startCardModel,
 } from '../src/launcher-hud-core.js';
 
 const read = (name) => readFile(new URL(`../src/${name}`, import.meta.url), 'utf8');
 
-test('вісім записів HUD збігаються з реальними видами, телефон лише в ПВК і УДШВ', () => {
+test('вісім записів каталогу збігаються з реальними видами, телефон лише в ПВК і УДШВ', () => {
   assert.deepEqual(HUD_CARDS.map(card => card.id), ['pvk', 'air', 'army', 'artillery', 'dshv', 'rocket', 'custom', 'sso']);
-  // Артилерія стоїть у правій колонці, хоча в переліку йде четвертою: 3 картки зліва, 3 справа.
-  assert.deepEqual(START_CARDS.filter(card => card.side === 'left').map(card => card.id), ['pvk', 'air', 'army']);
-  assert.deepEqual(START_CARDS.filter(card => card.side === 'right').map(card => card.id), ['artillery', 'dshv', 'rocket']);
-  assert.equal(hudCard('artillery').side, 'right');
+  // Колонок радара (ліва/права) більше немає: порядок у переліку — це порядок і номери «Колонок».
+  assert.ok(HUD_CARDS.every(card => !('side' in card)), 'поле side прибрано');
   assert.deepEqual(HUD_CARDS.filter(card => card.phone).map(card => card.id), ['pvk', 'dshv']);
   assert.equal(hudCard('artillery').slot, '');
   assert.equal(hudCard('sso').soon, true);
-  assert.equal(cardIdFromButton({ dataset: { branch: 'air' }, getAttribute: () => '' }), 'air');
-  assert.equal(cardIdFromButton({ dataset: {}, getAttribute: name => (name === 'aria-controls' ? 'dshv-tile' : '') }), 'dshv');
 });
 
 test('стартовий екран: шість карток, ССО схована завжди, ВЛАСН — лише з власними таблицями', () => {
@@ -59,45 +52,21 @@ test('customCardShown: невідомо або 0 — схована, ≥1 — п
   assert.equal(customCardShown({ customKnown: true, customCount: 0 }, undefined), false);
 });
 
-test('радар: вимкнені й сховані картки ховає правило сильніше за display:grid колонки', async () => {
-  const css = await read('launcher-hud.css');
-  const gate = await readFile(new URL('../src/profile-gate.css', import.meta.url), 'utf8');
-  assert.match(css, /#view-start\.hud-ready \.orb-col \.orb-card \{[^}]*display: grid !important/);
-  assert.match(css, /#view-start\.hud-ready \.orb-col \.orb-card\.ew-module-off,\n#view-start\.hud-ready \.orb-col \.orb-card\.ew-start-hidden \{ display: none !important; \}/);
-  // Специфічність (id, класи): правило колонки (1,3,0) перебивало #view-start .ew-module-off (1,1,0); нове — (1,4,0).
-  assert.match(gate, /#view-start \.ew-module-off/);
+test('панель: сховану картку не відкриває, стан бере зі спільної моделі, ряд запуску без ССО і ВЛАСН', async () => {
   const js = await read('launcher-hud.js');
-  assert.match(js, /const START_HIDDEN = 'ew-start-hidden';/);
-  assert.match(js, /for \(const card of \[\.\.\.START_CARDS, \.\.\.REVEAL_CARDS\]\)/);
   assert.match(js, /START_CARDS\.filter\(card => !card\.soon\)/, 'рядок запуску без ССО і ВЛАСН');
-  assert.match(js, /customCardShown\(\{ customKnown: custom\.known, customCount: custom\.count \}, othersShown\)/);
-  assert.match(js, /button\.inert = !show;/, 'схована картка не бере фокус Tab');
-  // Схована картка не є ціллю радара, не наводиться і не відкривається подвійним кліком.
-  assert.match(js, /const shownOnStart = button => /);
-  assert.match(js, /function radarTargets\(\) \{[\s\S]{0,240}shownOnStart/);
-  // Сховану картку панель не відкриває: видимість — зі спільної моделі карток, а не з кнопки радара.
+  // Сховану картку (вимкнена в профілі, ВЛАСН без таблиць) панель не відкриває, а відкриту — закриває.
   assert.match(js, /if \(!startCards\.card\(id\)\?\.shown\) return;/);
+  assert.match(js, /function refresh\(\) \{\n[^\n]*\n    if \(lockedId && !startCards\.card\(lockedId\)\?\.shown\) release\(false\);\n    else if \(lockedId\) fillPanel\(lockedId\);/);
   // Лічильник ВЛАСН читає лише спільний стан (launcher-start-state.js), HUD власного читання не має.
   assert.match(js, /const startCards = startState\(\);/);
   assert.doesNotMatch(js, /loadCustom|customSeq|customProfile|list_dashboard_modules/);
 });
 
-test('стартовий екран: зв\'язка видимості карток, лічильника ВЛАСН і масштабу', async () => {
+test('стартовий екран: зміна профілю й повернення з модуля оновлюють панель, фон і лічильник ВЛАСН', async () => {
   const js = await read('launcher-hud.js');
-  // Видимість на стартовому екрані — обидва класи: вимкнено в профілі й сховано за станом профілю.
-  assert.match(js, /const shownOnStart = button => Boolean\(button\) && !button\.classList\.contains\('ew-module-off'\) && !button\.classList\.contains\(START_HIDDEN\);/);
-  // Запобіжник порожнього екрана рахує лише шість постійних карток, не саму ВЛАСН і не ССО.
-  assert.match(js, /const othersShown = START_CARDS\.filter\(card => shownOnStart\(backs\.get\(card\.id\)\)\)\.length;/);
-  // Кожне оновлення карток (профіль, лічильник) проходить через syncStartCards.
-  assert.match(js, /function refresh\(\) \{\n    for \(const \[id, button\] of backs\) paintCard\(button, hudCard\(id\)\);\n    syncStartCards\(\);/);
-  const sync = js.match(/function syncStartCards\(\) \{[\s\S]*?\n  \}\n/)?.[0] || '';
-  assert.ok(sync, 'syncStartCards знайдено');
-  // Захоплену чи наведену картку, яку щойно сховано, відпускаємо (і ВЛАСН, і вимкнений модуль).
-  assert.match(sync, /if \(lockedId && !startCards\.card\(lockedId\)\?\.shown\) release\(\);/);
-  assert.match(sync, /if \(hoverId && !shownOnStart\(backs\.get\(hoverId\)\)\) hoverId = '';/);
-  // Змінився набір видимих карток — resize, щоб fitStart (index.html) переміряв масштаб.
-  assert.match(sync, /const shownKey = \[\.\.\.backs\]\.filter\(\(\[, button\]\) => shownOnStart\(button\)\)/);
-  assert.match(sync, /if \(startShownKey !== null && shownKey !== startShownKey\) requestAnimationFrame\(\(\) => window\.dispatchEvent\(new Event\('resize'\)\)\);\n    startShownKey = shownKey;/);
+  // Після повернення з модуля спільний стан сповіщає підписників: фон знову рухається.
+  assert.match(js, /function refresh\(\) \{[\s\S]{0,400}\n    schedule\(\);\n  \}/);
   const html = await read('index.html');
   assert.match(html, /window\.addEventListener\('resize', fitStart\);/, 'fitStart слухає resize');
   // Зміна профілю, прив'язка таблиці, лічильник ВЛАСН — HUD перемальовується зі спільного стану.
@@ -109,20 +78,13 @@ test('стартовий екран: зв\'язка видимості карт�
   assert.match(html, /delete document\.body\.dataset\.activeBranch;/, 'showBranches знімає data-active-branch');
 });
 
-test('радар до 1040px: колонки за верхом; до 640px середній ряд росте за вмістом; мертвої дуги orb-arc немає', async () => {
+test('розклад: смуги верху й низу, до 640px вони в стовпчик; ряд колонок до 900px росте за вмістом', async () => {
   const css = await read('launcher-hud.css');
-  const narrow = css.match(/@media \(max-width: 1040px\) \{[\s\S]*?\n\}/)?.[0] || '';
-  assert.match(narrow, /\.orbital \{ grid-template-columns: 1fr 1fr; align-items: start; \}/);
-  // 641–1040px висоту добирає fitStart: ряд, що росте, дав би смугу прокрутки через похибку масштабу.
-  assert.doesNotMatch(narrow, /minmax\(min-content/);
-  const phone = css.match(/@media \(max-width: 640px\) \{\n[\s\S]*?\n\}/)?.[0] || '';
-  assert.match(phone, /#view-start\.hud-ready:not\(\.hud-view-columns\) \{ grid-template-rows: auto minmax\(min-content, 1fr\) auto; \}/);
   assert.match(css, /#view-start\.hud-ready \{\n  display: grid;\n  grid-template-rows: auto minmax\(0, 1fr\) auto;/);
-  // Ширше 1040px колонки лишаються по центру радара.
-  assert.match(css, /\.orbital \{\n  width: 100%;[\s\S]{0,160}align-items: center;/);
-  // Зсув orb-arc перебивав margin: 0 !important карток з index.html: клас нічого не робив.
-  const js = await read('launcher-hud.js');
-  assert.doesNotMatch(css + js, /orb-arc/);
+  const phone = css.match(/@media \(max-width: 640px\) \{\n[\s\S]*?\n\}/)?.[0] || '';
+  assert.match(phone, /\.hud-top, \.hud-dock \{ align-items: stretch; flex-direction: column; \}/);
+  const columns = await read('launcher-columns.css');
+  assert.match(columns, /@media \(max-width: 900px\) \{\n  #view-start\.hud-ready \{ grid-template-rows: auto minmax\(min-content, 1fr\) auto; \}/);
 });
 
 test('стан картки береться зі слота профілю і не вигадує назву файлу', () => {
@@ -157,17 +119,6 @@ test('панель захоплення показує прив’язку і о
   assert.equal(bindLabel('a.xlsx'), 'Замінити таблицю (.xlsx)');
 });
 
-test('азимут рахується від центру радара до внутрішнього краю картки', () => {
-  assert.equal(azimuthDeg({ x: 0, y: 0 }, { x: 0, y: -10 }), 0);
-  assert.equal(azimuthDeg({ x: 0, y: 0 }, { x: 10, y: 0 }), 90);
-  assert.equal(azimuthDeg({ x: 0, y: 0 }, { x: 0, y: 10 }), 180);
-  const edge = cardEdgePoint({ top: 10, height: 20, left: 0, right: 40 }, 'left');
-  assert.deepEqual(edge, { x: 40, y: 20 });
-  assert.equal(cardEdgePoint({ top: 0, height: 10, left: 5, right: 15 }, 'right').x, 5);
-  assert.equal(readoutText(null), 'ОБЕРІТЬ МОДУЛЬ');
-  assert.equal(readoutText(hudCard('pvk')), 'ОБРАНО: ПВК');
-});
-
 test('лончер підключає HUD і лишає запасний прямий запуск модуля', async () => {
   const html = await read('index.html');
   assert.match(html, /<link href="\.\/launcher-hud\.css" rel="stylesheet"\/>/);
@@ -178,10 +129,9 @@ test('лончер підключає HUD і лишає запасний пря�
   assert.match(html, /<script type="module" src="\.\/startup-splash\.js"><\/script>\s*<\/body>/);
   const js = await read('launcher-hud.js');
   assert.match(js, /EW_LAUNCHER\?\.openBranch/);
-  assert.match(js, /brand-art\/easywar-ew\.svg/);
-  assert.match(js, /Обери свій рід військ/);
-  assert.doesNotMatch(js, /easywar-logo\.webp/);
-  assert.match(js, /brand-art\/emblems\//);
+  // Знак EW, напис і «Обери свій рід військ» лишилися лише в заставці; емблем родів немає ніде.
+  assert.doesNotMatch(js, /easywar-ew\.svg|easywar-logo\.webp|brand-art\/emblems\/|Обери свій рід військ/);
+  assert.match(await read('startup-splash.js'), /'Обери свій рід військ'/);
   assert.match(js, /data-act="phone"/);
   assert.match(js, /prefers-reduced-motion/);
   assert.doesNotMatch(js, /fonts\.google|cdn\.|https?:\/\//);
@@ -192,93 +142,24 @@ test('лончер підключає HUD і лишає запасний пря�
   assert.match(css, /user-select:\s*none/);
 });
 
-test('зображення HUD і заставки йдуть через new URL(import.meta.url), а не сирим шляхом', async () => {
-  const hud = await read('launcher-hud.js');
-  const splash = await read('startup-splash.js');
-  for (const src of [hud, splash]) {
+test('зображення стартового екрана й заставки йдуть через new URL(import.meta.url), а не сирим шляхом', async () => {
+  const sources = await Promise.all(['launcher-hud.js', 'launcher-columns.js', 'launcher-photos.js', 'startup-splash.js'].map(read));
+  for (const src of sources) {
     assert.doesNotMatch(src, /(\.src\s*=\s*|=>\s*|SRC\s*=\s*)['`]\.\/brand-art\//, 'сирий шлях ./brand-art/ не потрапляє у dist');
+    assert.doesNotMatch(src, /brand-art\/(emblems|branch-art)\//, 'емблем і фото карток радара більше немає');
   }
-  for (const id of HUD_CARDS.map(card => card.id)) {
-    assert.match(hud, new RegExp(`new URL\\('\\./brand-art/emblems/${id}\\.webp', import\\.meta\\.url\\)`));
-  }
-  assert.match(hud, /new URL\('\.\/brand-art\/easywar-ew\.svg', import\.meta\.url\)/);
+  const splash = await read('startup-splash.js');
   assert.match(splash, /new URL\('\.\/brand-art\/easywar-ew\.svg', import\.meta\.url\)/);
-  assert.doesNotMatch(splash, /brand-art\/emblems\//, 'емблем родів у заставці більше немає: інтро лише «Колонки»');
 });
 
-test('лаунчер: українські підписи, без фейкової телеметрії, подвійний клік відкриває модуль', async () => {
+test('лаунчер: українські підписи, без фейкової телеметрії', async () => {
   const js = await read('launcher-hud.js');
   const core = await read('launcher-hud-core.js');
   for (const bad of ['SYS TELEMETRY', 'LOCAL-FIRST', 'Motion: ', 'AZM', "'CUSTOM'", "'SQLITE'", "'3D-мапа'"]) {
     assert.ok(!js.includes(bad) && !core.includes(bad), `лишився рядок ${bad}`);
   }
-  assert.match(js, /addEventListener\('dblclick'/);
   assert.match(js, /ОФЛАЙН · ДАНІ ЛИШЕ НА ЦЬОМУ ПК/);
   assert.match(js, /Анімація: увімк\./);
-});
-
-test('лаунчер: ССО розмивається разом з іншими картками, коли захоплено модуль', async () => {
-  const css = await read('launcher-hud.css');
-  assert.match(css, /#view-start\.hud-ready\.hud-locked \.orb-card\[data-hud="sso"\] \{[^}]*filter: blur\([^)]+\) !important/);
-});
-
-test('лаунчер: 3D-нахил колонок лише в широкому розкладі й вимикається з анімацією', async () => {
-  const css = await read('launcher-hud.css');
-  assert.match(css, /@media \(min-width: 1041px\) \{[^@]*\.orbital \{ perspective: \d+px/);
-  assert.match(css, /\.orb-col\.left \{ transform: rotateY\(\d+deg\)/);
-  assert.match(css, /\.orb-col\.right \{ transform: rotateY\(-\d+deg\)/);
-  assert.match(css, /html\[data-motion="off"\] #view-start\.hud-ready \.orb-col \{ transform: none; \}/);
-});
-
-test('поліровка карток: нахил за курсором обмежений, центр — без нахилу, поза карткою — до краю', async () => {
-  const { cardTilt } = await import('../src/launcher-hud-core.js');
-  const rect = { left: 100, top: 50, width: 200, height: 100 };
-  assert.deepEqual(cardTilt(rect, 200, 100), { rx: 0, ry: 0, px: 0, py: 0, mx: 50, my: 50 });
-  const corner = cardTilt(rect, 300, 50);
-  assert.equal(corner.ry, -5, 'правий бік під курсором піднімається до глядача');
-  assert.equal(corner.rx, -5, 'верхній бік під курсором піднімається до глядача');
-  assert.deepEqual([corner.mx, corner.my], [100, 0]);
-  assert.deepEqual(cardTilt(rect, 9999, -9999), corner, 'курсор поза карткою обрізається до краю');
-  assert.equal(cardTilt(rect, 100, 150, 3).ry, 3);
-  assert.deepEqual(cardTilt({ width: 0, height: 0 }, 1, 1), { rx: 0, ry: 0, px: 0, py: 0, mx: 50, my: 50 });
-  assert.deepEqual(cardTilt(rect, NaN, 1).rx, 0);
-});
-
-test('поліровка карток: лише миша й увімкнена анімація, вимкнення прибирає світіння й переходи', async () => {
-  const js = await read('launcher-hud.js');
-  assert.match(js, /event\.pointerType !== 'mouse' \|\| motionOff\(\)/);
-  assert.match(js, /requestAnimationFrame\(apply\)/);
-  assert.match(js, /el\('span', 'hud-edge'\)/);
-  assert.match(js, /\n    bindTilt\(button\);/, 'нахил підключено до кожної картки');
-  assert.match(js, /if \(button\.classList\.contains\('is-tilting'\)\) reset\(\);/, 'вимкнення анімації під курсором прибирає нахил');
-  assert.match(js, /function syncMotionLabel\(\) \{\n    if \(motionOff\(\)\) tiltResets\.forEach/, 'перемикач «Анімація» скидає нахил одразу');
-  const css = await read('launcher-hud.css');
-  assert.match(css, /\.orb-card\.is-tilting \.hud-edge \{ opacity: 1; \}/, 'світіння видно під курсором');
-  assert.match(css, /\.orb-card\.is-locked \.hud-edge \{\n  --mx: 50%; --my: 50%;\n  animation: hud-lock-edge/);
-  assert.match(css, /html\[data-motion="off"\] \.orb-card \{ --rx: 0deg !important; --ry: 0deg !important; \}/);
-  assert.match(css, /html:not\(\[data-motion="full"\]\) \.orb-card \{ --rx: 0deg !important; --ry: 0deg !important; \}/);
-  // Маска кільця — лише на ::after; на самому .hud-edge вона обрізала б відсвіт ::before.
-  const edgeRule = css.match(/#view-start\.hud-ready \.orb-card \.hud-edge \{[^}]*\}/)[0];
-  assert.doesNotMatch(edgeRule, /mask/);
-  assert.match(css, /\.hud-edge::after \{\n  padding: 1\.5px;[^}]*mask: linear-gradient/);
-  assert.match(css, /rotateX\(var\(--rx, 0deg\)\) rotateY\(var\(--ry, 0deg\)\)/);
-  assert.match(css, /html\[data-motion="off"\] \.orb-card \.hud-edge \{ opacity: 0 !important; \}/);
-  assert.match(css, /html\[data-motion="off"\] #view-start\.hud-ready \.orb-col \.orb-card\.is-locked,\nhtml\[data-motion="off"\] #view-start\.hud-ready \.orb-col \.orb-card\.is-tilting \{ transition: none !important; \}/);
-  assert.match(css, /\.hud-lock:not\(\[hidden\]\) \{ animation: hud-lock-in/);
-});
-
-test('HUD: емблеми й фото родів військ із макета лаунчера власника', async () => {
-  const js = await readFile(new URL('../src/launcher-hud.js', import.meta.url), 'utf8');
-  for (const id of ['pvk', 'air', 'army', 'artillery', 'dshv', 'rocket', 'custom', 'sso']) {
-    assert.ok(js.includes(`${id}: new URL('./brand-art/branch-art/${id}.webp', import.meta.url).href`), `${id}: фото`);
-    const art = await readFile(new URL(`../src/brand-art/branch-art/${id}.webp`, import.meta.url));
-    assert.equal(art.subarray(8, 12).toString(), 'WEBP');
-    assert.ok(art.length < 20 * 1024, `${id}: легке фото`);
-  }
-  assert.match(js, /button\.prepend\(artLayer\(card\.id\), icon\)/);
-  assert.match(js, /art\.setAttribute\('aria-hidden', 'true'\)/);
-  const css = await readFile(new URL('../src/launcher-hud.css', import.meta.url), 'utf8');
-  assert.match(css, /\.hud-art \{[^}]*z-index: -1; pointer-events: none;/);
 });
 
 test('верхня смуга: значки «Робоче середовище», easyWIKI і «3D-карта» — плитки власника', async () => {
@@ -362,18 +243,80 @@ test('запасний шлях: hud-ready ставлять колонки, бе
   assert.match(columns, /view\.classList\.add\('hud-ready'\);/);
   assert.doesNotMatch(hud, /classList\.add\('hud-ready'\)/, 'смуги без колонок не вважаються готовим екраном');
   // Колонки ставлять hud-ready синхронно після першого малювання, без await і rAF до нього.
-  const tail = columns.slice(columns.indexOf("view.classList.add('hud-view-columns');"));
+  const tail = columns.slice(columns.indexOf("try { window.localStorage.removeItem('ew.startView');"));
   assert.ok(tail.indexOf('sync();') < tail.indexOf("view.classList.add('hud-ready');"));
   assert.doesNotMatch(columns, /\bawait\b/);
 });
 
-test('панель захоплення відкривається за id картки: «Таблиця й файли…» не клікає по кнопках радара', async () => {
+test('панель захоплення відкривається за id картки: «Таблиця й файли…» не клікає по чужих кнопках', async () => {
   const hud = await read('launcher-hud.js');
-  assert.match(hud, /openPanel\(id\) \{\n      if \(lockedId === id\) fillPanel\(id\);\n      else lock\(id\);\n    \},\n    toast,/);
+  assert.match(hud, /openPanel\(id, \{ returnFocus: opener = null \} = \{\}\) \{\n      if \(lockedId !== id\) \{ lock\(id, opener\); return; \}\n      fillPanel\(id\);\n      if \(opener\) returnFocus = opener;\n    \},\n    toast,/);
   assert.match(hud, /headName\.textContent = card\.name;/);
   const columns = await read('launcher-columns.js');
-  assert.match(columns, /window\.EW_HUD\?\.openPanel\?\.\(id\);/);
+  assert.match(columns, /window\.EW_HUD\?\.openPanel\?\.\(id, \{ returnFocus: columns\.get\(id\)\?\.column \}\);/);
   for (const bad of ["querySelector(`[data-hud", "'.hud-state'", "'.hud-file'", 'source.click()', "querySelector('h3')", '.orbital']) {
     assert.ok(!columns.includes(bad), `колонки не читають DOM радара: ${bad}`);
   }
+});
+
+test('панель: шапка без емблем, прапорець «Вбудувати» ховається, фокус повертається й не тікає з діалогу', async () => {
+  const hud = await read('launcher-hud.js');
+  const css = await read('launcher-hud.css');
+  // Шапка панелі — лише скорочення й назва: вузла емблеми немає.
+  assert.doesNotMatch(hud, /headIcon|emblemImg|hud-ico|hud-art/);
+  assert.match(hud, /head\.append\(headText, closeBtn\);/);
+  assert.doesNotMatch(css, /hud-ico|hud-art/);
+  // .hud-lock .ct-embed { display: flex } сильніший за [hidden] браузера: окреме правило для схованого.
+  assert.match(css, /\.hud-lock \.ct-embed \{ display: flex;[^}]*\}\n[\s\S]{0,240}\.hud-lock \.ct-embed\[hidden\] \{ display: none; \}/);
+  assert.match(css, /\.hud-lock:not\(\[hidden\]\) \{ animation: hud-lock-in/);
+  // Після закриття фокус повертається туди, звідки панель відкрили (колонка), якщо вона ще видима.
+  assert.match(hud, /if \(restoreFocus && target\?\.isConnected && !target\.hidden && !target\.inert\) target\.focus\(\{ preventScroll: true \}\);/);
+  assert.match(hud, /closeBtn\.addEventListener\('click', \(\) => release\(\)\);/);
+  // «Відкрити дашборд» фокус не повертає: на екрані вже модуль.
+  assert.match(hud, /openBtn\.addEventListener\('click', \(\) => \{\n    const id = lockedId;\n    release\(false\);/);
+  // Діалог модальний: Tab і Shift+Tab ходять по колу лише видимими кнопками панелі.
+  assert.match(hud, /if \(event\.key !== 'Tab'\) return;\n    const items = \[\.\.\.panel\.querySelectorAll\(FOCUSABLE\)\]\.filter\(node => node\.getClientRects\(\)\.length > 0\);/);
+  assert.match(hud, /else if \(event\.shiftKey && document\.activeElement === first\) \{ event\.preventDefault\(\); last\.focus\(\); \}/);
+  assert.match(hud, /else if \(!event\.shiftKey && document\.activeElement === last\) \{ event\.preventDefault\(\); first\.focus\(\); \}/);
+});
+
+test('повернення з модуля: фокус стає на колонку відкритого модуля, а не на початок сторінки', async () => {
+  const columns = await read('launcher-columns.js');
+  assert.match(columns, /window\.addEventListener\('ew:branch-open', \(event\) => \{\n    leftBranch = event\?\.detail\?\.branch \|\| '';/);
+  assert.match(columns, /if \(document\.body\.dataset\.activeBranch \|\| !leftBranch\) return;/);
+  // Лише коли фокус нікому не належить: не перехоплюємо його в діалогу чи поля, що вже його взяли.
+  assert.match(columns, /if \(column && !column\.hidden && !column\.inert && \(!active \|\| active === document\.body\)\) column\.focus\(\{ preventScroll: true \}\);/);
+  const html = await read('index.html');
+  assert.match(html, /window\.dispatchEvent\(new CustomEvent\('ew:branch-open', \{ detail: \{ branch \} \}\)\);/);
+});
+
+test('запасний екран (hud-failed): картки відкривають модуль одразу, ССО не показується', async () => {
+  const hud = await read('launcher-hud.js');
+  assert.match(hud, /onBranchCard\(button\) \{\n      const id = button\?\.dataset\?\.branch \|\| '';\n      if \(id === 'sso'\) \{ toast\('Модуль ССО перебуває у розробці'\); return; \}\n      window\.EW_LAUNCHER\?\.openBranch\(id\);\n    \},/);
+  // Кнопки командувань (ПВК, УДШВ) на запасному екрані розгортають свою плитку index.html: HUD їх не перехоплює.
+  assert.doesNotMatch(hud, /data-cmd-card/);
+  const css = await read('launcher-hud.css');
+  assert.match(css, /#view-start\.hud-failed \.branch-card\[data-branch="sso"\] \{ display: none !important; \}/);
+  assert.match(css, /#view-start\.hud-ready > \.start-box \{ display: none !important; \}/);
+});
+
+test('радар прибрано повністю: файлів, правил, емблем і ключа вигляду не лишилося', async () => {
+  const { readdir } = await import('node:fs/promises');
+  const { existsSync } = await import('node:fs');
+  const at = path => new URL(`../src/${path}`, import.meta.url);
+  for (const gone of ['launcher-radar.js', 'launcher-radar-core.js', 'brand-art/branch-art']) assert.equal(existsSync(at(gone)), false, gone);
+  for (const id of HUD_CARDS.map(card => card.id)) assert.equal(existsSync(at(`brand-art/emblems/${id}.webp`)), false, `емблема ${id}`);
+  // Знаки бригад «Таблиць» (tables-dashboard.js) лежать у тій самій теці й лишаються.
+  for (const name of ['35-zmae', '456-brtra']) assert.ok(existsSync(at(`brand-art/emblems/${name}.webp`)), name);
+  assert.equal(existsSync(new URL('./launcher-radar-core.test.mjs', import.meta.url)), false);
+  for (const name of ['azimuthDeg', 'cardEdgePoint', 'readoutText', 'cardTilt', 'cardIdFromButton']) {
+    assert.equal(name in hudCore, false, `${name} прибрано з launcher-hud-core.js`);
+  }
+  // Жоден верхній файл src (*.js, *.css, *.html) не згадує радарних вузлів, класів і вигляду.
+  const files = (await readdir(at(''))).filter(name => /\.(js|css|html)$/.test(name));
+  const bad = /launcher-radar|createRadarScope|orbital|orb-card|orb-col|hud-view-columns|hud-space|hud-scan|hud-wordmark|placeChecklist|brand-art\/(emblems|branch-art)\//;
+  for (const name of files) assert.doesNotMatch(await read(name), bad, name);
+  const keyUsers = [];
+  for (const name of files) if ((await read(name)).includes('ew.startView')) keyUsers.push(name);
+  assert.deepEqual(keyUsers, ['launcher-columns.js'], 'ключ вигляду згадує лише рядок його видалення');
 });

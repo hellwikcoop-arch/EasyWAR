@@ -85,6 +85,8 @@ try {
   const launcher = page.locator('.ew-assistant-launcher'), panel = page.locator('.ew-assistant-panel');
   await page.waitForFunction(() => !document.querySelector('.ew-assistant-launcher').hidden);
   assert.equal(await launcher.isVisible(), true, 'a verified profile starts with the assistant on');
+  // Профілі — у меню «⋯» верхньої смуги (launcher-overflow.js): спершу його розгортаємо.
+  if (await page.locator('.ew-tools-overflow-menu:not([open]) .ew-profile-open').count()) await page.locator('.ew-tools-overflow-btn').click();
   await page.locator('.ew-profile-open').click();
   const toggle = page.locator('#ew-assistant-enable');
   assert.equal(await toggle.isChecked(), true);

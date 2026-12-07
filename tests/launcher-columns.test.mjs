@@ -28,7 +28,11 @@ test('радар прибрано: стартовий екран — лише к
   // Старий вибір вигляду ніхто не читає: ключ один раз тихо прибирається.
   assert.match(js, /try \{ window\.localStorage\.removeItem\('ew\.startView'\); \} catch/);
   assert.equal(js.match(/ew\.startView/g).length, 1, 'ключ згадано лише в рядку видалення');
-  assert.match(js, /view\.classList\.add\('hud-view-columns'\);\n  sync\(\);/);
+  // Клас вигляду «Колонки» теж прибрано: інших виглядів немає, правила CSS пишуться для #view-start.hud-ready.
+  assert.match(js, /removeItem\('ew\.startView'\); \} catch \{[^}]*\}\n  sync\(\);/);
+  for (const src of [js, await read('launcher-columns.css'), await read('launcher-hud.js'), await read('launcher-hud.css')]) {
+    assert.doesNotMatch(src, /hud-view-columns/);
+  }
   assert.doesNotMatch(js, /strip\.hidden/, 'смуга колонок завжди показана');
 });
 
@@ -98,8 +102,9 @@ test('stageEyebrow: надрядок «номер — код», без номе�
 
 test('колонки: фото на кожен рід військ, підключення і вимикання руху', async () => {
   const js = await read('launcher-columns.js');
+  const photos = await read('launcher-photos.js');
   for (const card of HUD_CARDS) {
-    assert.ok(js.includes(`${card.id}: new URL('./brand-art/columns/${card.id}.webp', import.meta.url).href`), card.id);
+    assert.ok(photos.includes(`${card.id}: new URL('./brand-art/columns/${card.id}.webp', import.meta.url).href`), card.id);
     const file = await stat(new URL(`../src/brand-art/columns/${card.id}.webp`, import.meta.url));
     assert.ok(file.size > 5_000 && file.size < 400_000, `${card.id}: розмір фото`);
     const buf = await readFile(new URL(`../src/brand-art/columns/${card.id}.webp`, import.meta.url));
@@ -111,7 +116,8 @@ test('колонки: фото на кожен рід військ, підклю
   assert.match(js, /stage\.setAttribute\('aria-modal', 'true'\)/);
   assert.doesNotMatch(js, /innerHTML|fetch\(|https?:\/\//);
   const css = await read('launcher-columns.css');
-  assert.match(css, /#view-start\.hud-ready\.hud-view-columns > \.start-box \{ display: none !important; \}/);
+  // Стара сітка карток index.html — лише запасний екран: під готовими колонками її немає.
+  assert.match(await read('launcher-hud.css'), /#view-start\.hud-ready > \.start-box \{ display: none !important; \}/);
   assert.match(css, /\.ew-col-art \{[^}]*filter: grayscale\(1\)/);
   assert.match(css, /\.ew-col:hover \.ew-col-art, \.ew-col:focus-visible \.ew-col-art \{ filter: none;/);
   // Під мишею фото показує власні кольори: суцільної заливки кольором роду немає, лише рамка.
@@ -195,7 +201,7 @@ test('колонки: шапка без емблем — сталий номер
   assert.doesNotMatch(css, /\.ew-col:focus-visible \{[^}]*box-shadow/);
   // Плитки: затемнення під шапкою і екран, що гортається до нижніх рядів.
   const tiles = css.slice(css.indexOf('@media (max-width: 900px) {'), css.indexOf('@media (prefers-reduced-motion: reduce)'));
-  assert.match(tiles, /#view-start\.hud-ready\.hud-view-columns \{ grid-template-rows: auto minmax\(min-content, 1fr\) auto; \}/);
+  assert.match(tiles, /#view-start\.hud-ready \{ grid-template-rows: auto minmax\(min-content, 1fr\) auto; \}/);
   assert.match(tiles, /\.ew-col-head \{[^}]*background: linear-gradient\(180deg, rgba\(4, 8, 17, \.68\) 0, rgba\(4, 8, 17, \.68\) calc\(100% - 36px\), transparent 100%\);/);
 });
 
@@ -268,8 +274,9 @@ test('колонки: розгорнутий вигляд — надрядок, 
 
 test('колонки: смуги беруть віддалені кадри лише через COLUMN_PHOTO_SRC, сцена — фото власника', async () => {
   const js = await read('launcher-columns.js');
+  const photos = await read('launcher-photos.js');
   const ids = ['pvk', 'air', 'army', 'artillery', 'rocket'];
-  const map = js.match(/const COLUMN_PHOTO_SRC = \{([^}]*)\};/)[1];
+  const map = photos.match(/export const COLUMN_PHOTO_SRC = Object\.freeze\(\{([^}]*)\}\);/)[1];
   for (const id of ids) {
     assert.ok(map.includes(`${id}: new URL('./brand-art/columns/${id}-column.webp', import.meta.url).href`), id);
     const file = await stat(new URL(`../src/brand-art/columns/${id}-column.webp`, import.meta.url));
@@ -280,10 +287,13 @@ test('колонки: смуги беруть віддалені кадри ли
   // УДШВ — еталон розміру: її смуга, як і ВЛАСН і ССО, лишається з фото власника.
   assert.equal(map.match(/new URL/g).length, ids.length);
   assert.doesNotMatch(map, /dshv|custom|sso/);
-  // Смуга — варіант або фото власника; сцена — завжди фото власника.
-  assert.match(js, /art\.style\.backgroundImage = `url\("\$\{COLUMN_PHOTO_SRC\[card\.id\] \|\| PHOTO_SRC\[card\.id\]\}"\)`;/);
+  // Смуга — варіант або фото власника (stripPhoto, спільний із заставкою); сцена — завжди фото власника.
+  assert.match(photos, /export function stripPhoto\(id\) \{\n  return COLUMN_PHOTO_SRC\[id\] \|\| PHOTO_SRC\[id\] \|\| '';\n\}/);
+  assert.match(js, /import \{ PHOTO_SRC, stripPhoto \} from '\.\/launcher-photos\.js';/);
+  assert.match(js, /art\.style\.backgroundImage = `url\("\$\{stripPhoto\(card\.id\)\}"\)`;/);
   assert.match(js, /stageArt\.style\.backgroundImage = `url\("\$\{PHOTO_SRC\[id\]\}"\)`;/);
-  assert.equal(js.match(/COLUMN_PHOTO_SRC\[/g).length, 1);
+  assert.equal(photos.match(/COLUMN_PHOTO_SRC\[/g).length, 1);
+  assert.doesNotMatch(js, /COLUMN_PHOTO_SRC|new URL\('\.\/brand-art/, 'переліку фото в колонках немає: лише launcher-photos.js');
   // Генератор: ті самі ідентифікатори, запуск через python3 -I, лише Pillow і numpy, фото власника не перезаписує.
   const py = await readFile(new URL('../script/column_photos.py', import.meta.url), 'utf8');
   for (const id of ids) assert.match(py, new RegExp(`'${id}': dict\\(scale=0\\.\\d+, anchor=\\(\\d+, \\d+\\)`), id);

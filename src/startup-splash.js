@@ -18,20 +18,13 @@ import {
   uplinkPercent,
   uplinkPhase,
 } from './startup-splash-core.js';
+import { tileRowSize } from './launcher-columns-core.js';
+// Кадри смуг — ті самі, що в «Колонках» (launcher-columns.js): один перелік на обидва шари.
+import { stripPhoto } from './launcher-photos.js';
 
-// Знак EW — той самий файл, що на стартовому екрані (launcher-hud.js).
+// Монограма EW (обраний власником логотип: «E» світлим, «W» помаранчевим). Шлях лише через
+// new URL(..., import.meta.url): так Vite кладе файл у dist/assets.
 const EW_MARK_SRC = new URL('./brand-art/easywar-ew.svg', import.meta.url).href;
-// Фото колонок — ті самі, що на стартовому екрані «Колонки» (launcher-columns.js).
-const PHOTO_SRC = {
-  pvk: new URL('./brand-art/columns/pvk.webp', import.meta.url).href,
-  air: new URL('./brand-art/columns/air.webp', import.meta.url).href,
-  army: new URL('./brand-art/columns/army.webp', import.meta.url).href,
-  artillery: new URL('./brand-art/columns/artillery.webp', import.meta.url).href,
-  dshv: new URL('./brand-art/columns/dshv.webp', import.meta.url).href,
-  rocket: new URL('./brand-art/columns/rocket.webp', import.meta.url).href,
-  custom: new URL('./brand-art/columns/custom.webp', import.meta.url).href,
-  sso: new URL('./brand-art/columns/sso.webp', import.meta.url).href,
-};
 
 (function startSplash() {
   const root = document.getElementById('ew-splash');
@@ -94,7 +87,7 @@ const PHOTO_SRC = {
     col.dataset.col = tile.id;
     col.style.setProperty('--accent', tile.accent);
     const art = el('span', 'ew-intro__colx-art');
-    art.style.backgroundImage = `url("${PHOTO_SRC[tile.id] || ''}")`;
+    art.style.backgroundImage = `url("${stripPhoto(tile.id)}")`;
     const head = el('span', 'ew-intro__colx-head');
     head.append(
       el('span', 'ew-intro__colx-index', tile.number),
@@ -105,6 +98,7 @@ const PHOTO_SRC = {
     return col;
   });
   panel.append(...colEls);
+  panel.dataset.tileRow = String(tileRowSize(colEls.length)); // у вузькому вікні — плитки, як у лаунчері
   const placePanel = () => {
     const strip = document.querySelector('#view-start .ew-cols');
     const rect = strip && !strip.hidden ? strip.getBoundingClientRect() : null;
@@ -115,7 +109,8 @@ const PHOTO_SRC = {
     });
     panel.style.setProperty('--h', `${rect.height}px`);
     // Слоган — усередині панелі над нижнім краєм, де фото розчиняються в тло: не на рамці й не на смужці.
-    Object.assign(slogan.style, { top: `${rect.bottom - 34}px`, bottom: 'auto' });
+    // У вузькому вікні плитки вищі за вікно (лаунчер там гортається): тоді слоган — над нижнім краєм вікна.
+    Object.assign(slogan.style, { top: `${Math.min(rect.bottom, window.innerHeight) - 34}px`, bottom: 'auto' });
   };
 
   const brand = el('div', 'ew-intro__brand');

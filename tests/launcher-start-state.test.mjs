@@ -108,7 +108,7 @@ test('subscribe повертає відписку', async () => {
   assert.equal(calls, 1);
 });
 
-test('спільний екземпляр слухає зміну профілю й повернення на стартовий екран; у src немає радарних ключів вигляду', async () => {
+test('спільний екземпляр слухає зміну профілю й повернення на стартовий екран; колонки беруть стан лише з нього', async () => {
   const src = await readFile(new URL('../src/launcher-start-state.js', import.meta.url), 'utf8');
   assert.match(src, /export function startState\(\) \{\n  if \(shared\) return shared;/);
   assert.match(src, /typeof window\.__TAURI_INTERNALS__\?\.invoke === 'function'/);

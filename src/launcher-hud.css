@@ -1,5 +1,6 @@
-/* Радіально-орбітальний HUD стартового екрана. Шрифти системні, без мережі.
-   Рух вимикається і data-motion="off", і prefers-reduced-motion. */
+/* Оболонка стартового екрана навколо «Колонок» (launcher-columns.css): верхня й нижня смуги, зоряний фон,
+   кутові мітки, панель захоплення картки й підказки. Радар прибрано (рішення власника 07.12.2026).
+   Шрифти системні, без мережі. Рух вимикається і data-motion="off", і prefers-reduced-motion. */
 
 #view-start {
   --hud-bg: #040811;
@@ -38,8 +39,11 @@
   -webkit-user-select: none;
 }
 
-#view-start.hud-ready > .start-box { visibility: visible; }
+/* Середину екрана малюють «Колонки»; стара сітка карток index.html — лише запасний екран (hud-failed). */
+#view-start.hud-ready > .start-box { display: none !important; }
 #view-start:not(.hud-ready):not(.hud-failed) > .start-box { visibility: hidden; }
+/* Запасний екран: ССО у розробці, її картку не показуємо (у «Колонках» її теж немає). */
+#view-start.hud-failed .branch-card[data-branch="sso"] { display: none !important; }
 
 #view-start.hud-ready > .ew-tech-field,
 #view-start.hud-ready > .ew-hud,
@@ -48,11 +52,9 @@
 #view-start.hud-ready .dev-banner,
 #view-start.hud-ready .branch-cards { display: none !important; }
 
-.hud-space, .hud-corners, .hud-scan, #beam-canvas {
+.hud-corners, #beam-canvas {
   position: fixed; inset: 0; pointer-events: none;
 }
-.hud-space { z-index: 0; }
-.hud-space svg { width: min(920px, 78vw); height: auto; position: absolute; left: 50%; top: 46%; transform: translate(-50%, -52%); opacity: .55; }
 #beam-canvas { z-index: 4; }
 .hud-corners { z-index: 6; }
 .hud-corners span { position: absolute; width: 20px; height: 20px; border: 0 solid rgba(56, 189, 248, .35); }
@@ -60,14 +62,6 @@
 .hud-corners .tr { top: 10px; right: 10px; border-top-width: 2px; border-right-width: 2px; }
 .hud-corners .bl { bottom: 10px; left: 10px; border-bottom-width: 2px; border-left-width: 2px; }
 .hud-corners .br { bottom: 10px; right: 10px; border-bottom-width: 2px; border-right-width: 2px; }
-
-.hud-scan {
-  z-index: 7; height: 2px; top: -2px; bottom: auto;
-  background: linear-gradient(90deg, transparent, #38bdf8, #fff, #fbbf24, transparent);
-  opacity: 0;
-}
-body.is-booting .hud-scan { animation: hud-boot 1.05s linear; }
-@keyframes hud-boot { from { top: 0; opacity: .9; } to { top: 100%; opacity: 0; } }
 
 .hud-top, .hud-dock {
   position: relative; z-index: 8;
@@ -109,278 +103,11 @@ body.is-booting .hud-scan { animation: hud-boot 1.05s linear; }
 }
 @keyframes hud-pulse { 50% { opacity: .35; } }
 
-#view-start.hud-ready > .start-box {
-  position: relative; z-index: 5;
-  width: min(1520px, 100%) !important;
-  max-width: 1520px;
-  margin: 0;
-  display: flex !important;
-  align-items: stretch;
-  justify-content: center;
-  animation: none;
-}
-
-.orbital {
-  width: 100%;
-  display: grid;
-  grid-template-columns: minmax(250px, 1fr) minmax(300px, 410px) minmax(250px, 1fr);
-  gap: 18px;
-  align-items: center;
-}
-.orb-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.orb-center { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; }
-
-.hud-radar {
-  position: relative;
-  width: min(360px, 78vw);
-  aspect-ratio: 1;
-  display: grid; place-items: center;
-}
-body.is-booting .hud-radar { animation: hud-radar-in 1.05s var(--hud-ease) both; }
-@keyframes hud-radar-in { from { transform: scale(.76) rotate(-18deg); opacity: .4; } to { transform: none; opacity: 1; } }
-.hud-radar .ring { position: absolute; inset: 0; border-radius: 50%; pointer-events: none; }
-.ring-outer { border: 1px solid rgba(56, 189, 248, .25); }
-.ring-ticks { inset: 7%; border: 1px dashed rgba(251, 191, 36, .45); animation: hud-spin 42s linear infinite; }
-.ring-mid {
-  inset: 18%;
-  border-top: 2px solid rgba(56, 189, 248, .75);
-  border-bottom: 2px solid rgba(251, 191, 36, .75);
-  animation: hud-spin-rev 16s linear infinite;
-}
-.ring-sweep {
-  inset: 12%;
-  background: conic-gradient(from 0deg, transparent 0 74%, rgba(56, 189, 248, .05) 88%, rgba(56, 189, 248, .5) 100%);
-  -webkit-mask: radial-gradient(circle, transparent 42%, #000 43%);
-  mask: radial-gradient(circle, transparent 42%, #000 43%);
-  animation: hud-spin 5.5s linear infinite;
-}
-.hud-radar.is-aimed .ring-sweep { opacity: .22; }
-.hud-radar .ring-phosphor { inset: 0; width: 100%; height: 100%; mix-blend-mode: screen; }
-/* Коли промінь веде JS (фосфорний радар), CSS-обертання вимикаємо, щоб не було двох променів. */
-.hud-radar.is-driven .ring-sweep { animation: none !important; }
-.ring-cone {
-  inset: 16%;
-  background: conic-gradient(from -14deg, transparent 0 332deg, var(--accent, #38bdf8) 348deg, transparent 360deg);
-  -webkit-mask: radial-gradient(circle, transparent 28%, #000 30%);
-  mask: radial-gradient(circle, transparent 28%, #000 30%);
-  opacity: .8;
-  transform: rotate(var(--az, 0deg));
-}
-.ring-inner {
-  inset: 30%;
-  background: radial-gradient(circle, rgba(251, 191, 36, .22), transparent 68%);
-  border: 1px solid rgba(251, 191, 36, .35);
-}
-@keyframes hud-spin { to { transform: rotate(1turn); } }
-@keyframes hud-spin-rev { to { transform: rotate(-1turn); } }
-
-.hud-core { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; pointer-events: none; }
-.hud-core .hud-mark { width: auto; height: 92px; display: block; filter: drop-shadow(0 0 12px rgba(251, 191, 36, .75)); }
-/* Монограма EW ширша за тризуб (≈2,9 : 1): нижча, з темною тінню замість золотого сяйва. */
-.hud-core .hud-mark.hud-mark-ew { height: 60px; margin-bottom: 6px; filter: drop-shadow(0 3px 0 rgba(0, 0, 0, .45)) drop-shadow(0 6px 18px rgba(0, 0, 0, .65)); }
-@media (max-width: 640px) { .hud-core .hud-mark.hud-mark-ew { height: 48px; } }
-.hud-core b { font: 700 28px/1 var(--hud-sans); letter-spacing: .04em; }
-.hud-core > span { color: var(--hud-muted); font: 500 12px/1.3 var(--hud-sans); letter-spacing: .08em; text-transform: uppercase; }
-/* Напис easyWAR у стилі логотипа: жирний курсив, «easy» світлим, «WAR» помаранчевим; тінь тримає
-   контраст поверх помаранчевого променя. */
-.hud-core .hud-wordmark {
-  display: block; margin: 2px 0 4px;
-  font: italic 900 42px/1 var(--hud-sans); letter-spacing: -.02em; white-space: nowrap;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, .55), 0 4px 18px rgba(0, 0, 0, .7);
-}
-.hud-core .hud-wordmark-easy { font-weight: 800; color: #e7eaee; }
-.hud-core .hud-wordmark-war { font-weight: 900; color: #ff6a13; letter-spacing: -.01em; }
-@media (max-width: 640px) { .hud-core .hud-wordmark { font-size: 34px; } }
-/* Чекліст «З чого почати» стоїть над нижньою панеллю і не накриває картки: висоту задає лаунчер. */
-body:has(#view-start.hud-ready) #ew-checklist {
-  bottom: 96px;
-  display: flex;
-  flex-direction: column;
-  max-height: var(--hud-check-max, 140px);
-}
-body:has(#view-start.hud-ready) #ew-checklist .ew-check-panel {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-}
-#view-start.hud-check-docked .hud-scope { visibility: hidden; }
-body:has(#view-start.hud-ready) #ew-checklist ol {
-  overflow: auto;
-  min-height: 0;
-}
-.hud-readout {
-  margin: 0; padding: 6px 12px; border-radius: 999px;
-  border: 1px solid var(--hud-line); background: rgba(6, 12, 22, .72);
-  color: var(--hud-muted); font: 600 11px/1 var(--hud-mono); letter-spacing: .14em;
-}
-.hud-readout.is-aimed { color: var(--accent, var(--hud-cyan)); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
-
-#view-start.hud-ready .orb-col .orb-card {
-  position: relative;
-  display: grid !important;
-  grid-template-columns: 48px minmax(0, 1fr);
-  grid-template-rows: auto auto auto auto !important;
-  grid-template-areas: "ico title" "ico meta" "bar bar" "file file";
-  justify-items: stretch !important;
-  align-items: center !important;
-  width: 100% !important;
-  height: auto !important;
-  min-height: 0 !important;
-  padding: 10px 14px 10px 12px !important;
-  gap: 2px 10px !important;
-  border-radius: 14px !important;
-  border: 1px solid color-mix(in srgb, var(--accent) 48%, transparent) !important;
-  /* --ping (0…1) ставить фосфорний радар, коли промінь проходить напрямок картки. */
-  background:
-    radial-gradient(120% 140% at var(--ping-x, 50%) 50%, color-mix(in srgb, var(--accent) calc(var(--ping, 0) * 26%), transparent), transparent 62%),
-    linear-gradient(180deg, rgba(12, 22, 38, .82), rgba(7, 13, 24, .9)) !important;
-  box-shadow: inset 0 0 22px color-mix(in srgb, var(--accent) 14%, transparent), 0 12px 28px rgba(0, 0, 0, .28) !important;
-  color: var(--hud-text) !important;
-  text-align: left !important;
-  cursor: pointer;
-  overflow: hidden;
-  transition: transform .35s var(--hud-ease), box-shadow .35s, border-color .35s, opacity .35s, filter .35s !important;
-}
-/* Картку модуля, вимкненого в профілі (ew-module-off, profile-gate.css), і сховану за станом профілю
-   (ew-start-hidden: ВЛАСН без власних таблиць) радар не показує. Правило вище (display: grid !important,
-   специфічність 1,3,0) сильніше за profile-gate.css (1,1,0), тож тут на клас більше (1,4,0).
-   «Колонки» ховають ті самі картки в sync() (launcher-columns.js). */
-#view-start.hud-ready .orb-col .orb-card.ew-module-off,
-#view-start.hud-ready .orb-col .orb-card.ew-start-hidden { display: none !important; }
-#view-start.hud-ready .orb-col .orb-card::before { display: none !important; }
-#view-start.hud-ready .orb-col .orb-card::after {
-  content: ""; position: absolute; top: 12px; bottom: 12px; width: 3px; border-radius: 3px;
-  background: var(--accent); box-shadow: 0 0 calc(12px + var(--ping, 0) * 22px) var(--accent);
-  animation: none !important; opacity: 1 !important; padding: 0 !important;
-  -webkit-mask: none !important; mask: none !important;
-  /* box-shadow без переходу: його щокадру змінює --ping, перехід лише змазував би спалах. */
-  transition: width .3s var(--hud-ease);
-}
-#view-start.hud-ready .orb-col.left .orb-card { --ping-x: 100%; }
-#view-start.hud-ready .orb-col.right .orb-card { --ping-x: 0%; }
-#view-start.hud-ready .orb-col.left .orb-card::after { right: 0; left: auto; }
-#view-start.hud-ready .orb-col.right .orb-card::after { left: 0; right: auto; }
-#view-start.hud-ready .orb-col .orb-card:hover::after,
-#view-start.hud-ready .orb-col .orb-card.is-locked::after { width: 6px; }
-#view-start.hud-ready .orb-col.left .orb-card { --hud-nudge: 10px; --hud-lock: 18px; }
-#view-start.hud-ready .orb-col.right .orb-card { --hud-nudge: -10px; --hud-lock: -18px; }
-#view-start.hud-ready .orb-col .orb-card:hover:not(.is-locked) {
-  transform: perspective(900px) translateX(var(--hud-nudge)) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) scale(1.025) !important;
-  border-color: var(--accent) !important;
-}
-/* Поки курсор рухається по картці, нахил іде за ним коротким переходом, а не «пливе» 0,35 с. */
-#view-start.hud-ready .orb-col .orb-card.is-tilting:not(.is-locked) {
-  transition: transform .14s ease-out, box-shadow .35s, border-color .35s, opacity .35s, filter .35s !important;
-}
-#view-start.hud-ready .orb-card .hud-ico {
-  transform: translate(calc(var(--px, 0) * -3px), calc(var(--py, 0) * -3px));
-  transition: transform .2s ease-out;
-}
-/* Світіння біля курсора: ::before — м'який відсвіт по картці, ::after — кільце завтовшки з рамку.
-   Маска кільця стоїть лише на ::after, інакше вона обрізала б і відсвіт. */
-#view-start.hud-ready .orb-card .hud-edge {
-  position: absolute; inset: 0; z-index: 1; pointer-events: none;
-  border-radius: inherit;
-  opacity: 0;
-  transition: opacity .3s var(--hud-ease);
-}
-#view-start.hud-ready .orb-card .hud-edge::before,
-#view-start.hud-ready .orb-card .hud-edge::after {
-  content: ""; position: absolute; inset: 0; border-radius: inherit;
-}
-#view-start.hud-ready .orb-card .hud-edge::before {
-  background: radial-gradient(220px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--accent) 14%, transparent), transparent 65%);
-}
-#view-start.hud-ready .orb-card .hud-edge::after {
-  padding: 1.5px;
-  background: radial-gradient(180px circle at var(--mx, 50%) var(--my, 50%), var(--accent), color-mix(in srgb, var(--accent) 30%, transparent) 45%, transparent 70%);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-}
-#view-start.hud-ready .orb-card.is-tilting .hud-edge { opacity: 1; }
-/* Захоплення: м'який «доводчик» (легкий перелив) і одноразовий спалах краю. */
-#view-start.hud-ready .orb-col .orb-card.is-locked {
-  transition: transform .5s cubic-bezier(.22, 1.2, .36, 1), box-shadow .5s, border-color .35s, opacity .35s, filter .35s !important;
-}
-#view-start.hud-ready .orb-card.is-locked .hud-edge {
-  --mx: 50%; --my: 50%;
-  animation: hud-lock-edge .7s var(--hud-ease) both;
-}
-@keyframes hud-lock-edge {
-  0%, 45% { opacity: 1; }
-  100% { opacity: 0; }
-}
-#view-start.hud-ready .orb-col .orb-card.is-locked {
-  transform: translateX(var(--hud-lock)) scale(1.04) !important;
-  background: var(--hud-panel-on) !important;
-  border-color: var(--accent) !important;
-  box-shadow: 0 0 28px color-mix(in srgb, var(--accent) 35%, transparent), inset 0 0 24px color-mix(in srgb, var(--accent) 18%, transparent) !important;
-}
-#view-start.hud-ready.hud-locked .orb-col .orb-card:not(.is-locked) {
-  opacity: .36 !important;
-  filter: blur(2.2px);
-}
-#view-start.hud-ready .orb-card .bc-icon,
-#view-start.hud-ready .orb-card .bc-soon { display: none !important; }
-#view-start.hud-ready .orb-card h3 {
-  grid-area: title; margin: 0 !important; text-align: left !important;
-  font: 700 13px/1.15 var(--hud-sans) !important; letter-spacing: .06em; text-transform: uppercase;
-  text-shadow: none !important;
-}
-.hud-ico {
-  grid-area: ico; width: 48px; height: 48px; display: grid; place-items: center;
-  border-radius: 50%; overflow: hidden; padding: 0;
-  background: #06101c;
-  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
-}
-.hud-ico img { width: 100%; height: 100%; object-fit: cover; display: block; }
-/* фото роду військ праворуч на картці; згасає до тексту, під вмістом картки */
-#view-start.hud-ready .orb-col .orb-card { isolation: isolate; overflow: hidden; }
-.hud-art {
-  position: absolute; top: 0; right: 0; bottom: 0; width: 46%; z-index: -1; pointer-events: none;
-  background: center / cover no-repeat; opacity: .5;
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 60%); mask-image: linear-gradient(90deg, transparent, #000 60%);
-  transition: opacity .35s;
-}
-#view-start.hud-ready .orb-col .orb-card:hover .hud-art,
-#view-start.hud-ready .orb-col .orb-card.is-locked .hud-art { opacity: .75; }
-.orb-card[aria-disabled="true"] .hud-art, .orb-card:disabled .hud-art { filter: grayscale(1); opacity: .3; }
-.hud-lock .hud-ico { width: 52px; height: 52px; }
-.hud-meta { grid-area: meta; display: flex; gap: 8px; align-items: center; min-width: 0; }
 .hud-code {
   flex: none; padding: 2px 6px; border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
   color: var(--accent); font: 700 9px/1.3 var(--hud-mono); letter-spacing: .08em;
 }
-.hud-state { color: var(--hud-muted); font: 600 11px/1.2 var(--hud-mono); letter-spacing: .08em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hud-state[data-tone="bound"] { color: #86efac; }
-.hud-state[data-tone="wait"] { color: #fbbf24; }
-.hud-state[data-tone="locked"] { color: var(--hud-dim); }
-.hud-bar { grid-area: bar; height: 3px; margin-top: 6px; border-radius: 99px; background: rgba(148, 163, 184, .16); overflow: hidden; }
-.hud-bar i { display: block; height: 100%; width: 0; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
-.hud-bar[data-fill="full"] i { width: 100%; }
-.hud-bar[data-fill="na"] { opacity: .35; }
-.hud-bar[data-fill="na"] i { width: 100%; box-shadow: none; opacity: .35; }
-.hud-file {
-  grid-area: file; margin-top: 4px; color: var(--hud-dim);
-  font: 500 11px/1.3 var(--hud-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  user-select: text; -webkit-user-select: text;
-}
-.hud-file[data-tone="bound"] { color: #dbeafe; }
-#view-start.hud-ready .orb-card[data-hud="sso"] { opacity: .56 !important; filter: none !important; pointer-events: auto !important; cursor: pointer; }
-/* Коли захоплено іншу картку, ССО гасне разом з рештою (правило вище інакше скасовує розмиття). */
-#view-start.hud-ready.hud-locked .orb-card[data-hud="sso"] { filter: blur(2.2px) !important; }
-
-.orb-col.left .orb-card { animation: hud-in-left .7s var(--hud-ease) backwards; }
-.orb-col.right .orb-card { animation: hud-in-right .7s var(--hud-ease) backwards; }
-.orb-col .orb-card:nth-child(1) { animation-delay: .05s; }
-.orb-col .orb-card:nth-child(2) { animation-delay: .125s; }
-.orb-col .orb-card:nth-child(3) { animation-delay: .2s; }
-.orb-col .orb-card:nth-child(4) { animation-delay: .275s; }
-@keyframes hud-in-left { from { opacity: 0; filter: blur(8px); transform: translateX(-28px); } }
-@keyframes hud-in-right { from { opacity: 0; filter: blur(8px); transform: translateX(28px); } }
 
 @keyframes hud-fade-in { from { opacity: 0; } }
 @keyframes hud-lock-in { from { opacity: 0; transform: translate(-50%, calc(-50% + 10px)) scale(.97); } }
@@ -427,6 +154,9 @@ body:has(#view-start.hud-ready) #ew-checklist ol {
   border: 1px solid var(--hud-line); background: rgba(255, 255, 255, .04); color: var(--hud-text);
 }
 .hud-lock .ct-embed { display: flex; gap: 8px; align-items: center; color: var(--hud-muted); font-size: 12px; }
+/* display: flex вище сильніший за [hidden] браузера: без цього прапорець «Вбудувати таблицю у файл»
+   лишався б у панелі модулів без файла для телефона. */
+.hud-lock .ct-embed[hidden] { display: none; }
 .hud-lock .ct-note { margin: 0; font-size: 12px; line-height: 1.4; color: var(--hud-muted); }
 .hud-lock .ct-note[data-kind="error"] { color: #fda4af; }
 .hud-lock .ct-note[data-kind="ok"] { color: #86efac; }
@@ -449,79 +179,21 @@ body:has(#view-start.hud-ready) #ew-checklist ol {
   box-shadow: 0 12px 30px rgba(0, 0, 0, .35);
 }
 
-/* 3D-нахил: колонки карток злегка розвернуті до радара, як панелі кабіни.
-   Лише у широкому розкладі; вимикається разом з анімацією. */
-@media (min-width: 1041px) {
-  #view-start.hud-ready .orbital { perspective: 1600px; perspective-origin: 50% 45%; padding-inline: clamp(18px, 3vw, 56px); box-sizing: border-box; }
-  #view-start.hud-ready .orb-col { transition: transform .5s var(--hud-ease); }
-  #view-start.hud-ready .orb-col.left { transform: rotateY(8deg); transform-origin: 100% 50%; }
-  #view-start.hud-ready .orb-col.right { transform: rotateY(-8deg); transform-origin: 0% 50%; }
-}
-@media (min-width: 1041px) and (prefers-reduced-motion: reduce) {
-  html:not([data-motion="full"]) #view-start.hud-ready .orb-col { transform: none; }
-}
-html[data-motion="off"] #view-start.hud-ready .orb-col { transform: none; }
-
-@media (max-width: 1040px) {
-  /* Радар угорі, під ним дві колонки карток. Колонки вирівняно за верхом: коли праворуч з'являється
-     сьома картка (ВЛАСН), ліва колонка не зсувається на пів картки вниз. Висоту добирає масштаб
-     fitStart (index.html), який переміряється й тоді, коли картки з'являються чи зникають (resize із
-     syncStartCards у launcher-hud.js). */
-  .orbital { grid-template-columns: 1fr 1fr; align-items: start; }
-  .orb-center { grid-column: 1 / -1; order: -1; }
-  .hud-radar { width: 240px; }
-}
 @media (max-width: 640px) {
-  /* Одна колонка: радар і всі картки одна під одною не вміщуються навіть у найменшому масштабі fitStart
-     (0.55). Середній ряд росте за вмістом, і екран гортається, а не заходить під верхню й нижню панелі.
-     Ширше 640px ряд лишається minmax(0, 1fr): похибка масштабу в 1–3px інакше давала б смугу прокрутки.
-     «Колонки» мають свій розклад (launcher-columns.css). */
-  #view-start.hud-ready:not(.hud-view-columns) { grid-template-rows: auto minmax(min-content, 1fr) auto; }
-  .orbital { grid-template-columns: 1fr; }
-  .orb-center { grid-column: auto; }
+  /* Верхня й нижня смуги складаються в стовпчик; розклад колонок — у launcher-columns.css. */
   .hud-top, .hud-dock { align-items: stretch; flex-direction: column; }
   .hud-clock b { font-size: 22px; }
-  #view-start.hud-ready .orb-col .orb-card:hover:not(.is-locked),
-  #view-start.hud-ready .orb-col .orb-card.is-locked { transform: none !important; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html:not([data-motion="full"]) .hud-scan,
-  html:not([data-motion="full"]) .ring-ticks,
-  html:not([data-motion="full"]) .ring-mid,
-  html:not([data-motion="full"]) .ring-sweep,
   html:not([data-motion="full"]) .hud-status i,
-  html:not([data-motion="full"]) .hud-rotor,
-  html:not([data-motion="full"]) .orb-col .orb-card,
-  html:not([data-motion="full"]) body.is-booting .hud-radar { animation: none !important; }
-  html:not([data-motion="full"]) #view-start.hud-ready .orb-card,
+  html:not([data-motion="full"]) .hud-lock,
+  html:not([data-motion="full"]) .hud-lock-back { animation: none !important; }
   html:not([data-motion="full"]) .hud-lock,
   html:not([data-motion="full"]) .hud-chip { transition: none !important; }
-  html:not([data-motion="full"]) .hud-lock,
-  html:not([data-motion="full"]) .hud-lock-back,
-  html:not([data-motion="full"]) .orb-card .hud-edge { animation: none !important; }
-  html:not([data-motion="full"]) .orb-card .hud-edge { opacity: 0 !important; }
-  html:not([data-motion="full"]) .orb-card { --rx: 0deg !important; --ry: 0deg !important; }
-  html:not([data-motion="full"]) #view-start.hud-ready .orb-col .orb-card.is-locked,
-  html:not([data-motion="full"]) #view-start.hud-ready .orb-col .orb-card.is-tilting { transition: none !important; }
 }
-html[data-motion="off"] .hud-scan,
-html[data-motion="off"] .ring-ticks,
-html[data-motion="off"] .ring-mid,
-html[data-motion="off"] .ring-sweep,
 html[data-motion="off"] .hud-status i,
-html[data-motion="off"] .hud-rotor,
-html[data-motion="off"] .orb-col .orb-card,
-html[data-motion="off"] body.is-booting .hud-radar { animation: none !important; }
-html[data-motion="off"] #view-start.hud-ready .orb-card,
+html[data-motion="off"] .hud-lock,
+html[data-motion="off"] .hud-lock-back { animation: none !important; }
 html[data-motion="off"] .hud-lock,
 html[data-motion="off"] .hud-chip { transition: none !important; }
-html[data-motion="off"] .hud-lock,
-html[data-motion="off"] .hud-lock-back,
-html[data-motion="off"] .orb-card .hud-edge { animation: none !important; }
-html[data-motion="off"] .orb-card .hud-edge { opacity: 0 !important; }
-/* !important у таблиці стилів сильніший за вбудований стиль: застиглий нахил зникає одразу. */
-html[data-motion="off"] .orb-card { --rx: 0deg !important; --ry: 0deg !important; }
-html[data-motion="off"] #view-start.hud-ready .orb-card .hud-ico { transform: none; transition: none; }
-html[data-motion="off"] #view-start.hud-ready .orb-col .orb-card.is-locked,
-html[data-motion="off"] #view-start.hud-ready .orb-col .orb-card.is-tilting { transition: none !important; }

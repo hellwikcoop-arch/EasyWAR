@@ -71,6 +71,26 @@ test('радар прибрано: інтро завжди «Колонки», �
   }
   assert.match(js, /el\('div', 'ew-intro ew-intro--columns'\)/, 'сцена колонок будується завжди');
   assert.match(js, /root\.classList\.add\('is-columns'\)/);
+  // Правил старої сцени радара (кільця, промінь, модулі з емблемами у двох колонках) у стилях теж немає.
+  const css = await read('startup-splash.css');
+  assert.doesNotMatch(css, /ew-intro__(scene|center|radar|rings?|ticks|sweep|glow|col\b|col--|mod|emblem|code|label)|is-sweeping|у двох колонках/);
+});
+
+test('вузьке вікно: плитки заставки — як у лаунчері, слоган не виходить за край вікна', async () => {
+  const js = await read('startup-splash.js');
+  const css = await read('startup-splash.css');
+  assert.match(js, /import \{ tileRowSize \} from '\.\/launcher-columns-core\.js';/);
+  assert.match(js, /panel\.dataset\.tileRow = String\(tileRowSize\(colEls\.length\)\);/);
+  const narrow = css.match(/@media \(max-width: 900px\) \{\n[\s\S]*?\n\}/)?.[0] || '';
+  assert.match(narrow, /\.ew-intro__colx \{ flex: 1 1 calc\(25% - 2px\); \}/);
+  assert.match(narrow, /\.ew-intro__panel\[data-tile-row="3"\] \.ew-intro__colx \{ flex-basis: calc\(33\.333% - 2px\); \}/);
+  const phone = css.match(/@media \(max-width: 560px\) \{\n[\s\S]*?\n\}/)?.[0] || '';
+  assert.match(phone, /flex-basis: calc\(50% - 2px\);/);
+  // Ті самі межі, що в launcher-columns.css: 4 в ряд, 5–6 — по 3, на телефоні по 2.
+  const launcher = await read('launcher-columns.css');
+  assert.match(launcher, /@media \(min-width: 561px\) and \(max-width: 900px\) \{ \.ew-cols\[data-tile-row="3"\] \.ew-col \{ flex-basis: 32%; \} \}/);
+  assert.match(launcher, /@media \(max-width: 560px\) \{ \.ew-col \{ flex-basis: 49%;/);
+  assert.match(js, /top: `\$\{Math\.min\(rect\.bottom, window\.innerHeight\) - 34\}px`/);
 });
 
 test('інтро збирається по черзі: логотип → панель → колонки зліва направо → слоган → смужка', () => {
@@ -144,10 +164,22 @@ test('заставка локальна, без відео й мережі, і �
   assert.doesNotMatch(js, /localStorage|sessionStorage|indexedDB/, 'splash stores nothing');
   const core = await read('startup-splash-core.js');
   assert.doesNotMatch(core, /localStorage|sessionStorage\??\.setItem\(['"]ew\.|indexedDB/, 'ядро заставки нічого не зберігає і не читає вигляд');
-  assert.match(js, /new URL\('\.\/brand-art\/easywar-ew\.svg', import\.meta\.url\)/, 'монограма EW — та сама, що в лаунчері');
+  assert.match(js, /new URL\('\.\/brand-art\/easywar-ew\.svg', import\.meta\.url\)/, 'монограма EW — локальний файл');
+  // Кадри колонок — з того самого переліку, що й смуги лаунчера (launcher-photos.js): у вузькій смузі
+  // заставка показує той самий віддалений кадр, а не повне фото власника.
+  assert.match(js, /import \{ stripPhoto \} from '\.\/launcher-photos\.js';/);
+  assert.match(js, /art\.style\.backgroundImage = `url\("\$\{stripPhoto\(tile\.id\)\}"\)`;/);
+  assert.doesNotMatch(js, /brand-art\/columns\/|PHOTO_SRC/, 'власного переліку фото в заставці немає');
+  const columns = await read('launcher-columns.js');
+  assert.match(columns, /art\.style\.backgroundImage = `url\("\$\{stripPhoto\(card\.id\)\}"\)`;/, 'смуга лаунчера — той самий stripPhoto');
+  const { stripPhoto, COLUMN_PHOTO_SRC, PHOTO_SRC } = await import('../src/launcher-photos.js');
   for (const card of HUD_CARDS) {
-    assert.match(js, new RegExp(`new URL\\('\\./brand-art/columns/${card.id}\\.webp', import\\.meta\\.url\\)`), `${card.id}: фото колонки лаунчера`);
+    assert.equal(stripPhoto(card.id), COLUMN_PHOTO_SRC[card.id] || PHOTO_SRC[card.id], card.id);
+    assert.ok(stripPhoto(card.id).endsWith(COLUMN_PHOTO_SRC[card.id] ? `/brand-art/columns/${card.id}-column.webp` : `/brand-art/columns/${card.id}.webp`), card.id);
   }
+  assert.equal(stripPhoto('немає'), '');
+  // Наближення кадру ПС прибрано і в лаунчері, і тут: кадр смуги вже віддалений.
+  assert.doesNotMatch(css, /data-col="air"/);
   assert.match(js, /#view-start \.ew-cols \.ew-col:not\(\[hidden\]\)/, '«Колонки» беруть рівно ті колонки, що показує лаунчер');
   assert.match(js, /e\.key === 'Escape'|event\.key === 'Escape'/, 'Escape skips');
   assert.match(js, /prefers-reduced-motion: reduce/, 'respects reduced motion');

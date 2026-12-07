@@ -1,71 +1,10 @@
-// Радіально-орбітальний HUD стартового екрана. Картки, радар і панель захоплення
-// лише викликають уже наявні дії лаунчера: openBranch, прив’язку профілю, файл для телефона.
+// Оболонка стартового екрана навколо «Колонок» (launcher-columns.js): верхня смуга з інструментами,
+// «Повторити інтро» й перемикачем анімації, зоряний фон і кутові мітки, нижня смуга (хвиля, годинник,
+// «Зв’язок», КОМБАТ), панель захоплення картки й підказки. Радар прибрано (рішення власника 07.12.2026).
+// Панель лише викликає вже наявні дії лаунчера: openBranch, прив’язку профілю, файл для телефона.
 import { clockText } from './start-tech-core.js';
-import { createRadarScope } from './launcher-radar.js';
-import { echoForTone } from './launcher-radar-core.js';
-import {
-  HUD_CARDS,
-  REVEAL_CARDS,
-  START_CARDS,
-  azimuthDeg,
-  bindLabel,
-  cardEdgePoint,
-  cardIdFromButton,
-  cardStatus,
-  customCardShown,
-  hudCard,
-  lockLines,
-  readoutText,
-  cardTilt,
-} from './launcher-hud-core.js';
+import { START_CARDS, bindLabel, hudCard, lockLines } from './launcher-hud-core.js';
 import { startState } from './launcher-start-state.js';
-
-// Шляхи лише через new URL(..., import.meta.url): так Vite кладе файли у dist/assets.
-// Рядок './brand-art/…' у src працює тільки в dev-сервері, у зібраному застосунку дає 404.
-// Знак у центрі радара — монограма EW (обраний власником логотип: «E» світлим, «W» помаранчевим).
-const EW_MARK_SRC = new URL('./brand-art/easywar-ew.svg', import.meta.url).href;
-const EMBLEM_SRC = {
-  pvk: new URL('./brand-art/emblems/pvk.webp', import.meta.url).href,
-  air: new URL('./brand-art/emblems/air.webp', import.meta.url).href,
-  army: new URL('./brand-art/emblems/army.webp', import.meta.url).href,
-  artillery: new URL('./brand-art/emblems/artillery.webp', import.meta.url).href,
-  dshv: new URL('./brand-art/emblems/dshv.webp', import.meta.url).href,
-  rocket: new URL('./brand-art/emblems/rocket.webp', import.meta.url).href,
-  custom: new URL('./brand-art/emblems/custom.webp', import.meta.url).href,
-  sso: new URL('./brand-art/emblems/sso.webp', import.meta.url).href,
-};
-const emblemSrc = id => EMBLEM_SRC[id] || '';
-// Фото роду військ праворуч на картці (з макета лаунчера власника, 06.12.2026), згасає до тексту.
-const ART_SRC = {
-  pvk: new URL('./brand-art/branch-art/pvk.webp', import.meta.url).href,
-  air: new URL('./brand-art/branch-art/air.webp', import.meta.url).href,
-  army: new URL('./brand-art/branch-art/army.webp', import.meta.url).href,
-  artillery: new URL('./brand-art/branch-art/artillery.webp', import.meta.url).href,
-  dshv: new URL('./brand-art/branch-art/dshv.webp', import.meta.url).href,
-  rocket: new URL('./brand-art/branch-art/rocket.webp', import.meta.url).href,
-  custom: new URL('./brand-art/branch-art/custom.webp', import.meta.url).href,
-  sso: new URL('./brand-art/branch-art/sso.webp', import.meta.url).href,
-};
-function artLayer(id) {
-  const art = document.createElement('span');
-  art.className = 'hud-art';
-  art.setAttribute('aria-hidden', 'true');
-  if (ART_SRC[id]) art.style.backgroundImage = `url("${ART_SRC[id]}")`;
-  return art;
-}
-
-function emblemImg(id) {
-  const img = document.createElement('img');
-  img.src = emblemSrc(id);
-  img.alt = '';
-  img.draggable = false;
-  return img;
-}
-
-const MAP_SVG = `<svg viewBox="0 0 640 400" aria-hidden="true">
-  <path fill="rgba(56,189,248,.045)" stroke="rgba(148,163,184,.22)" stroke-width="1.4"
-    d="M70 168l62-62 78-28 86 8 92-22 78 18 70 48 28 46-18 42-62 28-48 52-70-18-54 22-78-36-70 8-64-28-38-48z"/>
-</svg>`;
 
 const view = document.getElementById('view-start');
 const reducedQuery = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
@@ -75,6 +14,7 @@ function motionOff() {
 }
 
 // Значки кнопок верхньої смуги (плитки власника, 96×96 webp, src/brand-art/tool-icons).
+// Шляхи лише через new URL(..., import.meta.url): так Vite кладе файли у dist/assets.
 const TOOL_ICONS = {
   workspace: new URL('./brand-art/tool-icons/workspace.webp', import.meta.url).href,
   easywiki: new URL('./brand-art/tool-icons/easywiki.webp', import.meta.url).href,
@@ -102,19 +42,14 @@ function el(tag, className, text) {
   return node;
 }
 
-// Схована за станом профілю картка (ВЛАСН без власних таблиць). Окремий клас, а не ew-module-off:
-// той означає «модуль вимкнено в профілі», а «Колонки» й радар ховають обидва (launcher-hud.css).
-const START_HIDDEN = 'ew-start-hidden';
-/** Картку видно на стартовому екрані: її не вимкнено в профілі й не сховано за станом профілю. */
-const shownOnStart = button => Boolean(button) && !button.classList.contains('ew-module-off') && !button.classList.contains(START_HIDDEN);
+const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
 
 if (view) {
   const profiles = () => window.EWProfiles || null;
   // Стан карток (профіль, таблиці, лічильник ВЛАСН) — спільний з «Колонками» (launcher-start-state.js).
   const startCards = startState();
-  let startShownKey = null; // які картки видно на стартовому екрані (syncStartCards): зміна — новий масштаб
   let lockedId = '';
-  let hoverId = '';
+  let returnFocus = null; // що відкрило панель: туди повертається фокус після закриття
   let frame = 0;
   let toastTimer = 0;
   const stars = [];
@@ -126,14 +61,9 @@ if (view) {
     document.documentElement.dataset.motion = reducedQuery?.matches ? 'off' : 'full';
   }
 
-  const space = el('div', 'hud-space');
-  space.innerHTML = MAP_SVG;
-  space.setAttribute('aria-hidden', 'true');
   const canvas = el('canvas', '');
   canvas.id = 'beam-canvas';
   canvas.setAttribute('aria-hidden', 'true');
-  const scan = el('div', 'hud-scan');
-  scan.setAttribute('aria-hidden', 'true');
   const corners = el('div', 'hud-corners');
   corners.setAttribute('aria-hidden', 'true');
   for (const name of ['tl', 'tr', 'bl', 'br']) corners.append(el('span', name));
@@ -154,101 +84,8 @@ if (view) {
   top.append(topLeft, topRight);
 
   const box = view.querySelector('.start-box');
-  const orbital = el('div', 'orbital');
-  const leftCol = el('div', 'orb-col left');
-  const rightCol = el('div', 'orb-col right');
-  const center = el('div', 'orb-center');
-  const radar = el('div', 'hud-radar');
-  radar.innerHTML = '<div class="ring ring-outer"></div><div class="ring ring-ticks"></div><div class="ring ring-mid"></div><div class="ring ring-sweep"></div><div class="ring ring-cone" hidden></div><div class="ring ring-inner"></div>';
-  const core = el('div', 'hud-core');
-  const mark = document.createElement('img');
-  mark.className = 'hud-mark hud-mark-ew';
-  mark.src = EW_MARK_SRC;
-  mark.alt = '';
-  mark.setAttribute('aria-hidden', 'true');
-  mark.draggable = false;
-  // Напис easyWAR у стилі логотипа: жирний курсив, «WAR» помаранчевим. textContent лишається «easyWAR».
-  const wordmark = el('b', 'hud-wordmark');
-  wordmark.append(el('span', 'hud-wordmark-easy', 'easy'), el('strong', 'hud-wordmark-war', 'WAR'));
-  core.append(mark, wordmark, el('span', '', 'Обери свій рід військ'));
-  radar.append(core);
-  const radarScope = createRadarScope(radar, radar.querySelector('.ring-sweep'));
-  const readout = el('p', 'hud-readout', readoutText(null, 0));
-  center.append(radar, readout);
-  orbital.append(leftCol, center, rightCol);
-  box?.prepend(orbital);
 
-  // Поліровка карток: паралакс за мишею (нахил до ±5°, емблема зсувається назустріч) і
-  // світіння краю там, де курсор. Лише для миші й лише з увімкненою анімацією; записи в стиль
-  // не частіше одного разу за кадр.
-  const finePointer = typeof window.matchMedia === 'function' ? window.matchMedia('(hover: hover) and (pointer: fine)') : null;
-  const tiltResets = [];
-  function bindTilt(button) {
-    let pending = null;
-    let raf = 0;
-    const apply = () => {
-      raf = 0;
-      if (!pending) return;
-      const t = pending;
-      pending = null;
-      button.style.setProperty('--rx', `${t.rx}deg`);
-      button.style.setProperty('--ry', `${t.ry}deg`);
-      button.style.setProperty('--px', String(t.px));
-      button.style.setProperty('--py', String(t.py));
-      button.style.setProperty('--mx', `${t.mx}%`);
-      button.style.setProperty('--my', `${t.my}%`);
-    };
-    const reset = () => {
-      pending = null;
-      if (raf) { cancelAnimationFrame(raf); raf = 0; }
-      button.classList.remove('is-tilting');
-      for (const name of ['--rx', '--ry', '--px', '--py']) button.style.removeProperty(name);
-    };
-    button.addEventListener('pointermove', (event) => {
-      // Анімацію вимкнули, поки курсор на картці: прибираємо застиглий нахил.
-      if (event.pointerType !== 'mouse' || motionOff() || (finePointer && !finePointer.matches)) {
-        if (button.classList.contains('is-tilting')) reset();
-        return;
-      }
-      pending = cardTilt(button.getBoundingClientRect(), event.clientX, event.clientY);
-      button.classList.add('is-tilting');
-      if (!raf) raf = requestAnimationFrame(apply);
-    });
-    button.addEventListener('pointerleave', reset);
-    tiltResets.push(reset);
-  }
-
-  const backs = new Map();
-  // Сховану картку (ССО) не переносимо в колонки радара: кнопка лишається в схованій сітці
-  // .branch-cards, тож її немає ні на екрані, ні в порядку Tab, ні серед цілей радара.
-  // ВЛАСН (REVEAL_CARDS) переноситься останньою праворуч, а видно її лише за станом профілю (syncStartCards).
-  for (const card of [...START_CARDS, ...REVEAL_CARDS]) {
-    const button = card.id === 'pvk' || card.id === 'dshv'
-      ? view.querySelector(`[aria-controls="${card.id}-tile"]`)
-      : view.querySelector(`.branch-card[data-branch="${card.id}"]`);
-    if (!button) continue;
-    backs.set(card.id, button);
-    button.classList.add('orb-card');
-    button.dataset.hud = card.id;
-    button.style.setProperty('--accent', card.accent);
-    const icon = el('span', 'hud-ico');
-    icon.append(emblemImg(card.id));
-    button.prepend(artLayer(card.id), icon);
-    const meta = el('span', 'hud-meta');
-    meta.append(el('span', 'hud-code', card.code), el('span', 'hud-state'));
-    const bar = el('span', 'hud-bar');
-    bar.append(el('i'));
-    bar.setAttribute('aria-hidden', 'true');
-    button.append(meta, bar, el('span', 'hud-file'));
-    (card.side === 'left' ? leftCol : rightCol).append(button);
-    button.addEventListener('pointerenter', () => { hoverId = card.id; aim(); });
-    button.addEventListener('pointerleave', () => { if (hoverId === card.id) { hoverId = ''; aim(); } });
-    // Світіння краю за курсором; сама рамка лишається від картки.
-    const edge = el('span', 'hud-edge');
-    edge.setAttribute('aria-hidden', 'true');
-    button.append(edge);
-    bindTilt(button);
-  }
+  // Прихований ряд запуску: КОМБАТ (assistant-ui.js) відкриває модуль кнопкою [data-hud-launch=id].
   const tray = el('div', 'hud-launch-tray');
   tray.hidden = true;
   for (const id of [...START_CARDS.filter(card => !card.soon).map(card => card.id), 'map']) {
@@ -313,6 +150,8 @@ if (view) {
   if (tools) for (const node of order) tools.append(node);
   else topLeft.append(mapBtn);
 
+  // Панель захоплення картки: опис, стан таблиць, «Відкрити дашборд», прив’язка, файл для телефона.
+  // Шапка — лише текст (скорочення й назва), без емблем.
   const back = el('div', 'hud-lock-back');
   back.hidden = true;
   const panel = el('section', 'hud-lock');
@@ -320,7 +159,6 @@ if (view) {
   panel.setAttribute('role', 'dialog');
   panel.setAttribute('aria-modal', 'true');
   const head = el('div', 'hud-lock-head');
-  const headIcon = el('span', 'hud-ico');
   const headText = el('div');
   const headCode = el('span', 'hud-code');
   const headName = el('h3');
@@ -328,7 +166,7 @@ if (view) {
   const closeBtn = el('button', 'hud-lock-x', '×');
   closeBtn.type = 'button';
   closeBtn.setAttribute('aria-label', 'Закрити');
-  head.append(headIcon, headText, closeBtn);
+  head.append(headText, closeBtn);
   const desc = el('p', 'hud-lock-desc');
   const lines = el('div', 'hud-lock-status');
   const actions = el('div', 'hud-lock-actions');
@@ -356,64 +194,24 @@ if (view) {
   toastEl.hidden = true;
   toastEl.setAttribute('role', 'status');
 
-  view.prepend(space, canvas, scan, corners);
+  view.prepend(canvas, corners);
   view.append(dock, tray, back, panel, toastEl);
   if (box) view.insertBefore(top, box);
   else view.prepend(top);
 
   const profileState = slot => startCards.table(slot);
 
-  /** Останній показаний стан кожної картки: з нього радар бере силу відлуння цілі. */
-  const tones = new Map();
-
   function stateFor(card) {
     const custom = startCards.custom();
     return { ...profileState(card.slot), customKnown: custom.known, customCount: custom.count };
   }
 
-  function paintCard(button, card) {
-    const status = cardStatus(card, stateFor(card));
-    // Невідомий список власних модулів не видаємо за модуль із таблицями: тьмяна порожниста ціль.
-    tones.set(card.id, card.id === 'custom' && !startCards.custom().known ? 'unknown' : status.tone);
-    const stateNode = button.querySelector('.hud-state');
-    const file = button.querySelector('.hud-file');
-    const bar = button.querySelector('.hud-bar');
-    if (stateNode) { stateNode.textContent = status.label; stateNode.dataset.tone = status.tone; }
-    if (file) { file.textContent = status.file; file.dataset.tone = status.tone; file.title = status.file; }
-    if (bar) bar.dataset.fill = status.fill;
-  }
-
-  /**
-   * ВЛАСН (REVEAL_CARDS) видно лише за customCardShown; схована картка випадає з екрана (CSS),
-   * з порядку Tab (inert) і з цілей радара (radarTargets). «Колонки» читають той самий клас.
-   * Захоплену чи наведену картку, яку щойно сховано (ВЛАСН або модуль, вимкнений у профілі), відпускаємо.
-   * Змінився набір видимих карток — колонка стала вищою чи нижчою: index.html (fitStart) має
-   * переміряти масштаб стартового екрана, тож шлемо resize, як і перемикач «Радар / Колонки».
-   */
-  function syncStartCards() {
-    const othersShown = START_CARDS.filter(card => shownOnStart(backs.get(card.id))).length;
-    const custom = startCards.custom();
-    for (const card of REVEAL_CARDS) {
-      const button = backs.get(card.id);
-      if (!button) continue;
-      const show = customCardShown({ customKnown: custom.known, customCount: custom.count }, othersShown);
-      if (button.classList.contains(START_HIDDEN) === !show) continue;
-      button.classList.toggle(START_HIDDEN, !show);
-      button.inert = !show;
-      if (!show) button.style.removeProperty('--ping');
-    }
-    if (lockedId && !startCards.card(lockedId)?.shown) release();
-    if (hoverId && !shownOnStart(backs.get(hoverId))) hoverId = '';
-    const shownKey = [...backs].filter(([, button]) => shownOnStart(button)).map(([id]) => id).join(' ');
-    if (startShownKey !== null && shownKey !== startShownKey) requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
-    startShownKey = shownKey;
-  }
-
   function refresh() {
-    for (const [id, button] of backs) paintCard(button, hudCard(id));
-    syncStartCards();
-    if (lockedId) fillPanel(lockedId);
-    schedule(); // без руху радар малюється лише на запит: нові стани карток мають потрапити на нього
+    // Картку, панель якої відкрито, щойно сховано (профіль вимкнув модуль, ВЛАСН без таблиць): панель закриваємо.
+    if (lockedId && !startCards.card(lockedId)?.shown) release(false);
+    else if (lockedId) fillPanel(lockedId);
+    // Спільний стан сповіщає й після повернення з модуля (зник data-active-branch): тоді фон знову рухається.
+    schedule();
   }
 
   function toast(text) {
@@ -421,6 +219,12 @@ if (view) {
     toastEl.textContent = text;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { toastEl.hidden = true; }, 2400);
+  }
+
+  // Підказка — над нижньою смугою, не поверх годинника.
+  function placeToast() {
+    const dockTop = dock.getBoundingClientRect().top;
+    if (dockTop > 0) toastEl.style.bottom = `${Math.round(window.innerHeight - dockTop + 12)}px`;
   }
 
   function tileOf(id) {
@@ -453,7 +257,6 @@ if (view) {
     panel.style.setProperty('--accent', card.accent);
     panel.dataset.for = id;
     panel.setAttribute('aria-label', card.name);
-    headIcon.replaceChildren(emblemImg(id));
     headCode.textContent = card.code;
     headName.textContent = card.name;
     desc.textContent = card.description;
@@ -473,19 +276,18 @@ if (view) {
     syncPhone(id);
   }
 
-  function release() {
+  /** Закриває панель; restoreFocus — повернути фокус туди, звідки її відкрили (колонка). */
+  function release(restoreFocus = true) {
+    if (!lockedId) return;
     lockedId = '';
-    view.classList.remove('hud-locked');
     panel.hidden = true;
     back.hidden = true;
-    for (const button of backs.values()) {
-      button.classList.remove('is-locked');
-      if (button.hasAttribute('aria-expanded')) button.setAttribute('aria-expanded', 'false');
-    }
-    aim();
+    const target = returnFocus;
+    returnFocus = null;
+    if (restoreFocus && target?.isConnected && !target.hidden && !target.inert) target.focus({ preventScroll: true });
   }
 
-  function lock(id) {
+  function lock(id, opener = null) {
     const card = hudCard(id);
     if (!card) return;
     if (card.soon) {
@@ -493,48 +295,12 @@ if (view) {
       return;
     }
     if (!startCards.card(id)?.shown) return; // сховану картку (профіль, ВЛАСН без таблиць) панель не відкриває
-    if (lockedId === id) { release(); return; }
     lockedId = id;
-    view.classList.add('hud-locked');
-    for (const [key, button] of backs) {
-      const on = key === id;
-      button.classList.toggle('is-locked', on);
-      if (button.hasAttribute('aria-expanded')) button.setAttribute('aria-expanded', String(on));
-    }
+    returnFocus = opener || (document.activeElement !== document.body ? document.activeElement : null);
     fillPanel(id);
     panel.hidden = false;
     back.hidden = false;
     openBtn.focus();
-    aim();
-  }
-
-  function targetId() { return lockedId || hoverId; }
-
-  function aim() {
-    const id = targetId();
-    const card = hudCard(id);
-    const button = id ? backs.get(id) : null;
-    const cone = radar.querySelector('.ring-cone');
-    if (!shownOnStart(button)) {
-      radar.classList.remove('is-aimed');
-      readout.classList.remove('is-aimed');
-      readout.textContent = readoutText(null);
-      if (cone) cone.hidden = true;
-      schedule();
-      return;
-    }
-    const radarRect = radar.getBoundingClientRect();
-    const from = { x: radarRect.left + radarRect.width / 2, y: radarRect.top + radarRect.height / 2 };
-    const edge = cardEdgePoint(button.getBoundingClientRect(), card.side);
-    const azimuth = azimuthDeg(from, edge);
-    radar.classList.add('is-aimed');
-    radar.style.setProperty('--accent', card.accent);
-    radar.style.setProperty('--az', `${azimuth}deg`);
-    readout.classList.add('is-aimed');
-    readout.style.setProperty('--accent', card.accent);
-    readout.textContent = readoutText(card);
-    if (cone) cone.hidden = false;
-    schedule();
   }
 
   function resizeCanvas() {
@@ -564,15 +330,7 @@ if (view) {
     return { ctx, width, height };
   }
 
-  function radarTargets() {
-    const list = [];
-    for (const card of HUD_CARDS) {
-      const button = backs.get(card.id);
-      if (shownOnStart(button)) list.push({ button, accent: card.accent, ...echoForTone(tones.get(card.id)) });
-    }
-    return list;
-  }
-
+  // Зоряний фон із тонкими лініями між близькими точками й хвиля в нижній смузі.
   function draw(time) {
     const { ctx, width, height } = resizeCanvas();
     if (!ctx) return;
@@ -604,50 +362,10 @@ if (view) {
         ctx.stroke();
       }
     }
-    const id = targetId();
-    const card = hudCard(id);
-    const button = id ? backs.get(id) : null;
-    if (card && shownOnStart(button)) {
-      const radarRect = radar.getBoundingClientRect();
-      const from = { x: radarRect.left + radarRect.width / 2, y: radarRect.top + radarRect.height / 2 };
-      const to = cardEdgePoint(button.getBoundingClientRect(), card.side);
-      const intensity = lockedId === id ? 1 : 0.65;
-      const dx = to.x - from.x;
-      const dy = to.y - from.y;
-      const len = Math.hypot(dx, dy) || 1;
-      ctx.save();
-      ctx.strokeStyle = card.accent;
-      ctx.shadowColor = card.accent;
-      ctx.shadowBlur = 22;
-      ctx.globalAlpha = 0.22 * intensity;
-      ctx.lineWidth = intensity >= 1 ? 12 : 7;
-      ctx.beginPath();
-      ctx.moveTo(from.x, from.y);
-      ctx.lineTo(to.x, to.y);
-      ctx.stroke();
-      ctx.shadowBlur = 0;
-      ctx.globalAlpha = 0.85;
-      ctx.lineWidth = 1.8;
-      ctx.stroke();
-      if (moving) {
-        const nx = -dy / len;
-        const ny = dx / len;
-        ctx.fillStyle = '#fff';
-        for (let i = 0; i < 18; i += 1) {
-          const t = ((time / 900) + i / 18) % 1;
-          const spread = Math.sin(t * Math.PI * 2 + i) * 7;
-          ctx.globalAlpha = 0.35 + 0.5 * (1 - Math.abs(t - 0.5));
-          ctx.beginPath();
-          ctx.arc(from.x + dx * t + nx * spread, from.y + dy * t + ny * spread, 1.3, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-      ctx.restore();
-    }
     const scopeCtx = scope.getContext('2d');
     if (scopeCtx) {
       scopeCtx.clearRect(0, 0, scope.width, scope.height);
-      scopeCtx.strokeStyle = card?.accent || '#38bdf8';
+      scopeCtx.strokeStyle = hudCard(lockedId)?.accent || '#38bdf8';
       scopeCtx.lineWidth = 1.4;
       scopeCtx.beginPath();
       const amp = lockedId ? 9 : 4;
@@ -658,13 +376,11 @@ if (view) {
       }
       scopeCtx.stroke();
     }
-    // Після читань геометрії вище: запис --ping і класів не змушує браузер перераховувати стилі посеред кадру.
-    radarScope.frame(time, moving, radarTargets());
   }
 
   function tick(time) {
     frame = 0;
-    if (document.hidden || document.body.dataset.activeBranch) { radarScope.quiet(); return; }
+    if (document.hidden || document.body.dataset.activeBranch) return;
     draw(time);
     schedule();
   }
@@ -685,7 +401,6 @@ if (view) {
   }
 
   function syncMotionLabel() {
-    if (motionOff()) tiltResets.forEach((reset) => reset());
     motionBtn.textContent = motionOff() ? 'Анімація: вимк.' : 'Анімація: увімк.';
     motionBtn.setAttribute('aria-pressed', String(!motionOff()));
   }
@@ -700,7 +415,7 @@ if (view) {
 
   openBtn.addEventListener('click', () => {
     const id = lockedId;
-    release();
+    release(false);
     window.EW_LAUNCHER?.openBranch(id);
   });
   bindBtn.addEventListener('click', () => {
@@ -719,42 +434,37 @@ if (view) {
     real.dispatchEvent(new Event('change', { bubbles: true }));
     syncPhone(lockedId);
   });
-  closeBtn.addEventListener('click', release);
-  back.addEventListener('click', release);
+  closeBtn.addEventListener('click', () => release());
+  back.addEventListener('click', () => release());
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && lockedId) release();
-  });
-
-  view.addEventListener('click', event => {
-    const cmd = event.target.closest?.('[data-cmd-card]');
-    if (!cmd || !view.contains(cmd)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    lock(cardIdFromButton(cmd));
-  }, true);
-
-  // Подвійне клацання відкриває модуль одразу, без панелі (як було до HUD).
-  view.addEventListener('dblclick', event => {
-    const button = event.target.closest?.('[data-hud]');
-    if (!button || !view.contains(button)) return;
-    const card = hudCard(button.dataset.hud);
-    if (!card || card.soon || !shownOnStart(button)) return;
-    event.preventDefault();
-    release();
-    window.EW_LAUNCHER?.openBranch(card.id);
+    if (!lockedId) return;
+    if (event.key === 'Escape') { release(); return; }
+    // Діалог модальний: Tab ходить лише по видимих кнопках панелі.
+    if (event.key !== 'Tab') return;
+    const items = [...panel.querySelectorAll(FOCUSABLE)].filter(node => node.getClientRects().length > 0);
+    if (!items.length) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (!panel.contains(document.activeElement)) { event.preventDefault(); first.focus(); }
+    else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
   });
 
   window.EW_HUD = {
+    // Картки запасного екрана (hud-failed: «Колонки» не намалювались) відкривають модуль одразу.
     onBranchCard(button) {
       const id = button?.dataset?.branch || '';
-      if (id === 'map') { window.EW_LAUNCHER?.openBranch('map'); return; }
       if (id === 'sso') { toast('Модуль ССО перебуває у розробці'); return; }
-      lock(id);
+      window.EW_LAUNCHER?.openBranch(id);
     },
-    /** Панель захоплення картки за id (кнопка «Таблиця й файли…» у колонках): відкриває, не перемикає. */
-    openPanel(id) {
-      if (lockedId === id) fillPanel(id);
-      else lock(id);
+    /**
+     * Панель захоплення картки за id (кнопка «Таблиця й файли…» у колонках): відкриває, не перемикає.
+     * returnFocus — куди повернути фокус після закриття (колонка, з якої відкрили).
+     */
+    openPanel(id, { returnFocus: opener = null } = {}) {
+      if (lockedId !== id) { lock(id, opener); return; }
+      fillPanel(id);
+      if (opener) returnFocus = opener;
     },
     toast,
   };
@@ -769,92 +479,7 @@ if (view) {
 
   // Профіль змінився, прив'язано таблицю чи прочитано лічильник ВЛАСН: стан приходить зі спільної моделі.
   startCards.subscribe(refresh);
-  const CHECKLIST_MIN_OPEN = 120;
-  function placeChecklist() {
-    const gap = 12;
-    const dockTop = dock.getBoundingClientRect().top;
-    const bottom = Math.round(window.innerHeight - dockTop + gap);
-    const help = document.querySelector('.ew-onb-help');
-    if (help) help.style.bottom = `${bottom}px`;
-    toastEl.style.bottom = `${bottom}px`; // над нижньою панеллю, не поверх годинника
-    const check = document.getElementById('ew-checklist');
-    if (!check) return;
-    if (!check.dataset.hudShowBound) {
-      // Поки чекліст сховано (відкрито довідники чи робоче середовище), його висоти нульові:
-      // переміряємо, щойно він знову з'явиться.
-      check.dataset.hudShowBound = '1';
-      new MutationObserver(() => { if (!check.hidden) placeChecklist(); })
-        .observe(check, { attributes: true, attributeFilter: ['hidden'] });
-    }
-    if (check.hidden || check.offsetHeight === 0) return;
-    check.style.bottom = `${bottom}px`;
-    // Остання видима ліва картка (АА): схована (вимкнена в профілі) має нульову рамку.
-    const last = [...leftCol.children].filter(shownOnStart).at(-1);
-    const limitTop = last ? last.getBoundingClientRect().bottom + gap : gap;
-    const available = Math.floor(dockTop - gap - limitTop);
-    // На низьких екранах (1024×768, 1280×720) список не влазить під картки: згортаємо до
-    // заголовка «З чого почати N/5», доки користувач сам не розгорне його.
-    const ol = check.querySelector('ol');
-    const head = check.querySelector('.ew-check-head');
-    if (ol && head && !head.dataset.hudFoldBound) {
-      head.dataset.hudFoldBound = '1';
-      head.addEventListener('click', () => { check.dataset.hudFold = 'user'; });
-    }
-    // Розгорнутий список показуємо, лише коли він влазить повністю: обрізаний посеред рядка
-    // пункт виглядає зламаним. Природну висоту міряємо з тимчасово показаним списком.
-    let need = CHECKLIST_MIN_OPEN;
-    if (ol) {
-      const wasHidden = ol.hidden;
-      ol.hidden = false;
-      // Список прокручується всередині чекліста, тож бракує рівно ol.scrollHeight − ol.clientHeight.
-      need = Math.max(need, Math.ceil(check.offsetHeight + ol.scrollHeight - ol.clientHeight));
-      ol.hidden = wasHidden;
-    }
-    const tight = available < need;
-    if (ol && head && check.dataset.hudFold !== 'user') {
-      if (tight && !ol.hidden) {
-        ol.hidden = true;
-        head.setAttribute('aria-expanded', 'false');
-        check.dataset.hudFold = 'auto';
-      } else if (!tight && check.dataset.hudFold === 'auto') {
-        ol.hidden = false;
-        head.setAttribute('aria-expanded', 'true');
-        delete check.dataset.hudFold;
-      }
-    }
-    // Немає місця навіть для згорнутого заголовка (складена розкладка): чекліст і
-    // «Ознайомлення» сідають у нижню панель обабіч годинника, замість хвилі.
-    const inDock = available < 50;
-    view.classList.toggle('hud-check-docked', inDock);
-    const dockRect = dock.getBoundingClientRect();
-    if (inDock) {
-      const lift = Math.round(window.innerHeight - dockRect.bottom + (dockRect.height - check.offsetHeight) / 2);
-      check.style.bottom = `${Math.max(0, lift)}px`;
-      check.style.left = `${Math.round(dockRect.left + 14)}px`;
-      if (help) {
-        const anchor = dockRight.firstElementChild;
-        const right = anchor ? window.innerWidth - anchor.getBoundingClientRect().left + 12 : window.innerWidth - dockRect.right + 14;
-        help.style.bottom = `${Math.max(0, Math.round(window.innerHeight - dockRect.bottom + (dockRect.height - help.offsetHeight) / 2))}px`;
-        help.style.right = `${Math.round(right)}px`;
-      }
-    } else {
-      check.style.left = '';
-      if (help) help.style.right = '';
-    }
-    const max = inDock ? Math.max(44, Math.floor(dockRect.bottom - 80)) : Math.max(44, available);
-    check.style.maxHeight = `${max}px`;
-    check.style.setProperty('--hud-check-max', `${max}px`);
-  }
-
-  window.addEventListener('resize', () => { aim(); placeChecklist(); });
-  // Межу чекліста міряємо по рамці останньої видимої лівої картки (АА: ліворуч три картки авіації),
-  // а 3D-нахил колонок (transition .5s) і вступна анімація змінюють цю рамку вже після першого виміру:
-  // перераховуємо, коли вони закінчились і коли колонка змінила розмір, інакше список налазить на картку.
-  leftCol.addEventListener('transitionend', (event) => {
-    if (event.target === leftCol && event.propertyName === 'transform') placeChecklist();
-  });
-  view.addEventListener('animationend', () => placeChecklist());
-  if (typeof ResizeObserver === 'function') new ResizeObserver(() => placeChecklist()).observe(leftCol);
+  window.addEventListener('resize', placeToast);
   document.addEventListener('visibilitychange', schedule);
   reducedQuery?.addEventListener?.('change', () => {
     if (!motionBtn.dataset.user) document.documentElement.dataset.motion = reducedQuery.matches ? 'off' : 'full';
@@ -870,12 +495,9 @@ if (view) {
   }
 
   syncMotionLabel();
-  refresh();
   boot();
   resizeCanvas();
   schedule();
+  placeToast();
   // hud-ready ставить launcher-columns.js, коли колонки вже намальовано.
-  placeChecklist();
-  requestAnimationFrame(placeChecklist);
-  window.dispatchEvent(new Event('resize'));
 }

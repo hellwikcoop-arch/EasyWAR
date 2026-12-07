@@ -103,21 +103,14 @@ test('шар пилу: локально, без мережі, aria-hidden, не�
   assert.match(await read('launcher-tools.js'), /import '\.\/launcher-hud\.js';\nimport '\.\/start-dust\.js';/);
 });
 
-test('напис easyWAR у центрі HUD: жирний курсив, «WAR» помаранчевим', async () => {
-  const js = await read('launcher-hud.js');
-  const css = await read('launcher-hud.css');
-  assert.match(js, /el\('span', 'hud-wordmark-easy', 'easy'\), el\('strong', 'hud-wordmark-war', 'WAR'\)/);
-  assert.match(css, /\.hud-core \.hud-wordmark \{[^}]*font: italic 900/);
-  assert.match(css, /\.hud-core \.hud-wordmark-war \{ font-weight: 900; color: #ff6a13;/);
-  assert.match(css, /\.hud-core \.hud-wordmark-easy \{ font-weight: 800; color: #e7eaee; \}/);
-});
-
-test('монограма EW у центрі HUD: локальний векторний файл без мережі й без растру', async () => {
+test('монограма EW заставки: локальний векторний файл без мережі й без растру', async () => {
   const svg = await readFile(new URL('../src/brand-art/easywar-ew.svg', import.meta.url), 'utf8');
   assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="[\d ]+"/);
   assert.match(svg, /fill="#e7eaee"/, '«E» світлим');
   assert.match(svg, /fill="#ff6a13"/, '«W» помаранчевим, як «WAR» у написі');
   assert.doesNotMatch(svg, /<image|href=|<script|base64/);
-  const js = await read('launcher-hud.js');
-  assert.match(js, /mark\.className = 'hud-mark hud-mark-ew';\n  mark\.src = EW_MARK_SRC;/);
+  // Радар із монограмою прибрано (рішення власника 07.12.2026): знак лишився лише в заставці.
+  const splash = await read('startup-splash.js');
+  assert.match(splash, /const mark = picture\('ew-intro__mark', EW_MARK_SRC\);/);
+  assert.doesNotMatch(await read('launcher-hud.js'), /EW_MARK_SRC|easywar-ew\.svg/);
 });
