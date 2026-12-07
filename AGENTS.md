@@ -69,6 +69,21 @@ See also `docs/PROJECT_CONTEXT.md` (project brief, glossary), `docs/WORKFLOW.md`
   розуміти і самі оновлюються… ніхто нікому не доповідає»; «пілот поки не доданий в колектив —
   нікому нічого не передає… додається в колектив, і в нього питають: ділитися з цим колективом
   даними».
+- Owner decision (2026-12-07, collective exchange in the local network): members of a collective
+  on the same local network exchange that collective's envelopes **automatically, with no switch
+  and nothing to paste**. Once the profile password has been entered in «Колективи» in the current
+  login session, the app keeps it in memory until logout, opens one HTTP port for the same relay
+  node protocol (`/v1/relay/*` only), announces itself with a UDP broadcast beacon (port 47913)
+  whose per-collective tags are HMACs under a key derived from the collective epoch key (no names,
+  no collective or member fingerprints), and fetches envelopes from neighbours' nodes through the
+  same verification path as the EasyWAR server. HTTP without TLS is allowed only to private and
+  loopback IPv4 addresses; content stays end-to-end encrypted and signed. No port is opened and no
+  beacon is sent before the password is entered or when the profile has no collectives. «LAN
+  first, WAN as reserve»: while a member is nearby an envelope waits up to 3 minutes for local
+  delivery before going to the EasyWAR relay, and one delivered locally is not uploaded at all.
+  Stated in `docs/USER_GUIDE.md` and shown in the UI («Локальна мережа»). Owner's words:
+  «Користувач не робить технічні дії, все автоматично в залежності від дій»; «Вони просто є у
+  колективі, дані кружляють і оновлюється самі»; «LAN спершу, WAN запасний».
 - Ukrainian UI only.
 
 ## Source-of-truth rule

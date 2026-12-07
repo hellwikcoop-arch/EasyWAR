@@ -288,6 +288,22 @@ export function isRelayShareText(text) {
   return String(text ?? '').replace(/\s+/g, '').startsWith(RELAY_SHARE_PREFIX);
 }
 
+/**
+ * Рядок стану обміну в локальній мережі. Користувач нічого не вмикає: застосунок сам шукає
+ * учасників колективу поруч, щойно в цьому сеансі введено пароль профілю.
+ */
+export function lanStatusLine(status) {
+  if (!status?.active) {
+    return { state: 'idle', text: 'Локальна мережа: почне працювати сама після першої дії з паролем профілю.' };
+  }
+  const nearby = Number(status.nearby) || 0;
+  if (nearby <= 0) {
+    return { state: 'alone', text: 'Локальна мережа: учасників поруч не видно. Зміни підуть через сервер EasyWAR, якщо його ввімкнено.' };
+  }
+  const word = nearby === 1 ? 'застосунок учасника' : nearby < 5 ? 'застосунки учасників' : 'застосунків учасників';
+  return { state: 'near', text: `Локальна мережа: поруч ${nearby} ${word}. Зміни доходять самі, без сервера.` };
+}
+
 /** Транспорт «Доповісти»: `relay`, коли ретранслятор увімкнено (рішення все одно за Rust). */
 export function relayTransport(status) {
   return status?.url ? 'relay' : 'lan';

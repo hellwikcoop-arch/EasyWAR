@@ -262,6 +262,8 @@ export function createHost({
       }),
       relayDisable: collective => invoke('collective_relay_disable', { collective: String(collective ?? '') }),
       relayStatus: collective => invoke('collective_relay_status', { collective: String(collective ?? '') }),
+      // Обмін у локальній мережі: Rust сам знаходить учасників поруч; JS лише показує стан.
+      lanStatus: collective => invoke('collective_lan_status', { collective: String(collective ?? '') }),
       relaySync: (password, collective) => invoke('collective_relay_sync', {
         password: String(password ?? ''), collective: String(collective ?? ''),
       }),

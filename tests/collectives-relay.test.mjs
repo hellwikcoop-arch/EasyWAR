@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  isRelayShareText, relayCodeText, relayEnableResult, relaySummary, relaySwitch, relaySyncText, relayTransport,
+  isRelayShareText, lanStatusLine, relayCodeText, relayEnableResult, relaySummary, relaySwitch, relaySyncText, relayTransport,
 } from '../src/workspace/collectives/secure-core.js';
 
 test('relaySummary: без налаштування — вимкнено', () => {
@@ -186,4 +186,17 @@ test('relaySwitch: учасник, якого сервер ще не знає, �
   assert.equal(sw.status, 'Обмін через сервер: увімкнено засновником');
   assert.match(sw.lastNote, /Сервер ще не знає вас/);
   assert.doesNotMatch(sw.lastNote, /не дозволяє/);
+});
+
+test('lanStatusLine: до пароля, нікого поруч, учасники поруч', () => {
+  assert.equal(lanStatusLine(null).state, 'idle');
+  assert.equal(lanStatusLine({ active: false, nearby: 3 }).state, 'idle');
+  const alone = lanStatusLine({ active: true, nearby: 0 });
+  assert.equal(alone.state, 'alone');
+  assert.match(alone.text, /сервер EasyWAR/);
+  assert.match(lanStatusLine({ active: true, nearby: 1 }).text, /поруч 1 застосунок учасника/);
+  assert.match(lanStatusLine({ active: true, nearby: 3 }).text, /поруч 3 застосунки учасників/);
+  const many = lanStatusLine({ active: true, nearby: 7 });
+  assert.equal(many.state, 'near');
+  assert.match(many.text, /поруч 7 застосунків учасників/);
 });

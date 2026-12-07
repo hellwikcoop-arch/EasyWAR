@@ -16,7 +16,7 @@ import {
   checkPassword, createCollectiveWorkspace, deleteWorkspaceFile, detailLine, expectText,
   formatAuditLine, formatInviteCode, isRelayShareText, issueInviteCode, keyStoreText, memberInitials,
   memberLine, memberRoleLabel, membersWord, mergeWorkspaceStates, parseInviteCode,
-  pickCollective, preparedText, redeemInviteCode, relayEnableResult, relaySwitch, relaySyncText, shareView,
+  lanStatusLine, pickCollective, preparedText, redeemInviteCode, relayEnableResult, relaySwitch, relaySyncText, shareView,
   relayTransport, removeWorkspaceMember, reportText,
   roleLabel, rolePermissions, saveWorkspaceFile, syncExportText, syncImportText, tableLine,
 } from './secure-core.js';
@@ -950,6 +950,16 @@ export async function mount(container, host) {
   // Ретранслятор вибраного колективу: стан із Rust (`null` — вимкнено), відповідь вузла на
   // «Перевірити» (адреса й відбиток, ще не закріплені) і підсумок останнього обміну.
   let relay = null;
+  let lan = null;
+  // Рядок «Локальна мережа» оновлюється сам, без перемальовування форм (у них може бути текст).
+  let lanNoteEl = null;
+  setInterval(async () => {
+    if (!exchangeFp || !host.collectives.lanStatus || !lanNoteEl?.isConnected) return;
+    lan = await host.collectives.lanStatus(exchangeFp).catch(() => lan);
+    const line = lanStatusLine(lan);
+    lanNoteEl.textContent = line.text;
+    lanNoteEl.dataset.state = line.state;
+  }, 10000);
   let relayProbed = null;
   let relayResult = '';
   // Підсумок ввімкнення перемикача (`ok` / `pending`) і прапорець «показати форму пароля».
@@ -991,6 +1001,8 @@ export async function mount(container, host) {
       exchangeFp = pickCollective(secureState.collectives, exchangeFp);
       detail = exchangeFp ? await host.collectives.detail(exchangeFp).catch(() => null) : null;
       relay = exchangeFp ? await host.collectives.relayStatus(exchangeFp).catch(() => null) : null;
+      lan = exchangeFp && host.collectives.lanStatus
+        ? await host.collectives.lanStatus(exchangeFp).catch(() => null) : null;
       shareInfo = exchangeFp && host.collectives.shareState
         ? await host.collectives.shareState(exchangeFp).catch(() => null) : null;
     }
@@ -1409,6 +1421,11 @@ export async function mount(container, host) {
     const founder = Boolean(detail?.members.some(member => member.me && member.founder));
     const sw = relaySwitch(relay, founder);
     const out = [];
+    const lanLine = lanStatusLine(lan);
+    const lanNote = $('p', 'ec-caption ec-lan-status', lanLine.text);
+    lanNote.dataset.state = lanLine.state;
+    lanNoteEl = lanNote;
+    out.push(lanNote);
     const toggle = $('button', 'ec-switch');
     toggle.type = 'button';
     toggle.setAttribute('role', 'switch');
@@ -1441,7 +1458,7 @@ export async function mount(container, host) {
     } else if (sw.custom) {
       out.push($('p', 'ec-caption', 'Підключено власний сервер — див. «Для розробників».'));
     } else if (!relayAsk) {
-      out.push($('p', 'ec-caption', 'Вимкнено. Зміни доходять пакетом оновлення, який ви передаєте самі.'));
+      out.push($('p', 'ec-caption', 'Вимкнено. Учасникам поруч зміни доходять локальною мережею; іншим — пакетом оновлення, який ви передаєте самі.'));
     }
     if (relayAsk && !relay?.url) {
       out.push(passwordForm('Увімкнути', [], async password => {
@@ -1546,7 +1563,7 @@ export async function mount(container, host) {
   function syncBody() {
     const pack = area('EWSYNC1.…');
     return [
-      $('p', 'ec-caption', 'Поки немає передачі локальною мережею, зміни доходять до учасників пакетом оновлення: у ньому склад колективу, таблиці й усі пакети змін. Прочитати його можуть лише учасники. Передайте текст самі, як запрошення.'),
+      $('p', 'ec-caption', 'Учасникам у тій самій локальній мережі зміни доходять самі. Пакет оновлення — запасний спосіб, коли немає ні мережі, ні сервера: у ньому склад колективу, таблиці й усі пакети змін. Прочитати його можуть лише учасники. Передайте текст самі, як запрошення.'),
       withError(passwordForm('Створити пакет', [], async password => {
         const made = await host.collectives.syncExport(password, exchangeFp);
         shared = { title: 'ПАКЕТ ОНОВЛЕННЯ', text: made.text, hint: syncExportText(made) };
@@ -1567,7 +1584,7 @@ export async function mount(container, host) {
   }
   function tableDataBody(table) {
     const body = [];
-    const note = $('p', 'ec-caption', 'Пакети змін інших учасників приходять пакетом оновлення: вставте його в поле вище й натисніть «Оновити таблицю». Після кроку передачі локальною мережею це відбуватиметься само.');
+    const note = $('p', 'ec-caption', 'Зміни учасників поруч приходять самі локальною мережею, інших — через сервер EasyWAR; натисніть «Оновити таблицю», щоб побачити їх. Пакет оновлення вставляйте в поле вище, лише коли немає ні мережі, ні сервера.');
     if (!table.columns.length) {
       if (!table.mine) return [$('p', 'ec-caption', 'Власник таблиці ще не задав стовпці.')];
       const columns = input('Підрозділ, Стан, Примітка');
