@@ -45,9 +45,6 @@
   filter: grayscale(1) brightness(1.35) contrast(1.05);
   transition: filter 420ms ease, transform 900ms var(--hud-ease);
 }
-/* ПС: на кадрі винищувач удалині, у вузькій смузі він виходив удвічі меншим за гелікоптер і САУ;
-   у смузі кадр наближено (центр літака лишається на ~60% висоти), розгорнутий вигляд показує весь кадр */
-.ew-col[data-col="air"] .ew-col-art { background-size: auto 190%; background-position: 50% 69.5%; }
 /* згасання: темне небо під підписами вгорі, «туман» у тло внизу */
 .ew-col::before {
   content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
@@ -156,14 +153,54 @@ body.is-booting .ew-col:nth-child(8) { animation-delay: 420ms; }
 .ew-col-stage[hidden] { display: none; }
 .ew-col-stage.is-closing { transition-duration: 440ms; }
 .ew-col-stage-art { position: absolute; inset: 0; z-index: -2; background-size: cover; background-position: 50% 50%; }
-/* УДШВ: у вікні, вищому за кадр (8:5), фото вписується за висотою, і купол посередині кадру заходить під назву.
-   Кадр зсувається праворуч рівно настільки, щоб купол (до 18% висоти вікна ліворуч від центру кадру) починався
-   за назвою (її правий край — 34,7% ширини вікна) з проміжком 24px, але не далі, ніж купол уміщається у вікні
-   і ніж у кадру є запас ліворуч. У вікні 8:5 і ширшому та на плитках зсуву немає; саме фото не змінюється. */
+/* Сцена не кладе текст на предмет фото. Межі предмета — частки ширини кадру (--ew-subject-l / -r, без тонких
+   антен і лопатей): кадр зсувається праворуч рівно настільки, щоб між текстом найбільшої ширини й предметом
+   лишалось --ew-gap, але не далі, ніж у кадру є запас ліворуч і ніж увесь предмет (до --ew-fit-r: станини
+   гармати теж) уміщається у вікні (24px до краю). Якщо зсуву не вистачає (вікно 8:5 і ширше, запасу немає),
+   звужується блок тексту, але не вужче за 260px. Низька широка частина предмета (крила Су-27, колеса й приціл
+   гармати) має ліву межу --ew-low-l і верх --ew-low-top (частка висоти кадру): коли текст доходить до неї по
+   горизонталі, його низ стоїть над нею з тим самим проміжком, а верх — не ближче 16px до краю вікна.
+   Ширина кадру cover — більша з ширини вікна й 159,9vh, висота — .6255 ширини (кадр 1586×992, по центру).
+   Фото не змінюється. На плитках правила немає. */
+.ew-col-stage {
+  --ew-subject-l: .38; --ew-subject-r: .62;
+  --ew-fit-r: var(--ew-subject-r); --ew-low-l: var(--ew-subject-l); --ew-low-top: 2; /* 2 — низької частини немає */
+}
+.ew-col-stage[data-card="pvk"] { --ew-subject-l: .374; --ew-subject-r: .63; }
+.ew-col-stage[data-card="air"] { --ew-subject-l: .369; --ew-subject-r: .637; --ew-low-l: .145; --ew-low-top: .68; }
+.ew-col-stage[data-card="army"] { --ew-subject-l: .3625; --ew-subject-r: .632; }
+.ew-col-stage[data-card="artillery"] { --ew-subject-l: .317; --ew-subject-r: .682; --ew-fit-r: .802; --ew-low-top: .59; }
+.ew-col-stage[data-card="dshv"] { --ew-subject-l: .387; --ew-subject-r: .612; }
+.ew-col-stage[data-card="rocket"] { --ew-subject-l: .371; --ew-subject-r: .659; }
+.ew-col-stage[data-card="custom"] { --ew-subject-l: .378; --ew-subject-r: .624; }
+.ew-col-stage[data-card="sso"] { --ew-subject-l: .445; --ew-subject-r: .55; }
 @media (min-width: 901px) {
-  .ew-col-stage[data-card="dshv"] .ew-col-stage-art {
-    background-position-x: calc(50% + clamp(0px, 18vh - 15.3vw + 24px, max(0px, min(50vw - 18vh - 12px, 79.9vh - 50vw))));
+  .ew-col-stage {
+    --ew-img-w: max(100vw, 159.9vh);
+    --ew-pad: clamp(22px, 6vw, 96px);
+    --ew-measure-max: clamp(300px, 32vw, 520px);
+    --ew-gap: 32px;
+    --ew-subject-x: calc(50vw + (var(--ew-subject-l) - .5) * var(--ew-img-w));
+    --ew-shift-max: max(0px, min(var(--ew-img-w) / 2 - 50vw, 50vw - 24px - (var(--ew-fit-r) - .5) * var(--ew-img-w)));
+    --ew-shift: clamp(0px, var(--ew-pad) + var(--ew-measure-max) + var(--ew-gap) - var(--ew-subject-x), var(--ew-shift-max));
+    --ew-measure: clamp(260px, var(--ew-subject-x) + var(--ew-shift) - var(--ew-pad) - var(--ew-gap), var(--ew-measure-max));
+    /* Низ тексту — не нижче за верх низької частини мінус --ew-gap (від середини вікна). Доданок знімає обмеження,
+       поки текст стоїть лівіше від цієї частини: кожен піксель відстані по горизонталі опускає межу на 40px. */
+    --ew-low-x: calc(50vw + (var(--ew-low-l) - .5) * var(--ew-img-w) + var(--ew-shift));
+    --ew-text-floor: calc((var(--ew-low-top) - .5) * .6255 * var(--ew-img-w) - var(--ew-gap) + max(0px, var(--ew-low-x) - var(--ew-pad) - var(--ew-measure)) * 40);
+    /* зсув блоку тексту від середини вікна (відсотки — від його власної висоти): у спокої — по центру, як і без
+       правила; .ew-col-body бере його через var() із запасним -46% / -50% */
+    --ew-body-y0: max(16px - 50vh, min(-46%, var(--ew-text-floor) - 96%));
+    --ew-body-y: max(16px - 50vh, min(-50%, var(--ew-text-floor) - 100%));
   }
+  /* запасні значення: зламаний ланцюжок змінних повертає фото в центр і звичайну ширину тексту */
+  .ew-col-stage-art { background-position-x: calc(50% + var(--ew-shift, 0px)); }
+  .ew-col-stage .ew-col-body { width: var(--ew-measure, min(520px, 86vw)); }
+  /* ПВК: вежа з антенами сягає верху кадру, тож кегль блідого скорочення не більший, ніж дає місце праворуч від
+     ліхтаря (права межа ліхтаря — .622 ширини кадру, проміжок 16px, відступ напису right: 3vw, «ПВК» — 1,76em
+     завширшки), але й не менший за 96px: у високому вікні напис тоді стоїть упритул до лінії ліхтаря, над ним
+     лише тонкі антени */
+  .ew-col-stage[data-card="pvk"] { --ew-ghost-cap: calc((47vw - 16px - (.622 - .5) * var(--ew-img-w) - var(--ew-shift)) / 1.76); }
 }
 /* затемнення зліва під текстом тане на 58% ширини; у вікні, вужчому за 760px, текст займає більшу частку ширини,
    тож затемнення тягнеться далі (з 600px і вужче — на всю ширину): опис і рядок файла не лягають на світле фото */
@@ -178,18 +215,18 @@ body.is-booting .ew-col:nth-child(8) { animation-delay: 420ms; }
 .ew-col-ghost {
   position: absolute; right: 3vw; top: 5vh; z-index: -1; pointer-events: none;
   color: #e6ebf2; color: color-mix(in srgb, var(--accent) 22%, #fff); opacity: 0;
-  font: 600 clamp(96px, 17vw, 260px)/.9 var(--ew-display); letter-spacing: .01em; text-transform: uppercase; white-space: nowrap;
+  font: 600 clamp(96px, min(17vw, var(--ew-ghost-cap, 260px)), 260px)/.9 var(--ew-display); letter-spacing: .01em; text-transform: uppercase; white-space: nowrap;
   -webkit-mask-image: linear-gradient(180deg, #000 30%, transparent 98%);
   mask-image: linear-gradient(180deg, #000 30%, transparent 98%);
   translate: 40px 0; transition: opacity 600ms ease 220ms, translate 800ms var(--hud-ease) 220ms;
 }
 .ew-col-stage.is-open .ew-col-ghost { opacity: .17; translate: 0 0; }
 .ew-col-body {
-  position: absolute; left: clamp(22px, 6vw, 96px); top: 50%; translate: 0 -46%; width: min(520px, 86vw);
+  position: absolute; left: clamp(22px, 6vw, 96px); top: 50%; translate: 0 var(--ew-body-y0, -46%); width: min(520px, 86vw);
   display: flex; flex-direction: column; align-items: flex-start;
   opacity: 0; transition: opacity 420ms ease 260ms, translate 620ms var(--hud-ease) 260ms;
 }
-.ew-col-stage.is-open .ew-col-body { opacity: 1; translate: 0 -50%; }
+.ew-col-stage.is-open .ew-col-body { opacity: 1; translate: 0 var(--ew-body-y, -50%); }
 /* «назад» і «Таблиця й файли…» — ті самі пігулки HUD; ціль натискання не нижча за 34px */
 .ew-col-stage .hud-chip { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; }
 /* «Таблиця й файли…» схована (hidden) для модулів без таблиці: display вище не має її показувати */
@@ -222,7 +259,7 @@ body.is-booting .ew-col:nth-child(8) { animation-delay: 420ms; }
 .ew-col-actions { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: center; margin-top: 24px; }
 /* головна дія — єдина кнопка з написом Oswald */
 .ew-col-open {
-  appearance: none; cursor: pointer; display: inline-flex; align-items: center; gap: 10px; min-height: 44px;
+  appearance: none; cursor: pointer; display: inline-flex; align-items: center; gap: 10px; min-height: 44px; white-space: nowrap;
   border: 1px solid var(--accent); border-radius: 10px; padding: 10px 20px;
   background: color-mix(in srgb, var(--accent) 22%, rgba(8, 16, 30, .8)); color: #fff;
   font: 500 15px/1.2 var(--ew-display); letter-spacing: .12em; text-transform: uppercase;

@@ -7,6 +7,17 @@ import {
 import { HUD_CARDS, REVEAL_CARDS, START_CARDS } from '../src/launcher-hud-core.js';
 
 const read = path => readFile(new URL(`../src/${path}`, import.meta.url), 'utf8');
+// Розмір кадру WebP із заголовка (VP8 / VP8L / VP8X), без сторонніх бібліотек: межі предмета сцени
+// й зсув кадру розраховано на кадр 1586×992.
+const webpSize = buf => {
+  assert.equal(buf.toString('ascii', 0, 4), 'RIFF');
+  assert.equal(buf.toString('ascii', 8, 12), 'WEBP');
+  const kind = buf.toString('ascii', 12, 16);
+  if (kind === 'VP8 ') return [buf.readUInt16LE(26) & 0x3fff, buf.readUInt16LE(28) & 0x3fff];
+  if (kind === 'VP8L') { const v = buf.readUInt32LE(21); return [(v & 0x3fff) + 1, ((v >>> 14) & 0x3fff) + 1]; }
+  if (kind === 'VP8X') return [buf.readUIntLE(24, 3) + 1, buf.readUIntLE(27, 3) + 1];
+  throw new Error(`невідомий WebP: ${kind}`);
+};
 
 test('вигляд стартового екрана: за замовчуванням радар, зберігається лише відоме значення', () => {
   assert.equal(normalizeStartView('columns'), 'columns');
@@ -93,6 +104,8 @@ test('колонки: фото на кожен рід військ, підклю
     assert.ok(js.includes(`${card.id}: new URL('./brand-art/columns/${card.id}.webp', import.meta.url).href`), card.id);
     const file = await stat(new URL(`../src/brand-art/columns/${card.id}.webp`, import.meta.url));
     assert.ok(file.size > 5_000 && file.size < 400_000, `${card.id}: розмір фото`);
+    const buf = await readFile(new URL(`../src/brand-art/columns/${card.id}.webp`, import.meta.url));
+    assert.deepEqual(webpSize(buf), [1586, 992], `${card.id}: кадр 1586×992`);
   }
   assert.match(await read('launcher-tools.js'), /import '\.\/launcher-hud\.js';\nimport '\.\/start-dust\.js';\nimport '\.\/launcher-columns\.js';/);
   assert.match(js, /window\.EW_LAUNCHER\?\.openBranch\(id\)/);
@@ -242,15 +255,98 @@ test('колонки: розгорнутий вигляд — надрядок, 
   // Надрядок із рискою кольору роду; назва — не більша за 58px, врівноважена.
   assert.match(css, /\.ew-col-stage-code::before \{ content: ""; flex: none; width: 28px; height: 2px; background: var\(--accent\); \}/);
   assert.match(css, /\.ew-col-title \{[^}]*font: 500 clamp\(32px, 4vw, 58px\)\/1\.1 var\(--ew-display\);[^}]*text-wrap: balance;/);
-  // Велике скорочення: суцільне, без контуру, з обмеженим розміром (п’ять літер уміщаються на телефоні).
+  // Велике скорочення: суцільне, без контуру, з обмеженим розміром (п’ять літер уміщаються на телефоні);
+  // сцена ПВК ще й обмежує його місцем праворуч від вежі (--ew-ghost-cap), інші — ні.
   const ghost = css.match(/\n\.ew-col-ghost \{[^}]*\}/)[0];
-  assert.match(ghost, /font: 600 clamp\(96px, 17vw, 260px\)\/\.9 var\(--ew-display\);/);
+  assert.match(ghost, /font: 600 clamp\(96px, min\(17vw, var\(--ew-ghost-cap, 260px\)\), 260px\)\/\.9 var\(--ew-display\);/);
+  assert.equal(css.match(/--ew-ghost-cap:/g).length, 1);
+  // 47vw = 50vw мінус відступ напису right: 3vw; «ПВК» — 1,76em завширшки
+  assert.match(css, /  \.ew-col-stage\[data-card="pvk"\] \{ --ew-ghost-cap: calc\(\(47vw - 16px - \(\.622 - \.5\) \* var\(--ew-img-w\) - var\(--ew-shift\)\) \/ 1\.76\); \}/);
+  assert.match(ghost, /position: absolute; right: 3vw; top: 5vh;/);
+  // Головна кнопка не переноситься, коли блок тексту звужено.
+  assert.match(css, /\.ew-col-open \{[^}]*white-space: nowrap;/);
   assert.match(ghost, /color: #e6ebf2; color: color-mix\(in srgb, var\(--accent\) 22%, #fff\);/);
   assert.match(ghost, /mask-image: linear-gradient\(180deg, #000 30%, transparent 98%\);/);
   assert.doesNotMatch(css, /text-stroke|color: transparent/);
 });
 
-test('колонки: правки рев’ю — одна розширена колонка, кільце над затемненням, зсув фото УДШВ, контраст рядка файла', async () => {
+test('колонки: смуги беруть віддалені кадри лише через COLUMN_PHOTO_SRC, сцена — фото власника', async () => {
+  const js = await read('launcher-columns.js');
+  const ids = ['pvk', 'air', 'army', 'artillery', 'rocket'];
+  const map = js.match(/const COLUMN_PHOTO_SRC = \{([^}]*)\};/)[1];
+  for (const id of ids) {
+    assert.ok(map.includes(`${id}: new URL('./brand-art/columns/${id}-column.webp', import.meta.url).href`), id);
+    const file = await stat(new URL(`../src/brand-art/columns/${id}-column.webp`, import.meta.url));
+    assert.ok(file.size > 5_000 && file.size < 120_000, `${id}: розмір кадру для смуги`);
+    const buf = await readFile(new URL(`../src/brand-art/columns/${id}-column.webp`, import.meta.url));
+    assert.deepEqual(webpSize(buf), [1586, 992], `${id}: кадр для смуги 1586×992`);
+  }
+  // УДШВ — еталон розміру: її смуга, як і ВЛАСН і ССО, лишається з фото власника.
+  assert.equal(map.match(/new URL/g).length, ids.length);
+  assert.doesNotMatch(map, /dshv|custom|sso/);
+  // Смуга — варіант або фото власника; сцена — завжди фото власника.
+  assert.match(js, /art\.style\.backgroundImage = `url\("\$\{COLUMN_PHOTO_SRC\[card\.id\] \|\| PHOTO_SRC\[card\.id\]\}"\)`;/);
+  assert.match(js, /stageArt\.style\.backgroundImage = `url\("\$\{PHOTO_SRC\[id\]\}"\)`;/);
+  assert.equal(js.match(/COLUMN_PHOTO_SRC\[/g).length, 1);
+  // Генератор: ті самі ідентифікатори, запуск через python3 -I, лише Pillow і numpy, фото власника не перезаписує.
+  const py = await readFile(new URL('../script/column_photos.py', import.meta.url), 'utf8');
+  for (const id of ids) assert.match(py, new RegExp(`'${id}': dict\\(scale=0\\.\\d+, anchor=\\(\\d+, \\d+\\)`), id);
+  assert.match(py, /python3 -I script\/column_photos\.py/);
+  assert.deepEqual(py.match(/^(?:import|from) \S+/gm), ['import argparse', 'from pathlib', 'import numpy', 'from PIL']);
+  assert.match(py, /dst = COLUMNS \/ f'\{pid\}-column\.webp'/);
+});
+
+test('колонки: сцена не кладе текст на предмет — межі предмета на кожну картку й одна формула зсуву', async () => {
+  const js = await read('launcher-columns.js');
+  const css = await read('launcher-columns.css');
+  assert.match(js, /stage\.dataset\.card = id;/);
+  // Без рядка для картки: межі .38 / .62, увесь предмет — до правої межі, низької частини немає.
+  assert.match(css, /\.ew-col-stage \{\n  --ew-subject-l: \.38; --ew-subject-r: \.62;\n  --ew-fit-r: var\(--ew-subject-r\); --ew-low-l: var\(--ew-subject-l\); --ew-low-top: 2;/);
+  const props = {};
+  for (const card of HUD_CARDS) {
+    const m = css.match(new RegExp(`\\.ew-col-stage\\[data-card="${card.id}"\\] \\{ --ew-subject-l: (\\.\\d+); --ew-subject-r: (\\.\\d+);([^}]*)\\}`));
+    assert.ok(m, card.id);
+    assert.ok(+m[1] > 0.2 && +m[1] < 0.5 && +m[2] > 0.5 && +m[2] < 0.8, `${card.id}: межі предмета`);
+    props[card.id] = m[3].trim();
+  }
+  // Низька широка частина — крила Су-27 (лівіше за кілі) і колеса з прицілом гармати; станини гармати мають
+  // уміщатися у вікні, тож її повна права межа — окремо. Решта карток — лише межі предмета.
+  assert.equal(props.air, '--ew-low-l: .145; --ew-low-top: .68;');
+  assert.equal(props.artillery, '--ew-fit-r: .802; --ew-low-top: .59;');
+  for (const id of ['pvk', 'army', 'dshv', 'rocket', 'custom', 'sso']) assert.equal(props[id], '', id);
+  // Лише від 901px: на плитках фото по центру, текст на всю ширину.
+  const start = css.indexOf('@media (min-width: 901px) {\n  .ew-col-stage {');
+  assert.ok(start > 0);
+  const rule = css.slice(start, css.indexOf('\n}\n', start));
+  assert.match(rule, /--ew-img-w: max\(100vw, 159\.9vh\);/); // ширина кадру cover 1586×992
+  assert.match(rule, /--ew-pad: clamp\(22px, 6vw, 96px\);/);
+  assert.match(css, /\.ew-col-body \{\n  position: absolute; left: clamp\(22px, 6vw, 96px\);/); // той самий лівий відступ тексту
+  // найбільша ширина тексту й проміжок до предмета: без них уся формула розсипається
+  assert.match(rule, /--ew-measure-max: clamp\(300px, 32vw, 520px\);/);
+  assert.match(rule, /--ew-gap: 32px;/);
+  assert.match(rule, /--ew-subject-x: calc\(50vw \+ \(var\(--ew-subject-l\) - \.5\) \* var\(--ew-img-w\)\);/);
+  // не далі, ніж у кадру є запас ліворуч і ніж увесь предмет уміщається у вікні (24px до правого краю)
+  assert.match(rule, /--ew-shift-max: max\(0px, min\(var\(--ew-img-w\) \/ 2 - 50vw, 50vw - 24px - \(var\(--ew-fit-r\) - \.5\) \* var\(--ew-img-w\)\)\);/);
+  assert.match(rule, /--ew-shift: clamp\(0px, var\(--ew-pad\) \+ var\(--ew-measure-max\) \+ var\(--ew-gap\) - var\(--ew-subject-x\), var\(--ew-shift-max\)\);/);
+  assert.match(rule, /--ew-measure: clamp\(260px, var\(--ew-subject-x\) \+ var\(--ew-shift\) - var\(--ew-pad\) - var\(--ew-gap\), var\(--ew-measure-max\)\);/);
+  // Низ тексту — над низькою частиною (висота кадру .6255 ширини), лише коли текст доходить до неї по горизонталі;
+  // верх блоку — не ближче 16px до краю вікна. У спокої й під час появи — ті самі -46% / -50%, що й без правила.
+  assert.match(rule, /--ew-low-x: calc\(50vw \+ \(var\(--ew-low-l\) - \.5\) \* var\(--ew-img-w\) \+ var\(--ew-shift\)\);/);
+  assert.match(rule, /--ew-text-floor: calc\(\(var\(--ew-low-top\) - \.5\) \* \.6255 \* var\(--ew-img-w\) - var\(--ew-gap\) \+ max\(0px, var\(--ew-low-x\) - var\(--ew-pad\) - var\(--ew-measure\)\) \* 40\);/);
+  assert.match(rule, /--ew-body-y0: max\(16px - 50vh, min\(-46%, var\(--ew-text-floor\) - 96%\)\);/);
+  assert.match(rule, /--ew-body-y: max\(16px - 50vh, min\(-50%, var\(--ew-text-floor\) - 100%\)\);/);
+  // Запасні значення: зламаний ланцюжок змінних повертає фото в центр, звичайну ширину й положення тексту.
+  assert.match(rule, /\.ew-col-stage-art \{ background-position-x: calc\(50% \+ var\(--ew-shift, 0px\)\); \}/);
+  assert.match(rule, /\.ew-col-stage \.ew-col-body \{ width: var\(--ew-measure, min\(520px, 86vw\)\); \}/);
+  assert.match(css, /\.ew-col-body \{\n[^\n]*top: 50%; translate: 0 var\(--ew-body-y0, -46%\); width: min\(520px, 86vw\);/);
+  assert.match(css, /\.ew-col-stage\.is-open \.ew-col-body \{ opacity: 1; translate: 0 var\(--ew-body-y, -50%\); \}/);
+  assert.equal(css.match(/translate: 0 var\(--ew-body-y/g).length, 2);
+  // Окремого правила під один кадр більше немає: зсув задає лише ця формула.
+  assert.equal(css.match(/background-position-x/g).length, 1);
+  assert.doesNotMatch(css, /data-card="[a-z]+"\] \.ew-col/);
+});
+
+test('колонки: правки рев’ю — одна розширена колонка, кільце над затемненням, контраст рядка файла', async () => {
   const js = await read('launcher-columns.js');
   const css = await read('launcher-columns.css');
   const hud = await read('launcher-hud-core.js');
@@ -261,19 +357,9 @@ test('колонки: правки рев’ю — одна розширена �
   // На плитках рамка й кільце фокуса малюються над затемненням шапки.
   const tiles = css.slice(css.indexOf('@media (max-width: 900px) {'), css.indexOf('@media (prefers-reduced-motion: reduce)'));
   assert.match(tiles, /\.ew-col::after \{ z-index: 1; \}/);
-  // УДШВ: кадр позначено, і у високому вікні фото зсувається праворуч, не далі за запас кадру; на плитках зсуву немає.
-  assert.match(js, /stage\.dataset\.card = id;/);
-  assert.match(css, /@media \(min-width: 901px\) \{\n  \.ew-col-stage\[data-card="dshv"\] \.ew-col-stage-art \{\n    background-position-x: calc\(50% \+ clamp\(0px, [^;]*79\.9vh - 50vw[^;]*\)\);/);
   // Рядок файла в розгорнутому вигляді — кольором опису, не приглушеним; затемнення тягнеться далі у вузькому вікні.
   assert.match(css, /\.ew-col-status span \{ color: #cbd5e1;/);
   assert.match(css, /transparent max\(58%, calc\(1200px - 100%\)\)/);
   // «Таблиця 1» не розривається між рядками.
   assert.match(hud, /«Таблиця 1»/);
-});
-
-test('колонки: винищувач ПС у смузі наближено, розгорнутий вигляд показує весь кадр', async () => {
-  const css = await read('launcher-columns.css');
-  assert.match(css, /\.ew-col\[data-col="air"\] \.ew-col-art \{ background-size: auto 190%; background-position: 50% 69\.5%; \}/);
-  // Наближення стосується лише смуги, не фото розгорнутого вигляду.
-  assert.doesNotMatch(css, /\.ew-col-stage[^{]*\[data-card="air"\]/);
 });

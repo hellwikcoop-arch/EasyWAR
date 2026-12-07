@@ -17,6 +17,15 @@ const PHOTO_SRC = {
   custom: new URL('./brand-art/columns/custom.webp', import.meta.url).href,
   sso: new URL('./brand-art/columns/sso.webp', import.meta.url).href,
 };
+// Лише для смуг: той самий кадр, у якому предмет віддалено до розміру парашутиста УДШВ, а небо, землю й
+// боки добудовано (script/column_photos.py). Розгорнутий вигляд показує фото власника з PHOTO_SRC.
+const COLUMN_PHOTO_SRC = {
+  pvk: new URL('./brand-art/columns/pvk-column.webp', import.meta.url).href,
+  air: new URL('./brand-art/columns/air-column.webp', import.meta.url).href,
+  army: new URL('./brand-art/columns/army-column.webp', import.meta.url).href,
+  artillery: new URL('./brand-art/columns/artillery-column.webp', import.meta.url).href,
+  rocket: new URL('./brand-art/columns/rocket-column.webp', import.meta.url).href,
+};
 
 // Чорно-білі кадри: під мишею їм додається тон роду військ (CSS, атрибут data-mono).
 const MONO_PHOTOS = new Set(['dshv']);
@@ -71,7 +80,7 @@ if (view && topRight && dock) {
     column.toggleAttribute('data-mono', MONO_PHOTOS.has(card.id));
     const art = el('span', 'ew-col-art');
     art.setAttribute('aria-hidden', 'true');
-    art.style.backgroundImage = `url("${PHOTO_SRC[card.id]}")`;
+    art.style.backgroundImage = `url("${COLUMN_PHOTO_SRC[card.id] || PHOTO_SRC[card.id]}")`;
     const head = el('span', 'ew-col-head');
     // Номер сталий: з місця картки в HUD_CARDS (01–06, ВЛАСН — 07), тож вимкнений чи схований
     // модуль не перенумеровує решту.
@@ -154,7 +163,7 @@ if (view && topRight && dock) {
     const entry = columns.get(id);
     if (!card || !entry) return;
     stage.style.setProperty('--accent', card.accent);
-    stage.dataset.card = id; // для правил CSS про окремий кадр (зсув фото УДШВ у високому вікні)
+    stage.dataset.card = id; // CSS бере з нього межі предмета фото: зсув кадру й ширина тексту сцени
     stage.toggleAttribute('data-mono', MONO_PHOTOS.has(id));
     stageArt.style.backgroundImage = `url("${PHOTO_SRC[id]}")`;
     ghost.textContent = card.code;
