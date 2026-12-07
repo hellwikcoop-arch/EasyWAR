@@ -2,6 +2,8 @@
 // народження. Чиста логіка без DOM і без мережі. Ключ особи ніколи не змінюється: personKeyOf
 // завжди дорівнює personKey запису, тож EasyFLY (знімок клітинок, позначки «внесено», зіставлення
 // з оновленнями) і easyBASE не розходяться в тому, хто є хто. Уточнення лише розрізняє тезок.
+// EasyFLY зараз викликає personIdentity і sameName; personKeyOf, identityId і sameIdentity —
+// інтерфейс для easyBASE (P3), поведінково доведений тестом (personKeyOf = personKey).
 // Перевірка — tests/person-identity-core.test.mjs (лише синтетичні дані).
 import { personKey } from './tables-dashboard-core.js';
 
@@ -25,8 +27,12 @@ export function sameName(a, b) {
   return true;
 }
 
-/** Двозначний рік народження: до 30 — 20xx, далі — 19xx («87» → 1987, «05» → 2005). */
-const BIRTH_PIVOT = 30;
+/**
+ * Двозначний рік народження: до 10 включно — 20xx, далі — 19xx («87» → 1987, «05» → 2005,
+ * «11» → 1911). Те саме правило, що в плані для easybase-text-core.js (P2): дата народження
+ * читається однаково скрізь.
+ */
+const BIRTH_PIVOT = 10;
 const BIRTH = /^(\d{1,2})\.(\d{1,2})\.(\d{2}|\d{4})$/;
 
 /**
@@ -39,7 +45,7 @@ export function parseBirth(value) {
   const day = Number(match[1]);
   const month = Number(match[2]);
   const raw = Number(match[3]);
-  const year = match[3].length === 2 ? (raw < BIRTH_PIVOT ? 2000 + raw : 1900 + raw) : raw;
+  const year = match[3].length === 2 ? (raw <= BIRTH_PIVOT ? 2000 + raw : 1900 + raw) : raw;
   if (year < 1900) return null;
   const date = new Date(Date.UTC(year, month - 1, day, 12));
   if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;

@@ -44,7 +44,7 @@ export function updateTargets(what) {
 
 /** Префікс «що» для зміни клітинки з таблиць ескадрильї (2в): «Графа: Посада». */
 export const CELL_PREFIX = 'Графа: ';
-/** Ключ профілю: знімок клітинок теки { [id теки]: { [файл|аркуш|людина|графа]: значення } }. */
+/** Ключ профілю: знімок клітинок теки { [id теки]: { format: 2, rev, cells: { [файл|аркуш|людина|графа]: значення }, spans } } (див. BASELINE_FORMAT). */
 export const CELL_BASELINE_KEY = 'tables.easyfly.cell-baseline';
 /** Не більше змін клітинок за одне опитування (як MAX_SHARE_CHANGES у Rust); решта — наступного разу. */
 export const MAX_CELL_CHANGES = 200;
