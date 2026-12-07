@@ -74,6 +74,8 @@ check "Запуск активності" "$(printf '%s' "$start" | grep -q 'Sta
 # доступність localStorage/IndexedDB. Перезавантажує сторінку, тому йде до сценарію.
 sleep 8
 lost "після запуску активності"
+# Знімок logcat одразу після запуску: якщо емулятор зникне пізніше, хоч щось залишиться.
+adb logcat -d > "$OUT/logcat-start.txt" 2>/dev/null || true
 wpid=$(adb shell pidof "$PKG" | tr -d '\r')
 if [ -n "$wpid" ] && adb forward tcp:9222 "localabstract:webview_devtools_remote_$wpid" >/dev/null 2>&1; then
   node "$(dirname "$0")/webview-probe.mjs" 9222 "$OUT/probe.json" > /dev/null

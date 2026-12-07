@@ -130,8 +130,11 @@ jobs:
           command -v adb emulator
           echo no | "$sdk/avdmanager" create avd -n ci -k "system-images;android-34;google_apis;x86_64" -d pixel_6 -p "$ANDROID_AVD_HOME/ci.avd"
           ls "$ANDROID_AVD_HOME"
+          # -gpu guest: програмний рендеринг усередині гостя. З -gpu swiftshader_indirect емулятор
+          # на хості мовчки зникав за кілька секунд після запуску EasyFLY із новим оформленням
+          # «світіння» (backdrop-filter/blur), без OOM і без crash-дампа; 3 прогони поспіль.
           nohup emulator -avd ci -no-window -no-audio -no-boot-anim \
-            -no-snapshot -gpu swiftshader_indirect -camera-back none > emulator.log 2>&1 &
+            -no-snapshot -gpu guest -camera-back none > emulator.log 2>&1 &
           emulator -list-avds
           booted=0
           for i in $(seq 1 120); do
