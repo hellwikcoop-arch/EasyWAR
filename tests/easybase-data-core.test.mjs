@@ -13,6 +13,7 @@ import {
   syntheticJournal, syntheticModel, syntheticWorkbooks,
 } from './fixtures/easybase-synthetic.mjs';
 import { cargoAvailable, readBooks } from './helpers/easybase-reader.mjs';
+import { MODULE_SHEET_FILES, moduleSheetViews } from './helpers/easybase-module-sheets.mjs';
 import {
   FILE_STATES, FILE_TILES, GAP_TEXTS, GKP_MISSING_REASON, LINK_UNIT, RANGE_FUTURE_MONTHS, RANGE_PAST_MONTHS, XLS_HINT,
   buildDataset, gkpReason, monthOfText, subunitShort,
@@ -69,7 +70,8 @@ test('синтетична тека: детерміновано, той сами
   const shuffled = { ...output, files: [...output.files].reverse(), books: [...output.books].reverse(), views: [...output.views].reverse() };
   assert.deepEqual(build(shuffled), data);
   assert.deepEqual(Object.keys(data), ['today', 'folder', 'years', 'unitCodes', 'locations', 'subunits', 'tables', 'files', 'columns',
-    'positions', 'people', 'f21', 'links', 'fuel', 'fuelMode', 'journal', 'range', 'gaps', 'problems']);
+    'positions', 'people', 'f21', 'links', 'fuel', 'fuelMode', 'moduleRows', 'journal', 'range', 'gaps', 'problems']);
+  assert.deepEqual(data.moduleRows, { gkp: [], flights: [], fuelNorms: [], fleet: [], checks: [] }, 'граф ГКП і доданих стовпців у синтетичній теці немає');
   assert.equal(data.today, TODAY);
   assert.deepEqual(data.years, { hoursYear: SYNTHETIC_YEARS.year, hoursYearPrev: SYNTHETIC_YEARS.prev, current: SYNTHETIC_YEARS.year });
   assert.deepEqual(data.problems, [], 'у синтетичній теці немає неможливих дат і нечислових значень');
@@ -805,6 +807,40 @@ test('файли: .xlsm — книга Excel без розширення в на
   assert.equal(gkpOf('ГКП.doc'), gkpReason('ГКП.doc'));
   assert.equal(gkpOf('Журнал польотів.doc'), GKP_MISSING_REASON);
   assert.equal(gkpOf('Ugkpx.doc'), GKP_MISSING_REASON, '«gkp» — лише окремим словом');
+});
+
+test('рядки модулів із доданими графами: ГКП, техніка, журнал польотів, норма ПММ, перевірки — зі своїх аркушів', () => {
+  const data = buildDataset(raw(moduleSheetViews()), { today: TODAY });
+  assert.deepEqual(data.problems, []);
+  const person = surname => data.people.find(p => p.surname === surname).id;
+  const tableOf = fileName => data.tables.find(table => table.fileName === fileName).id;
+  const where = (key, row) => ({ id: `${tableOf(MODULE_SHEET_FILES[key])}|r${row}`, table: tableOf(MODULE_SHEET_FILES[key]), fileName: MODULE_SHEET_FILES[key] });
+  assert.deepEqual(data.moduleRows.gkp.map(({ short, ...row }) => row), [
+    { ...where('gkp', 4), sheet: 'ГКП', row: 4, name: 'Тестенко Іван Петрович', personId: person('Тестенко'), duty: 'Керівник польотів', rank: 'м-р',
+      klass: '1 клас', controls: 38, lastControl: '2026-11-20', checkDate: '2026-03-12', llk: '2026-05-15' },
+    { ...where('gkp', 5), sheet: 'ГКП', row: 5, name: 'Пробний Петро Іванович', personId: person('Пробний'), duty: 'Помічник керівника польотів', rank: 'к-н',
+      klass: '2 клас', controls: 12, lastControl: '2026-09-01', checkDate: '2026-02-10', llk: '2026-03-20' },
+  ], 'особа ГКП — та сама, що в бойовому розрахунку');
+  assert.deepEqual(data.moduleRows.flights, [
+    { ...where('flights', 4), sheet: 'Журнал', row: 4, personId: person('Пробний'), date: '2026-11-03', month: '2026-11', hours: 2.5 },
+    { ...where('flights', 5), sheet: 'Журнал', row: 5, personId: person('Тестенко'), date: '2026-10-20', month: '2026-10', hours: 1.5 },
+  ]);
+  assert.deepEqual(data.moduleRows.fleet.map(row => [row.board, row.type, row.state, row.resource]), [['01', 'Ан-26', 'Справний', 420], ['02', 'Мі-8', 'Ремонт', 35]]);
+  assert.deepEqual(data.moduleRows.fuelNorms, [
+    { ...where('fuel', 7), sheet: 'Листопад 2026', row: 7, unitCode: 'А0001', location: 'Аеродром Північний', norm: 180 },
+  ]);
+  assert.deepEqual(data.moduleRows.checks.map(row => [row.personId, row.date, row.months]),
+    [[person('Тестенко'), '2026-03-01', 12], [person('Пробний'), '2026-01-15', 12]], 'перевірка особи — з її рядка бойового розрахунку');
+  // «Дата перевірки» поруч із графами ГКП — перевірка ГКП, в іншому аркуші — перевірка техніки пілотування.
+  const roles = fileName => data.tables.find(table => table.fileName === fileName).roles;
+  assert.ok(roles(MODULE_SHEET_FILES.gkp).includes('gkpCheckDate') && !roles(MODULE_SHEET_FILES.gkp).includes('checkDate'));
+  assert.ok(roles(MODULE_SHEET_FILES.roster).includes('checkDate'));
+  assert.equal(data.gaps.some(gap => gap.id === 'gkp'), false, 'аркуш із графами ГКП є — прогалини ГКП немає');
+  // «Весь доступний період» охоплює дати журналу польотів і строки перевірок (01.03.2026 + 12 міс.).
+  assert.deepEqual([data.range.from, data.range.to], ['2026-01-15', '2027-03-01']);
+  const bare = buildDataset(raw(moduleSheetViews({ without: ['gkp', 'fleet', 'flights'] })), { today: TODAY });
+  assert.deepEqual([bare.moduleRows.gkp, bare.moduleRows.fleet, bare.moduleRows.flights], [[], [], []]);
+  assert.equal(bare.gaps.find(gap => gap.id === 'gkp').text, GKP_MISSING_REASON);
 });
 
 test('«сьогодні» обов’язкове; допоміжні: місяць із назви аркуша, скорочення підрозділу', () => {

@@ -1,7 +1,8 @@
-// easyBASE, ядро видів модулів і звітів (easybase-views-core.js): частина тестів прототипу
-// (test/core.test.mjs: види, показники, що сходяться, періоди, фільтри, зв'язок, звіти), перенесена на
-// синтетичну теку через справжній читач (tests/helpers/easybase-reader.mjs + syntheticWorkbooks() +
-// buildDataset) і на малі записи у формі відповіді читача. Лише вигадані дані.
+// easyBASE, ядро видів модулів і звітів (easybase-views-core.js): синтетична частина тестів прототипу
+// (test/core.test.mjs: види всіх 45 модулів, показники, що сходяться, періоди й свій період, фільтри, зв'язок,
+// копії, додані стовпці, видалення стовпця, документ теки, персоналізація, звіти), перенесена на синтетичну
+// теку через справжній читач (tests/helpers/easybase-reader.mjs + syntheticWorkbooks() + buildDataset) і на
+// малі записи у формі відповіді читача (tests/helpers/easybase-module-sheets.mjs). Лише вигадані дані.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -9,12 +10,14 @@ import { readFileSync } from 'node:fs';
 import { SYNTHETIC_FILES, SYNTHETIC_FOLDER, SYNTHETIC_SURNAMES, SYNTHETIC_TODAY, syntheticJournal, syntheticWorkbooks } from './fixtures/easybase-synthetic.mjs';
 import { cargoAvailable, readBooks } from './helpers/easybase-reader.mjs';
 import { makeContract } from './helpers/easybase-view-contract.mjs';
-import { LINK_UNIT, buildDataset } from '../src/workspace/easybase/easybase-data-core.js';
-import { CATALOG, CATALOG_SECTIONS, COPY_LIMIT, LABELS, MSG, moduleOf } from '../src/workspace/easybase/easybase-catalog-core.js';
+import { moduleSheetViews } from './helpers/easybase-module-sheets.mjs';
+import { GKP_MISSING_REASON, LINK_UNIT, buildDataset, gkpReason } from '../src/workspace/easybase/easybase-data-core.js';
+import { ART_KINDS, CATALOG, CATALOG_SECTIONS, COPY_LIMIT, LABELS, MODULE_IDS, MSG, moduleOf } from '../src/workspace/easybase/easybase-catalog-core.js';
+import { deserialize, serialize } from '../src/workspace/easybase/easybase-doc-core.js';
 import { FILTER_ROLES } from '../src/workspace/easybase/easybase-roles-core.js';
 import * as S from '../src/workspace/easybase/easybase-state-core.js';
 import { KLASSES, rankWords } from '../src/workspace/easybase/easybase-text-core.js';
-import { count, hoursKpi, hours, num, tons, OF_POSITIONS } from '../src/workspace/easybase/easybase-format-core.js';
+import { NBSP, count, hoursKpi, hours, hoursSum, num, tons, OF_POSITIONS } from '../src/workspace/easybase/easybase-format-core.js';
 import { MARKS, VIEW_MODULES, createEasybaseCore, defaultLayout, defaultState, medicalWindow } from '../src/workspace/easybase/easybase-views-core.js';
 
 const TODAY = SYNTHETIC_TODAY;
@@ -25,7 +28,10 @@ const { checkResult } = makeContract({ today: TODAY, filterRoles: FILTER_ROLES, 
 const unitFilter = value => ({ role: 'unit', value, label: value });
 const sum = (list, fn) => list.reduce((total, item) => total + fn(item), 0);
 const digits = textValue => Number(String(textValue).replace(/[^\d,]/g, '').replace(',', '.'));
-const REMAINING = CATALOG.map(module => module.id).filter(id => !VIEW_MODULES.includes(id));
+/** Модулі, яким потрібні графи поза формами (4), і модулі таблиці ГКП (2). */
+const ADDED = ['hours-monthly', 'fuel-norm', 'fleet', 'checks'];
+const GKP = ['gkp-controls', 'gkp-break'];
+const STATIC = ['p-text', 'p-image', 'p-carousel'];
 
 /* ------------------------------------------------------------------ синтетична тека через читач */
 
@@ -88,27 +94,30 @@ const handDataset = (views, today) => buildDataset({ files: [], books: [], views
 
 /* ================================================================== без читача */
 
-test('ядро без таблиць: модулі з даних — «Немає даних» із поясненням; невідомий модуль і ще не перенесені — помилка', () => {
+test('ядро без таблиць: усі 45 модулів — вид або «Немає даних» із поясненням, без помилок; невідомий модуль — помилка', () => {
   const core = createEasybaseCore(handDataset([], TODAY));
   const state = core.defaultState();
-  assert.deepEqual(VIEW_MODULES, CATALOG_SECTIONS.base);
-  assert.equal(VIEW_MODULES.length, 20);
+  assert.deepEqual(VIEW_MODULES, MODULE_IDS);
+  assert.deepEqual(VIEW_MODULES, Object.values(CATALOG_SECTIONS).flat());
+  assert.equal(VIEW_MODULES.length, 45);
   assert.ok(Object.isFrozen(VIEW_MODULES) && Object.isFrozen(core) && Object.isFrozen(MARKS));
   assert.deepEqual(core.VIEW_MODULES, VIEW_MODULES);
   for (const id of VIEW_MODULES) {
     const result = core.viewFor(id, state);
     checkResult(result, id);
+    assert.equal(result.meta.title, moduleOf(null, id).title);
     assert.notEqual(result.status, 'error', `${id}: без таблиць — «Немає даних», не помилка`);
     if (result.status === 'empty') assert.ok(result.meta.hint, `${id}: пояснення до «Немає даних»`);
   }
   assert.equal(okView(core, 'kpi-files', state).valueText, '0');
   assert.match(core.viewFor('kpi-staffing', state).meta.hint, /^Бракує стовпців: «.+»\.$/);
   assert.equal(core.viewFor('journal', state).meta.hint, MSG.noJournal);
-  for (const id of REMAINING) {
-    const result = core.viewFor(id, state);
-    checkResult(result, id);
-    assert.deepEqual([result.status, result.view, result.meta.hint, result.meta.title], ['error', null, MSG.unknownModule, moduleOf(null, id).title], id);
-  }
+  assert.equal(core.viewFor('hours-monthly', state).meta.hint, 'Бракує стовпців: «Дата польоту», «Наліт за політ, год».');
+  for (const id of GKP) assert.equal(core.viewFor(id, state).meta.hint, GKP_MISSING_REASON, id);
+  // Напис і зображення не залежать від таблиць; банер каже, чого бракує його показнику («Наліт частини»).
+  assert.deepEqual(['p-text', 'p-image'].map(id => core.viewFor(id, state).status), ['ok', 'ok']);
+  assert.equal(core.viewFor('p-banner', state).meta.hint, core.viewFor('kpi-hours', state).meta.hint);
+  assert.match(core.viewFor('p-banner', state).meta.hint, /^Бракує стовпців: /u);
   const unknown = core.viewFor('немає-такого', state);
   assert.deepEqual([unknown.status, unknown.view, unknown.meta.title, unknown.meta.hint], ['error', null, MSG.unknownModule, MSG.unknownModule]);
   assert.deepEqual(core.head(state), { title: 'Основні показники', sub: `таблиць 0 · осіб 0 · типів ПС 0 · ${AS_OF}`, folder: '', today: TODAY, todayText: AS_OF });
@@ -160,34 +169,54 @@ test('роки в підписах — із заголовків таблиць,
   assert.deepEqual(okView(core, 'kpi-staffing', state).note, 'Зайнято 2 з 3 посад');
   assert.equal(okView(core, 'kpi-hours', state).valueText, hoursKpi(2000.5));
   assert.deepEqual(core.head(state).sub, 'таблиць 1 · осіб 2 · типів ПС 0 · станом на 01.03.2031');
+  // Колишні пропозиції теж беруть роки із заголовків.
+  const year = okView(core, 'hours-year', state);
+  assert.deepEqual([year.sub, year.valueText, year.note, year.delta.label], ['2031 рік, усі особи разом', hoursSum(165), `2030 рік: ${hoursSum(200.5)}`, 'проти 2030 року']);
+  assert.deepEqual(okView(core, 'hours-unit', state).series.map(item => item.label), ['2030 рік', '2031 рік']);
+  assert.equal(core.viewFor('hours-unit', state).meta.title, 'Наліт за підрозділами: 2030 і 2031');
 });
 
 /* ================================================================== синтетична тека */
 
-test('кожен із 20 модулів дає правильний вид за кожного періоду, і так само на типовому дашборді', async t => {
+test('кожен із 45 модулів дає правильний вид за кожного періоду і зі своїм періодом, і так само на типовому дашборді', async t => {
   const run = await folder(t);
   if (!run) return;
   const { core, dataset } = run;
   let ok = 0;
+  const OWN = { mode: 'range', from: '2026-10-01', to: '2026-11-30' };
   for (const period of PERIODS) {
-    const state = core.setPeriod(core.defaultState(), period);
-    const refs = [...VIEW_MODULES, ...state.layout.instances.filter(inst => VIEW_MODULES.includes(inst.moduleId)).map(inst => inst.id)];
-    for (const ref of refs) {
-      const result = core.viewFor(ref, state);
-      checkResult(result, `${ref}@${period.mode}`);
-      const module = moduleOf(dataset, result.meta.moduleId);
-      assert.equal(result.meta.title, module.title);
-      assert.equal(result.meta.periodBound, Boolean(module.dateRole), `${ref}: прив’язка до періоду`);
-      if (!module.dateRole) assert.equal(result.status, 'ok', `${ref}@${period.mode}: модуль без дати має дані`);
-      if (result.status === 'ok') ok += 1;
-    }
-    for (const inst of state.layout.instances.filter(item => !VIEW_MODULES.includes(item.moduleId))) {
-      const result = core.viewFor(inst.id, state);
-      checkResult(result, `${inst.moduleId}@${period.mode}`);
-      assert.deepEqual([result.status, result.meta.hint], ['error', MSG.unknownModule], inst.moduleId);
+    const shared = core.setPeriod(core.defaultState(), period);
+    // Кожен модуль з датою на дашборді ще й зі своїм періодом: від спільної панелі не залежить.
+    const own = shared.layout.instances.filter(inst => moduleOf(dataset, inst.moduleId).dateRole)
+      .reduce((state, inst) => core.setOwnPeriod(state, inst.id, OWN), shared);
+    for (const state of [shared, own]) {
+      const refs = [...VIEW_MODULES, ...state.layout.instances.map(inst => inst.id)];
+      for (const ref of refs) {
+        const result = core.viewFor(ref, state);
+        const where = `${ref}@${period.mode}${state === own ? '+свій' : ''}`;
+        checkResult(result, where);
+        const module = moduleOf(dataset, result.meta.moduleId);
+        assert.equal(result.meta.title, module.title);
+        assert.equal(result.meta.periodBound, Boolean(module.dateRole), `${where}: прив’язка до періоду`);
+        if (ADDED.includes(module.id) || GKP.includes(module.id)) {
+          // Граф таблиці ГКП і доданих стовпців у синтетичній теці немає: модуль недоступний і каже чому.
+          assert.deepEqual([result.status, result.meta.hint], ['empty', GKP.includes(module.id) ? GKP_MISSING_REASON : result.meta.hint], where);
+          assert.match(result.meta.hint, GKP.includes(module.id) ? /^Потрібна таблиця ГКП/u : /^Бракує стовпців: /u, where);
+        } else if (module.id === 'leave-calendar') {
+          assert.deepEqual([result.status, result.meta.hint], ['empty', MSG.leaveDays], where);
+        } else if (!module.dateRole && !(module.id === 'p-carousel' && ref === module.id)) {
+          assert.equal(result.status, 'ok', `${where}: модуль без дати має дані`);
+        }
+        const inst = state.layout.instances.find(item => item.id === ref);
+        if (state === own && inst && module.dateRole) {
+          assert.equal(result.meta.ownPeriod, true, where);
+          assert.equal(result.meta.periodText, '01.10.2026–30.11.2026', where);
+        }
+        if (result.status === 'ok') ok += 1;
+      }
     }
   }
-  assert.ok(ok >= 120, `видів зі станом «ок»: ${ok}`);
+  assert.ok(ok >= 320, `видів зі станом «ок»: ${ok}`);
   const week = core.setPeriod(core.defaultState(), { mode: 'week' });
   for (const id of FUEL) {
     const result = core.viewFor(id, week);
@@ -308,13 +337,20 @@ test('період змінює лише модулі з датою; дані л
     const module = moduleOf(dataset, id);
     const results = states.map(state => core.viewFor(id, state));
     if (!module.dateRole) {
+      // Напис, зображення й карусель не мають ні таблиці, ні дати: рядка «станом на» в них немає.
+      const asOf = ['p-text', 'p-image', 'p-carousel'].includes(id) ? '' : AS_OF;
       for (const result of results) {
-        assert.deepEqual([result.meta.periodBound, result.meta.periodText, result.meta.ownPeriod], [false, AS_OF, false], id);
+        assert.deepEqual([result.meta.periodBound, result.meta.periodText, result.meta.ownPeriod], [false, asOf, false], id);
         assert.deepEqual(result.view, results[0].view, `${id}: вид не залежить від періоду`);
       }
     } else {
       results.forEach((result, i) => assert.equal(result.meta.periodText, core.periodRange(states[i]).text, id));
-      assert.notDeepEqual([results[0].status, results[0].view], [results[2].status, results[2].view], `${id}: тиждень і весь період різняться`);
+      // Недоступні модулі й календар відпусток без тривалостей порожні за будь-якого періоду.
+      if (![...ADDED, ...GKP, 'leave-calendar'].includes(id)) {
+        assert.notDeepEqual([results[0].status, results[0].view], [results[2].status, results[2].view], `${id}: тиждень і весь період різняться`);
+      } else {
+        assert.ok(results.every(result => result.status === 'empty' && result.meta.hint === results[0].meta.hint), id);
+      }
     }
   }
   const [week, month, , range] = states;
@@ -360,14 +396,17 @@ test('фільтр діє лише на модулі, чиї таблиці ма
   const { core, dataset } = run;
   const crewRole = dataset.positions.find(pos => pos.crewRole)?.crewRole;
   const values = { unit: 'Управління', crewRole, rank: 'к-н', klass: '2 клас', acType: 'Ан-26', vacant: 'occupied', medicalStatus: 'ok' };
+  // Як у прототипі; модулі ГКП тут без таблиці ГКП (фільтр не діє — нижче вони перевірені з аркушем ГКП),
+  // а «Вакантні посади» діє і на Ф-21: у реєстрі кожна таблиця з «П.І.Б.» має роль вакансії.
   const expected = {
-    unit: { applied: ['kpi-people', 'kpi-staffing', 'sections', 'ranks', 'records', 'kpi-links'], ignored: ['kpi-fuel', 'fuel-left', 'fuel-flow', 'journal', 'kpi-files', 'files-state'] },
-    crewRole: { applied: ['kpi-people', 'ranks', 'kpi-links'], ignored: ['fuel-left', 'journal'] },
-    rank: { applied: ['ranks', 'kpi-people'], ignored: ['fuel-left', 'kpi-files'] },
-    klass: { applied: ['klass'], ignored: ['kpi-fuel', 'journal'] },
-    acType: { applied: ['ac-types', 'kpi-hours'], ignored: ['fuel-flow'] },
-    vacant: { applied: ['kpi-staffing', 'sections', 'staffing', 'records'], ignored: ['fuel-left'] },
-    medicalStatus: { applied: ['kpi-medical', 'attention'], ignored: ['files-state'] },
+    unit: { applied: ['kpi-people', 'kpi-staffing', 'sections', 'ranks', 'meteo', 'plan-fact', 'crew-ready', 'records', 'kpi-links', 'p-smart', 'p-banner', 'checks'],
+      ignored: ['kpi-fuel', 'fuel-left', 'fuel-flow', 'fuel-dynamics', 'fuel-norm', 'journal', 'kpi-files', 'files-state', 'hours-monthly', 'fleet', 'gkp-controls', 'gkp-break'] },
+    crewRole: { applied: ['kpi-people', 'ranks', 'crew-ready', 'kpi-links'], ignored: ['meteo', 'plan-fact', 'fuel-left', 'gkp-controls', 'journal'] },
+    rank: { applied: ['ranks', 'kpi-people', 'meteo', 'plan-fact'], ignored: ['fuel-left', 'kpi-files', 'fleet', 'gkp-controls'] },
+    klass: { applied: ['klass', 'meteo'], ignored: ['kpi-fuel', 'journal'] },
+    acType: { applied: ['ac-types', 'meteo', 'kpi-hours'], ignored: ['gkp-controls', 'fuel-flow'] },
+    vacant: { applied: ['kpi-staffing', 'sections', 'staffing', 'records', 'meteo', 'plan-fact'], ignored: ['gkp-break', 'fuel-left'] },
+    medicalStatus: { applied: ['kpi-medical', 'attention', 'medical-timeline'], ignored: ['meteo', 'plan-fact', 'fuel-dynamics', 'files-state', 'gkp-break'] },
   };
   for (const role of FILTER_ROLES) {
     const state = core.addFilter(core.defaultState(), { role, value: values[role], label: values[role] });
@@ -387,9 +426,21 @@ test('фільтр діє лише на модулі, чиї таблиці ма
     for (const id of VIEW_MODULES) {
       const result = core.viewFor(id, state);
       checkResult(result, `${id}+${role}`);
-      assert.equal(result.meta.appliedFilters.length + result.meta.ignoredFilters.length, 1, `${id}: фільтр ${role} або діє, або ні`);
+      // Напис, зображення й карусель не мають таблиці: фільтр їх не стосується зовсім.
+      assert.equal(result.meta.appliedFilters.length + result.meta.ignoredFilters.length, STATIC.includes(id) ? 0 : 1, `${id}: фільтр ${role} або діє, або ні`);
     }
   }
+  // З аркушем ГКП фільтри за званням, класом і ЛЛК діють на модулі ГКП, а за підрозділом — ні.
+  const sheets = createEasybaseCore(handDataset(moduleSheetViews(), TODAY));
+  const appliedIn = (id, filter) => sheets.viewFor(id, sheets.addFilter(sheets.defaultState(), filter)).meta;
+  for (const [id, filter] of [['gkp-controls', { role: 'rank', value: 'к-н' }], ['gkp-controls', { role: 'klass', value: '2 клас' }],
+    ['gkp-break', { role: 'rank', value: 'м-р' }], ['gkp-break', { role: 'medicalStatus', value: 'expired' }]]) {
+    assert.deepEqual(appliedIn(id, filter).appliedFilters.map(item => item.role), [filter.role], `${id}+${filter.role}`);
+  }
+  for (const id of ['gkp-controls', 'gkp-break', 'fleet', 'hours-monthly', 'fuel-norm']) {
+    assert.deepEqual(appliedIn(id, unitFilter('Навчальна ланка')).ignoredFilters, [{ role: 'unit', label: LABELS.filterColumns.unit }], id);
+  }
+  assert.deepEqual(appliedIn('checks', unitFilter('Навчальна ланка')).appliedFilters.map(item => item.role), ['unit']);
 });
 
 test('фільтр справді відбирає дані, а на модулі без ролі не впливає', async t => {
@@ -448,21 +499,23 @@ test('зв’язок «Підрозділ ↔ Військова частина
   if (!run) return;
   const { core, dataset } = run;
   const base = core.defaultState();
-  for (const id of FUEL) assert.equal('linkSuggestion' in core.viewFor(id, base).meta, false, `${id}: без фільтра пропозиції немає`);
+  // Пропозиція — у кожному модулі, що бере дані лише з ПММ (і в недоступній ще «Витраті пального на годину»).
+  const LINKED = [...FUEL, 'fuel-dynamics', 'fuel-norm'];
+  for (const id of LINKED) assert.equal('linkSuggestion' in core.viewFor(id, base).meta, false, `${id}: без фільтра пропозиції немає`);
   const state = core.addFilter(base, unitFilter('Управління'));
-  for (const id of FUEL) {
+  for (const id of LINKED) {
     const result = core.viewFor(id, state);
     assert.deepEqual(result.meta.linkSuggestion, { id: LINK_UNIT, text: MSG.linkUnit }, id);
     assert.deepEqual(result.meta.ignoredFilters, [{ role: 'unit', label: 'Підрозділ' }]);
     assert.deepEqual(result.view, core.viewFor(id, base).view, `${id}: до відповіді нічого не змінюється`);
   }
-  for (const id of VIEW_MODULES.filter(item => !FUEL.includes(item))) {
+  for (const id of VIEW_MODULES.filter(item => !LINKED.includes(item))) {
     assert.equal('linkSuggestion' in core.viewFor(id, state).meta, false, `${id}: пропозиція лише в модулях пального`);
   }
   assert.equal(core.linksReport(state)[0].status, 'open');
 
   const mapped = core.setLinkMap(core.acceptLink(state, LINK_UNIT), LINK_UNIT, { Управління: ['А0001'] });
-  for (const id of FUEL) {
+  for (const id of LINKED) {
     const result = core.viewFor(id, mapped);
     checkResult(result, `${id}+зв’язок`);
     assert.equal('linkSuggestion' in result.meta, false);
@@ -480,7 +533,7 @@ test('зв’язок «Підрозділ ↔ Військова частина
   assert.equal(core.linksReport(mapped)[0].status, 'accepted');
 
   const declined = core.declineLink(state, LINK_UNIT);
-  for (const id of FUEL) {
+  for (const id of LINKED) {
     const result = core.viewFor(id, declined);
     assert.equal('linkSuggestion' in result.meta, false);
     assert.deepEqual(result.meta.ignoredFilters, [{ role: 'unit', label: 'Підрозділ' }]);
@@ -545,21 +598,32 @@ test('файл, який не вдалося прочитати: модуль �
     errors: [SYNTHETIC_FILES.cmd, SYNTHETIC_FILES.nav].map(fileName => ({ fileName, sheet: null, error: 'синтетична помилка читання' })),
   }));
   const names = [SYNTHETIC_FILES.cmd, SYNTHETIC_FILES.nav].sort((a, b) => a.localeCompare(b, 'uk'));
+  const whole = createEasybaseCore(build(output));
   for (const id of VIEW_MODULES) {
     const result = failedRosters.viewFor(id, failedRosters.defaultState());
     checkResult(result, `${id}: Д-02 не прочитано`);
-    const kinds = moduleOf(null, id).kinds;
-    // Ніколи не «Немає даних»: або помилка з назвами файлів, або вид з іншої таблиці і «частина даних».
-    assert.notEqual(result.status, 'empty', id);
+    const module = moduleOf(null, id);
+    const kinds = module.kinds;
+    // Там, де Д-02 могли дати дані, ніколи не «Немає даних»: або помилка з назвами файлів, або вид з іншої
+    // таблиці і «частина даних» (персоналізація про частину даних не каже).
+    if (kinds.includes('roster')) assert.notEqual(result.status, 'empty', id);
     if (result.status === 'error') {
       assert.ok(kinds.includes('roster'), `${id}: помилка лише там, де Д-02 могли дати дані`);
       assert.deepEqual([result.meta.statusText, result.meta.hint],
         [LABELS.statuses.error, `Не вдалося прочитати таблиці ${names.map(name => `«${name}»`).join(', ')}.`], id);
-    } else if (kinds.includes('roster')) {
+    } else if (kinds.includes('roster') && module.group === 'data') {
       assert.ok(result.meta.partial, `${id}: вид з Ф-21 — лише частина даних`);
     }
     if (kinds.length === 1 && kinds[0] === 'roster') assert.equal(result.status, 'error', id);
-    if (!kinds.length || kinds.includes('fuel')) assert.equal(result.status, 'ok', `${id}: інші таблиці прочитано`);
+    if (id === 'p-banner') {
+      // Показник банера («Наліт частини») — з Д-02: банер каже те саме, що й сам показник.
+      assert.deepEqual([result.status, result.meta.hint], ['empty', failedRosters.viewFor('kpi-hours', failedRosters.defaultState()).meta.hint]);
+    } else if ([...ADDED, ...GKP, 'p-carousel'].includes(id)) {
+      // Недоступні модулі, банер без показника й порожня карусель кажуть те саме, що й без збою читання.
+      assert.equal(result.status === 'empty' && result.meta.hint === whole.viewFor(id, whole.defaultState()).meta.hint, !kinds.includes('roster'), id);
+    } else if (!kinds.length || kinds.includes('fuel')) {
+      assert.equal(result.status, 'ok', `${id}: інші таблиці прочитано`);
+    }
   }
   assert.match(failedRosters.viewFor('kpi-people', failedRosters.defaultState()).meta.partial.text, /^Частина даних: не вдалося прочитати таблицю «Д-02/);
 });
@@ -676,6 +740,309 @@ test('ядро чисте й детерміноване: стан і набір 
   const files = core.filesReport(state);
   files[0].sheets.length = 0;
   assert.ok(core.filesReport(state)[0].sheets.length > 0);
+});
+
+test('ЛЛК: картка, «Потребує уваги», стрічка строків і готовність екіпажів показують те саме', async t => {
+  const run = await folder(t);
+  if (!run) return;
+  const { core, dataset } = run;
+  const state = core.defaultState();
+  const expired = dataset.people.filter(p => p.llkDue && p.llkDue < TODAY);
+  const soon = dataset.people.filter(p => p.llkDue && p.llkDue >= TODAY && p.llkDue <= '2027-01-06');
+  assert.deepEqual([expired.length, soon.length], [3, 5]);
+  const kpi = okView(core, 'kpi-medical', state);
+  assert.deepEqual([kpi.valueText, kpi.tone, kpi.note], ['3', 'bad', `Спливає за 30 днів: 5 · осіб з датою: ${dataset.people.filter(p => p.llkDue).length}`]);
+  assert.deepEqual(kpi.pick, { role: 'medicalStatus', value: 'expired', label: 'прострочено' });
+  const attention = okView(core, 'attention', state);
+  assert.equal(attention.rows.filter(row => row.chip.text === 'Прострочено').length, 3);
+  assert.equal(attention.rows.filter(row => row.chip.text === 'Скоро').length, 5);
+  const timelineId = state.layout.instances.find(inst => inst.moduleId === 'medical-timeline').id;
+  const timeline = okView(core, timelineId, state);
+  assert.deepEqual([timeline.from, timeline.to], ['2026-11-01', '2027-02-28']);
+  assert.equal(timeline.items.filter(item => item.statusLabel === 'Прострочено').length, 3);
+  assert.equal(timeline.items.filter(item => item.sub.startsWith('ЛЛК') && item.statusLabel === 'Скоро').length, 5);
+  assert.ok(timeline.items.some(item => item.sub.startsWith('ПМО')));
+  assert.ok(!JSON.stringify(timeline).includes('Чинна'), 'дійсну ЛЛК названо так, як в easyBASE');
+  const ready = core.viewFor('crew-ready', state);
+  assert.equal(ready.view.items[1].sub.startsWith('ЛЛК 3 · без допуску '), true);
+  assert.equal(ready.view.rows.filter(row => row.chip.text === 'ЛЛК прострочено').length, 3);
+  // Тривалості відпусток у формі немає: модуль не вгадує, а каже, чого бракує.
+  assert.match(ready.meta.gap.text, /^Бракує: тривалості відпусток \(у \d+ ос/u);
+  assert.equal(core.peopleList(core.addFilter(state, { role: 'medicalStatus', value: 'expired' })).rows.length, 3);
+});
+
+test('колишні пропозиції сходяться з набором даних: вік, вислуга, наліт за рік і за підрозділами, стрибки, картка підрозділу', async t => {
+  const run = await folder(t);
+  if (!run) return;
+  const { core, dataset } = run;
+  const state = core.defaultState();
+  const people = dataset.people;
+  const age = okView(core, 'age', state);
+  assert.equal(sum(age.bins, bin => bin.count), people.filter(p => p.birthDate).length);
+  assert.deepEqual(age.unitForms, ['рік', 'роки', 'років']);
+  const service = okView(core, 'service', state);
+  assert.equal(sum(service.bins, bin => bin.count), people.filter(p => typeof p.serviceYears === 'number').length);
+  const year = okView(core, 'hours-year', state);
+  const now = sum(people.filter(p => typeof p.hoursYear === 'number'), p => p.hoursYear);
+  assert.equal(year.valueText, hoursSum(now));
+  assert.equal(year.delta.label, `проти ${dataset.years.hoursYearPrev} року`);
+  assert.equal(year.sub, `${dataset.years.hoursYear} рік, усі особи разом`);
+  const units = okView(core, 'hours-unit', state);
+  assert.deepEqual(units.series.map(item => item.label), [`${dataset.years.hoursYearPrev} рік`, `${dataset.years.hoursYear} рік`]);
+  assert.equal(Math.round(sum(units.series[1].values, value => value ?? 0)), Math.round(now), 'наліт за підрозділами в сумі — наліт за рік');
+  const jump = core.viewFor('parachute', state);
+  assert.ok(jump.view.items.some(item => item.label === 'Звільнені від стрибків'));
+  assert.doesNotMatch(JSON.stringify(jump.view) + jump.meta.sub, /Звільнено|кого звільнено/u, 'не має звучати як звільнення зі служби');
+  assert.equal(sum(jump.view.items, item => item.value), people.length);
+  // Картка підрозділу — ті самі посади, що й «Укомплектованість за підрозділами».
+  const placed = core.place(state, 'unit-card');
+  const card = core.viewFor(placed.lastId, placed);
+  const unit = dataset.subunits[0];
+  assert.equal(card.meta.sub, unit.name);
+  assert.equal(card.view.items[0].sub, `${num(unit.occupied)} з ${count(unit.positions, OF_POSITIONS)}`);
+  const other = core.setSettings(placed, placed.lastId, { unit: dataset.subunits[3].name });
+  assert.equal(core.viewFor(placed.lastId, other).meta.sub, dataset.subunits[3].name);
+  assert.equal(core.viewFor(placed.lastId, core.setSettings(placed, placed.lastId, { unit: 'Невідомий' })).meta.sub, unit.name, 'невідомий підрозділ не приймається');
+  // Фільтр за підрозділом перекриває налаштування картки.
+  assert.equal(core.viewFor(placed.lastId, core.addFilter(placed, unitFilter(dataset.subunits[2].name))).meta.sub, dataset.subunits[2].name);
+  const klassUnit = okView(core, 'klass-unit', state);
+  assert.equal(sum(klassUnit.rows, row => sum(row.values, value => value ?? 0)), people.filter(p => p.klass).length);
+  const instructors = core.viewFor('instructors', state);
+  assert.match(instructors.meta.sub, /^Осіб із допуском інструктора: \d+$/u);
+  assert.equal(instructors.view.max, Math.max(...instructors.view.rows.flatMap(row => row.values)));
+});
+
+test('модулі з доданими графами й ГКП: з аркушів — вид, що сходиться з рядками; без аркуша ГКП — причина, для .doc — з назвою файла', () => {
+  const dataset = handDataset(moduleSheetViews(), TODAY);
+  const core = createEasybaseCore(dataset);
+  const state = core.defaultState();
+  const contract = makeContract({ today: TODAY, filterRoles: FILTER_ROLES, moduleOf: id => moduleOf(dataset, id) });
+  for (const id of VIEW_MODULES) contract.checkResult(core.viewFor(id, state), id);
+  for (const id of [...ADDED, ...GKP]) {
+    const result = core.viewFor(id, state);
+    assert.equal(result.status, 'ok', `${id}: ${result.meta.hint}`);
+    assert.equal(core.place(state, id).notice, null, `${id}: модуль ставиться на дашборд`);
+  }
+  const monthly = okView(core, 'hours-monthly', state);
+  assert.deepEqual(monthly.points.map(point => point.key), ['2026-10', '2026-11']);
+  assert.deepEqual(monthly.series[0].values, [1.5, 2.5]);
+  assert.equal(core.viewFor('hours-monthly', state).meta.sub, 'За журналом польотів');
+  assert.equal(core.viewFor('hours-monthly', core.setPeriod(state, { mode: 'week' })).meta.hint, 'За цей період польотів у журналі немає.');
+  assert.deepEqual(okView(core, 'fuel-norm', state).rows, [{ key: 'А0001|Аеродром Північний', label: 'в/ч А0001 · Аеродром Північний', value: 200, valueText: `200${NBSP}кг/год · норма 180` }],
+    'використано 4 т за 20 год — 200 кг на годину');
+  const fleet = okView(core, 'fleet', state);
+  assert.deepEqual([fleet.totalText, fleet.items.map(item => [item.label, item.value])],
+    ['2', [['Справний', 1], ['Ремонт', 1]]], 'стани без бортів не показано');
+  const checks = okView(core, 'checks', state);
+  assert.deepEqual(checks.items.map(item => [item.label, item.date, item.statusLabel]), [['ПРОБНИЙ П.І.', '2027-01-15', 'Дійсна'], ['ТЕСТЕНКО І.П.', '2027-03-01', 'Дійсна']]);
+  const controls = okView(core, 'gkp-controls', state);
+  assert.deepEqual(controls.rows.map(row => [row.label, row.value]), [['Керівник польотів', 38], ['Помічник керівника польотів', 12]]);
+  assert.equal(controls.measureLabel, `Керівництв у ${dataset.years.current} році`);
+  const pause = okView(core, 'gkp-break', state);
+  assert.deepEqual(pause.items.map(item => [item.date, item.statusLabel]), [['2026-09-01', 'Понад 60 днів'], ['2026-11-20', 'До 30 днів']]);
+  assert.equal(pause.items[1].sub, 'Керівник польотів · 17 днів без керівництва · перевірка 12.03.2026');
+  assert.deepEqual(core.viewFor('gkp-controls', core.addFilter(state, { role: 'rank', value: 'к-н' })).view.rows.map(row => row.label), ['Помічник керівника польотів']);
+  // Без аркуша ГКП: «Потрібна таблиця ГКП…»; документ Word 97–2003 з «ГКП» у назві — причина E1 з цією назвою.
+  const bare = createEasybaseCore(handDataset(moduleSheetViews({ without: ['gkp'] }), TODAY));
+  for (const id of GKP) assert.deepEqual([bare.viewFor(id, bare.defaultState()).status, bare.viewFor(id, bare.defaultState()).meta.hint], ['empty', GKP_MISSING_REASON], id);
+  const doc = createEasybaseCore(buildDataset({ files: [{ name: 'Склад ГКП Навчальний.doc', format: 'doc' }], books: [], views: [], extras: [], errors: [] }, { today: TODAY }));
+  for (const id of GKP) assert.equal(doc.viewFor(id, doc.defaultState()).meta.hint, gkpReason('Склад ГКП Навчальний.doc'), id);
+  assert.equal(doc.place(doc.defaultState(), 'gkp-break').notice.tone, 'warn', 'недоступний модуль на дашборд не ставиться');
+});
+
+test('стовпці додано в easyBASE, а у файлі їх ще немає: модуль стоїть на дашборді й каже «Немає даних» з підказкою', async t => {
+  const run = await folder(t);
+  if (!run) return;
+  const { core } = run;
+  const base = core.defaultState();
+  for (const id of ADDED) {
+    for (const where of ['own', 'main']) {
+      const added = core.addColumns(base, id, where);
+      if (added.notice) {
+        // У книгу, що відкривається лише для перегляду, або без основної таблиці стовпці не дописуються.
+        assert.equal(where, 'main', `${id}: окрема таблиця завжди можлива`);
+        continue;
+      }
+      const placed = core.place(added, id);
+      assert.equal(placed.notice, null, `${id}/${where}: модуль став доступним`);
+      for (const ref of [placed.lastId, id]) {
+        const result = core.viewFor(ref, placed);
+        checkResult(result, `${id}/${where}`);
+        assert.deepEqual([result.status, result.view, result.meta.statusText, result.meta.hint], ['empty', null, 'Немає даних', MSG.unfilled], `${id}/${where}`);
+      }
+      assert.equal(core.addColumns(added, id, where).notice.text, MSG.alreadyAdded);
+      // Доданий стовпець прибрали — модуль знову недоступний, і екземпляр каже, чого бракує.
+      const column = added.decisions.addedColumns.find(item => item.addedBy === id);
+      const dropped = core.hideColumn(placed, column.id);
+      assert.match(core.viewFor(placed.lastId, dropped).meta.hint, /^Бракує стовпців: /u, `${id}/${where}`);
+    }
+  }
+  assert.equal(core.addColumns(base, 'klass', 'own').notice.text, MSG.unknownModule);
+});
+
+test('копії: п’яту копію модуля відхилено з точним текстом — і через «Поставити», і через «Копія»; лічильник у виді й меню', async t => {
+  const run = await folder(t);
+  if (!run) return;
+  const { core } = run;
+  let state = core.defaultState();
+  assert.equal(state.layout.instances.filter(inst => inst.moduleId === 'klass').length, 1);
+  for (let i = 0; i < 3; i += 1) {
+    state = core.place(state, 'klass');
+    assert.equal(state.notice, null);
+  }
+  assert.equal(MSG.copyLimit, 'Один модуль на одній таблиці можна поставити не більш як 4 рази.');
+  assert.equal(core.viewFor(state.lastId, state).meta.copiesUsed, COPY_LIMIT);
+  assert.deepEqual([core.menuFor(state, state.lastId).canCopy, core.menuFor(state, state.lastId).copiesText], [false, `${COPY_LIMIT} з ${COPY_LIMIT}`]);
+  const refused = core.place(state, 'klass');
+  assert.deepEqual(refused.notice, { tone: 'warn', text: MSG.copyLimit });
+  assert.deepEqual(refused.layout.instances, state.layout.instances, 'відмова нічого не змінює');
+  assert.equal(core.copy(state, state.lastId).notice.text, MSG.copyLimit);
+  assert.equal(core.place(refused, 'ranks').notice, null, 'наступна дія прибирає повідомлення');
+  const removed = core.remove(state, state.lastId);
+  assert.equal(core.viewFor(removed.layout.instances.find(inst => inst.moduleId === 'klass').id, removed).meta.copiesUsed, COPY_LIMIT - 1);
+  assert.equal(core.place(removed, 'klass').notice, null, 'після прибирання копію знову можна поставити');
+  // Копії показують той самий вид, доки налаштування однакові.
+  const copies = state.layout.instances.filter(inst => inst.moduleId === 'klass').map(inst => core.viewFor(inst.id, state).view);
+  copies.forEach(view => assert.deepEqual(view, copies[0]));
+});
+
+test('видалення стовпця: dependents називає саме ті модулі, що після нього лишаються без даних або з частиною даних', async t => {
+  const run = await folder(t);
+  if (!run) return;
+  const { core, dataset } = run;
+  const state = core.defaultState();
+  const cmd = SYNTHETIC_FILES.cmd;
+  for (const role of ['medicalDate', 'hoursTotal', 'klass', 'birthDate']) {
+    const column = dataset.columns.find(col => col.role === role && col.fileName === cmd);
+    const report = core.dependents(state, column.id);
+    const hidden = core.hideColumn(state, column.id);
+    assert.ok(report.modules.length > 0, `${role}: хоч один модуль залежить`);
+    for (const item of report.modules) {
+      const before = core.viewFor(item.id, state);
+      const after = core.viewFor(item.id, hidden);
+      checkResult(after, `${item.id} без «${column.label}»`);
+      assert.notEqual(before.status, 'empty', `${item.id}: до видалення мав дані`);
+      if (item.full) {
+        assert.equal(after.status, 'empty', `${item.id}: без даних`);
+        assert.match(after.meta.hint, /^Бракує стовпців: /u, item.id);
+      } else {
+        assert.ok(after.meta.partial || after.status === 'ok', `${item.id}: частина даних`);
+      }
+    }
+    // Модулі, яких немає у звіті, після видалення не стають недоступними.
+    for (const id of VIEW_MODULES.filter(item => !report.modules.some(entry => entry.id === item))) {
+      const before = core.viewFor(id, state);
+      const after = core.viewFor(id, hidden);
+      if (before.status === 'ok' && after.status === 'empty') assert.doesNotMatch(after.meta.hint, /^Бракує стовпців/u, `${id}: не названо в попередженні про «${column.label}»`);
+    }
+    assert.ok(report.text.startsWith(`Стовпець «${column.label}» у таблиці `), role);
+    assert.ok(report.text.endsWith(`У файлі «${cmd}» стовпець лишається: EasyWAR ваш файл не змінює.`), role);
+    assert.deepEqual(core.columnsReport(hidden, column.table).removed, [{ id: column.id, label: column.label }]);
+  }
+});
+
+test('документ теки: serialize → deserialize повертає той самий стан і ті самі види', async t => {
+  const run = await folder(t);
+  if (!run) return;
+  const { core, dataset } = run;
+  let busy = core.defaultState();
+  const id = moduleId => busy.layout.instances.find(inst => inst.moduleId === moduleId).id;
+  busy = core.setPeriod(busy, { mode: 'range', from: '2026-08-01', to: '2026-11-30' });
+  busy = core.addFilter(core.addFilter(busy, unitFilter('1 авіаційна ескадрилья')), { role: 'medicalStatus', value: 'soon', label: 'спливає за 30 днів' });
+  busy = core.setLinkMap(core.acceptLink(busy, LINK_UNIT), LINK_UNIT, { '1 авіаційна ескадрилья': ['А0001'] });
+  busy = core.setOwnPeriod(busy, id('fuel-left'), { mode: 'month' });
+  busy = core.togglePart(busy, id('kpi-staffing'), 'ring');
+  busy = core.setVariant(core.resize(busy, id('klass'), 8), id('klass'), 'ring');
+  busy = core.place(busy, 'p-banner');
+  busy = core.setSettings(busy, busy.lastId, { heading: 'Заголовок', text: 'Текст', source: 'kpi-medical' });
+  busy = core.copy(busy, id('ranks'));
+  busy = core.addSlide(busy, id('p-carousel'), id('klass'));
+  busy = core.setCarouselAuto(busy, id('p-carousel'), false);
+  busy = core.addColumns(busy, 'fleet', 'own');
+  busy = core.hideColumn(busy, dataset.columns.find(col => col.role === 'language').id);
+  busy = core.move(busy, id('records'), 0);
+  for (const state of [core.defaultState(), busy, core.place(core.defaultState(), 'klass')]) {
+    const saved = serialize(state, { folderId: 'навчальна-тека', revision: 3 });
+    const text = JSON.stringify(saved);
+    const back = deserialize(text, { today: TODAY });
+    assert.deepEqual([back.status, back.revision, back.note], ['ok', 3, null]);
+    assert.deepEqual(back.state.layout, state.layout);
+    assert.deepEqual(back.state.decisions, state.decisions);
+    for (const ref of [...VIEW_MODULES, ...state.layout.instances.map(inst => inst.id)]) {
+      assert.deepEqual(core.viewFor(ref, back.state), core.viewFor(ref, state), `${ref}: той самий вид після читання документа`);
+    }
+    assert.deepEqual(serialize(back.state, { folderId: 'навчальна-тека', revision: 3 }), saved, 'повторний запис — той самий документ');
+  }
+});
+
+test('персоналізація: банер бере число лише з показника, напис і зображення змінюються, «розумний» пояснює вибір', async t => {
+  const run = await folder(t);
+  if (!run) return;
+  const { core } = run;
+  let state = core.place(core.defaultState(), 'p-banner');
+  const banner = state.lastId;
+  const hoursKpiView = okView(core, 'kpi-hours', state);
+  assert.deepEqual(okView(core, banner, state), { kind: 'banner', heading: 'Наліт частини', text: 'Число оновлюється само, коли змінюються дані в таблицях.',
+    valueText: hoursKpiView.valueText, valueLabel: `${hoursKpiView.label} · ${hoursKpiView.sub}`, live: true, size: 'big' });
+  state = core.setSettings(state, banner, { heading: 'Наш заголовок', text: 'Наш текст', valueText: '999', value: 999 });
+  assert.deepEqual([okView(core, banner, state).heading, okView(core, banner, state).text], ['Наш заголовок', 'Наш текст']);
+  assert.equal(okView(core, banner, state).valueText, hoursKpiView.valueText, 'вписане вручну число не приймається');
+  state = core.setSettings(state, banner, { source: 'kpi-staffing' });
+  assert.equal(okView(core, banner, state).valueText, okView(core, 'kpi-staffing', state).valueText);
+  assert.equal(okView(core, banner, core.setSettings(state, banner, { source: 'klass' })).valueText, okView(core, 'kpi-staffing', state).valueText, 'джерело — лише показник');
+  const filtered = core.addFilter(state, unitFilter('Вертолітна ланка'));
+  assert.equal(okView(core, banner, filtered).valueText, okView(core, 'kpi-staffing', filtered).valueText, 'банер живий: реагує на фільтр');
+  const fuelBanner = core.setSettings(state, banner, { source: 'kpi-fuel' });
+  assert.equal(core.viewFor(banner, fuelBanner).meta.periodBound, true);
+  assert.equal(core.viewFor(banner, core.setPeriod(fuelBanner, { mode: 'week' })).status, 'empty');
+
+  state = core.place(state, 'p-text');
+  const note = state.lastId;
+  state = core.setSettings(state, note, { heading: 'Нагадування', text: 'Перевірити строки ЛЛК до кінця місяця.' });
+  assert.deepEqual(okView(core, note, state), { kind: 'banner', heading: 'Нагадування', text: 'Перевірити строки ЛЛК до кінця місяця.', live: false, size: 'mid' });
+  assert.equal(core.viewFor(note, state).meta.periodText, '');
+  state = core.place(state, 'p-image');
+  const image = state.lastId;
+  assert.deepEqual(ART_KINDS, ['contour', 'grid', 'bars']);
+  for (const art of ART_KINDS) assert.equal(okView(core, image, core.setSettings(state, image, { art })).art, art);
+  assert.equal(okView(core, image, core.setSettings(state, image, { art: 'photo' })).art, 'contour');
+  assert.equal(okView(core, image, core.setSettings(state, image, { caption: 'Підпис' })).caption, 'Підпис');
+
+  const smart = okView(core, 'p-smart', state);
+  assert.match(smart.reason, /^Обрано автоматично: це найбільша зміна серед \d+ показників\./u);
+  assert.ok(['up', 'down'].includes(smart.delta.dir));
+  assert.match(okView(core, 'p-smart', core.addFilter(state, unitFilter('Вертолітна ланка'))).heading, /^Наліт за рік: Вертолітна ланка$/u,
+    'без зв’язку пальне за підрозділом не порівнюється');
+});
+
+test('карусель: тримає будь-які модулі, без вибору інтервалу; слайди додаються, прибираються і переставляються', async t => {
+  const run = await folder(t);
+  if (!run) return;
+  const { core } = run;
+  const base = core.defaultState();
+  const id = base.layout.instances.find(inst => inst.moduleId === 'p-carousel').id;
+  const carousel = okView(core, id, base);
+  assert.deepEqual(carousel, { kind: 'carousel', auto: true, slides: [
+    { ref: 'age', moduleId: 'age', title: 'Вік льотного складу' }, { ref: 'service', moduleId: 'service', title: 'Вислуга років' },
+    { ref: 'hours-unit', moduleId: 'hours-unit', title: moduleOf(core.dataset, 'hours-unit').title }] });
+  assert.deepEqual(Object.keys(base.layout.carousel[id]).sort(), ['auto', 'slides'], 'інтервал не зберігається й не вибирається');
+  carousel.slides.forEach(slide => checkResult(core.viewFor(slide.ref, base), `слайд ${slide.ref}`));
+  const klass = base.layout.instances.find(inst => inst.moduleId === 'klass').id;
+  const added = core.addSlide(base, id, klass);
+  assert.deepEqual(core.slidesOf(added, id).map(slide => [slide.ref, slide.moduleId]).pop(), [klass, 'klass']);
+  assert.equal(core.menuFor(added, klass).carousels[0].has, true);
+  assert.equal(core.addSlide(added, id, klass).notice.text, MSG.carouselHas);
+  assert.equal(core.addSlide(base, id, id).notice.text, MSG.carouselSelf);
+  assert.equal(core.addSlide(base, id, 'p-carousel').notice.text, MSG.carouselSelf);
+  assert.deepEqual(core.removeSlide(base, id, 1).layout.carousel[id].slides, ['age', 'hours-unit']);
+  assert.deepEqual(core.moveSlide(base, id, 2, 0).layout.carousel[id].slides, ['hours-unit', 'age', 'service']);
+  assert.equal(okView(core, id, core.setCarouselAuto(base, id, false)).auto, false);
+  const emptied = core.removeSlide(core.removeSlide(core.removeSlide(base, id, 0), id, 0), id, 0);
+  assert.deepEqual([core.viewFor(id, emptied).status, core.viewFor(id, emptied).meta.hint], ['empty', MSG.carouselEmpty]);
+  const copied = core.copy(base, id);
+  assert.deepEqual(copied.layout.carousel[copied.lastId], base.layout.carousel[id]);
+  assert.equal(id in core.remove(base, id).layout.carousel, false);
+  assert.equal(core.viewFor('p-carousel', base).meta.hint, MSG.carouselEmpty, 'карусель без місця на дашборді — без слайдів');
 });
 
 test('у коді ядра немає «зараз», мережі, DOM, сторонніх прізвищ і текстів лише для прототипу', () => {

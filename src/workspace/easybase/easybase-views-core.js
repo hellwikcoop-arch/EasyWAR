@@ -13,12 +13,13 @@
 // ніколи не показується як «немає даних»: модуль без інших таблиць свого виду — `error`, з іншими —
 // `ok` із `meta.partial`, де названо файл.
 //
-// У цій частині (P3, частина 3) види мають 20 модулів, що були в easyBASE від початку
-// (`VIEW_MODULES`); решта модулів каталогу поки відповідає як невідомий модуль.
+// Види мають усі 45 модулів каталогу (`VIEW_MODULES`). Модулі ГКП і чотири модулі з доданими
+// стовпцями беруть рядки з `dataset.moduleRows` (аркуші з графами ГКП чи доданими графами); поки таких
+// граф у теці немає, модуль недоступний (причина — з каталогу) або порожній («Стовпці додано…»).
 // Стан — той самий, що в easybase-state-core.js ({ layout, decisions, … }). Роки в підписах — з набору
 // даних. Без DOM, без «зараз», без мережі. Перевірка — tests/easybase-views-core.test.mjs.
 import {
-  ACCENTS, BACKGROUNDS, CATALOG_SECTIONS, COPY_LIMIT, LABELS, LIST_LIMIT, MSG, PERIOD_MODES, SOON_DAYS, STATIC_PERSONAL, STYLES,
+  ACCENTS, ART_KINDS, BACKGROUNDS, COPY_LIMIT, LABELS, MODULE_IDS, LIST_LIMIT, MSG, PERIOD_MODES, SOON_DAYS, STATIC_PERSONAL, STYLES,
   TABLE_LIMIT, addedStateOf, availability, contextOf, copiesOf, dataNoteOf, defaultSettingsFor, instancesOf, mainTableOf, modulesFor,
   roleLabelOf, sourceTables, tableLabelOf,
 } from './easybase-catalog-core.js';
@@ -29,14 +30,15 @@ import { FILE_STATES, LINK_UNIT, LLK_MONTHS, PMO_MONTHS } from './easybase-data-
 import { carries, roleLabel } from './easybase-roles-core.js';
 import { KLASSES, RANK_CODES, rankWords } from './easybase-text-core.js';
 import {
-  DOT, OF_PERSONS, OF_POSITIONS, PERSONS, RECORDS, addMonths, count, date, dateTime, diffDays, hours, hoursKpi, hoursSum, isIso,
-  monthLong, monthShort, more, num, percent, percentKpi, plural, quote, tons, unitText,
+  DASH, DAYS, DOT, NBSP, OF_PERSONS, OF_POSITIONS, PERSONS, RECORDS, YEARS, addDays, addMonths, ageOn, count, date, dateTime, diffDays,
+  hours, hoursKpi, hoursSum, isIso, monthGenitive, monthLong, monthShort, more, num, percent, percentKpi, plural, quote, signedPercent,
+  tons, unitText,
 } from './easybase-format-core.js';
 
 export { defaultLayout, defaultState, medicalWindow };
 
-/** Модулі, для яких у цій частині вже є види: 20 модулів easyBASE від початку. */
-export const VIEW_MODULES = Object.freeze(CATALOG_SECTIONS.base.slice());
+/** Модулі, для яких ядро будує види: усі 45 модулів каталогу. */
+export const VIEW_MODULES = Object.freeze(MODULE_IDS.slice());
 
 /** Шість позначок підготовки (день/ніч × ПМУ/СМУ/мінімум погоди) у порядку граф форми. */
 export const MARKS = Object.freeze([
@@ -77,7 +79,10 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
   const years = dataset?.years ?? {};
   const modules = modulesFor(dataset);
   const MODULE = new Map(modules.map(module => [module.id, module]));
-  const BUILT = new Set(VIEW_MODULES);
+  // Роки в підписах: рік нальоту з граф «Наліт за <рік>» (інакше поточний), попередній — з графи чи на рік менший.
+  const CURRENT = Number.isInteger(years.current) ? years.current : Number(String(today).slice(0, 4));
+  const YEAR = Number.isInteger(years.hoursYear) ? years.hoursYear : CURRENT;
+  const PREV = Number.isInteger(years.hoursYearPrev) ? years.hoursYearPrev : YEAR - 1;
 
   /* --- довідники з набору даних --- */
   const SUBUNITS = arr(dataset?.subunits).filter(item => item && typeof item.name === 'string' && item.name);
@@ -89,6 +94,8 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
   const F21 = arr(dataset?.f21).filter(isObject);
   const F21S_BY_PERSON = new Map();
   for (const record of F21) if (record.personId) F21S_BY_PERSON.set(record.personId, [...(F21S_BY_PERSON.get(record.personId) ?? []), record]);
+  // Перший запис Ф-21 особи — основний (особа буває в кількох рядках Ф-21).
+  const F21_BY_PERSON = new Map([...F21S_BY_PERSON].map(([id, list]) => [id, list[0]]));
   // Записи Ф-21 без пари в Д-02: особи, яких немає в списках посад.
   const F21_ONLY = F21.filter(record => !record.personId);
   const FUEL = arr(dataset?.fuel).filter(isObject);
@@ -117,6 +124,12 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
     return { passed, llkDue, pmoDue, llkDays, pmoDays, status, chip };
   }
   const MEDICAL = new Map(PEOPLE.map(person => [person.id, medicalAt(person.llk)]));
+  // Останній день відпустки — лише коли в таблиці є її тривалість (у формах Д-02 лише дата виходу).
+  const LEAVE_END = new Map(PEOPLE.map(person => [person.id, isObject(person.leave) && isIso(person.leave.start) && isNum(person.leave.days)
+    && person.leave.days > 0 ? addDays(person.leave.start, person.leave.days - 1) : null]));
+  // Рядки аркушів із графами ГКП і доданими графами (`buildDataset` → `moduleRows`).
+  const MODULE_ROWS = isObject(dataset?.moduleRows) ? dataset.moduleRows : {};
+  const rowsIn = key => arr(MODULE_ROWS[key]).filter(isObject);
   const asOfText = `станом на ${date(today)}`;
 
   /* --- що читається за поточного стану (одне обчислення на рішення теки) --- */
@@ -212,6 +225,22 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
     return matchF21(c, record, filter);
   }
   const f21OnlyOf = env => env.c.f21Only.filter(record => env.applied.every(filter => matchF21Only(env.c, record, filter)));
+  const f21Of = env => F21.filter(record => env.c.has(record.table, 'person') && env.applied.every(filter => matchF21(env.c, record, filter)));
+  function matchGkp(c, row, filter) {
+    if (filter.role === 'rank') return c.has(row.table, 'rank') && row.rank === filter.value;
+    if (filter.role === 'klass') return c.has(row.table, 'klass') && row.klass === filter.value;
+    if (filter.role === 'medicalStatus') { const med = c.has(row.table, 'medicalDate') ? medicalAt(row.llk) : null; return Boolean(med) && med.status === filter.value; }
+    return true;
+  }
+  // Рядки модуля з `moduleRows`: лише з таблиць, звідки модуль бере дані, і лише там, де графа ролі діє.
+  const moduleRowsOf = (env, key, role) => {
+    const tables = sourceTables(env.c, env.module);
+    return rowsIn(key).filter(row => tables.includes(row.table) && env.c.has(row.table, role));
+  };
+  const gkpOf = env => {
+    const tables = sourceTables(env.c, env.module);
+    return rowsIn('gkp').filter(row => tables.includes(row.table) && env.applied.every(filter => matchGkp(env.c, row, filter)));
+  };
   // Скільки записів про особу в таблицях: її рядки в Д-02 (посади) і в Ф-21.
   function recordsOf(c, p) {
     const own = arr(p.positionIds).filter(id => POSITION_BY_ID.has(id) && c.has(POSITION_BY_ID.get(id).table, 'person')).length;
@@ -239,6 +268,10 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
   const noPositions = (env, text, sub) => none(!POSITIONS.some(pos => env.c.has(pos.table, 'vacant')) ? missingHint(['vacant'])
     : env.applied.length ? text : MSG.noSuchRows, sub);
   const textOr = (...values) => values.find(value => typeof value === 'string' && value.trim()) ?? '—';
+  const subShort = name => SUBUNIT_BY_NAME.get(name)?.short ?? name ?? null;
+  const placeOf = p => [subShort(p.subunit), p.title].filter(Boolean).join(DOT) || '—';
+  const withPick = (item, role, value) => (typeof value === 'string' && value ? { ...item, pick: pickOf(role, value) } : item);
+  const dirOf = change => (change > 0.0005 ? 'up' : change < -0.0005 ? 'down' : 'flat');
 
   /* --- моделі видів --- */
   function kpi(env, spec) {
@@ -268,6 +301,44 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
     if (rows.length > limit) view.moreText = more(rows.length - limit);
     return view;
   };
+  // unitForms — форми одиниці для підпису проміжку: узгоджуємо з останнім числом («20–24 роки», «25–29 років»).
+  function histogramView(values, step, measureLabel, unit, unitForms) {
+    const sorted = values.slice().sort((a, b) => a - b);
+    const first = Math.floor(sorted[0] / step) * step;
+    const last = Math.floor(sorted[sorted.length - 1] / step) * step;
+    const bins = [];
+    for (let from = first; from <= last; from += step) {
+      const to = from + step - 1;
+      bins.push({ label: from + DASH + to, from, to, count: sorted.filter(value => value >= from && value <= to).length });
+    }
+    const middle = sorted.length / 2;
+    const median = sorted.length % 2 ? sorted[Math.floor(middle)] : (sorted[middle - 1] + sorted[middle]) / 2;
+    const view = { kind: 'histogram', measureLabel, unit, bins, meanText: num(sum(sorted, value => value) / sorted.length, 1), medianText: num(median, 1) };
+    if (unitForms) view.unitForms = unitForms.slice();
+    return view;
+  }
+  // Зведена таблиця допусків: рядки «День» і «Ніч», стовпці — умови.
+  function marksPivot(list, colLabels, valueLabel) {
+    const rows = ['День', 'Ніч'].map(time => {
+      const values = MARKS.filter(mark => mark.time === time).map(mark => list.filter(marks => marks[mark.key]).length);
+      return { key: time, label: time, values, valueTexts: values.map(value => num(value)), totalText: num(sum(values, value => value)) };
+    });
+    const cols = colLabels.map(label => ({ key: label, label }));
+    const colTotals = cols.map((col, i) => num(sum(rows, row => row.values[i])));
+    return { kind: 'pivot', rowLabel: 'Час доби', colLabel: 'Метеоумови', valueLabel, cols, rows, colTotals, max: Math.max(...rows.map(row => Math.max(...row.values))) };
+  }
+  function axisRange(env, dates) {
+    if (env.period.mode !== 'all') return { from: env.period.from, to: env.period.to };
+    const sorted = dates.slice().sort();
+    return { from: sorted[0], to: sorted[sorted.length - 1] };
+  }
+  function dueStatus(due) {
+    const days = diffDays(due, today);
+    if (days < 0) return { tone: 'bad', statusLabel: 'Прострочено' };
+    if (days <= SOON_DAYS) return { tone: 'warn', statusLabel: 'Скоро' };
+    return { tone: 'good', statusLabel: 'Дійсна' };
+  }
+  const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
 
   const BUILD = {};
 
@@ -597,6 +668,437 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
     });
   };
 
+  /* --- нові модулі з тих самих таблиць --- */
+  BUILD.age = env => {
+    const people = withRole(env.c, peopleOf(env), 'birthDate');
+    if (!people.length) return noPeople(env);
+    const ageOf = p => ageOn(p.birthDate, today);
+    const young = people.filter(p => ageOf(p) < 18).length;
+    const view = histogramView(people.map(ageOf), 5, 'Осіб', 'років', YEARS);
+    if (young && young < people.length) {
+      // Середнє й медіана — без неможливого віку; на гістограмі він лишається окремим стовпчиком.
+      const fair = histogramView(people.filter(p => ageOf(p) >= 18).map(ageOf), 5, 'Осіб', 'років', YEARS);
+      view.meanText = fair.meanText;
+      view.medianText = fair.medianText;
+    }
+    return gapped(ok(view),
+      young ? `Вік менше 18 років: ${count(young, PERSONS)} — імовірна помилка в даті народження (див. «Перевірка заповнення»); у середньому й медіані не враховано.` : null);
+  };
+  BUILD.service = env => {
+    const people = withRole(env.c, peopleOf(env), 'serviceYears');
+    return people.length ? ok(histogramView(people.map(p => p.serviceYears), 5, 'Осіб', 'років', YEARS)) : noPeople(env);
+  };
+  BUILD['hours-year'] = env => {
+    if (!env.c.people.length) return noPeople(env);
+    const current = withRole(env.c, peopleOf(env), 'hoursYear');
+    const people = withRole(env.c, current, 'hoursYearPrev');
+    const now = sum(people, p => p.hoursYear);
+    const before = sum(people, p => p.hoursYearPrev);
+    const change = before ? (now - before) / before : 0;
+    const gap = people.length < current.length ? `Наліт за ${PREV} рік є лише в ${num(people.length)} з ${count(current.length, OF_PERSONS)}`
+      + ` з нальотом за ${YEAR}: зміну пораховано тільки для них.` : null;
+    if (gap) {
+      const all = sum(current, p => p.hoursYear);
+      return gapped(ok(kpi(env, {
+        icon: 'calendar', label: 'Наліт за рік', sub: `${YEAR} рік, усі особи (${num(current.length)})`, valueText: hoursSum(all), tone: 'accent',
+        delta: { text: signedPercent(change), dir: dirOf(change), label: `ті самі ${count(people.length, PERSONS)} проти ${PREV} року` },
+        note: `Ті самі ${count(people.length, PERSONS)}: ${hoursSum(before)} → ${hoursSum(now)}`,
+      })), gap);
+    }
+    return ok(kpi(env, {
+      icon: 'calendar', label: 'Наліт за рік', sub: `${YEAR} рік, усі особи разом`, valueText: hoursSum(now), tone: 'accent',
+      delta: { text: signedPercent(change), dir: dirOf(change), label: `проти ${PREV} року` },
+      note: `${PREV} рік: ${hoursSum(before)}`,
+    }));
+  };
+  BUILD.parachute = env => {
+    const people = withRole(env.c, peopleOf(env), 'parachuteDate');
+    if (!people.length) return noPeople(env);
+    const jumped = people.filter(p => isIso(p.parachute));
+    const inside = jumped.filter(p => between(p.parachute, env.period.from, env.period.to));
+    const items = unique(inside.map(p => p.parachute.slice(0, 4))).sort().reverse().map(year => ({
+      key: `y${year}`, label: `За період, ${year} рік`, value: inside.filter(p => p.parachute.slice(0, 4) === year).length,
+    }));
+    items.push({ key: 'outside', label: 'Поза періодом', value: jumped.length - inside.length, tone: 'neutral' });
+    items.push({ key: 'exempt', label: 'Звільнені від стрибків', value: people.length - jumped.length, tone: 'neutral' });
+    return ok(shareView(items, people.length, plural(people.length, PERSONS)));
+  };
+  BUILD.meteo = env => {
+    const all = f21Of(env).filter(record => env.c.has(record.table, 'meteoLevel'));
+    const records = all.filter(record => record.meteo);
+    if (!all.length) return none('За цим фільтром осіб у Ф-21 немає.');
+    if (!records.length) return none('Бракує: допусків за метеоумовами — у Ф-21 ці графи порожні.');
+    const own = F21.filter(record => env.c.has(record.table, 'meteoLevel') && env.c.has(record.table, 'person'));
+    const sheets = unique(own.map(record => record.sheet));
+    const filled = unique(own.filter(record => record.meteo).map(record => record.sheet));
+    const gap = records.length < all.length ? `Графи метеоумов заповнено лише в ${num(records.length)} з ${count(all.length, RECORDS)} Ф-21`
+      + (filled.length < sheets.length ? ` (аркуші: ${filled.map(quote).join(', ')})` : '') + '; решту не враховано.'
+      + (records.some(record => isObject(record.meteoMonths) && Object.keys(record.meteoMonths).length) ? ' У графах — місяць отримання допуску; він рахується як допуск.' : '') : null;
+    return gapped(ok(marksPivot(records.map(record => record.meteo), ['ПМУ', 'СМУ', 'ВМП'], 'Допусків'),
+      `Ф-21: ${count(records.length, PERSONS)}${DOT}допуски за метеоумовами`), gap);
+  };
+  BUILD['klass-unit'] = env => {
+    const people = withRole(env.c, peopleOf(env), 'klass').filter(p => env.c.has(p.table, 'unit'));
+    if (!people.length) return noPeople(env);
+    const cols = KLASSES.map(name => ({ key: name, label: name, pick: pickOf('klass', name) }));
+    const rows = SUBUNITS.map(subunit => {
+      const own = people.filter(p => p.subunit === subunit.name);
+      const values = cols.map(col => own.filter(p => p.klass === col.key).length);
+      return { key: subunit.name, label: subunit.name, values, valueTexts: values.map(value => num(value)), totalText: num(own.length), size: own.length, pick: pickOf('unit', subunit.name) };
+    }).filter(row => row.size > 0).map(({ size, ...row }) => row);
+    if (!rows.length) return noPeople(env);
+    return ok({
+      kind: 'pivot', rowLabel: 'Підрозділ', colLabel: 'Клас', valueLabel: 'Осіб', cols, rows,
+      colTotals: cols.map((col, i) => num(sum(rows, row => row.values[i]))),
+      max: Math.max(...rows.map(row => Math.max(...row.values))),
+    });
+  };
+  BUILD['hours-unit'] = env => {
+    const current = withRole(env.c, peopleOf(env), 'hoursYear').filter(p => env.c.has(p.table, 'unit'));
+    const people = withRole(env.c, current, 'hoursYearPrev');
+    const units = SUBUNITS.filter(subunit => current.some(p => p.subunit === subunit.name));
+    if (!units.length || !people.length) return noPeople(env);
+    const lost = units.filter(subunit => !people.some(p => p.subunit === subunit.name));
+    // Стовпчик року — усі особи з нальотом за рік; стовпчик попереднього року — ті, в кого є його графа.
+    const gap = people.length < current.length ? `Стовпчики ${YEAR} року — усі ${count(current.length, PERSONS)}; наліт за ${PREV} рік є лише в ${num(people.length)} з них`
+      + (lost.length ? `. Графи ${PREV} року немає в ${lost.map(subunit => quote(subunit.name)).join(', ')}: там лише стовпчик ${YEAR} року` : '') + '.' : null;
+    const series = [[`y${PREV}`, `${PREV} рік`, p => n0(p.hoursYearPrev), people, true], [`y${YEAR}`, `${YEAR} рік`, p => n0(p.hoursYear), current, false]]
+      .map(([key, label, value, list, previous]) => {
+        const values = units.map(subunit => (previous && lost.includes(subunit) ? null : sum(list.filter(p => p.subunit === subunit.name), value)));
+        return { key, label, values, valueTexts: values.map(item => (item == null ? `${PREV}: немає графи` : hoursSum(item))) };
+      });
+    return gapped(ok({
+      kind: 'columns', dimLabel: 'Підрозділ', measureLabel: 'Наліт, год',
+      categories: units.map(subunit => ({ key: subunit.name, label: textOr(subunit.short, subunit.name), shortLabel: textOr(subunit.tiny, subunit.short, subunit.name),
+        longLabel: subunit.name, pick: pickOf('unit', subunit.name) })),
+      series,
+    }), gap);
+  };
+  const PLAN_SUSPECT = 3; // факт більший за план утричі й більше — план під підозрою
+  BUILD['plan-fact'] = env => {
+    const all = f21Of(env);
+    // План рахується лише там, де він є: рядок без плану не додає нальоту до факту.
+    const hasPlan = record => isNum(record.planHours) && env.c.has(record.table, 'planHours');
+    const fact = record => (env.c.has(record.table, 'hoursYear') ? n0(record.hoursYear) : 0);
+    const records = all.filter(hasPlan);
+    const rows = SUBUNITS.map(subunit => {
+      const own = records.filter(record => (record.subunit || record.sheet) === subunit.name);
+      const value = sum(own, fact);
+      const max = sum(own, record => record.planHours);
+      return { key: subunit.name, label: subunit.name, value, max, valueText: hoursSum(value), maxText: hoursSum(max),
+        shareText: percent(max ? value / max : 0), tone: max && value > max * PLAN_SUSPECT ? 'warn' : value >= max ? 'good' : 'accent', size: own.length, pick: pickOf('unit', subunit.name) };
+    }).filter(row => row.size > 0 && row.max > 0).map(({ size, ...row }) => row);
+    if (!all.length) return none('За цим фільтром осіб у Ф-21 немає.');
+    if (!rows.length) return none(`Бракує: плану нальоту на ${YEAR} рік — у Ф-21 його немає.`);
+    const own = F21.filter(record => env.c.has(record.table, 'person'));
+    const planned = unique(own.filter(hasPlan).map(record => record.sheet));
+    const sheets = unique(own.map(record => record.sheet));
+    const planTotal = sum(rows, row => row.max);
+    const factTotal = sum(rows, row => row.value);
+    // План, у кілька разів менший за факт, — найімовірніше описка в плані, а не перевиконання (див. «Перевірка заповнення»).
+    const over = rows.filter(row => row.max && row.value > row.max * PLAN_SUSPECT);
+    const suspect = planTotal && factTotal > planTotal * PLAN_SUSPECT && over.length
+      ? `План менший за факт: ${over.map(row => `${subShort(row.key)} — у ${count(Math.round(row.value / row.max), ['раз', 'рази', 'разів'])}`).join(', ')}`
+        + '. Схоже на помилку в плані (див. «Перевірка заповнення»).' : null;
+    const parts = [records.length < all.length ? `План на ${YEAR} рік є лише в аркуші${planned.length > 1 ? 'ах ' : ' '}${planned.map(quote).join(', ')}`
+      + ` з ${num(sheets.length)}; ${count(all.length - records.length, RECORDS)} без плану не враховано.` : null, suspect].filter(Boolean);
+    return gapped(ok({ kind: 'meters', measureLabel: `Наліт за ${YEAR} рік проти плану, год`, rows }, `Ф-21: ${count(records.length, PERSONS)} із планом на рік`),
+      parts.length ? parts.join(' ') : null);
+  };
+  BUILD['medical-timeline'] = env => {
+    const items = [];
+    const people = peopleOf(env);
+    for (const p of people) {
+      const med = medOf(env.c, p);
+      if (!med) continue;
+      const pick = pickOf('medicalStatus', med.status);
+      const place = textOr(subShort(p.subunit), p.title);
+      const label = textOr(p.short, p.name);
+      if (between(med.llkDue, env.period.from, env.period.to)) {
+        items.push({ key: `${p.id}:llk`, label, sub: `ЛЛК до ${date(med.llkDue)}${DOT}${place}`, date: med.llkDue, ...dueStatus(med.llkDue), pick });
+      }
+      if (med.pmoDays >= 0 && between(med.pmoDue, env.period.from, env.period.to)) {
+        const soon = med.pmoDays <= SOON_DAYS;
+        items.push({ key: `${p.id}:pmo`, label, sub: `ПМО до ${date(med.pmoDue)}${DOT}${place}`, date: med.pmoDue,
+          tone: soon ? 'warn' : 'neutral', statusLabel: soon ? 'Скоро' : 'За планом', pick });
+      }
+    }
+    if (!items.length) return none(MSG.noEvents);
+    items.sort(byDate);
+    const axis = axisRange(env, items.map(item => item.date));
+    // ПМО, строк якого в цьому вікні вже минув: у таблиці немає відмітки про проходження, тож на шкалі його не показано.
+    const pastPmo = people.filter(p => { const med = medOf(env.c, p); return med && med.pmoDays < 0 && between(med.pmoDue, env.period.from, env.period.to); }).length;
+    return gapped(ok({ kind: 'timeline', from: axis.from, to: axis.to, today, items }, `Подій за період: ${num(items.length)}`),
+      pastPmo ? `Лише майбутні ПМО: ${count(pastPmo, ['дата', 'дати', 'дат'])} ПМО в цьому вікні вже минули, а відмітки про проходження в таблиці немає, тож на шкалі їх не показано.` : null);
+  };
+  BUILD['leave-calendar'] = env => {
+    const listed = withRole(env.c, peopleOf(env), 'leaveDate');
+    if (!listed.length) return noPeople(env);
+    const people = listed.filter(p => LEAVE_END.get(p.id));
+    if (!people.length) return none(MSG.leaveDays);
+    let from = env.period.from;
+    let to = env.period.to;
+    if (env.period.mode === 'all' || diffDays(to, from) > 400) {
+      const starts = people.map(p => p.leave.start).sort();
+      const ends = people.map(p => LEAVE_END.get(p.id)).sort();
+      if (starts[0] > from) from = starts[0];
+      if (ends[ends.length - 1] < to) to = ends[ends.length - 1];
+    }
+    const byDay = new Map();
+    for (const p of people) {
+      const first = p.leave.start > from ? p.leave.start : from;
+      const last = LEAVE_END.get(p.id) < to ? LEAVE_END.get(p.id) : to;
+      for (let day = first; day <= last; day = addDays(day, 1)) byDay.set(day, [...(byDay.get(day) ?? []), textOr(p.short, p.name)]);
+    }
+    const days = [...byDay.keys()].sort().map(day => ({ date: day, count: byDay.get(day).length, items: byDay.get(day).slice().sort((a, b) => a.localeCompare(b, 'uk')) }));
+    if (!days.length) return none('За цей період відпусток немає.');
+    return ok({ kind: 'calendar', from, to, countLabel: 'осіб у відпустці', countForms: ['особа у відпустці', 'особи у відпустці', 'осіб у відпустці'], days });
+  };
+  BUILD['fuel-dynamics'] = env => {
+    if (FUEL_SNAPSHOT) return none(MSG.fuelMonthly);
+    const rows = fuelOf(env).filter(row => row.month);
+    if (!rows.length) return noFuel(env);
+    const data = fuelSeries(rows, ['received', 'used', 'left']);
+    return ok({
+      kind: 'line', measureLabel: 'Пальне, т', areaKey: 'left',
+      points: data.list.map(month => ({ key: month, label: monthShort(month), longLabel: monthLong(month) })), series: data.series,
+    });
+  };
+  BUILD.instructors = env => {
+    const people = withRole(env.c, peopleOf(env), 'instructorMarks');
+    if (!people.length) return none('За цим фільтром інструкторів немає.');
+    return ok(marksPivot(people.map(p => p.instructor), ['ПМУ', 'СМУ', 'Мін'], 'Допусків'), `Осіб із допуском інструктора: ${num(people.length)}`);
+  };
+  // Запис Ф-21 особи, з якого береться допуск: у таблиці мають діяти і графа «П.І.Б.», і графи метеоумов.
+  const meteoRecordOf = (c, p) => { const record = F21_BY_PERSON.get(p.id); return record && c.has(record.table, 'meteoLevel') && c.has(record.table, 'person') ? record : null; };
+  function notReadyReason(c, p) {
+    const med = medOf(c, p);
+    if (med && med.status === 'expired') return { text: 'ЛЛК прострочено', tone: 'bad', kind: 'medical', dateText: `до ${date(med.llkDue)}` };
+    const record = meteoRecordOf(c, p);
+    if (record && record.meteo && !MARKS.some(mark => record.meteo[mark.key])) return { text: 'Без допуску', tone: 'warn', kind: 'clearance', dateText: null };
+    const leave = val(c, p, 'leaveDate');
+    const end = LEAVE_END.get(p.id);
+    if (leave && end && leave.start <= today && end >= today) return { text: 'У відпустці', tone: 'warn', kind: 'leave', dateText: `до ${date(end)}` };
+    return null;
+  }
+  BUILD['crew-ready'] = env => {
+    const c = env.c;
+    const people = peopleOf(env);
+    if (!people.length) return noPeople(env);
+    const out = people.map(p => ({ p, reason: notReadyReason(c, p) })).filter(item => item.reason);
+    // Без дати ЛЛК (порожньо або не читається) готовність не перевірити: окремий рядок «Не перевірено», не «Готові».
+    const unchecked = people.filter(p => c.has(p.table, 'medicalDate') && !MEDICAL.get(p.id) && out.every(item => item.p !== p));
+    const order = { medical: 0, clearance: 1, leave: 2 };
+    out.sort((a, b) => order[a.reason.kind] - order[b.reason.kind] || textOr(a.p.short).localeCompare(textOr(b.p.short), 'uk'));
+    const of = kind => out.filter(item => item.reason.kind === kind).length;
+    const unreadable = p => {
+      const column = c.columns.find(col => col.table === p.table && col.role === 'medicalDate');
+      return Boolean(column) && PROBLEMS.has(problemKey(p.table, p.row, column.id));
+    };
+    const rows = out.map(item => {
+      const row = withPick({ primary: textOr(item.p.short, item.p.name), secondary: placeOf(item.p), chip: { text: item.reason.text, tone: item.reason.tone } }, 'unit', item.p.subunit);
+      return item.reason.dateText ? { ...row, dateText: item.reason.dateText } : row;
+    }).concat(unchecked.map(p => withPick({ primary: textOr(p.short, p.name), secondary: placeOf(p),
+      chip: { text: unreadable(p) ? 'Дата ЛЛК не читається' : 'ЛЛК немає', tone: 'warn' } }, 'unit', p.subunit)));
+    const view = {
+      kind: 'stats',
+      items: [
+        { label: 'Готові сьогодні', valueText: num(people.length - out.length - unchecked.length), sub: `з ${count(people.length, OF_PERSONS)}`, tone: 'good' },
+        { label: 'Не готові', valueText: num(out.length), sub: `ЛЛК ${num(of('medical'))}${DOT}без допуску ${num(of('clearance'))}${DOT}відпустка ${num(of('leave'))}`, tone: out.length ? 'warn' : 'good' },
+      ].concat(unchecked.length ? [{ label: 'Не перевірено', valueText: num(unchecked.length), sub: 'немає дати ЛЛК', tone: 'warn' }] : []),
+    };
+    if (rows.length) view.rows = rows.slice(0, LIST_LIMIT);
+    if (rows.length > LIST_LIMIT) view.moreText = more(rows.length - LIST_LIMIT);
+    // Чого в таблицях немає, того модуль не вгадує: такі особи лічаться готовими, і смужка каже, що не перевірено.
+    const gaps = [];
+    const noDays = people.filter(p => val(c, p, 'leaveDate') && !LEAVE_END.get(p.id)).length;
+    if (noDays) gaps.push(`тривалості відпусток (у ${count(noDays, OF_PERSONS)} лише дата)`);
+    const meteoTables = F21.filter(record => c.has(record.table, 'meteoLevel') && c.has(record.table, 'person'));
+    const noMeteo = meteoTables.length ? people.filter(p => F21_BY_PERSON.get(p.id) && !meteoRecordOf(c, p)?.meteo).length : 0;
+    if (noMeteo) {
+      gaps.push(`допусків за метеоумовами (графи заповнено лише в ${num(meteoTables.filter(record => record.meteo).length)} з ${count(meteoTables.length, RECORDS)} Ф-21; `
+        + `серед осіб цього списку без них ${num(noMeteo)})`);
+    }
+    const noLlk = unchecked.length ? `ЛЛК немає або дата не читається в ${count(unchecked.length, OF_PERSONS)}: `
+      + unchecked.map(p => `${textOr(p.fileName, p.table)}, ${quote(textOr(p.sheet))}, р. ${p.row}`).join('; ') + ' — їх показано як «Не перевірено».' : null;
+    const text = [gaps.length ? `Бракує: ${gaps.join('; ')}. Відпустку й допуск для цих осіб не перевірено.` : null, noLlk].filter(Boolean).join(' ');
+    return gapped(ok(view, `Стан на ${date(today)}`), text || null);
+  };
+  BUILD['unit-card'] = env => {
+    const picked = env.applied.find(filter => filter.role === 'unit');
+    const unit = picked ? picked.value : typeof env.settings.unit === 'string' ? env.settings.unit : '';
+    const positions = positionsOf(env).filter(pos => pos.subunit === unit);
+    if (!positions.length) return none(env.applied.length ? 'У цьому підрозділі за фільтром посад немає.' : 'Посад цього підрозділу в таблицях немає.', unit);
+    const people = positions.filter(pos => pos.personId).map(pos => PERSON_BY_ID.get(pos.personId)).filter(Boolean);
+    const flown = withRole(env.c, people, 'hoursTotal');
+    const total = sum(flown, p => p.hoursTotal);
+    const expired = people.filter(p => medOf(env.c, p)?.status === 'expired').length;
+    const soon = people.filter(p => medOf(env.c, p)?.status === 'soon').length;
+    return ok({
+      kind: 'stats',
+      items: [
+        { label: 'Укомплектованість', valueText: percent(people.length / positions.length), sub: `${num(people.length)} з ${count(positions.length, OF_POSITIONS)}`, tone: 'accent' },
+        { label: 'Наліт', valueText: hoursSum(total), sub: flown.length ? `у середньому ${hours(total / flown.length)}` : 'осіб немає', tone: 'accent' },
+        { label: 'ЛЛК прострочено', valueText: num(expired), sub: `спливає за 30 днів: ${num(soon)}`, tone: expired ? 'bad' : soon ? 'warn' : 'good' },
+      ],
+    }, unit);
+  };
+
+  /* --- модулі з доданими стовпцями (рядки аркушів, що мають ці графи) --- */
+  BUILD['hours-monthly'] = env => {
+    const rows = moduleRowsOf(env, 'flights', 'flightDate')
+      .filter(row => env.c.has(row.table, 'flightHours') && isNum(row.hours) && isIso(row.date) && between(row.date, env.period.from, env.period.to));
+    if (!rows.length) return none('За цей період польотів у журналі немає.');
+    const list = months(rows);
+    const values = list.map(month => round1(sum(rows.filter(row => row.month === month), row => row.hours)));
+    return ok({
+      kind: 'line', measureLabel: 'Наліт, год',
+      points: list.map(month => ({ key: month, label: monthShort(month), longLabel: monthLong(month) })),
+      series: [{ key: 'hours', label: 'Наліт', values, valueTexts: values.map(hoursSum) }],
+    }, 'За журналом польотів');
+  };
+  BUILD['fuel-norm'] = env => {
+    const rows = fuelOf(env);
+    if (!rows.length) return noFuel(env);
+    // Норма частини й місця — перше число в новому стовпці (у книзі ПММ вона повторюється в кожному аркуші).
+    const norms = new Map();
+    for (const row of moduleRowsOf(env, 'fuelNorms', 'fuelNorm').filter(item => isNum(item.norm))) {
+      const key = `${row.unitCode ?? ''}|${row.location ?? ''}`;
+      if (!norms.has(key)) norms.set(key, row);
+    }
+    if (!norms.size) return none(MSG.noSuchRows);
+    const bars = [...norms].map(([key, norm]) => {
+      const own = rows.filter(row => (row.unitCode ?? null) === (norm.unitCode ?? null) && (row.location ?? null) === (norm.location ?? null));
+      const flown = sum(own, row => n0(row.totalHours));
+      const value = flown ? Math.round(sum(own, row => n0(row.used)) * 1000 / flown) : 0;
+      return { key, label: pairLabel(norm), value, valueText: `${num(value)}${NBSP}кг/год${DOT}норма ${num(norm.norm)}`, size: own.length };
+    }).filter(row => row.size > 0).map(({ size, ...row }) => row).sort((a, b) => b.value - a.value);
+    if (!bars.length) return noFuel(env);
+    return ok({ kind: 'bars', dimLabel: 'Частина', measureLabel: 'Витрата на годину нальоту, кг', rows: bars }, `За ПММ${DOT}норма з нового стовпця`);
+  };
+  const FLEET_TONES = Object.freeze({ Справний: 'good', 'Регламентні роботи': 'neutral', Ремонт: 'warn', 'Очікує ремонту': 'bad' });
+  BUILD.fleet = env => {
+    const fleet = moduleRowsOf(env, 'fleet', 'boardNumber');
+    if (!fleet.length) return none(MSG.noSuchRows);
+    const stateOf = row => (env.c.has(row.table, 'fleetState') && row.state ? row.state : 'Стан не вказано');
+    // Стани з таблиці, яких немає серед чотирьох звичних, ідуть окремо після них, щоб частки давали 100 %.
+    const names = unique([...Object.keys(FLEET_TONES), ...fleet.map(stateOf)]);
+    const items = names.map(name => ({ key: name, label: name, value: fleet.filter(row => stateOf(row) === name).length, tone: FLEET_TONES[name] ?? 'neutral' }));
+    return ok(shareView(items, fleet.length, plural(fleet.length, ['борт', 'борти', 'бортів'])), 'За таблицею техніки');
+  };
+  BUILD.checks = env => {
+    const ids = new Set(peopleOf(env).map(p => p.id));
+    const items = moduleRowsOf(env, 'checks', 'checkDate')
+      .filter(row => ids.has(row.personId) && isIso(row.date) && isNum(row.months) && env.c.has(row.table, 'checkTerm'))
+      .map(row => ({ row, due: addMonths(row.date, row.months) }))
+      .filter(item => between(item.due, env.period.from, env.period.to))
+      .map(({ row, due }) => ({
+        key: row.id, label: textOr(PERSON_BY_ID.get(row.personId)?.short, PERSON_BY_ID.get(row.personId)?.name),
+        sub: `Перевірка ${date(row.date)}${DOT}строк ${num(row.months)} міс.`, date: due, ...dueStatus(due),
+      }))
+      .sort(byDate);
+    if (!items.length) return none(MSG.noEvents);
+    const axis = axisRange(env, items.map(item => item.date));
+    return ok({ kind: 'timeline', from: axis.from, to: axis.to, today, items }, 'Строки перевірок техніки пілотування');
+  };
+
+  /* --- таблиця ГКП --- */
+  BUILD['gkp-controls'] = env => {
+    const rows = gkpOf(env);
+    if (!rows.length) return none('За цим фільтром осіб у групі немає.');
+    const dutyOf = row => (env.c.has(row.table, 'gkpDuty') && row.duty ? row.duty : 'Обов’язки не вказано');
+    const controls = row => (env.c.has(row.table, 'gkpControls') ? n0(row.controls) : 0);
+    const bars = unique(rows.map(dutyOf)).map(duty => {
+      const value = sum(rows.filter(row => dutyOf(row) === duty), controls);
+      return { key: duty, label: duty, value, valueText: num(value) };
+    }).sort((a, b) => b.value - a.value);
+    return ok({ kind: 'bars', dimLabel: 'Обов’язки у складі ГКП', measureLabel: `Керівництв у ${CURRENT} році`, rows: bars });
+  };
+  BUILD['gkp-break'] = env => {
+    const rows = gkpOf(env);
+    if (!rows.length) return none('За цим фільтром осіб у групі немає.');
+    const items = rows.filter(row => env.c.has(row.table, 'gkpLastControl') && isIso(row.lastControl)).map(row => {
+      const days = Math.max(0, diffDays(today, row.lastControl));
+      const status = days <= 30 ? { tone: 'good', statusLabel: 'До 30 днів' } : days <= 60 ? { tone: 'warn', statusLabel: '31–60 днів' } : { tone: 'bad', statusLabel: 'Понад 60 днів' };
+      const duty = env.c.has(row.table, 'gkpDuty') && row.duty ? `${row.duty}${DOT}` : '';
+      const check = env.c.has(row.table, 'gkpCheckDate') ? `${DOT}перевірка ${date(row.checkDate)}` : '';
+      return { key: row.id, label: textOr(row.short, row.name), sub: `${duty}${count(days, DAYS)} без керівництва${check}`, date: row.lastControl, ...status };
+    }).sort(byDate);
+    if (!items.length) return none(MSG.noSuchRows);
+    const last = items[items.length - 1].date;
+    return ok({ kind: 'timeline', from: items[0].date, to: last > today ? last : today, today, items }, MSG.breakExample);
+  };
+
+  /* --- персоналізація --- */
+  const settingText = (settings, key) => (typeof settings[key] === 'string' ? settings[key] : '');
+  BUILD['p-banner'] = env => {
+    const source = MODULE.get(env.settings.source);
+    if (!source || !BUILD[source.id]) return none(MSG.noSource);
+    // Показник обрано, але побудувати його не можна: банер каже чому — як сам модуль показника.
+    const avail = availability(env.c, source);
+    if (!avail.available) {
+      const failed = failedFor(env.c, source);
+      const files = [...failed.known, ...failed.unknown];
+      return none(files.length ? readError(files) : avail.reason);
+    }
+    const built = BUILD[source.id]({ ...env, module: source, inst: { ...env.inst, hiddenParts: [] } });
+    if (!built.view) return none(built.hint);
+    return ok({ kind: 'banner', heading: settingText(env.settings, 'heading'), text: settingText(env.settings, 'text'), valueText: built.view.valueText,
+      valueLabel: built.view.label + DOT + built.view.sub, live: true, size: 'big' });
+  };
+  BUILD['p-text'] = env => ok({ kind: 'banner', heading: settingText(env.settings, 'heading'), text: settingText(env.settings, 'text'), live: false, size: 'mid' });
+  BUILD['p-image'] = env => ok({ kind: 'image', art: ART_KINDS.includes(env.settings.art) ? env.settings.art : ART_KINDS[0], caption: settingText(env.settings, 'caption') });
+  BUILD['p-smart'] = env => {
+    const c = env.c;
+    const candidates = [];
+    const current = withRole(c, peopleOf(env), 'hoursYear').filter(p => c.has(p.table, 'unit'));
+    const people = withRole(c, current, 'hoursYearPrev');
+    for (const subunit of SUBUNITS) {
+      const own = people.filter(p => p.subunit === subunit.name);
+      const all = current.filter(p => p.subunit === subunit.name);
+      const before = sum(own, p => p.hoursYearPrev);
+      const now = sum(own, p => p.hoursYear);
+      // Значення — увесь наліт підрозділу за рік; зміна — на тих самих особах, у кого є графа попереднього року.
+      const cohort = own.length < all.length;
+      if (own.length && before > 0) {
+        candidates.push({ change: (now - before) / before, heading: `Наліт за рік: ${subunit.name}`, valueText: hoursSum(sum(all, p => p.hoursYear)),
+          label: cohort ? `на тих самих ${num(own.length)} з ${count(all.length, OF_PERSONS)} проти ${PREV} року` : `проти ${PREV} року` });
+      }
+    }
+    const fuelTables = c.fuelTables.filter(table => ['unitCode', 'fuelLeft', 'reportDate'].every(role => c.has(table, role)));
+    const fuelReady = !FUEL_SNAPSHOT && fuelTables.length > 0 && env.applied.every(filter => fuelTables.some(table => c.has(table, filter.role)));
+    if (fuelReady) {
+      const rows = FUEL.filter(row => fuelTables.includes(row.table) && row.month && env.applied.every(filter => matchFuel(c, row, filter)));
+      const list = months(rows);
+      if (list.length >= 2) {
+        const last = list[list.length - 1];
+        const previous = list[list.length - 2];
+        for (const row of rows.filter(item => item.month === last && isNum(item.left))) {
+          const old = rows.find(item => item.month === previous && item.unitCode === row.unitCode && item.location === row.location);
+          if (old && isNum(old.left) && old.left > 0) {
+            candidates.push({ change: (row.left - old.left) / old.left, heading: `Залишок пального: ${pairLabel(row)}`, valueText: tons(row.left), label: `проти ${monthGenitive(previous)}` });
+          }
+        }
+      }
+    }
+    if (!candidates.length) return none('Замало даних, щоб порівняти показники.');
+    const best = candidates.reduce((top, item) => (Math.abs(item.change) > Math.abs(top.change) ? item : top), candidates[0]);
+    const gaps = [];
+    if (people.length < current.length) gaps.push(`нальоту за ${PREV} рік у ${count(current.length - people.length, OF_PERSONS)} (їх не порівнювали)`);
+    if (FUEL_SNAPSHOT) gaps.push('помісячних аркушів ПММ (пальне не порівнювали)');
+    return gapped(ok({
+      kind: 'smart', heading: best.heading, valueText: best.valueText,
+      delta: { text: signedPercent(best.change), dir: dirOf(best.change), label: best.label },
+      reason: `Обрано автоматично: це найбільша зміна серед ${count(candidates.length, ['показника', 'показників', 'показників'])}`
+        + `. Порівнюється наліт підрозділів за ${YEAR} рік із ${PREV} роком${FUEL_SNAPSHOT ? '' : ' і залишок пального з попереднім місяцем'}.`,
+    }), gaps.length ? `Бракує: ${gaps.join('; ')}.` : null);
+  };
+  BUILD['p-carousel'] = env => {
+    const slides = stateCore.slidesOf(env.state, env.inst.id);
+    if (!slides.length) return none(MSG.carouselEmpty);
+    return ok({ kind: 'carousel', slides, auto: env.state?.layout?.carousel?.[env.inst.id]?.auto !== false });
+  };
+
   /* --- екземпляр, оточення, вид --- */
   const findInstance = (state, id) => instancesOf(state).find(inst => inst.id === id) ?? null;
   function resolveInstance(state, ref) {
@@ -705,11 +1207,7 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
     let hint = null;
     let sub = module.about;
     let gap = null;
-    if (!BUILT.has(module.id)) {
-      // Вид цього модуля ще не перенесено з прототипу: картка є, даних для неї ядро поки не будує.
-      status = 'error';
-      hint = MSG.unknownModule;
-    } else if (!avail.available) {
+    if (!avail.available) {
       const files = [...failed.known, ...failed.unknown];
       status = files.length ? 'error' : 'empty';
       hint = files.length ? readError(files) : avail.reason;

@@ -863,6 +863,61 @@ export function buildDataset(raw = {}, { today = '', decisions = null, folder = 
     };
   });
 
+  /* --- графи ГКП і стовпці, які easyBASE додає для модулів --- */
+  // Рядки будь-якого аркуша, що має ці графи (вид форми не важить): модулі ГКП і чотири модулі з
+  // доданими стовпцями. Особа рядка — посада Д-02 того самого рядка або єдина особа з цим прізвищем
+  // та ініціалами.
+  const positionById = new Map(positions.map(position => [position.id, position]));
+  const personOf = (id, name) => {
+    const own = positionById.get(id)?.personId;
+    if (own) return own;
+    const folded = foldKey(name);
+    const found = folded ? personOut.filter(person => foldKey(person.name) === folded && sameName(foldLookalikes(person.name), foldLookalikes(name))) : [];
+    return found.length === 1 ? found[0].id : null;
+  };
+  const rowsOf = (roles, build) => sheets.filter(item => roles.some(role => item.byRole[role]?.length)).flatMap(item => item.records
+    .filter(record => !record.vacant)
+    .map(record => {
+      const get = accessor(record, item.byRole);
+      const id = `${item.id}|r${record.row}`;
+      const name = text(get.has('person') ? get.one('person') : record.key) || text(record.key);
+      const base = { id, table: item.id, fileName: item.fileName, sheet: item.sheet, row: record.row };
+      return build(get, { table: item.id, row: record.row }, base, name);
+    }));
+  const moduleRows = {
+    gkp: rowsOf(GKP_ROLES, (get, where, base, name) => {
+      const shown = displayName(name);
+      const medical = get.has('medicalDate') ? medicalDateOf(get.one('medicalDate')) : null;
+      return {
+        ...base, name: shown.name, short: shown.short, personId: personOf(base.id, name),
+        duty: get.has('gkpDuty') ? nonEmpty(get.one('gkpDuty')) : null,
+        rank: get.has('rank') ? normRank(get.one('rank')) : null,
+        klass: get.has('klass') ? klassOf(get.one('klass')) : null,
+        controls: numberField(get, 'gkpControls', problems, where),
+        lastControl: dateField(get, 'gkpLastControl', problems, where),
+        checkDate: dateField(get, 'gkpCheckDate', problems, where),
+        llk: medical?.value ?? null,
+      };
+    }),
+    flights: rowsOf(['flightDate'], (get, where, base, name) => {
+      const date = dateField(get, 'flightDate', problems, where);
+      return { ...base, personId: personOf(base.id, name), date, month: date ? date.slice(0, 7) : null,
+        hours: numberField(get, 'flightHours', problems, where, { hours: true }) };
+    }),
+    fuelNorms: rowsOf(['fuelNorm'], (get, where, base) => ({
+      ...base, unitCode: get.has('unitCode') ? nonEmpty(get.one('unitCode')) : null,
+      location: get.has('location') ? nonEmpty(get.one('location')) : null, norm: numberField(get, 'fuelNorm', problems, where),
+    })),
+    fleet: rowsOf(['boardNumber'], (get, where, base) => ({
+      ...base, board: nonEmpty(get.one('boardNumber')), type: get.has('fleetType') ? nonEmpty(get.one('fleetType')) : null,
+      state: get.has('fleetState') ? nonEmpty(get.one('fleetState')) : null, resource: numberField(get, 'fleetResource', problems, where, { hours: true }),
+    })),
+    checks: rowsOf(['checkDate'], (get, where, base, name) => ({
+      ...base, personId: personOf(base.id, name), date: dateField(get, 'checkDate', problems, where),
+      months: numberField(get, 'checkTerm', problems, where),
+    })),
+  };
+
   /* --- журнал --- */
   const journal = arr(input.journal)
     .filter(entry => entry && typeof entry.writtenAt === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/u.test(entry.writtenAt))
@@ -908,6 +963,11 @@ export function buildDataset(raw = {}, { today = '', decisions = null, folder = 
       { date: isIso(person.parachute) ? person.parachute : null, field: 'parachute' },
       { date: person.leave?.start ?? null, field: 'leave' }, { date: person.llkDue, field: 'llkDue' }, { date: person.pmoDue, field: 'pmoDue' },
     ].map(stamp => ({ ...stamp, source: 'person', id: person.id }))),
+    // Дати доданих стовпців (журнал польотів, перевірки техніки пілотування і їхні строки) теж належать до даних.
+    ...moduleRows.flights.map(row => ({ date: row.date, source: 'flights', id: row.id, field: 'date' })),
+    ...moduleRows.checks.flatMap(row => [
+      { date: row.date, field: 'date' }, { date: isIso(row.date) && typeof row.months === 'number' ? addMonths(row.date, row.months) : null, field: 'due' },
+    ].map(stamp => ({ ...stamp, source: 'checks', id: row.id }))),
   ].filter(stamp => isIso(stamp.date));
   const inside = stamps.filter(stamp => stamp.date >= from && stamp.date <= to).map(stamp => stamp.date).sort();
   // Дати поза вікном (R13): названі для «Перевірки заповнення» — дата, джерело, запис і поле.
@@ -942,6 +1002,7 @@ export function buildDataset(raw = {}, { today = '', decisions = null, folder = 
     },
     fuel,
     fuelMode,
+    moduleRows,
     journal,
     range,
     gaps,

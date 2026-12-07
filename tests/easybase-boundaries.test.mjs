@@ -1,0 +1,81 @@
+// Межі коду easyBASE (src/workspace/easybase/**): без мережі й сховищ браузера, без розмітки рядком,
+// чисті ядра (*-core.js) без «зараз» і випадковості, без пунктирних ліній, без текстів лише для прототипу
+// і без вигаданих прізвищ тестових наборів (SPEC прототипу, правило 2). Записи осіб із тестових наборів
+// (прізвище, ім'я, по батькові) не потрапляють і в решту src/.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { SYNTHETIC_SURNAMES } from './fixtures/easybase-synthetic.mjs';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const EASYBASE = join(ROOT, 'src', 'workspace', 'easybase');
+/** Прізвища зі списку правила 2 SPEC прототипу. */
+const SPEC_SURNAMES = ['Тестенко', 'Пробний', 'Зразковий', 'Прикладенко', 'Умовний', 'Макетенко', 'Шаблонний', 'Вигаданко',
+  'Навчальний', 'Ескізний', 'Чернетко', 'Модельний', 'Взірцевий', 'Схемний', 'Пробенко', 'Тренувальний'];
+const PROTOTYPE_ONLY = ['ПРОТОТИП', 'Про прототип', 'Скинути прототип', 'Заповнити прикладом', 'Показати, як буде', 'є сьогодні', 'пропозиція:'];
+
+function walk(dir) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+    const path = join(dir, entry.name);
+    return entry.isDirectory() ? walk(path) : [path];
+  }).sort();
+}
+const read = path => readFileSync(path, 'utf8');
+const name = path => relative(ROOT, path);
+const files = walk(EASYBASE).filter(path => /\.(?:js|mjs|css|html)$/u.test(path));
+const cores = files.filter(path => /-core\.js$/u.test(path));
+
+test('межі easyBASE: файли на місці, список прізвищ тестових наборів — той самий, що в SPEC', () => {
+  assert.ok(cores.length >= 8, `ядер: ${cores.map(name).join(', ')}`);
+  for (const core of ['catalog', 'data', 'doc', 'format', 'roles', 'state', 'text', 'views']) {
+    assert.ok(cores.some(path => path.endsWith(`easybase-${core}-core.js`)), core);
+  }
+  assert.deepEqual([...SYNTHETIC_SURNAMES], SPEC_SURNAMES);
+});
+
+test('межі easyBASE: без мережі, сховищ браузера й розмітки рядком', () => {
+  const banned = [
+    [/\blocalStorage\b/u, 'localStorage'], [/\bsessionStorage\b/u, 'sessionStorage'], [/\bindexedDB\b/u, 'indexedDB'],
+    [/\bfetch\s*\(/u, 'fetch('], [/https?:\/\//u, 'https://'], [/\bXMLHttpRequest\b/u, 'XMLHttpRequest'], [/\bWebSocket\b/u, 'WebSocket'],
+    [/\binnerHTML\b/u, 'innerHTML'], [/\binsertAdjacentHTML\b/u, 'insertAdjacentHTML'], [/\bouterHTML\b/u, 'outerHTML'],
+  ];
+  for (const path of files) {
+    const source = read(path);
+    for (const [pattern, label] of banned) assert.doesNotMatch(source, pattern, `${name(path)}: ${label}`);
+  }
+});
+
+test('межі easyBASE: чисті ядра без «зараз», випадковості й DOM; сьогоднішня дата приходить ззовні', () => {
+  for (const path of cores) {
+    const source = read(path);
+    assert.doesNotMatch(source, /\bDate\.now\s*\(/u, `${name(path)}: Date.now()`);
+    assert.doesNotMatch(source, /\bnew Date\s*\(\s*\)/u, `${name(path)}: new Date() без аргументу`);
+    assert.doesNotMatch(source, /\bMath\.random\s*\(/u, `${name(path)}: Math.random()`);
+    assert.doesNotMatch(source, /\b(?:document|window)\s*\./u, `${name(path)}: DOM`);
+  }
+});
+
+test('межі easyBASE: без пунктирних ліній і текстів лише для прототипу', () => {
+  for (const path of files) {
+    const source = read(path);
+    assert.equal(source.includes('stroke-dasharray'), false, `${name(path)}: stroke-dasharray`);
+    for (const text of PROTOTYPE_ONLY) assert.equal(source.includes(text), false, `${name(path)}: «${text}»`);
+  }
+});
+
+test('межі easyBASE: вигаданих прізвищ тестових наборів у коді немає, записів осіб із них — і в решті src/', () => {
+  for (const path of files) {
+    const source = read(path);
+    for (const surname of SPEC_SURNAMES) {
+      for (const form of [surname, surname.toLocaleUpperCase('uk')]) assert.equal(source.includes(form), false, `${name(path)}: ${form}`);
+    }
+  }
+  // Повне ім'я з тестового набору («Прізвище Ім'я По батькові») — це вже запис особи, а не приклад у коментарі.
+  const person = new RegExp(`(?<!\\p{L})(?:${SPEC_SURNAMES.join('|')})\\s+\\p{Lu}[\\p{Ll}’']+\\s+\\p{Lu}[\\p{Ll}’']+(?:ович|евич|івна|ївна|овна)(?!\\p{L})`, 'u');
+  for (const path of walk(join(ROOT, 'src')).filter(item => /\.(?:js|mjs|html|css)$/u.test(item))) {
+    assert.doesNotMatch(read(path), person, name(path));
+  }
+});
