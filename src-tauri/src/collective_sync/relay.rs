@@ -2626,6 +2626,123 @@ mod tests {
         let _ = stop.send(());
     }
 
+    /// Сервер EasyWAR ще без `/v1/pair/*` (Worker не оновлено): запрошення не ламається, код
+    /// діє поруч, а новий учасник не поруч отримує зрозумілу відмову.
+    #[tokio::test]
+    async fn pair_by_code_falls_back_to_lan_while_the_server_has_no_pairing() {
+        use crate::collective_pair::{answer, guest_join, host_open, host_run, PairWan};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (owner, _guest, _dirs, collective, _table) = owner_guest_table().await;
+        let (newbie, _n) = node(NEWBIE).await;
+        // Старий Worker: на будь-який шлях — 404 not-found.
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let wan = PairWan {
+            base: format!("http://{}/", listener.local_addr().unwrap()),
+        };
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let mut buffer = [0u8; 4096];
+                    let _ = socket.read(&mut buffer).await;
+                    let _ = socket
+                        .write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 9\r\nconnection: close\r\n\r\nnot-found")
+                        .await;
+                });
+            }
+        });
+        let open = host_open(Some(&wan)).await.unwrap();
+        assert!(
+            !open.via_server(),
+            "без маршруту на сервері код — лише поруч"
+        );
+        // Не поруч: новий учасник іде на сервер і чує, що запрошувача не знайдено.
+        let far = guest_join(
+            &newbie,
+            NEWBIE,
+            password(),
+            &open.code(),
+            "Синтетик",
+            &pair_lan().await,
+            Some(&wan),
+            std::time::Duration::from_millis(500),
+        )
+        .await;
+        assert!(far.unwrap_err().contains("ні поруч, ні через сервер"));
+        // Поруч той самий код працює.
+        let lan = pair_lan().await;
+        let code = open.code();
+        let (admitted, joined) = tokio::join!(
+            host_run(
+                &owner,
+                OWNER,
+                password(),
+                &collective,
+                open,
+                &lan.targets,
+                answer(true)
+            ),
+            guest_join(
+                &newbie,
+                NEWBIE,
+                password(),
+                &code,
+                "Синтетик Поруч",
+                &lan,
+                Some(&wan),
+                std::time::Duration::from_secs(15),
+            ),
+        );
+        assert_eq!(admitted.unwrap().name.as_deref(), Some("Синтетик Поруч"));
+        assert_eq!(joined.unwrap().via, "lan");
+    }
+
+    /// Справжній сервер EasyWAR: вступ за кодом через вбудований ретранслятор (після
+    /// розгортання Worker з `/v1/pair/*`). Синтетичний колектив; запуск лише явно:
+    /// `EASYWAR_LIVE_RELAY=1 cargo test --locked live_builtin_relay -- --ignored`.
+    #[tokio::test]
+    #[ignore = "мережа: справжній сервер EasyWAR"]
+    async fn live_builtin_relay_pair_by_code_through_the_server() {
+        use crate::collective_pair::{answer, guest_join, host_open, host_run, PairWan};
+        if std::env::var("EASYWAR_LIVE_RELAY").as_deref() != Ok("1") {
+            return;
+        }
+        let (owner, _guest, _dirs, collective, _table) = owner_guest_table().await;
+        let (newbie, _n) = node(NEWBIE).await;
+        let wan = PairWan::builtin();
+        let open = host_open(Some(&wan)).await.unwrap();
+        assert!(
+            open.via_server(),
+            "сервер EasyWAR не відкрив скриньку: Worker не оновлено?"
+        );
+        let code = open.code();
+        let (host_lan, guest_lan) = (pair_lan().await, pair_lan().await);
+        let (admitted, joined) = tokio::join!(
+            host_run(
+                &owner,
+                OWNER,
+                password(),
+                &collective,
+                open,
+                &host_lan.targets,
+                answer(true)
+            ),
+            guest_join(
+                &newbie,
+                NEWBIE,
+                password(),
+                &code,
+                "Синтетик Далекий",
+                &guest_lan,
+                Some(&wan),
+                std::time::Duration::from_millis(300),
+            ),
+        );
+        let joined = joined.unwrap();
+        assert_eq!(joined.via, "server");
+        assert!(joined.tables_received);
+        assert_eq!(admitted.unwrap().name.as_deref(), Some("Синтетик Далекий"));
+    }
+
     /// Нікого поруч: зрозуміла відмова, а не зависання; хибний код відсіюється одразу.
     #[tokio::test]
     async fn pair_by_code_without_a_host_nearby_says_so() {
