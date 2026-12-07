@@ -25,7 +25,7 @@ const APP_COVERS = {
   easypay: new URL('./covers/easypay.webp', import.meta.url).href,
   easybase: new URL('./covers/easybase.webp', import.meta.url).href,
   collectives: new URL('./covers/collectives.webp', import.meta.url).href,
-  'collective-demo': new URL('./covers/collective-demo.webp', import.meta.url).href,
+  'collectives-lan': new URL('./covers/collectives-lan.webp', import.meta.url).href,
   sun: new URL('./covers/sun.webp', import.meta.url).href,
   weather: new URL('./covers/weather.webp', import.meta.url).href,
 };

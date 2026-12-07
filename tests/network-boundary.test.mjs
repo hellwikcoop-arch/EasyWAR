@@ -117,6 +117,9 @@ const RUST_NETWORK_ALLOWLIST = new Set([
   'pair_session.rs',    // сеанс вступу за кодом: тільки тести на localhost (tokio::net), мережі в коді немає
   'collective_sync/relay.rs', // обмін через ретранслятор: запити лише через pair_relay::RelayClient (reqwest тут — розбір адреси), tokio::net — тести на localhost
   'collective_workspace_net.rs', // явний сервер файлового середовища: лише адреса, яку ввів користувач
+  'collective_lan.rs',  // обмін колективу в локальній мережі: маяки UDP і вузол для сусідів, лише приватні адреси (рішення власника 07.12.2026)
+  'collective_sync/lan.rs', // захід обміну в LAN: запити лише через pair_relay::RelayClient::new_lan
+  'collective_pair.rs', // вступ за 6-значним кодом у LAN: сервер зустрічі на час запрошення й маяк запрошення, клієнт — лише PairServer::new_lan (рішення власника 07.12.2026)
 ]);
 const RUST_NETWORK = /\breqwest\b|\bstd::net\b|\btokio::net\b|TcpListener|TcpStream|UdpSocket/;
 
@@ -165,7 +168,8 @@ test('перелік призначень Purpose збігається з роз
   assert.deepEqual(names, expected);
   const adr = await read('docs/adr/network-and-secret-boundaries.md');
   for (const name of expected) assert.match(adr, new RegExp(`\\| \`${name}\``), `ADR, розділ 1: ${name}`);
-  assert.match(adr, /collective_lan[^\n]*відхилено завжди/);
+  // LAN дозволено рішенням власника 07.12.2026 (AGENTS.md): лише приватні адреси й профіль з паролем.
+  assert.match(adr, /collective_lan[^\n]*рішення власника 07\.12\.2026[^\n]*дозволено для профілю з паролем/);
   assert.match(adr, /collective_base44[^\n]*відхилено завжди/);
   assert.match(adr, /collective_peer_wan[^\n]*відхилено завжди/);
 });

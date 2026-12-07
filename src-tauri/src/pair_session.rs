@@ -28,6 +28,9 @@ const REQUEST: u8 = 2;
 const VERDICT: u8 = 3;
 const KEYS: u8 = 4;
 const REJECTED: u8 = 5;
+/// Після ключів запрошувач надсилає додаток (пакет оновлення з таблицями колективу) або
+/// порожній кадр: новий учасник одразу бачить таблиці, нічого не пересилаючи руками.
+const EXTRAS: u8 = 6;
 
 /// Чим закінчився сеанс.
 #[derive(Debug, Eq, PartialEq)]
@@ -80,6 +83,10 @@ pub trait HostSide {
     async fn confirm(&self, safety: &str) -> bool;
     /// Впустити гостя й повернути пакет ключів (`EWKEYS1`).
     async fn admit(&self, request: &str) -> Result<String, String>;
+    /// Додаток після ключів (пакет оновлення `EWSYNC1`); `None` — нічого.
+    async fn extras(&self) -> Option<String> {
+        None
+    }
 }
 
 /// Дії гостя над його профілем.
@@ -90,6 +97,8 @@ pub trait GuestSide {
     async fn confirm(&self, safety: &str) -> bool;
     /// Прийняти пакет ключів.
     async fn accept(&self, keys: &str) -> Result<(), String>;
+    /// Прийняти додаток після ключів. Помилка тут вступу не скасовує.
+    async fn extras(&self, _text: &str) {}
 }
 
 /// Як часто опитувати сервер і до якого моменту чекати.
@@ -97,7 +106,13 @@ pub trait GuestSide {
 pub struct Pace {
     pub interval: Duration,
     pub deadline: tokio::time::Instant,
+    /// Найбільший додаток після ключів, який пропускає цей сервер зустрічі (сервер EasyWAR
+    /// на Cloudflare приймає менші повідомлення, ніж сервер у застосунку).
+    pub max_extras: usize,
 }
+
+/// Скільки гість чекає додатка після ключів.
+const EXTRAS_WAIT: Duration = Duration::from_secs(30);
 
 struct Link<'a> {
     api: &'a PairServer,
@@ -219,7 +234,19 @@ async fn host_flow(
         return Err(PairSessionError::Rejected);
     }
     let keys = side.admit(&request).await.map_err(PairSessionError::Side)?;
-    link.send(&mut channel, KEYS, keys.as_bytes()).await
+    link.send(&mut channel, KEYS, keys.as_bytes()).await?;
+    // Гостя вже впущено: невдача з додатком вступу не скасовує.
+    let limit = link
+        .pace
+        .max_extras
+        .min(crate::collective::pairing::MAX_FRAME_PLAINTEXT - 64);
+    let extras = side
+        .extras()
+        .await
+        .filter(|text| text.len() <= limit)
+        .unwrap_or_default();
+    let _ = link.send(&mut channel, EXTRAS, extras.as_bytes()).await;
+    Ok(())
 }
 
 /// Гість: приєднується до скриньки з номера в коді.
@@ -265,10 +292,21 @@ async fn guest_flow(
         return Err(PairSessionError::Rejected);
     }
     match link.receive(&mut channel, &[KEYS, REJECTED]).await? {
-        (KEYS, keys) => side
-            .accept(&text(keys)?)
-            .await
-            .map_err(PairSessionError::Side),
+        (KEYS, keys) => {
+            side.accept(&text(keys)?)
+                .await
+                .map_err(PairSessionError::Side)?;
+            link.pace.deadline = link
+                .pace
+                .deadline
+                .min(tokio::time::Instant::now() + EXTRAS_WAIT);
+            if let Ok((_, body)) = link.receive(&mut channel, &[EXTRAS]).await {
+                if let (false, Ok(extras)) = (body.is_empty(), text(body)) {
+                    side.extras(&extras).await;
+                }
+            }
+            Ok(())
+        }
         _ => Err(PairSessionError::Rejected),
     }
 }
@@ -377,6 +415,7 @@ mod tests {
         Pace {
             interval: Duration::from_millis(15),
             deadline: tokio::time::Instant::now() + Duration::from_secs(10),
+            max_extras: usize::MAX,
         }
     }
 
