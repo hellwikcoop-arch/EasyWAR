@@ -14,23 +14,36 @@ use super::files::{list_history, HistoryEntry};
 use super::journal::{append_journal, JournalOutcome, JournalRow};
 use super::store::{NewWrite, RepositoryFolder, TableRepositoryStore, WriteJournalEntry};
 use super::{
-    copy_for_date, document_convert, document_snapshot, docx::DocCellEdit, inspect_book,
-    plan::parse_date, preview_write, read_document, read_form, resolve_file, scan_folder,
-    write_form, BookSummary, DocSnapshotOutcome, DocView, FormView, RepoFile, WriteOutcome,
-    WritePreview, WriteRequest,
+    check_extras, copy_for_date, document_convert, document_snapshot, docx::DocCellEdit,
+    inspect_book, plan::parse_date, preview_write, read_document, read_form, resolve_file,
+    scan_folder, write_form, BookSummary, CheckExtras, DocSnapshotOutcome, DocView, FormView,
+    RepoFile, WriteOutcome, WritePreview, WriteRequest,
 };
 use crate::{active_profile_id, desktop_shell, ProfileSession};
 
 const MAIN_WINDOW_ONLY: &str = "репозиторій таблиць доступний лише в головному вікні";
 const INVALID_DATE: &str = "дату потрібно ввести у форматі дд.мм.рррр";
 const JOURNAL_LIMIT: i64 = 50;
+/// Журнал усієї теки: типово 100 останніх записів, не більше 500.
+const FOLDER_JOURNAL_DEFAULT: i64 = 100;
+const FOLDER_JOURNAL_MAX: i64 = 500;
 
-fn main_window(window: &tauri::WebviewWindow) -> Result<(), String> {
-    if window.label() == desktop_shell::MAIN_WINDOW_LABEL {
+fn main_window_label(label: &str) -> Result<(), String> {
+    if label == desktop_shell::MAIN_WINDOW_LABEL {
         Ok(())
     } else {
         Err(MAIN_WINDOW_ONLY.to_owned())
     }
+}
+
+fn main_window(window: &tauri::WebviewWindow) -> Result<(), String> {
+    main_window_label(window.label())
+}
+
+fn folder_journal_limit(limit: Option<i64>) -> i64 {
+    limit
+        .unwrap_or(FOLDER_JOURNAL_DEFAULT)
+        .clamp(1, FOLDER_JOURNAL_MAX)
 }
 
 async fn folder_dir(
@@ -284,6 +297,41 @@ pub(crate) async fn excel_form_history(
     Ok(FileHistory { copies, journal })
 }
 
+/// Журнал записів EasyWAR у файли всієї теки, новіші першими (без значень клітинок).
+#[tauri::command]
+pub(crate) async fn excel_form_folder_journal(
+    window: tauri::WebviewWindow,
+    store: tauri::State<'_, TableRepositoryStore>,
+    session: tauri::State<'_, ProfileSession>,
+    folder_id: String,
+    limit: Option<i64>,
+) -> Result<Vec<WriteJournalEntry>, String> {
+    main_window(&window)?;
+    let profile_id = active_profile_id(&session)?;
+    folder_dir(&store, &profile_id, &folder_id).await?;
+    store
+        .journal(&profile_id, &folder_id, None, folder_journal_limit(limit))
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Клітинки аркуша для «Перевірки заповнення» понад записи форми: приховані значення під
+/// об'єднаннями, рядки над шапкою й під записами, текст у числових графах, формули.
+/// Лише читання, з межами (`EXTRAS_CAPS`).
+#[tauri::command]
+pub(crate) async fn excel_form_check_extras(
+    window: tauri::WebviewWindow,
+    store: tauri::State<'_, TableRepositoryStore>,
+    session: tauri::State<'_, ProfileSession>,
+    folder_id: String,
+    file_name: String,
+    sheet: String,
+) -> Result<CheckExtras, String> {
+    main_window(&window)?;
+    let (_, path) = file_in_folder(&store, &session, &folder_id, &file_name).await?;
+    blocking(move || check_extras(&path, &sheet)).await
+}
+
 #[tauri::command]
 pub(crate) async fn doc_table_read(
     window: tauri::WebviewWindow,
@@ -318,4 +366,35 @@ pub(crate) async fn doc_table_snapshot(
     }
     let date = parse_date(&date).ok_or_else(|| INVALID_DATE.to_owned())?;
     blocking(move || document_snapshot(&path, date, &edits)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn table_commands_refuse_every_window_but_main() {
+        assert!(main_window_label(desktop_shell::MAIN_WINDOW_LABEL).is_ok());
+        for label in [
+            crate::office_files::EDITOR_WINDOW_LABEL,
+            "Main",
+            "main-2",
+            "",
+        ] {
+            assert_eq!(
+                main_window_label(label),
+                Err(MAIN_WINDOW_ONLY.to_owned()),
+                "{label:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn folder_journal_limit_has_a_default_and_bounds() {
+        assert_eq!(folder_journal_limit(None), FOLDER_JOURNAL_DEFAULT);
+        assert_eq!(folder_journal_limit(Some(0)), 1);
+        assert_eq!(folder_journal_limit(Some(-5)), 1);
+        assert_eq!(folder_journal_limit(Some(30)), 30);
+        assert_eq!(folder_journal_limit(Some(10_000)), FOLDER_JOURNAL_MAX);
+    }
 }

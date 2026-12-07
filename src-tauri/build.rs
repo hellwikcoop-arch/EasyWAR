@@ -185,6 +185,8 @@ const COMMANDS: &[&str] = &[
     "excel_form_write",
     "excel_form_copy_for_date",
     "excel_form_history",
+    "excel_form_folder_journal",
+    "excel_form_check_extras",
     "doc_table_read",
     "doc_table_snapshot",
     "table_repo_open_in_editor",

@@ -13,7 +13,7 @@ const COMMANDS = [
   'table_repo_list_folders', 'table_repo_add_folder', 'table_repo_remove_folder', 'table_repo_scan',
   'excel_form_inspect', 'excel_form_read', 'excel_form_preview', 'excel_form_write',
   'excel_form_copy_for_date', 'excel_form_history', 'doc_table_read', 'doc_table_snapshot',
-  'table_repo_journal_append',
+  'table_repo_journal_append', 'excel_form_folder_journal', 'excel_form_check_extras',
 ];
 
 const layout = {
@@ -48,13 +48,17 @@ test('tablesApi викликає команди з точними назвами
   await api.readDocument('folder-1', 'Довідка.docx');
   await api.documentSnapshot('folder-1', 'Довідка.docx', '04.12.2026', []);
   await api.journalAppend('folder-1', [{ who: 'Тестенко І.П.' }]);
+  await api.folderJournal('folder-1', 50);
+  await api.checkExtras('folder-1', 'Форма.xlsx', 'БР');
   assert.deepEqual(calls.map(([name]) => name), COMMANDS);
   assert.deepEqual(calls[12][1], { folderId: 'folder-1', rows: [{ who: 'Тестенко І.П.' }] });
+  assert.deepEqual(calls[13][1], { folderId: 'folder-1', limit: 50 });
+  assert.deepEqual(calls[14][1], { folderId: 'folder-1', fileName: 'Форма.xlsx', sheet: 'БР' });
   await api.shareInbox(true);
   await api.shareInbox('так');
   await api.shareInbox(true, [{ person: 'тестенко і п', who: 'Тестенко Іван', rank: '', label: 'Посада', before: 'а', after: 'б' }]);
   await api.shareInbox(true, []);
-  assert.deepEqual(calls.slice(13), [
+  assert.deepEqual(calls.slice(15), [
     ['collective_share_inbox', { refresh: true }], ['collective_share_inbox', { refresh: false }],
     ['collective_share_inbox', { refresh: true, cells: [{ person: 'тестенко і п', who: 'Тестенко Іван', rank: '', label: 'Посада', before: 'а', after: 'б' }] }],
     ['collective_share_inbox', { refresh: true }],
@@ -63,6 +67,13 @@ test('tablesApi викликає команди з точними назвами
   assert.deepEqual(calls[5][1], { folderId: 'folder-1', fileName: 'Форма.xlsx', sheet: 'БР' });
   assert.deepEqual(calls[8][1], { folderId: 'folder-1', fileName: 'Форма.xlsx', date: '04.12.2026' });
   assert.deepEqual(calls[11][1], { folderId: 'folder-1', fileName: 'Довідка.docx', date: '04.12.2026', edits: [] });
+  // Без ліміту — типовий ліміт Rust (100); нецілі значення не передаються.
+  await api.folderJournal('folder-1');
+  await api.folderJournal('folder-1', '20');
+  assert.deepEqual(calls.slice(-2), [
+    ['excel_form_folder_journal', { folderId: 'folder-1' }],
+    ['excel_form_folder_journal', { folderId: 'folder-1' }],
+  ]);
 });
 
 test('кожна команда вкладки є в Rust: функція, build.rs і реєстрація в lib.rs', async () => {

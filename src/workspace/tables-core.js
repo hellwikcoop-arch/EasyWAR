@@ -17,6 +17,11 @@ export function tablesApi(invoke) {
     write: (folderId, fileName, request) => invoke('excel_form_write', { folderId, fileName, request }),
     copyForDate: (folderId, fileName, date) => invoke('excel_form_copy_for_date', { folderId, fileName, date }),
     history: (folderId, fileName) => invoke('excel_form_history', { folderId, fileName }),
+    // easyBASE (лише читання): журнал внесеного по всій теці, найновіші першими (типово 100, не більше
+    // 500), і клітинки аркуша поза записами для «Перевірки заповнення».
+    folderJournal: (folderId, limit) => invoke('excel_form_folder_journal',
+      Number.isInteger(limit) ? { folderId, limit } : { folderId }),
+    checkExtras: (folderId, fileName, sheet) => invoke('excel_form_check_extras', { folderId, fileName, sheet }),
     readDocument: (folderId, fileName) => invoke('doc_table_read', { folderId, fileName }),
     documentSnapshot: (folderId, fileName, date, edits) => invoke('doc_table_snapshot', { folderId, fileName, date, edits }),
     openInEditor: (folderId, fileName) => invoke('table_repo_open_in_editor', { folderId, fileName }),
