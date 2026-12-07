@@ -228,6 +228,153 @@
 }
 .ew-intro__slogan.is-in { opacity: .9; letter-spacing: .2em; }
 
+/* ── «Колонки» ───────────────────────────────────────────────────────────────────────────
+   Логотип по центру, потім панель і колонки родів військ: ті самі фото (чорно-білі), номер,
+   скорочення шрифтом «EW Columns» (Oswald із launcher-columns.css) і назва. Прямокутник панелі
+   startup-splash.js бере з панелі лаунчера; тут — типове місце на випадок, якщо її ще немає. */
+.ew-intro--columns { display: block; padding: 0; }
+.ew-intro__brand {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  z-index: 3;
+  transform: translate(-50%, -50%);
+  transition: opacity .7s var(--ease), transform .9s var(--ease), filter .7s var(--ease);
+}
+.ew-intro__brand .ew-intro__mark { height: clamp(56px, 9vmin, 96px); }
+.ew-intro__brand .ew-intro__word { font-size: clamp(38px, 6.5vmin, 66px); }
+.ew-intro__brand.is-out { opacity: 0; transform: translate(-50%, -62%) scale(.9); filter: blur(6px); }
+.ew-intro__panel {
+  position: absolute;
+  left: clamp(16px, 2.5vw, 40px);
+  right: clamp(16px, 2.5vw, 40px);
+  top: clamp(78px, 9.5vh, 96px);
+  bottom: clamp(96px, 11vh, 110px);
+  display: flex;
+  gap: 2px;
+  border: 1px solid rgba(148, 163, 184, .16);
+  border-radius: 14px;
+  overflow: hidden;
+  background: #05080f;
+  opacity: 0;
+  clip-path: inset(50% 0 50% 0 round 14px);
+  transition: opacity .5s ease, clip-path .8s var(--ease);
+}
+.ew-intro__panel.is-in { opacity: 1; clip-path: inset(0 0 0 0 round 14px); }
+.ew-intro__colx {
+  --accent: #38bdf8;
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  isolation: isolate;
+  background: #070b14;
+  text-align: center;
+}
+.ew-intro__colx-art {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background-size: cover;
+  background-position: 50% 50%;
+  filter: grayscale(1) brightness(1.35) contrast(1.05);
+  clip-path: inset(100% 0 0 0);
+  transform: scale(1.08);
+  transition: clip-path 1s var(--ease), transform 1.6s var(--ease);
+}
+/* ПС: як у лаунчері — кадр наближено, щоб винищувач не губився у вузькій смузі. */
+.ew-intro__colx[data-col="air"] .ew-intro__colx-art { background-size: auto 190%; background-position: 50% 69.5%; }
+.ew-intro__colx::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(4, 8, 17, .86) 0%, rgba(4, 8, 17, .28) 30%, transparent 52%, rgba(4, 8, 17, .35) 82%, rgba(4, 8, 17, .92) 100%);
+}
+/* Промінь, що проходить колонку знизу вгору разом із появою фото. */
+.ew-intro__colx::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 18px 2px var(--accent);
+  opacity: 0;
+}
+.ew-intro__colx.is-in::after { animation: ew-intro-scan 1s var(--ease) forwards; }
+@keyframes ew-intro-scan {
+  0% { opacity: .95; transform: translateY(0); }
+  85% { opacity: .6; }
+  100% { opacity: 0; transform: translateY(calc(-1 * var(--h, 70vh))); }
+}
+.ew-intro__colx.is-in .ew-intro__colx-art { clip-path: inset(0 0 0 0); transform: none; }
+.ew-intro__colx-head {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: clamp(16px, calc(6.6vh - 30px), 30px) 6px 0;
+  opacity: 0;
+  transform: translateY(-10px);
+  transition: opacity .6s ease .25s, transform .7s var(--ease) .25s;
+}
+.ew-intro__colx.is-in .ew-intro__colx-head { opacity: 1; transform: none; }
+.ew-intro__colx-index {
+  color: #aab6c6;
+  font: 500 11px/1 "EW Columns", "Arial Narrow", sans-serif;
+  letter-spacing: .24em;
+  text-indent: .24em;
+}
+.ew-intro__colx-index::after {
+  content: "";
+  display: block;
+  width: 18px;
+  height: 2px;
+  margin: 9px auto 0;
+  background: var(--accent);
+}
+.ew-intro__colx-code {
+  margin-top: clamp(10px, calc(4vh - 20px), 16px);
+  color: #fff;
+  font: 600 clamp(24px, 2.3vw, 34px)/1 "EW Columns", "Arial Narrow", sans-serif;
+  letter-spacing: .08em;
+  text-indent: .08em;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px rgba(2, 6, 12, .9), 0 0 14px rgba(2, 6, 12, .75);
+}
+.ew-intro__colx-name {
+  max-width: 100%;
+  margin-top: 8px;
+  color: #b3bdcb;
+  font: 500 clamp(11px, .83vw, 12px)/1.3 "EW Columns", "Arial Narrow", sans-serif;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+.ew-intro--columns .ew-intro__slogan {
+  position: absolute;
+  left: 50%;
+  bottom: clamp(56px, 7.5vh, 74px);
+  transform: translateX(-50%);
+  white-space: nowrap;
+  z-index: 2;
+}
+/* Смужка завантаження в «Колонках» — у нижній смузі, де в лаунчері годинник, а не на фото. */
+.ew-splash.is-columns .ew-splash__hud { bottom: clamp(12px, 2vh, 22px); }
+.ew-splash.is-columns .ew-splash__loader { width: min(460px, 60vw); }
+.ew-splash.is-columns .ew-intro__slogan { bottom: clamp(84px, 10vh, 104px); }
+/* Вузьке вікно: колонки плитками, як у лаунчері, — тут простіше: дві смуги по три. */
+@media (max-width: 900px) {
+  .ew-intro__panel { flex-wrap: wrap; }
+  .ew-intro__colx { flex: 1 1 calc(33.333% - 2px); }
+}
+
 /* Вузьке вікно: лише емблеми й коди, без назв; радар менший. */
 @media (max-width: 760px) {
   .ew-intro__scene { gap: 10px; }

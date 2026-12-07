@@ -1,10 +1,14 @@
-// Заставка easyWAR після запуску: інтро збирає кадр стартового екрана (кільця радара, монограма
-// EW, напис easyWAR, вісім модулів зі своїми емблемами по колонках) → смужка завантаження
-// «канал зв'язку» → плавний перехід на стартовий екран, що стоїть під нею в тій самій компоновці.
+// Заставка easyWAR після запуску: інтро збирає кадр того вигляду стартового екрана, який обрано
+// в лаунчері. «Радар»: кільця, монограма EW, напис easyWAR, модулі з емблемами по двох колонках.
+// «Колонки»: логотип по центру, потім панель і колонки родів військ зліва направо з тими самими
+// фото, номерами й скороченнями, рівно там, де їх намалює лаунчер. Далі смужка завантаження
+// «канал зв'язку» і плавний перехід на стартовий екран, що стоїть під нею в тій самій компоновці.
 // Усе локально: жодних запитів назовні, лише зображення поруч із застосунком.
 // Логіка таймінгів — у startup-splash-core.js (є тести), тут лише DOM.
 import {
   SPLASH,
+  SPLASH_COLUMNS,
+  SPLASH_COLUMN_TILES,
   SPLASH_SLOGAN,
   SPLASH_TILES,
   consumeSplashSkip,
@@ -14,6 +18,7 @@ import {
   shouldRunSplash,
   splashClockMs,
   splashFinished,
+  splashView,
   uplinkPercent,
   uplinkPhase,
 } from './startup-splash-core.js';
@@ -29,6 +34,17 @@ const EMBLEM_SRC = {
   rocket: new URL('./brand-art/emblems/rocket.webp', import.meta.url).href,
   custom: new URL('./brand-art/emblems/custom.webp', import.meta.url).href,
   sso: new URL('./brand-art/emblems/sso.webp', import.meta.url).href,
+};
+// Фото колонок — ті самі, що у вигляді «Колонки» (launcher-columns.js).
+const PHOTO_SRC = {
+  pvk: new URL('./brand-art/columns/pvk.webp', import.meta.url).href,
+  air: new URL('./brand-art/columns/air.webp', import.meta.url).href,
+  army: new URL('./brand-art/columns/army.webp', import.meta.url).href,
+  artillery: new URL('./brand-art/columns/artillery.webp', import.meta.url).href,
+  dshv: new URL('./brand-art/columns/dshv.webp', import.meta.url).href,
+  rocket: new URL('./brand-art/columns/rocket.webp', import.meta.url).href,
+  custom: new URL('./brand-art/columns/custom.webp', import.meta.url).href,
+  sso: new URL('./brand-art/columns/sso.webp', import.meta.url).href,
 };
 
 (function startSplash() {
@@ -61,6 +77,9 @@ const EMBLEM_SRC = {
     img.setAttribute('aria-hidden', 'true');
     return img;
   };
+
+  const columnsView = splashView() === 'columns';
+  const plan = columnsView ? SPLASH_COLUMNS : SPLASH;
 
   root.setAttribute('role', 'dialog');
   root.setAttribute('aria-modal', 'true');
@@ -106,10 +125,61 @@ const EMBLEM_SRC = {
   columns.right.setAttribute('aria-hidden', 'true');
 
   const scene = el('div', 'ew-intro__scene');
-  scene.append(columns.left, center, columns.right);
   const slogan = el('p', 'ew-intro__slogan', SPLASH_SLOGAN);
   const intro = el('div', 'ew-intro');
-  intro.append(el('div', 'ew-intro__grid'), scene, slogan);
+
+  // «Колонки»: панель і колонки — ті, що лаунчер реально показує під заставкою (вимкнені в
+  // профілі не показуються), у тому самому прямокутнику. Якщо лаунчер ще не готовий — шість
+  // постійних колонок у типовому місці.
+  const shownIds = [...document.querySelectorAll('#view-start .ew-cols .ew-col:not([hidden])')].map(col => col.dataset.col);
+  const columnTiles = shownIds.length
+    ? shownIds.map(id => SPLASH_COLUMN_TILES.find(tile => tile.id === id) || null).filter(Boolean)
+    : SPLASH_COLUMN_TILES;
+  const panel = el('div', 'ew-intro__panel');
+  panel.setAttribute('aria-hidden', 'true');
+  const colEls = columnTiles.map(tile => {
+    const col = el('div', 'ew-intro__colx');
+    col.dataset.col = tile.id;
+    col.style.setProperty('--accent', tile.accent);
+    const art = el('span', 'ew-intro__colx-art');
+    art.style.backgroundImage = `url("${PHOTO_SRC[tile.id] || ''}")`;
+    const head = el('span', 'ew-intro__colx-head');
+    head.append(
+      el('span', 'ew-intro__colx-index', tile.number),
+      el('span', 'ew-intro__colx-code', tile.code),
+      el('span', 'ew-intro__colx-name', tile.label),
+    );
+    col.append(art, head);
+    return col;
+  });
+  panel.append(...colEls);
+  const placePanel = () => {
+    const strip = document.querySelector('#view-start .ew-cols');
+    const rect = strip && !strip.hidden ? strip.getBoundingClientRect() : null;
+    if (!rect || rect.width < 200 || rect.height < 200) return;
+    Object.assign(panel.style, {
+      left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px`,
+      right: 'auto', bottom: 'auto',
+    });
+    panel.style.setProperty('--h', `${rect.height}px`);
+    // Слоган — усередині панелі над нижнім краєм, де фото розчиняються в тло: не на рамці й не на смужці.
+    Object.assign(slogan.style, { top: `${rect.bottom - 34}px`, bottom: 'auto' });
+  };
+
+  if (columnsView) {
+    intro.classList.add('ew-intro--columns');
+    root.classList.add('is-columns');
+    const brand = el('div', 'ew-intro__brand');
+    brand.append(core);
+    intro.append(el('div', 'ew-intro__grid'), panel, brand, slogan);
+    placePanel();
+    window.addEventListener('resize', placePanel);
+  } else {
+    scene.append(columns.left, center, columns.right);
+    intro.append(el('div', 'ew-intro__grid'), scene, slogan);
+  }
+  const tileNodes = columnsView ? colEls : tileEls;
+  const brandNode = core.parentElement;
 
   // Смужка завантаження у стилі «каналу зв'язку»: кутові мітки, бокові рейки, ступінчасті
   // поділки, цифрове табло, розгортка й зерно. Кроки й відсоток беруться з реальних подій.
@@ -170,7 +240,8 @@ const EMBLEM_SRC = {
     if (launcher && !document.documentElement.classList.contains('ew-locked')) launcher.inert = false;
     const done = () => {
       root.remove();
-      window.dispatchEvent(new CustomEvent('ew:splash-end'));
+      window.removeEventListener('resize', placePanel);
+    window.dispatchEvent(new CustomEvent('ew:splash-end'));
     };
     if (immediate) {
       done();
@@ -197,19 +268,26 @@ const EMBLEM_SRC = {
 
   const parts = [
     ['ring', radar], ['sweep', intro], ['mark', mark], ['word', word], ['subtitle', subtitle], ['slogan', slogan],
+    ['panel', panel],
   ];
+  let placedAt = 0;
 
   function tick(now) {
     if (finished) return;
     if (!startedAt) startedAt = now;
     const clock = splashClockMs(now - startedAt);
-    const stage = introStage(clock);
+    const stage = introStage(clock, plan, tileNodes.length);
     for (const [key, node] of parts) node.classList.toggle(key === 'sweep' ? 'is-sweeping' : 'is-in', stage[key]);
-    SPLASH_TILES.forEach((_, index) => tileEls[index].classList.toggle('is-in', index < stage.tiles));
-    const loadingElapsed = clock - SPLASH.introMs;
+    if (columnsView) {
+      brandNode.classList.toggle('is-out', stage.brandOut);
+      // Лаунчер може домалюватися пізніше за заставку: прямокутник панелі уточнюється раз на 300 мс.
+      if (now - placedAt > 300) { placedAt = now; placePanel(); }
+    }
+    tileNodes.forEach((node, index) => node.classList.toggle('is-in', index < stage.tiles));
+    const loadingElapsed = clock - plan.introMs;
     if (loadingElapsed > -400) loader.classList.add('is-in');
     // Страховка: якщо подія load чомусь не прийшла, смужка не висить вічно.
-    if (loadingElapsed > SPLASH.progressMinMs + 4000) ready = true;
+    if (loadingElapsed > plan.progressMinMs + 4000) ready = true;
     const progress = progressValue(loadingElapsed, ready);
     fill.style.transform = `scaleX(${progress})`;
     const phase = uplinkPhase({ pageLoaded, fontsReady: fontsLoaded, done: ready && progress >= 1 });

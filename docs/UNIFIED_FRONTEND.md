@@ -91,20 +91,32 @@ needs an entry in the test's `FAMILIES` table.
 ## Startup splash
 
 A short intro covers the launcher from the first paint and then fades into it. Since
-2026-12-07 it is built in code, not played from a video: it assembles the same frame
-as the start screen (radar rings, the EW monogram, the easyWAR wordmark, «Обери свій
-рід військ», the eight start modules with their emblems in the same two columns), so
-the cross-fade into the launcher keeps the picture. Owner's request: «Інтро треба
-замінити на те, яке підійде під стартові модулі».
+2026-12-07 it is built in code, not played from a video, and it plays the start view
+the user picked on the launcher (`ew.startView`, read by `splashView()`; «Радар» by default):
+
+- «Радар»: radar rings, the EW monogram, the easyWAR wordmark, «Обери свій рід
+  військ», then the start modules (`START_CARDS`: without the hidden ССО and ВЛАСН)
+  with their emblems in the same two columns, 3/3.
+- «Колонки»: the logo in the centre, then a panel placed exactly over the launcher's
+  `.ew-cols` rect, and the columns revealed left to right: the same grayscale photo
+  (from the bottom, with a scan line), number, code in «EW Columns» and name. The
+  shown columns are taken from `#view-start .ew-cols .ew-col:not([hidden])`, so a
+  module hidden in the profile is not in the intro either; the rect is re-measured
+  every 300 ms and on resize.
+
+Either way the cross-fade into the launcher keeps the picture. Owner's requests:
+«Інтро треба замінити на те, яке підійде під стартові модулі»; «Так інтро вже треба
+під цей лаунчер робити» (the «Колонки» launcher).
 
 | File | Role |
 | --- | --- |
-| `src/startup-splash-core.js` | pure timings (`SPLASH`, `introStage`), module list `SPLASH_TILES` derived from `HUD_CARDS` (same code, colour, column; names = the launcher `<h3>`), progress rules (tested in `tests/startup-splash.test.mjs`) |
-| `src/startup-splash.js` | DOM: intro scene (SVG rings, EW monogram, wordmark, modules), «Завантаження…» bar, skip button; loaded as a module after `launcher-tools.js` |
-| `src/startup-splash.css` | overlay and intro styles, narrow-window rule (emblems and codes only below 760 px), CSS failsafe that hides the overlay after 20 s even if the script never runs |
+| `src/startup-splash-core.js` | pure timings (`SPLASH` for «Радар», `SPLASH_COLUMNS` for «Колонки», `introStage(clock, plan, count)`), module lists `SPLASH_TILES` (criss-cross rows) and `SPLASH_COLUMN_TILES` (left to right, with `columnNumber`) derived from `START_CARDS` (same code, colour, column; names = the launcher `<h3>`), `splashView()`, progress rules (tested in `tests/startup-splash.test.mjs`) |
+| `src/startup-splash.js` | DOM: both intro scenes, «Завантаження…» bar, skip button; loaded as a module after `launcher-tools.js` |
+| `src/startup-splash.css` | overlay and intro styles for both views, narrow-window rules (radar: emblems and codes only below 760 px; columns wrap like the launcher below 900 px), CSS failsafe that hides the overlay after 20 s even if the script never runs |
 
-Images are the launcher's own: `brand-art/easywar-ew.svg` and `brand-art/emblems/<id>.webp`.
-No video, no network, no storage.
+Images are the launcher's own: `brand-art/easywar-ew.svg`, `brand-art/emblems/<id>.webp`
+and `brand-art/columns/<id>.webp`. No video, no network; the splash only reads the
+start view and stores nothing.
 
 `src/index.html` carries only three anchored additions: the stylesheet link, an
 empty `<div class="ew-splash" id="ew-splash">` right after `<body>`, and the
@@ -112,13 +124,16 @@ module script before `</body>`. `script/import_unified_html.mjs` rewrites
 `index.html`, so after an import re-apply those three lines;
 `tests/startup-splash.test.mjs` fails if any of them is lost.
 
-- Timeline (ms from the first frame): rings 150 → EW 700 → wordmark 1350 →
+- «Радар» timeline (ms from the first frame): rings 150 → EW 700 → wordmark 1350 →
   subtitle 1750 → modules from 2150, 170 apart, rows criss-cross (left, right…) →
-  slogan 3750 → loading bar at 4600. Parts get `is-in` classes from `introStage()`;
-  the motion itself is CSS transitions.
+  slogan 3750 → loading bar at 4600.
+- «Колонки» timeline: EW 300 → wordmark 850 → subtitle 1200 → panel 1850 → logo
+  leaves 1950 → columns from 2100, 170 apart → slogan 3500 → loading bar at 4600.
+- Parts get `is-in` / `is-out` classes from `introStage()`; the motion itself is CSS
+  transitions.
 - Adding or renaming a start module: change `HUD_CARDS` and the `<h3>` in
-  `index.html`, add the name to `LABELS` in the core and the emblem to `EMBLEM_SRC`
-  in `startup-splash.js`; the tests check all three.
+  `index.html`, add the name to `LABELS` in the core and the emblem and column photo
+  to `EMBLEM_SRC` / `PHOTO_SRC` in `startup-splash.js`; the tests check them.
 - Modules are labels only (no navigation). The loading bar holds at 90 % until the
   page and fonts are loaded.
 - `prefers-reduced-motion: reduce` skips the splash; «Анімація: вимк.» stops the
