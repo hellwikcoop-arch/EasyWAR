@@ -153,6 +153,7 @@ const COMMANDS: &[&str] = &[
     "library_unlink",
     "library_recover",
     "library_reissue_recovery",
+    "save_recovery_code",
     "workspace_files_list",
     "workspace_files_add",
     "workspace_files_delete",

@@ -4200,6 +4200,53 @@ async fn library_reissue_recovery(
     })
 }
 
+/// Текст файла з кодом відновлення: код і коротке нагадування, без імені профілю й шляхів.
+fn recovery_code_file_text(code: &str) -> zeroize::Zeroizing<String> {
+    zeroize::Zeroizing::new(format!(
+        "EasyWAR — код відновлення пароля профілю\r\n\r\n{code}\r\n\r\n\
+         Хто має цей код, може задати новий пароль профілю й відкрити бібліотеку.\r\n\
+         Тримайте файл окремо від цього комп’ютера (флешка, папір) і видаліть його з диска після перенесення.\r\n\
+         Новий код (у «Бібліотеці» або після відновлення) робить цей недійсним.\r\n"
+    ))
+}
+
+/// «Зберегти у файл» на екрані коду відновлення: вікно збереження й текстовий файл.
+/// Записується лише справжній код відновлення (перевірка формату), а не довільний текст.
+/// Повертає ім'я файла; `None` — вікно закрили.
+#[tauri::command]
+async fn save_recovery_code(
+    app: tauri::AppHandle,
+    recovery_code: String,
+) -> Result<Option<String>, String> {
+    let code = zeroize::Zeroizing::new(recovery_code);
+    drop(office_library::parse_recovery_code(&code).map_err(|error| error.to_string())?);
+    let text = recovery_code_file_text(code.trim());
+    let selected = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_title("Зберегти код відновлення")
+            .set_file_name("EasyWAR — код відновлення.txt")
+            .add_filter("Текст", &["txt"])
+            .blocking_save_file()
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+    let Some(selected) = selected else {
+        return Ok(None);
+    };
+    let target = phone_export::save_target(
+        selected.into_path().map_err(|error| error.to_string())?,
+        &["txt"],
+        "txt",
+    );
+    let name = office_files::file_name(&target.path);
+    tauri::async_runtime::spawn_blocking(move || phone_export::save_file(&target, text.as_bytes()))
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())?;
+    Ok(Some(name))
+}
+
 // --- Дані профілю (зашифровані записи в прихованій теці, profile_data.rs) ---
 //
 // Команди `profile_data_*` працюють з розгорнутим під час входу ключем даних профілю сесії.
@@ -6169,6 +6216,7 @@ pub fn run() {
             library_unlink,
             library_recover,
             library_reissue_recovery,
+            save_recovery_code,
             workspace_files_list,
             profile_data_status,
             profile_data_get,
@@ -6219,6 +6267,16 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recovery_code_file_holds_the_code_and_a_warning_only() {
+        let (code, _) = office_library::generate_recovery_code();
+        let text = recovery_code_file_text(code.as_str());
+        assert!(text.contains(code.as_str()));
+        assert!(text.contains("окремо від цього комп’ютера"));
+        assert!(office_library::parse_recovery_code(code.as_str()).is_ok());
+        assert!(office_library::parse_recovery_code("будь-який текст").is_err());
+    }
 
     #[test]
     fn table_repo_files_open_in_their_editor() {
