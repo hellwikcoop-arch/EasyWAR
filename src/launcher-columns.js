@@ -1,0 +1,230 @@
+// Вигляд «Колонки» стартового екрана: роди військ вертикальними смугами з фото, клік розгортає
+// колонку на весь екран. Нових дій немає: стан, назви й емблеми беруться з карток HUD
+// (launcher-hud.js), відкриття — window.EW_LAUNCHER.openBranch, прив'язка — панель захоплення HUD.
+import './launcher-columns.css';
+import { HUD_CARDS, hudCard } from './launcher-hud-core.js';
+import { insetFromRect, readStartView, writeStartView } from './launcher-columns-core.js';
+
+// Лише через new URL(..., import.meta.url): так Vite кладе файли у dist/assets.
+const PHOTO_SRC = {
+  pvk: new URL('./brand-art/columns/pvk.webp', import.meta.url).href,
+  air: new URL('./brand-art/columns/air.webp', import.meta.url).href,
+  army: new URL('./brand-art/columns/army.webp', import.meta.url).href,
+  artillery: new URL('./brand-art/columns/artillery.webp', import.meta.url).href,
+  dshv: new URL('./brand-art/columns/dshv.webp', import.meta.url).href,
+  rocket: new URL('./brand-art/columns/rocket.webp', import.meta.url).href,
+  custom: new URL('./brand-art/columns/custom.webp', import.meta.url).href,
+  sso: new URL('./brand-art/columns/sso.webp', import.meta.url).href,
+};
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text) node.textContent = text;
+  return node;
+}
+
+const view = document.getElementById('view-start');
+const topRight = view?.querySelector('.hud-top-right');
+const dock = view?.querySelector('.hud-dock');
+
+if (view && topRight && dock) {
+  const motionOff = () => document.documentElement.dataset.motion === 'off';
+  const hudButton = id => view.querySelector(`[data-hud="${id}"]`);
+  const storage = (() => { try { return window.localStorage; } catch { return null; } })();
+  let openId = '';
+  let lastFocus = null;
+
+  // Перемикач «Радар / Колонки» у верхній смузі.
+  const seg = el('div', 'hud-view-seg');
+  seg.setAttribute('role', 'group');
+  seg.setAttribute('aria-label', 'Вигляд стартового екрана');
+  const segButtons = {};
+  for (const [id, label] of [['radar', 'Радар'], ['columns', 'Колонки']]) {
+    const button = el('button', 'hud-view-btn', label);
+    button.type = 'button';
+    button.dataset.startView = id;
+    button.addEventListener('click', () => setView(id, true));
+    segButtons[id] = button;
+    seg.append(button);
+  }
+  topRight.prepend(seg);
+
+  const strip = el('div', 'ew-cols');
+  strip.setAttribute('role', 'group');
+  strip.setAttribute('aria-label', 'Роди військ');
+  strip.hidden = true;
+  const columns = new Map();
+  for (const card of HUD_CARDS) {
+    const source = hudButton(card.id);
+    if (!source) continue;
+    const column = el('button', 'ew-col');
+    column.type = 'button';
+    column.dataset.col = card.id;
+    column.style.setProperty('--accent', card.accent);
+    const art = el('span', 'ew-col-art');
+    art.setAttribute('aria-hidden', 'true');
+    art.style.backgroundImage = `url("${PHOTO_SRC[card.id]}")`;
+    const head = el('span', 'ew-col-head');
+    const emblem = document.createElement('img');
+    emblem.className = 'ew-col-emblem';
+    emblem.src = source.querySelector('.hud-ico img')?.src || '';
+    emblem.alt = '';
+    emblem.draggable = false;
+    const state = el('span', 'ew-col-state');
+    head.append(emblem, el('span', 'ew-col-code', card.code), el('span', 'ew-col-name', source.querySelector('h3')?.textContent || card.code), state);
+    column.append(art, head);
+    column.addEventListener('click', () => expand(card.id));
+    columns.set(card.id, { column, state, source });
+    strip.append(column);
+  }
+  view.insertBefore(strip, dock);
+
+  // Розгорнута колонка: те саме фото на весь екран, назва, опис, стан і дві дії.
+  const stage = el('section', 'ew-col-stage');
+  stage.hidden = true;
+  stage.setAttribute('role', 'dialog');
+  stage.setAttribute('aria-modal', 'true');
+  const stageArt = el('div', 'ew-col-stage-art');
+  stageArt.setAttribute('aria-hidden', 'true');
+  const ghost = el('div', 'ew-col-ghost');
+  ghost.setAttribute('aria-hidden', 'true');
+  const body = el('div', 'ew-col-body');
+  const backBtn = el('button', 'hud-chip ew-col-back', '← Усі роди військ');
+  backBtn.type = 'button';
+  const emblemBig = document.createElement('img');
+  emblemBig.className = 'ew-col-emblem-big';
+  emblemBig.alt = '';
+  emblemBig.draggable = false;
+  const codeNode = el('span', 'ew-col-stage-code');
+  const title = el('h2', 'ew-col-title');
+  title.id = 'ew-col-title';
+  stage.setAttribute('aria-labelledby', title.id);
+  const desc = el('p', 'ew-col-desc');
+  const status = el('p', 'ew-col-status');
+  const statusLabel = el('b');
+  const statusFile = el('span');
+  status.append(statusLabel, statusFile);
+  const actions = el('div', 'ew-col-actions');
+  const openBtn = el('button', 'ew-col-open');
+  openBtn.type = 'button';
+  const tableBtn = el('button', 'hud-chip', 'Таблиця й файли…');
+  tableBtn.type = 'button';
+  actions.append(openBtn, tableBtn);
+  body.append(backBtn, emblemBig, codeNode, title, desc, status, actions);
+  stage.append(stageArt, ghost, body);
+  view.append(stage);
+
+  function sync() {
+    for (const { column, state, source } of columns.values()) {
+      column.hidden = source.classList.contains('ew-module-off');
+      const from = source.querySelector('.hud-state');
+      state.textContent = from?.textContent || '';
+      state.dataset.tone = from?.dataset.tone || '';
+      column.setAttribute('aria-label', `${source.querySelector('h3')?.textContent || ''}: ${state.textContent}`.trim());
+    }
+    if (openId) fillStage(openId);
+  }
+
+  function fillStage(id) {
+    const card = hudCard(id);
+    const entry = columns.get(id);
+    if (!card || !entry) return;
+    stage.style.setProperty('--accent', card.accent);
+    stageArt.style.backgroundImage = `url("${PHOTO_SRC[id]}")`;
+    ghost.textContent = card.code;
+    emblemBig.src = entry.source.querySelector('.hud-ico img')?.src || '';
+    codeNode.textContent = card.code;
+    title.textContent = entry.source.querySelector('h3')?.textContent || card.code;
+    desc.textContent = card.description;
+    const from = entry.source.querySelector('.hud-state');
+    statusLabel.textContent = from?.textContent || '';
+    statusLabel.dataset.tone = from?.dataset.tone || '';
+    statusFile.textContent = entry.source.querySelector('.hud-file')?.textContent || '';
+    openBtn.textContent = `Відкрити дашборд ${card.code} →`;
+    tableBtn.hidden = !card.slot;
+  }
+
+  function expand(id) {
+    const card = hudCard(id);
+    const entry = columns.get(id);
+    if (!card || !entry) return;
+    if (card.soon) { entry.source.click(); return; } // повідомлення «у розробці» показує HUD
+    openId = id;
+    lastFocus = entry.column;
+    fillStage(id);
+    const from = insetFromRect(entry.column.getBoundingClientRect(), { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight });
+    stage.hidden = false;
+    stage.classList.remove('is-open');
+    if (motionOff()) {
+      stage.style.clipPath = '';
+      stage.classList.add('is-open');
+    } else {
+      stage.style.clipPath = from;
+      void stage.offsetWidth;
+      stage.classList.add('is-open');
+      stage.style.clipPath = 'inset(0px 0px 0px 0px)';
+    }
+    view.classList.add('ew-col-opened');
+    openBtn.focus({ preventScroll: true });
+  }
+
+  function collapse(restoreFocus = true) {
+    if (!openId) return;
+    const entry = columns.get(openId);
+    openId = '';
+    view.classList.remove('ew-col-opened');
+    const done = () => {
+      stage.hidden = true;
+      stage.classList.remove('is-open', 'is-closing');
+      stage.style.clipPath = '';
+    };
+    if (motionOff() || !entry || strip.hidden) done();
+    else {
+      stage.classList.add('is-closing');
+      stage.classList.remove('is-open');
+      stage.style.clipPath = insetFromRect(entry.column.getBoundingClientRect(), { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight });
+      setTimeout(() => { if (!openId) done(); }, 460);
+    }
+    if (restoreFocus) lastFocus?.focus({ preventScroll: true });
+  }
+
+  function setView(id, save) {
+    const columnsOn = id === 'columns';
+    if (!columnsOn) collapse(false);
+    view.classList.toggle('hud-view-columns', columnsOn);
+    strip.hidden = !columnsOn;
+    for (const [key, button] of Object.entries(segButtons)) button.setAttribute('aria-pressed', String(key === id));
+    if (save) writeStartView(storage, id);
+    if (columnsOn) sync();
+    window.dispatchEvent(new Event('resize')); // HUD переміряє чекліст і промінь
+  }
+
+  backBtn.addEventListener('click', () => collapse());
+  openBtn.addEventListener('click', () => {
+    const id = openId;
+    collapse(false);
+    window.EW_LAUNCHER?.openBranch(id);
+  });
+  tableBtn.addEventListener('click', () => {
+    const entry = columns.get(openId);
+    collapse(false);
+    entry?.source.click(); // панель захоплення HUD: прив'язка таблиці, файл для телефона
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && openId) { event.stopPropagation(); collapse(); }
+  }, true);
+
+  // Стан карток HUD змінюється після входу в профіль і прив'язки таблиці: переносимо його в колонки.
+  let queued = false;
+  const orbital = view.querySelector('.orbital');
+  if (orbital && typeof MutationObserver === 'function') {
+    new MutationObserver(() => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => { queued = false; sync(); });
+    }).observe(orbital, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'data-tone'] });
+  }
+
+  setView(readStartView(storage), false);
+}
