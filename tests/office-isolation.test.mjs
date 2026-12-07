@@ -235,7 +235,7 @@ test('вікно редактора відкриває всі підключен
   // редактора не потрапляють — те саме правило, що й в оболонці (opensInEditorWindow).
   // Явний перелік застосунків головного вікна: якщо opensInEditorWindow помилково виключить застосунок
   // «Офісу», тест це помітить (зауваження C3 до PR #196).
-  const MAIN_WINDOW_APPS = ['easybase', 'weather', 'sun'];
+  const MAIN_WINDOW_APPS = ['easybase', 'weather', 'sun', 'delta'];
   for (const entry of WORKSPACE_APPS) assert.equal(opensInEditorWindow(entry.id), !MAIN_WINDOW_APPS.includes(entry.id), `${entry.id}: вікно`);
   for (const app of WORKSPACE_APPS.filter(entry => !MAIN_WINDOW_APPS.includes(entry.id))) {
     const present = await access(new URL(`src/workspace/${app.id}/app.js`, root)).then(() => true, () => false);

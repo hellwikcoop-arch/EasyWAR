@@ -13,6 +13,7 @@ import {
   OFFICE_APPS,
   PERSONAL_APPS,
   COLLECTIVE_APPS,
+  EXTERNAL_APPS,
   SITUATION_APPS,
   AVIATION_APPS,
   DATA_APPS,
@@ -54,18 +55,19 @@ const read = (path) => readFile(new URL(path, root), 'utf8');
 test('розділ «Офіс» має EasyGreen, EasyDoc, EasySlide, «Особисте» — easyPay, «Авіація» — EasyFLY', () => {
   assert.deepEqual(OFFICE_APPS.map(app => app.id), ['easygreen', 'easydoc', 'easyslide']);
   assert.deepEqual(OFFICE_APPS.map(app => app.title), ['EasyGreen', 'EasyDoc', 'EasySlide']);
-  assert.deepEqual(WORKSPACE_SECTIONS.map(section => section.title), ['Офіс', 'Дані', 'Обстановка', 'Колективи', 'Особисте', 'Авіація']);
+  assert.deepEqual(WORKSPACE_SECTIONS.map(section => section.title), ['Офіс', 'Дані', 'Обстановка', 'Колективи', 'Особисте', 'Авіація', 'Зовнішні системи']);
   assert.deepEqual(WORKSPACE_SECTIONS[0].apps, ['easygreen', 'easydoc', 'easyslide']);
   assert.deepEqual(WORKSPACE_SECTIONS[1].apps, ['easybase']);
   assert.deepEqual(WORKSPACE_SECTIONS[2].apps, ['weather', 'sun']);
   assert.deepEqual(WORKSPACE_SECTIONS[3].apps, ['collectives', 'collectives-lan']);
   assert.deepEqual(WORKSPACE_SECTIONS[4].apps, ['easypay']);
   assert.deepEqual(WORKSPACE_SECTIONS[5].apps, ['easyfly']);
+  assert.deepEqual(WORKSPACE_SECTIONS[6].apps, ['delta']);
   assert.deepEqual(AVIATION_APPS.map(app => app.id), ['easyfly']);
   assert.deepEqual(PERSONAL_APPS.map(app => app.id), ['easypay']);
   assert.deepEqual(COLLECTIVE_APPS.map(app => app.id), ['collectives', 'collectives-lan']);
   assert.deepEqual(COLLECTIVE_APPS.map(app => app.title), ['Колективи (WAN)', 'Колективи (LAN)']);
-  assert.deepEqual(WORKSPACE_APPS.map(app => app.id), ['easygreen', 'easydoc', 'easyslide', 'easybase', 'weather', 'sun', 'collectives', 'collectives-lan', 'easypay', 'easyfly']);
+  assert.deepEqual(WORKSPACE_APPS.map(app => app.id), ['easygreen', 'easydoc', 'easyslide', 'easybase', 'weather', 'sun', 'collectives', 'collectives-lan', 'easypay', 'easyfly', 'delta']);
   assert.equal(appById('easybase').title, 'easyBASE');
   assert.equal(formatsLabel(appById('easybase')), 'XLSX · XLS · DOCX');
   assert.equal(opensInEditorWindow('easybase'), false, 'easyBASE — у головному вікні: йому потрібні команди таблиць');
@@ -76,7 +78,7 @@ test('розділ «Офіс» має EasyGreen, EasyDoc, EasySlide, «Особ
     assert.ok(Object.isFrozen(app) && Object.isFrozen(app.extensions));
     // Застосунки «Обстановки» і easyBASE (свої теки, без вікна відкриття) працюють без розширень.
     if (app.extensions.length) assert.deepEqual(normalizeExtensions(app.extensions), [...app.extensions], `${app.id}: типові розширення коректні`);
-    else assert.ok(SITUATION_APPS.includes(app) || COLLECTIVE_APPS.includes(app) || DATA_APPS.includes(app), `${app.id}: без файлів лише застосунки «Обстановки», «Колективу» і «Даних»`);
+    else assert.ok(SITUATION_APPS.includes(app) || COLLECTIVE_APPS.includes(app) || DATA_APPS.includes(app) || EXTERNAL_APPS.includes(app), `${app.id}: без файлів лише застосунки «Обстановки», «Колективу», «Даних» і «Зовнішніх систем»`);
     assert.match(app.hint, /[а-яіїєґ]/i, `${app.id}: підказка українською`);
   }
 });

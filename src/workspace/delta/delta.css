@@ -1,0 +1,21 @@
+/* «Браузер для Delta» у «Робочому середовищі» → «Зовнішні системи». Токени — з workspace.css. */
+.dl-root{max-width:920px;margin:0 auto;padding:16px;display:grid;gap:14px;color:var(--text);font-family:var(--sans)}
+.dl-kicker{margin:0;font:600 11px/1.4 var(--mono);letter-spacing:.1em;color:var(--accent);text-transform:uppercase}
+.dl-root h1{margin:0;font:600 30px/1.15 var(--sans)}
+.dl-lead,.dl-note{margin:0;color:var(--muted);font-size:14px;line-height:1.5}
+.dl-panel{display:grid;gap:12px;padding:16px 18px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.dl-panel h2{margin:0;font:600 17px/1.3 var(--sans)}
+.dl-list{margin:0;padding-left:18px;display:grid;gap:4px;color:var(--muted);font-size:14px}
+.dl-field{display:grid;gap:6px}
+.dl-label{font:400 11px/1.4 var(--mono);letter-spacing:.1em;color:var(--weak);text-transform:uppercase}
+.dl-field input,.dl-field textarea{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line-2);border-radius:8px;padding:6px 10px;min-height:34px}
+.dl-field textarea{min-height:96px;font-family:var(--mono);font-size:14px}
+.dl-field input:focus,.dl-field textarea:focus{border-color:var(--accent);outline:none}
+.dl-toggle{display:flex;align-items:center;gap:8px;font-weight:500}
+.dl-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.dl-btn{font:500 14px/1.3 var(--sans);color:var(--text);background:transparent;border:1px solid var(--line-2);border-radius:8px;padding:6px 14px;min-height:34px;cursor:pointer}
+.dl-btn:hover:not(:disabled),.dl-btn:focus-visible{border-color:var(--accent);outline:none}
+.dl-btn:disabled{opacity:.45;cursor:not-allowed}
+.dl-primary{border-color:var(--accent);background:var(--accent);color:var(--bg);font-weight:600}
+.dl-status{margin:0;font:400 14px/1.5 var(--mono);color:var(--muted)}
+.dl-error{margin:0;color:var(--text);border-left:3px solid var(--accent);padding-left:10px;font-size:14px}
