@@ -754,7 +754,7 @@ test('ПММ: наліт кількох частин в одній клітин�
   assert.deepEqual(data.problems.map(item => [item.row, item.problem]), [[11, 'not-a-number']], '«не число» — лише для клітинки без частин');
 });
 
-test('наліт за рік із граф «<тип> / Наліт у <рік>»; типи — без годин у графі нальоту лише відомі, одна назва на тип', () => {
+test('наліт за рік із граф «<тип> / Наліт у <рік>»; у графі нальоту тип — лише з годинами, одна назва на тип', () => {
   const roster = view('А.xlsx', 'БР', 'roster', [...ROSTER_FIELDS, field('G', 'Наліт за 2026'), field('H', 'Наліт по типах')], [
     record(4, 'Тестенко Іван Петрович', ['Навчальна ланка', 'Екіпажі'], { F: '01.02.1990', G: '15', H: 'Ан-26 – 800, Тип-1, Ан-24' }),
     record(5, 'Пробний Петро Іванович', ['Навчальна ланка', 'Екіпажі'], { F: '02.03.1991', G: '', H: 'Тип-1 - 40; ТИП 1 – 30' }),
@@ -777,8 +777,7 @@ test('наліт за рік із граф «<тип> / Наліт у <рік>»
   assert.deepEqual(second.acTypes, ['Тип-1'], 'назва невідомого типу — як уперше написано в теці');
   const [main, other] = data.people;
   assert.equal(main.hoursYear, 15, 'є графа «Наліт за рік» — графи типів не додаються');
-  assert.deepEqual(main.hoursByType, [{ type: 'Ан-26', hours: 800 }, { type: 'Ан-24', hours: null }],
-    'у графі нальоту відомий тип без годин лишається, невідомий — ні');
+  assert.deepEqual(main.hoursByType, [{ type: 'Ан-26', hours: 800 }], 'у графі нальоту тип без годин (відомий чи ні) не береться');
   assert.deepEqual(other.hoursByType, [{ type: 'Тип-1', hours: 40 }], 'одне написання на тип, більший наліт');
   assert.deepEqual(data.links.conflicts.filter(item => item.kind === 'hoursYear').map(item => [item.left, item.right]), [[15, 19.5]]);
 });

@@ -302,8 +302,8 @@ function marksOf(get, role) {
 
 /**
  * Наліт по типах: графи «Наліт по типах» / «Тип літака» (усі рядки) і графи «<тип> / Наліт».
- * - У графі нальоту по типах шматок без годин — тип, лише якщо він відомий (AIRCRAFT); у графі
- *   «Тип літака» тип — будь-яка назва.
+ * - У графі нальоту по типах тип — лише пара «тип – наліт» (як у прототипі: шматок без годин типом
+ *   не рахується); у графі «Тип літака» тип — будь-яка назва.
  * - Тип рахується за ключем (`id` відомого типу, `typeKey` невідомого); назва — та, що першою
  *   трапилась у теці (`names`, спільний на весь набір), тож один тип не має двох написань.
  * - Група в шапці «Ан-26, Ан-24 / Наліт» — кожен тип окремо (години — лише коли тип один); графа
@@ -321,7 +321,7 @@ function typesOf(get, names) {
   for (const { column, value } of get.all('acType')) {
     const hoursColumn = /наліт/u.test(matchText(column.label));
     for (const item of acTypesOf(value)) {
-      if (!hoursColumn || item.known || item.hours != null) add(item.key, item.name, item.hours);
+      if (!hoursColumn || item.hours != null) add(item.key, item.name, item.hours);
     }
   }
   for (const { column, value } of get.all('typeHours')) {
