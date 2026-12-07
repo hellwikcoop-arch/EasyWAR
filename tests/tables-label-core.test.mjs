@@ -7,6 +7,7 @@ import {
   LOOKALIKES, cleanLabel, columnKey, columnKeys, foldLookalikes, tableKey,
 } from '../src/workspace/tables-label-core.js';
 import { moduleTitle } from '../src/workspace/tables-people-core.js';
+import { detectLabel } from '../src/workspace/easybase/easybase-roles-core.js';
 
 test('cleanLabel прибирає гриф «Для службового користування» і «ДСК» з розділовими знаками довкола', () => {
   for (const label of [
@@ -99,6 +100,18 @@ test('повторений на аркуші підпис отримує пор�
     'книга а.xlsx|бр|наліт#3',
   ]);
   assert.deepEqual(columnKeys('Книга А.xlsx', 'БР', null), []);
+});
+
+test('детектор ролі однаково впізнає підпис з грифом і без нього', () => {
+  for (const [plain, marked, role] of [
+    ['Наліт за 2026', 'Наліт за 2026 (ДСК)', 'hoursYear'],
+    ['Військове звання', 'ДСК / Військове звання', 'rank'],
+    ['ЛЛК', 'ЛЛК / Для службового користування /', 'medicalDate'],
+    ['Класність', 'Класність [ДСК]', 'klass'],
+  ]) {
+    assert.equal(detectLabel(plain).role, role, plain);
+    assert.equal(detectLabel(marked).role, role, marked);
+  }
 });
 
 test('moduleTitle: сьогоднішні назви модулів картки не змінилися', () => {
