@@ -1,6 +1,11 @@
 // Чиста логіка радіально-орбітального HUD лаунчера: склад карток, підписи стану
 // таблиці і азимут променя. Без DOM і без вигаданих чисел.
 
+// side — колонка радара: ліворуч авіація (ПВК, ПС, АА), праворуч наземні (АРТВ, УДШВ, РВ), по три.
+// Порядок у переліку задає порядок і номери «Колонок» (01–06), тож артилерія лишається четвертою.
+// hidden — картки немає на стартовому екрані (рішення власника 07.12.2026); запис, розмітку, фото
+// і код картки збережено, hudCard() її знаходить. reveal — схована картка повертається за станом
+// профілю (customCardShown нижче).
 export const HUD_CARDS = Object.freeze([
   Object.freeze({
     id: 'pvk', side: 'left', code: 'ПВК', accent: '#38bdf8', phone: true, losses: true, slot: 'pvk',
@@ -15,7 +20,7 @@ export const HUD_CARDS = Object.freeze([
     description: 'Окремий контур Мі-8 / Мі-24 у зеленій темі, власна таблиця та 3D-карта.',
   }),
   Object.freeze({
-    id: 'artillery', side: 'left', code: 'АРТВ', accent: '#f97316', phone: false, losses: false, slot: '',
+    id: 'artillery', side: 'right', code: 'АРТВ', accent: '#f97316', phone: false, losses: false, slot: '',
     description: 'Облік боєприпасів на 17:00/24:00, заряди, ВгЗ / КББ та матриця калібрів.',
   }),
   Object.freeze({
@@ -27,14 +32,34 @@ export const HUD_CARDS = Object.freeze([
     description: 'Ракетні удари, вогневі бригади (РУК / ГРВ), типи цілей та 3D-рельєф.',
   }),
   Object.freeze({
-    id: 'custom', side: 'right', code: 'ВЛАСН', accent: '#2dd4bf', phone: false, losses: false, slot: '',
+    id: 'custom', side: 'right', code: 'ВЛАСН', accent: '#2dd4bf', phone: false, losses: false, slot: '', hidden: true, reveal: true,
     description: 'Конструктор власних таблиць SQLite та «Мій дашборд» без прив’язки до XLSX.',
   }),
   Object.freeze({
-    id: 'sso', side: 'right', code: 'ССО', accent: '#94a3b8', phone: false, losses: false, slot: '', soon: true,
+    id: 'sso', side: 'right', code: 'ССО', accent: '#94a3b8', phone: false, losses: false, slot: '', soon: true, hidden: true,
     description: 'Контур у розробці.',
   }),
 ]);
+
+/** Картки, які стартовий екран показує завжди (радар, «Колонки», ряд запуску КОМБАТа): без схованих. */
+export const START_CARDS = Object.freeze(HUD_CARDS.filter(card => !card.hidden));
+
+/** Сховані картки, які стартовий екран монтує, але показує лише за станом профілю (зараз лише ВЛАСН). */
+export const REVEAL_CARDS = Object.freeze(HUD_CARDS.filter(card => card.hidden && card.reveal));
+
+/**
+ * Чи показувати ВЛАСН на стартовому екрані. Власник 07.12.2026: окремий «Власний модуль» не потрібен,
+ * його замінить easyBASE. Доки таблиці не перенесено, профіль, у якому вони вже є, не має втратити
+ * до них доступ; решта картки не бачить.
+ * state.customKnown / state.customCount — результат list_dashboard_modules({ branch: 'custom' }) для
+ * активного профілю; невідомо (браузер, до входу, помилка читання) — не показуємо.
+ * othersShown — скільки інших карток стартового екрана зараз видно: якщо жодної (профіль обрав лише
+ * «Власний модуль»), показуємо ВЛАСН, щоб екран не лишився порожнім.
+ */
+export function customCardShown(state = {}, othersShown = 1) {
+  if (Number.isFinite(othersShown) && othersShown <= 0) return true;
+  return Boolean(state?.customKnown) && Number(state?.customCount) > 0;
+}
 
 const BY_ID = new Map(HUD_CARDS.map(card => [card.id, card]));
 

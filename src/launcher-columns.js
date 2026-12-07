@@ -3,8 +3,8 @@
 // відкриття — window.EW_LAUNCHER.openBranch, прив'язка — панель захоплення HUD.
 // Шапка колонки — лише текст (номер, риска, скорочення, назва, стан): емблем-піктограм тут немає.
 import './launcher-columns.css';
-import { HUD_CARDS, hudCard } from './launcher-hud-core.js';
-import { columnNumber, insetFromRect, readStartView, stageEyebrow, writeStartView } from './launcher-columns-core.js';
+import { HUD_CARDS, REVEAL_CARDS, START_CARDS, hudCard } from './launcher-hud-core.js';
+import { columnNumber, insetFromRect, readStartView, stageEyebrow, tileRowSize, writeStartView } from './launcher-columns-core.js';
 
 // Лише через new URL(..., import.meta.url): так Vite кладе файли у dist/assets.
 const PHOTO_SRC = {
@@ -59,7 +59,9 @@ if (view && topRight && dock) {
   strip.setAttribute('aria-label', 'Роди військ');
   strip.hidden = true;
   const columns = new Map();
-  for (const card of HUD_CARDS) {
+  // Ті самі картки, що й у радарі: шість постійних і ВЛАСН (видно лише за станом профілю, як і в радарі).
+  // Сховану ССО радар не позначає data-hud, тож колонки для неї немає.
+  for (const card of [...START_CARDS, ...REVEAL_CARDS]) {
     const source = hudButton(card.id);
     if (!source) continue;
     const column = el('button', 'ew-col');
@@ -71,7 +73,8 @@ if (view && topRight && dock) {
     art.setAttribute('aria-hidden', 'true');
     art.style.backgroundImage = `url("${PHOTO_SRC[card.id]}")`;
     const head = el('span', 'ew-col-head');
-    // Номер сталий: з місця картки в HUD_CARDS, тож вимкнений модуль не перенумеровує решту.
+    // Номер сталий: з місця картки в HUD_CARDS (01–06, ВЛАСН — 07), тож вимкнений чи схований
+    // модуль не перенумеровує решту.
     const number = columnNumber(HUD_CARDS, card.id);
     const state = el('span', 'ew-col-state');
     head.append(el('span', 'ew-col-index', number), el('span', 'ew-col-code', card.code), el('span', 'ew-col-name', source.querySelector('h3')?.textContent || card.code), state);
@@ -128,15 +131,21 @@ if (view && topRight && dock) {
   function sync() {
     let shown = 0;
     for (const { column, state, source } of columns.values()) {
-      column.hidden = source.classList.contains('ew-module-off');
+      // Модуль вимкнено в профілі (ew-module-off) або картку сховано за станом профілю (ew-start-hidden,
+      // ВЛАСН без власних таблиць): колонку не показуємо, як і картку в радарі.
+      column.hidden = source.classList.contains('ew-module-off') || source.classList.contains('ew-start-hidden');
       if (!column.hidden) shown += 1;
       const from = source.querySelector('.hud-state');
       state.textContent = from?.textContent || '';
       state.dataset.tone = from?.dataset.tone || '';
       column.setAttribute('aria-label', `${source.querySelector('h3')?.textContent || ''}: ${state.textContent}`.trim());
     }
-    // Кількість видимих колонок потрібна CSS: ширина назви рахується від найвужчої колонки ряду.
+    // Кількість видимих колонок потрібна CSS: ширина назви рахується від найвужчої колонки ряду,
+    // а у вузькому вікні від неї залежить, скільки плиток у ряду (шість — 3 + 3).
     strip.style.setProperty('--ew-col-n', String(Math.max(1, shown)));
+    strip.dataset.tileRow = String(tileRowSize(shown));
+    // Розгорнуту колонку сховано (змінився профіль): згортаємо сцену.
+    if (openId && columns.get(openId)?.column.hidden) collapse(false);
     if (openId) fillStage(openId);
   }
 
@@ -196,7 +205,7 @@ if (view && topRight && dock) {
       stage.classList.remove('is-open', 'is-closing');
       stage.style.clipPath = '';
     };
-    if (motionOff() || !entry || strip.hidden) done();
+    if (motionOff() || !entry || strip.hidden || entry.column.hidden) done(); // схована колонка: згортатись нікуди
     else {
       stage.classList.add('is-closing');
       stage.classList.remove('is-open');

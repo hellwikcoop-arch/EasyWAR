@@ -45,6 +45,9 @@
   filter: grayscale(1) brightness(1.35) contrast(1.05);
   transition: filter 420ms ease, transform 900ms var(--hud-ease);
 }
+/* ПС: на кадрі винищувач удалині, у вузькій смузі він виходив удвічі меншим за гелікоптер і САУ;
+   у смузі кадр наближено (центр літака лишається на ~60% висоти), розгорнутий вигляд показує весь кадр */
+.ew-col[data-col="air"] .ew-col-art { background-size: auto 190%; background-position: 50% 69.5%; }
 /* згасання: темне небо під підписами вгорі, «туман» у тло внизу */
 .ew-col::before {
   content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
@@ -226,7 +229,8 @@ body.is-booting .ew-col:nth-child(8) { animation-delay: 420ms; }
 }
 .ew-col-open:hover, .ew-col-open:focus-visible { background: color-mix(in srgb, var(--accent) 38%, rgba(8, 16, 30, .8)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
 
-/* плитки: чотири в ряд, на телефоні дві; ряд із плитками росте за вмістом, і екран гортається */
+/* плитки: по чотири в ряд (п'ять-шість — по три, див. нижче), на телефоні дві; ряд із плитками росте за вмістом,
+   і екран гортається */
 @media (max-width: 900px) {
   #view-start.hud-ready.hud-view-columns { grid-template-rows: auto minmax(min-content, 1fr) auto; }
   .ew-cols { flex-wrap: wrap; }
@@ -243,6 +247,9 @@ body.is-booting .ew-col:nth-child(8) { animation-delay: 420ms; }
   .ew-col-name { font-size: 12px; margin-top: 7px; }
   .ew-col-state { margin-top: 6px; }
 }
+/* шість плиток — 3 + 3, а не 4 + 2; сім-вісім лишаються по чотири. Число в ряду ставить sync() у data-tile-row
+   (tileRowSize) разом із прихованістю колонок, тож ряд перебудовується в тому самому кадрі. На телефоні — по дві. */
+@media (min-width: 561px) and (max-width: 900px) { .ew-cols[data-tile-row="3"] .ew-col { flex-basis: 32%; } }
 @media (max-width: 560px) { .ew-col { flex-basis: 49%; min-height: 264px; } }
 
 @media (prefers-reduced-motion: reduce) {

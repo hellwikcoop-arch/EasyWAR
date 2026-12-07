@@ -2,9 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, stat } from 'node:fs/promises';
 import {
-  START_VIEW_KEY, columnNumber, insetFromRect, normalizeStartView, readStartView, stageEyebrow, writeStartView,
+  START_VIEW_KEY, columnNumber, insetFromRect, normalizeStartView, readStartView, stageEyebrow, tileRowSize, writeStartView,
 } from '../src/launcher-columns-core.js';
-import { HUD_CARDS } from '../src/launcher-hud-core.js';
+import { HUD_CARDS, REVEAL_CARDS, START_CARDS } from '../src/launcher-hud-core.js';
 
 const read = path => readFile(new URL(`../src/${path}`, import.meta.url), 'utf8');
 
@@ -45,6 +45,37 @@ test('columnNumber: сталий двозначний номер за місце
     assert.equal(columnNumber(cards, id), '');
   }
   assert.equal(columnNumber([null, { id: 'pvk' }], 'pvk'), '02');
+});
+
+test('колонки: шість постійних номерів 01–06, ВЛАСН — 07, ССО колонки не має', async () => {
+  assert.deepEqual(START_CARDS.map(card => columnNumber(HUD_CARDS, card.id)), ['01', '02', '03', '04', '05', '06']);
+  assert.deepEqual(REVEAL_CARDS.map(card => columnNumber(HUD_CARDS, card.id)), ['07']);
+  const js = await read('launcher-columns.js');
+  assert.match(js, /for \(const card of \[\.\.\.START_CARDS, \.\.\.REVEAL_CARDS\]\) \{/);
+  // Вимкнена в профілі й схована за станом профілю картка однаково ховає колонку; розгорнута — згортається.
+  assert.match(js, /column\.hidden = source\.classList\.contains\('ew-module-off'\) \|\| source\.classList\.contains\('ew-start-hidden'\);/);
+  assert.match(js, /if \(openId && columns\.get\(openId\)\?\.column\.hidden\) collapse\(false\);/);
+});
+
+test('tileRowSize: шість плиток — по три в ряд, сім-вісім — по чотири', () => {
+  assert.equal(tileRowSize(6), 3);
+  assert.equal(tileRowSize(5), 3);
+  for (const n of [0, 1, 2, 3, 4, 7, 8, 9]) assert.equal(tileRowSize(n), 4, `${n} плиток`);
+  for (const bad of [undefined, null, '', 'x', NaN]) assert.equal(tileRowSize(bad), 4);
+  assert.equal(tileRowSize('6'), 3);
+});
+
+test('плитки: число в ряду ставить sync() разом із прихованістю колонок', async () => {
+  const js = await read('launcher-columns.js');
+  const sync = js.slice(js.indexOf('function sync() {'), js.indexOf('function', js.indexOf('function sync() {') + 10));
+  assert.ok(sync.indexOf('column.hidden =') < sync.indexOf('strip.dataset.tileRow'), 'спершу прихованість, потім ряд');
+  assert.match(sync, /strip\.dataset\.tileRow = String\(tileRowSize\(shown\)\);/);
+  const css = await read('launcher-columns.css');
+  assert.match(css, /@media \(min-width: 561px\) and \(max-width: 900px\) \{ \.ew-cols\[data-tile-row="3"\] \.ew-col \{ flex-basis: 32%; \} \}/);
+  // Типово (сім-вісім плиток) — по чотири; на телефоні — по дві.
+  const tiles = css.slice(css.indexOf('@media (max-width: 900px) {'), css.indexOf('@media (prefers-reduced-motion: reduce)'));
+  assert.match(tiles, /\.ew-col \{[^}]*flex: 1 1 24%/);
+  assert.match(tiles, /@media \(max-width: 560px\) \{ \.ew-col \{ flex-basis: 49%;/);
 });
 
 test('stageEyebrow: надрядок «номер — код», без номера лишається сам код', () => {
@@ -238,4 +269,11 @@ test('колонки: правки рев’ю — одна розширена �
   assert.match(css, /transparent max\(58%, calc\(1200px - 100%\)\)/);
   // «Таблиця 1» не розривається між рядками.
   assert.match(hud, /«Таблиця 1»/);
+});
+
+test('колонки: винищувач ПС у смузі наближено, розгорнутий вигляд показує весь кадр', async () => {
+  const css = await read('launcher-columns.css');
+  assert.match(css, /\.ew-col\[data-col="air"\] \.ew-col-art \{ background-size: auto 190%; background-position: 50% 69\.5%; \}/);
+  // Наближення стосується лише смуги, не фото розгорнутого вигляду.
+  assert.doesNotMatch(css, /\.ew-col-stage[^{]*\[data-card="air"\]/);
 });

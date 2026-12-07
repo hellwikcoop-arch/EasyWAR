@@ -3,11 +3,14 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
   HUD_CARDS,
+  REVEAL_CARDS,
+  START_CARDS,
   azimuthDeg,
   bindLabel,
   cardEdgePoint,
   cardIdFromButton,
   cardStatus,
+  customCardShown,
   hudCard,
   lockLines,
   readoutText,
@@ -15,14 +18,110 @@ import {
 
 const read = (name) => readFile(new URL(`../src/${name}`, import.meta.url), 'utf8');
 
-test('вісім карток HUD збігаються з реальними видами, телефон лише в ПВК і УДШВ', () => {
+test('вісім записів HUD збігаються з реальними видами, телефон лише в ПВК і УДШВ', () => {
   assert.deepEqual(HUD_CARDS.map(card => card.id), ['pvk', 'air', 'army', 'artillery', 'dshv', 'rocket', 'custom', 'sso']);
-  assert.deepEqual(HUD_CARDS.filter(card => card.side === 'left').map(card => card.id), ['pvk', 'air', 'army', 'artillery']);
+  // Артилерія стоїть у правій колонці, хоча в переліку йде четвертою: 3 картки зліва, 3 справа.
+  assert.deepEqual(START_CARDS.filter(card => card.side === 'left').map(card => card.id), ['pvk', 'air', 'army']);
+  assert.deepEqual(START_CARDS.filter(card => card.side === 'right').map(card => card.id), ['artillery', 'dshv', 'rocket']);
+  assert.equal(hudCard('artillery').side, 'right');
   assert.deepEqual(HUD_CARDS.filter(card => card.phone).map(card => card.id), ['pvk', 'dshv']);
   assert.equal(hudCard('artillery').slot, '');
   assert.equal(hudCard('sso').soon, true);
   assert.equal(cardIdFromButton({ dataset: { branch: 'air' }, getAttribute: () => '' }), 'air');
   assert.equal(cardIdFromButton({ dataset: {}, getAttribute: name => (name === 'aria-controls' ? 'dshv-tile' : '') }), 'dshv');
+});
+
+test('стартовий екран: шість карток, ССО схована завжди, ВЛАСН — лише з власними таблицями', () => {
+  assert.deepEqual(HUD_CARDS.filter(card => card.hidden).map(card => card.id), ['custom', 'sso']);
+  assert.deepEqual(START_CARDS.map(card => card.id), ['pvk', 'air', 'army', 'artillery', 'dshv', 'rocket']);
+  assert.deepEqual(REVEAL_CARDS.map(card => card.id), ['custom']);
+  assert.ok(Object.isFrozen(START_CARDS) && Object.isFrozen(REVEAL_CARDS));
+  // Записи лишаються: hudCard() знаходить обидві сховані картки (тости, фото, CSS).
+  assert.equal(hudCard('sso').soon, true);
+  assert.equal(hudCard('sso').reveal, undefined, 'ССО не з’являється за станом профілю');
+  assert.equal(hudCard('custom').reveal, true);
+});
+
+test('customCardShown: невідомо або 0 — схована, ≥1 — показана, порожній екран — показана', () => {
+  assert.equal(customCardShown({}), false, 'стан невідомий (браузер, профіль не відкрито)');
+  assert.equal(customCardShown(), false);
+  assert.equal(customCardShown(null), false);
+  assert.equal(customCardShown({ customKnown: false, customCount: 3 }), false, 'лічильник без відомого стану не рахується');
+  assert.equal(customCardShown({ customKnown: true, customCount: 0 }), false);
+  assert.equal(customCardShown({ customKnown: true, customCount: 1 }), true);
+  assert.equal(customCardShown({ customKnown: true, customCount: 2 }), true);
+  assert.equal(customCardShown({ customKnown: true, customCount: NaN }), false);
+  // Запобіжник: якщо всі інші картки сховані, ВЛАСН лишається, щоб екран не був порожнім.
+  assert.equal(customCardShown({}, 0), true);
+  assert.equal(customCardShown({ customKnown: true, customCount: 0 }, 0), true);
+  assert.equal(customCardShown({ customKnown: true, customCount: 0 }, 1), false);
+  assert.equal(customCardShown({ customKnown: true, customCount: 0 }, undefined), false);
+});
+
+test('радар: вимкнені й сховані картки ховає правило сильніше за display:grid колонки', async () => {
+  const css = await read('launcher-hud.css');
+  const gate = await readFile(new URL('../src/profile-gate.css', import.meta.url), 'utf8');
+  assert.match(css, /#view-start\.hud-ready \.orb-col \.orb-card \{[^}]*display: grid !important/);
+  assert.match(css, /#view-start\.hud-ready \.orb-col \.orb-card\.ew-module-off,\n#view-start\.hud-ready \.orb-col \.orb-card\.ew-start-hidden \{ display: none !important; \}/);
+  // Специфічність (id, класи): правило колонки (1,3,0) перебивало #view-start .ew-module-off (1,1,0); нове — (1,4,0).
+  assert.match(gate, /#view-start \.ew-module-off/);
+  const js = await read('launcher-hud.js');
+  assert.match(js, /const START_HIDDEN = 'ew-start-hidden';/);
+  assert.match(js, /for \(const card of \[\.\.\.START_CARDS, \.\.\.REVEAL_CARDS\]\)/);
+  assert.match(js, /START_CARDS\.filter\(card => !card\.soon\)/, 'рядок запуску без ССО і ВЛАСН');
+  assert.match(js, /customCardShown\(\{ customKnown, customCount \}, othersShown\)/);
+  assert.match(js, /button\.inert = !show;/, 'схована картка не бере фокус Tab');
+  // Схована картка не є ціллю радара, не наводиться і не відкривається подвійним кліком.
+  assert.match(js, /const shownOnStart = button => /);
+  assert.match(js, /function radarTargets\(\) \{[\s\S]{0,240}shownOnStart/);
+  assert.match(js, /if \(backs\.has\(id\) && !shownOnStart\(backs\.get\(id\)\)\) return;/);
+  // Інший профіль — старий лічильник не діє, доки не прийде новий.
+  assert.match(js, /if \(customProfile !== undefined && profileId !== customProfile\) \{ customKnown = false; customCount = 0; \}/);
+  assert.match(js, /if \(seq !== customSeq\) return;/);
+});
+
+test('стартовий екран: зв\'язка видимості карток, лічильника ВЛАСН і масштабу', async () => {
+  const js = await read('launcher-hud.js');
+  // Видимість на стартовому екрані — обидва класи: вимкнено в профілі й сховано за станом профілю.
+  assert.match(js, /const shownOnStart = button => Boolean\(button\) && !button\.classList\.contains\('ew-module-off'\) && !button\.classList\.contains\(START_HIDDEN\);/);
+  // Запобіжник порожнього екрана рахує лише шість постійних карток, не саму ВЛАСН і не ССО.
+  assert.match(js, /const othersShown = START_CARDS\.filter\(card => shownOnStart\(backs\.get\(card\.id\)\)\)\.length;/);
+  // Кожне оновлення карток (профіль, лічильник) проходить через syncStartCards.
+  assert.match(js, /function refresh\(\) \{\n    for \(const \[id, button\] of backs\) paintCard\(button, hudCard\(id\)\);\n    syncStartCards\(\);/);
+  const sync = js.match(/function syncStartCards\(\) \{[\s\S]*?\n  \}\n/)?.[0] || '';
+  assert.ok(sync, 'syncStartCards знайдено');
+  // Захоплену чи наведену картку, яку щойно сховано, відпускаємо (і ВЛАСН, і вимкнений модуль).
+  assert.match(sync, /if \(lockedId && backs\.has\(lockedId\) && !shownOnStart\(backs\.get\(lockedId\)\)\) release\(\);/);
+  assert.match(sync, /if \(hoverId && !shownOnStart\(backs\.get\(hoverId\)\)\) hoverId = '';/);
+  // Змінився набір видимих карток — resize, щоб fitStart (index.html) переміряв масштаб.
+  assert.match(sync, /const shownKey = \[\.\.\.backs\]\.filter\(\(\[, button\]\) => shownOnStart\(button\)\)/);
+  assert.match(sync, /if \(startShownKey !== null && shownKey !== startShownKey\) requestAnimationFrame\(\(\) => window\.dispatchEvent\(new Event\('resize'\)\)\);\n    startShownKey = shownKey;/);
+  const html = await read('index.html');
+  assert.match(html, /window\.addEventListener\('resize', fitStart\);/, 'fitStart слухає resize');
+  // Зміна профілю: скидання лічильника для іншого профілю, запам'ятати профіль, перемалювати, перечитати.
+  const onProfiles = js.match(/window\.addEventListener\('ew-profiles-changed', \(event\) => \{[\s\S]*?\n  \}\);/)?.[0] || '';
+  assert.match(onProfiles, /const profileId = event\?\.detail\?\.activeProfileId \?\? null;\n    if \(customProfile !== undefined && profileId !== customProfile\) \{ customKnown = false; customCount = 0; \}\n    customProfile = profileId;\n    refresh\(\);\n    void loadCustom\(\);/);
+  // Повернення на стартовий екран (index.html знімає data-active-branch) — лічильник перечитується.
+  assert.match(js, /if \(shownBranch && !branch\) void loadCustom\(\);\n    shownBranch = branch;\n  \}\)\.observe\(document\.body, \{ attributes: true, attributeFilter: \['data-active-branch'\] \}\);/);
+  assert.match(html, /delete document\.body\.dataset\.activeBranch;/, 'showBranches знімає data-active-branch');
+  // Відповідь читання: лише найновіша, і лише відомий стан дає лічильник.
+  assert.match(js, /if \(seq !== customSeq\) return;[^\n]*\n    customKnown = known;\n    customCount = known \? count : 0;\n    refresh\(\);/);
+});
+
+test('радар до 1040px: колонки за верхом; до 640px середній ряд росте за вмістом; мертвої дуги orb-arc немає', async () => {
+  const css = await read('launcher-hud.css');
+  const narrow = css.match(/@media \(max-width: 1040px\) \{[\s\S]*?\n\}/)?.[0] || '';
+  assert.match(narrow, /\.orbital \{ grid-template-columns: 1fr 1fr; align-items: start; \}/);
+  // 641–1040px висоту добирає fitStart: ряд, що росте, дав би смугу прокрутки через похибку масштабу.
+  assert.doesNotMatch(narrow, /minmax\(min-content/);
+  const phone = css.match(/@media \(max-width: 640px\) \{\n[\s\S]*?\n\}/)?.[0] || '';
+  assert.match(phone, /#view-start\.hud-ready:not\(\.hud-view-columns\) \{ grid-template-rows: auto minmax\(min-content, 1fr\) auto; \}/);
+  assert.match(css, /#view-start\.hud-ready \{\n  display: grid;\n  grid-template-rows: auto minmax\(0, 1fr\) auto;/);
+  // Ширше 1040px колонки лишаються по центру радара.
+  assert.match(css, /\.orbital \{\n  width: 100%;[\s\S]{0,160}align-items: center;/);
+  // Зсув orb-arc перебивав margin: 0 !important карток з index.html: клас нічого не робив.
+  const js = await read('launcher-hud.js');
+  assert.doesNotMatch(css + js, /orb-arc/);
 });
 
 test('стан картки береться зі слота профілю і не вигадує назву файлу', () => {

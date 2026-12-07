@@ -129,8 +129,6 @@ body.is-booting .hud-scan { animation: hud-boot 1.05s linear; }
 }
 .orb-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .orb-center { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; }
-.orb-col.left .orb-card.orb-arc { margin-right: -26px; }
-.orb-col.right .orb-card.orb-arc { margin-left: -26px; }
 
 .hud-radar {
   position: relative;
@@ -244,6 +242,12 @@ body:has(#view-start.hud-ready) #ew-checklist ol {
   overflow: hidden;
   transition: transform .35s var(--hud-ease), box-shadow .35s, border-color .35s, opacity .35s, filter .35s !important;
 }
+/* Картку модуля, вимкненого в профілі (ew-module-off, profile-gate.css), і сховану за станом профілю
+   (ew-start-hidden: ВЛАСН без власних таблиць) радар не показує. Правило вище (display: grid !important,
+   специфічність 1,3,0) сильніше за profile-gate.css (1,1,0), тож тут на клас більше (1,4,0).
+   «Колонки» ховають ті самі картки в sync() (launcher-columns.js). */
+#view-start.hud-ready .orb-col .orb-card.ew-module-off,
+#view-start.hud-ready .orb-col .orb-card.ew-start-hidden { display: none !important; }
 #view-start.hud-ready .orb-col .orb-card::before { display: none !important; }
 #view-start.hud-ready .orb-col .orb-card::after {
   content: ""; position: absolute; top: 12px; bottom: 12px; width: 3px; border-radius: 3px;
@@ -459,12 +463,20 @@ body:has(#view-start.hud-ready) #ew-checklist ol {
 html[data-motion="off"] #view-start.hud-ready .orb-col { transform: none; }
 
 @media (max-width: 1040px) {
-  .orbital { grid-template-columns: 1fr 1fr; }
+  /* Радар угорі, під ним дві колонки карток. Колонки вирівняно за верхом: коли праворуч з'являється
+     сьома картка (ВЛАСН), ліва колонка не зсувається на пів картки вниз. Висоту добирає масштаб
+     fitStart (index.html), який переміряється й тоді, коли картки з'являються чи зникають (resize із
+     syncStartCards у launcher-hud.js). */
+  .orbital { grid-template-columns: 1fr 1fr; align-items: start; }
   .orb-center { grid-column: 1 / -1; order: -1; }
   .hud-radar { width: 240px; }
-  .orb-col.left .orb-card.orb-arc, .orb-col.right .orb-card.orb-arc { margin: 0; }
 }
 @media (max-width: 640px) {
+  /* Одна колонка: радар і всі картки одна під одною не вміщуються навіть у найменшому масштабі fitStart
+     (0.55). Середній ряд росте за вмістом, і екран гортається, а не заходить під верхню й нижню панелі.
+     Ширше 640px ряд лишається minmax(0, 1fr): похибка масштабу в 1–3px інакше давала б смугу прокрутки.
+     «Колонки» мають свій розклад (launcher-columns.css). */
+  #view-start.hud-ready:not(.hud-view-columns) { grid-template-rows: auto minmax(min-content, 1fr) auto; }
   .orbital { grid-template-columns: 1fr; }
   .orb-center { grid-column: auto; }
   .hud-top, .hud-dock { align-items: stretch; flex-direction: column; }
