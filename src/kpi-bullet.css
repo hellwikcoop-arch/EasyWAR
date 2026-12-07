@@ -1,0 +1,50 @@
+/*
+ * Компонент KPI стандарту 3.0 (bullet graph, DS-010). Лише токени --tp-* з src/tactical-3.css;
+ * без tactical-3.css (світла тема, legacy) — запасні значення затвердженої темної палітри.
+ * Смуги допуску — градації сірого; статусний колір лише для «Увага»/«Критично» і завжди з формою,
+ * символом і словом. Висота бруска ≥ 8 px, ширина ≥ 160 px, підписи ≥ 12 px.
+ */
+.kpi-b {
+  margin: 0; min-width: 160px; display: grid; gap: 8px;
+  color: var(--tp-text-primary, #E6E8EB);
+  font-variant-numeric: tabular-nums;
+}
+.kpi-b-head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.kpi-b-title { font-size: 14px; font-weight: 600; }
+.kpi-b-meta, .kpi-b-foot { /* ds:caption */ font-size: 12px; color: var(--tp-text-secondary, #A4ABB5); }
+.kpi-b-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.kpi-b-value { font-size: 28px; line-height: 1.1; font-weight: 700; }
+.kpi-b-unit { font-size: 14px; font-weight: 500; color: var(--tp-text-secondary, #A4ABB5); }
+.kpi-b-status { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+.kpi-b-mark {
+  display: inline-grid; place-items: center; width: 16px; height: 16px;
+  /* ds:caption */ font-style: normal; font-size: 12px; font-weight: 700; line-height: 1;
+  color: var(--tp-background, #1A1C1F); background: var(--tp-text-secondary, #A4ABB5);
+}
+.shape-circle .kpi-b-mark { border-radius: 50%; }
+.shape-ring .kpi-b-mark { border-radius: 50%; background: transparent; color: var(--tp-text-secondary, #A4ABB5); box-shadow: inset 0 0 0 2px currentColor; }
+.shape-triangle .kpi-b-mark { clip-path: polygon(50% 0, 100% 100%, 0 100%); padding-top: 3px; background: var(--tp-status-warning, #E9B65E); }
+.shape-diamond .kpi-b-mark { clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); background: var(--tp-status-critical, #FF7474); }
+.is-warning .kpi-b-word { color: var(--tp-status-warning, #E9B65E); }
+.is-critical .kpi-b-word { color: var(--tp-status-critical, #FF7474); }
+.kpi-b-graph {
+  position: relative; height: 16px; margin: 4px 0;
+  background: var(--tp-surface-input, #34383E);
+}
+.kpi-b-band { position: absolute; top: 0; bottom: 0; }
+.kpi-b-band.level-0 { background: var(--tp-surface-input, #34383E); }
+.kpi-b-band.level-1 { background: color-mix(in srgb, var(--tp-border-control, #8A919B) 35%, var(--tp-surface-input, #34383E)); }
+.kpi-b-band.level-2 { background: color-mix(in srgb, var(--tp-border-control, #8A919B) 65%, var(--tp-surface-input, #34383E)); }
+.kpi-b-bar { position: absolute; left: 0; top: 4px; height: 8px; background: var(--tp-text-primary, #E6E8EB); }
+.kpi-b-target {
+  position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px;
+  background: var(--tp-text-primary, #E6E8EB);
+  outline: 2px solid var(--tp-surface-card, #2C2F34); /* риску видно й поверх бруска */
+}
+.kpi-b-foot { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.kpi-b-change.tone-warning { color: var(--tp-status-warning, #E9B65E); }
+.kpi-b-change.tone-critical { color: var(--tp-status-critical, #FF7474); }
+@media (forced-colors: active) {
+  .kpi-b-bar, .kpi-b-target { background: CanvasText; }
+  .kpi-b-graph { outline: 1px solid CanvasText; }
+}

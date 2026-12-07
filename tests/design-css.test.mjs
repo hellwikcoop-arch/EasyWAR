@@ -23,6 +23,9 @@ test('лічильники правил на синтетичному CSS', () =
     /* .l { backdrop-filter: blur(4px); } */
   `);
   assert.deepEqual(c, { blur: 2, photoBackground: 1, glow: 2, textShadow: 1, tinyText: 1, smallText: 2 });
+  // підпис, позначений /* ds:caption */, дозволено 12–13 px; менше 12 px — ні
+  assert.deepEqual(scanCss('.m { /* ds:caption */ font-size: 12px; } .n { /* ds:caption */ font-size: 10px; } .o { font-size: 12px; }'),
+    { blur: 0, photoBackground: 0, glow: 0, textShadow: 0, tinyText: 1, smallText: 1 });
 });
 
 test('у HTML перевіряються лише <style>, base64 не читається', () => {

@@ -24,7 +24,7 @@ export const RULES = Object.freeze({
   glow: 'DS-008 кольорове світіння (box-shadow/filter: drop-shadow з насиченим кольором)',
   textShadow: 'DS-008 тінь тексту (text-shadow)',
   tinyText: 'DS-003 текст менше 12 px',
-  smallText: 'DS-003 робочий текст 12–13 px (вимога ≥ 14 px)',
+  smallText: 'DS-003 робочий текст 12–13 px (вимога ≥ 14 px; підпис позначається /* ds:caption */ у блоці)',
 });
 
 /** Файли, які перевірка оминає: сам шар стандарту (містить правила-«вимикачі») і «Офіс». */
@@ -84,6 +84,13 @@ function declarations(css) {
 /** Лічильники порушень у CSS-тексті. */
 export function scanCss(css) {
   const count = Object.fromEntries(Object.keys(RULES).map((k) => [k, 0]));
+  // Блок правила з позначкою /* ds:caption */ — підпис, для якого DS-003 дозволяє 12–13 px.
+  const clean = css.replace(/\/\*\s*ds:caption\s*\*\//g, ' __dscaption__ ').replace(/\/\*[\s\S]*?\*\//g, '');
+  for (const block of clean.split('}')) scanBlock(block, block.includes('__dscaption__'), count);
+  return count;
+}
+
+function scanBlock(css, caption, count) {
   for (const [prop, value] of declarations(css)) {
     const v = value.toLowerCase();
     if (/^(none|0|initial|unset|inherit|revert)\s*(!important)?$/.test(v)) continue;
@@ -100,10 +107,9 @@ export function scanCss(css) {
       const size = px ? Number(px[1]) : rem ? Number(rem[1]) * 16 : null;
       if (size === null) continue;
       if (size < 12) count.tinyText++;
-      else if (size < 14) count.smallText++;
+      else if (size < 14 && !caption) count.smallText++;
     }
   }
-  return count;
 }
 
 export function scanAll(files = listFiles()) {

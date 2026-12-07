@@ -6,7 +6,7 @@
     "glow": "DS-008 кольорове світіння (box-shadow/filter: drop-shadow з насиченим кольором)",
     "textShadow": "DS-008 тінь тексту (text-shadow)",
     "tinyText": "DS-003 текст менше 12 px",
-    "smallText": "DS-003 робочий текст 12–13 px (вимога ≥ 14 px)"
+    "smallText": "DS-003 робочий текст 12–13 px (вимога ≥ 14 px; підпис позначається /* ds:caption */ у блоці)"
   },
   "files": {
     "src/air-background.css": {
@@ -256,7 +256,7 @@
       "photoBackground": 3,
       "glow": 4,
       "textShadow": 2,
-      "tinyText": 21,
+      "tinyText": 20,
       "smallText": 47
     }
   }
