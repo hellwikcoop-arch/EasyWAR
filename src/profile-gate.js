@@ -5,7 +5,10 @@
 import './profile-gate.css';
 import {
   chooseProfileDatabase,
+  createRecoveryCode,
   databaseFileName,
+  getLibraryStatus,
+  saveRecoveryCodeFile,
   getLocalProfiles,
   lockLocalProfile,
   recoverProfileWithCode,
@@ -26,6 +29,9 @@ import {
   modulesForRows,
   passwordError,
   recoveryFailure,
+  recoveryOffer,
+  recoveryFileSaved,
+  recoveryOfferFailure,
   registerLoginFailure,
   rowChosen,
   slotsForModules,
@@ -205,6 +211,10 @@ export function createProfileGate({ el, avatar, readAvatar }) {
           try {
             if (needsPassword) await setLocalProfilePassword(selected.id, null, password.value);
             await signInLocalProfile(selected.id, password.value);
+            const typed = password.value;
+            password.value = '';
+            if (confirm) confirm.value = '';
+            await offerRecoveryCode(typed);
             resolve('signed-in');
           } catch (failure) {
             done();
@@ -300,6 +310,21 @@ export function createProfileGate({ el, avatar, readAvatar }) {
 
   /** Новий код відновлення після «Забули пароль?»: показується один раз, ніде не зберігається. */
   function showNewRecoveryCode({ recoveryCode, status }, done) {
+    showRecoveryCode({
+      recoveryCode,
+      title: 'Новий код відновлення',
+      lead: status?.state === 'unlocked'
+        ? 'Новий пароль профілю задано, бібліотеку розблоковано.'
+        : 'Новий пароль профілю задано.',
+      lines: ['Попередній код більше не діє.'],
+    }, done);
+  }
+
+  /**
+   * Код відновлення на екрані: показується один раз, EasyWAR його не зберігає. `lines` —
+   * додаткові пункти під основними, `before` — вузли над заголовком (кроки реєстрації).
+   */
+  function showRecoveryCode({ recoveryCode, title, lead, lines = [], before = [] }, done) {
     const codeNode = el('p', { class: 'ew-gate-code', text: recoveryCode, tabindex: '0', 'aria-label': 'Новий код відновлення' });
     const message = el('p', { class: 'ew-gate-hint', role: 'status' });
     const canCopy = typeof navigator !== 'undefined' && typeof navigator.clipboard?.writeText === 'function';
@@ -316,22 +341,93 @@ export function createProfileGate({ el, avatar, readAvatar }) {
         }
       },
     }) : null;
+    const save = el('button', {
+      type: 'button',
+      class: 'ew-gate-button ew-gate-button-quiet',
+      text: 'Зберегти у файл',
+      onclick: async event => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+          const name = await saveRecoveryCodeFile(recoveryCode);
+          if (name) message.textContent = recoveryFileSaved(name);
+        } catch (error) {
+          message.textContent = `Не вдалося зберегти файл: ${error?.message || error}`;
+        } finally {
+          button.disabled = false;
+        }
+      },
+    });
     show(
-      el('h1', { id: 'ew-gate-title', text: 'Новий код відновлення' }),
-      el('p', { class: 'ew-gate-lead', text: status?.state === 'unlocked'
-        ? 'Новий пароль профілю задано, бібліотеку розблоковано.'
-        : 'Новий пароль профілю задано.' }),
+      ...before,
+      el('h1', { id: 'ew-gate-title', text: title }),
+      el('p', { class: 'ew-gate-lead', text: lead }),
       el('p', { class: 'ew-gate-message', text: 'Код показується лише зараз: EasyWAR його не зберігає й більше не покаже.' }),
       codeNode,
       el('ul', { class: 'ew-gate-lines' },
         el('li', { text: 'Запишіть код на папері й тримайте окремо від цього комп’ютера.' }),
         el('li', { text: 'Хто має код, може задати новий пароль профілю й відкрити бібліотеку.' }),
-        el('li', { text: 'Попередній код більше не діє.' })),
+        lines.map(text => el('li', { text }))),
       message,
       el('div', { class: 'ew-gate-actions' },
+        save,
         copy,
         el('button', { type: 'button', class: 'ew-gate-button', text: 'Я записав код — далі', 'data-autofocus': true, onclick: done })),
     );
+  }
+
+  /**
+   * Пропозиція коду відновлення після реєстрації чи входу, якщо його ще немає (P2-11): без
+   * коду забутий пароль не відновити. Код створюється з уже введеним паролем; «Пізніше»
+   * пропускає крок (наступний вхід запропонує знову). Помилки не заважають увійти.
+   */
+  async function offerRecoveryCode(password, before = []) {
+    let kind = null;
+    try {
+      kind = recoveryOffer(await getLibraryStatus());
+    } catch {
+      return;
+    }
+    if (!kind) return;
+    await new Promise(resolve => {
+      const error = el('p', { class: 'ew-gate-message', role: 'alert' });
+      const later = el('button', { type: 'button', class: 'ew-gate-link', text: 'Пізніше', onclick: () => { if (!busy) resolve(); } });
+      const create = el('button', { type: 'button', class: 'ew-gate-button', text: 'Створити код', 'data-autofocus': true });
+      let busy = false;
+      create.addEventListener('click', async () => {
+        if (busy) return;
+        busy = true;
+        create.disabled = true;
+        later.disabled = true;
+        error.textContent = '';
+        try {
+          const created = await createRecoveryCode(kind, password);
+          if (!created?.recoveryCode) throw new Error('ядро не повернуло код');
+          showRecoveryCode({
+            recoveryCode: created.recoveryCode,
+            title: 'Код відновлення',
+            lead: 'Код створено. Якщо забудете пароль, натисніть «Забули пароль?» на екрані входу й введіть цей код.',
+            lines: kind === 'reissue' ? [] : ['Разом із кодом створено захищену бібліотеку «Робочого середовища».'],
+            before,
+          }, resolve);
+        } catch (failure) {
+          error.textContent = recoveryOfferFailure(String(failure?.message || failure));
+          later.textContent = 'Далі';
+          later.disabled = false;
+          busy = false;
+        }
+      });
+      show(
+        ...before,
+        el('h1', { id: 'ew-gate-title', text: 'Код відновлення' }),
+        el('p', { class: 'ew-gate-lead', text: 'У профілю ще немає коду відновлення. Без нього забутий пароль не відновити: доступ до профілю й його даних буде втрачено.' }),
+        el('ul', { class: 'ew-gate-lines' },
+          el('li', { text: 'Код створюється на цьому комп’ютері з вашим паролем і нікуди не надсилається.' }),
+          el('li', { text: 'Його покажуть один раз: запишіть на папері й тримайте окремо від комп’ютера.' })),
+        error,
+        el('div', { class: 'ew-gate-actions' }, later, create),
+      );
+    });
   }
 
   // ---------- реєстрація ----------
@@ -342,7 +438,7 @@ export function createProfileGate({ el, avatar, readAvatar }) {
       let created = null;
       const bound = {};
 
-      const steps = ['Профіль', 'Модулі', 'Таблиці'];
+      const steps = ['Профіль', 'Модулі', 'Код відновлення', 'Таблиці'];
       const stepper = current => el('ol', { class: 'ew-gate-steps', 'aria-label': 'Кроки реєстрації' },
         steps.map((label, index) => el('li', {
           class: index === current ? 'is-current' : (index < current ? 'is-done' : ''),
@@ -391,7 +487,7 @@ export function createProfileGate({ el, avatar, readAvatar }) {
             picker),
           field('Ім’я або позивний', name, 'displayName'),
           field('Посада (необов’язково)', position, 'position'),
-          field('Пароль', password, 'password', `Від ${PASSWORD_MIN} символів. Закриває вхід у застосунок на цьому комп’ютері; файли таблиць не шифрує. Забутий пароль можна задати заново лише кодом відновлення бібліотеки «Робочого середовища».`),
+          field('Пароль', password, 'password', `Від ${PASSWORD_MIN} символів. Закриває вхід у застосунок на цьому комп’ютері; файли таблиць не шифрує. Забутий пароль можна задати заново лише кодом відновлення: його покаже наступний крок.`),
           field('Повторіть пароль', confirm, 'confirm'),
           showPasswordToggle([password, confirm]),
           el('div', { class: 'ew-gate-actions' },
@@ -467,8 +563,10 @@ export function createProfileGate({ el, avatar, readAvatar }) {
               modules: data.modules,
             });
             created = state.profiles.find(profile => profile.id === state.activeProfileId);
+            const typed = data.password;
             data.password = '';
             data.confirm = '';
+            await offerRecoveryCode(typed, [stepper(2)]);
             stepTables();
           } catch (failure) {
             error.textContent = `Не вдалося створити профіль: ${String(failure?.message || failure)}`;
@@ -521,7 +619,7 @@ export function createProfileGate({ el, avatar, readAvatar }) {
           el('p', { class: 'ew-gate-lead', text: slots.length
             ? 'Профіль створено. Можна одразу прив’язати свої таблиці .xlsx або пропустити цей крок: зробити це можна пізніше на стартовому екрані.'
             : 'Профіль створено. Для обраних модулів прив’язувати таблиці до профілю не потрібно.' }),
-          stepper(2),
+          stepper(3),
           slots.length ? el('div', { class: 'ew-gate-slots' }, rows) : null,
           error,
           el('div', { class: 'ew-gate-actions' }, done),

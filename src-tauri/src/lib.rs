@@ -3,6 +3,8 @@ mod app_update;
 pub mod backup;
 pub mod base_tables;
 pub mod collective;
+pub mod collective_lan;
+pub mod collective_pair;
 pub mod collective_store;
 pub mod collective_sync;
 mod collective_workspace_net;
@@ -170,7 +172,7 @@ async fn collective_workspace_call(
     token: Option<String>,
     body: Option<serde_json::Value>,
 ) -> Result<serde_json::Value, String> {
-    office_files::ensure_collectives_editor(webview.label(), &handles)
+    office_files::ensure_collectives_wan(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     collective_workspace_net::exchange(url, operation, token, body).await
 }
@@ -2235,6 +2237,87 @@ async fn collective_password(
     Ok(password)
 }
 
+/// Перевірений пароль ще й утримується в пам'яті до кінця цього сеансу входу: з ним
+/// застосунок сам обмінюється з учасниками колективу в локальній мережі
+/// (`collective_lan.rs`, рішення власника 07.12.2026).
+async fn collective_password_held(
+    profiles: &LocalProfileStore,
+    session: &ProfileSession,
+    collectives: &CollectiveStore,
+    profile_id: &str,
+    password: String,
+) -> Result<zeroize::Zeroizing<String>, String> {
+    let password = collective_password(profiles, profile_id, password).await?;
+    if let Some((current, number)) = session.current() {
+        if current == profile_id {
+            collectives.lan.hold(profile_id, number, password.clone());
+        }
+    }
+    Ok(password)
+}
+
+/// Стан обміну в локальній мережі для колективу: чи триває він у цьому сеансі й скільки
+/// застосунків учасників зараз поруч.
+#[tauri::command]
+async fn collective_lan_status(
+    webview: tauri::Webview,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    collective: String,
+) -> Result<collective_sync::LanStatus, String> {
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
+    let (profile_id, number) = active_profile_session(&session)?;
+    collectives
+        .lan_status(&profile_id, number, &collective, Utc::now().timestamp())
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Діапазони адрес локальної мережі, у яких застосунок шукає вузли учасників: стандартні
+/// (приватні) і додані вручну.
+#[tauri::command]
+async fn collective_lan_ranges(
+    webview: tauri::Webview,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+) -> Result<collective_sync::LanRanges, String> {
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
+    active_profile_id(&session)?;
+    collectives
+        .lan_ranges()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Змінити додаткові діапазони адрес локальної мережі (рішення власника 07.12.2026). Потрібен
+/// пароль профілю: це зміна того, куди застосунок сам звертається мережею.
+#[tauri::command]
+async fn collective_lan_ranges_save(
+    webview: tauri::Webview,
+    profiles: tauri::State<'_, LocalProfileStore>,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    password: String,
+    ranges: Vec<String>,
+) -> Result<collective_sync::LanRanges, String> {
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
+    let profile_id = active_profile_id(&session)?;
+    collective_password_held(&profiles, &session, &collectives, &profile_id, password).await?;
+    if ranges.len() > 64 {
+        return Err(collective_store::CollectiveStoreError::TooManyLanRanges.to_string());
+    }
+    collectives
+        .lan_ranges_save(ranges, Utc::now().timestamp())
+        .await
+        .map_err(|error| error.to_string())
+}
+
 #[tauri::command]
 async fn collective_detail(
     webview: tauri::Webview,
@@ -2303,12 +2386,13 @@ async fn collective_table_read(
     office_files::ensure_collectives_editor(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
-    let password = collective_password(&profiles, &profile_id, password).await?;
+    let password =
+        collective_password_held(&profiles, &session, &collectives, &profile_id, password).await?;
     // `refresh` — лише натискання «Оновити таблицю» без пакета оновлення (з пакетом перевірка
     // вже була в `collective_sync_import`): один раз на дію, спершу автоперевірка вбудованого
     // сервера, щоб нові конверти вже були в таблиці. Перезбирання після «Доповісти» чи
     // «Прийняти пакет» передає `false` і в мережу не йде.
-    if refresh == Some(true) {
+    if refresh == Some(true) && !office_files::collectives_lan_only(&handles) {
         collective_relay_auto(&collectives, &profile_id, &collective, &password).await;
     }
     collectives
@@ -2332,7 +2416,8 @@ async fn collective_invite_create(
     office_files::ensure_collectives_editor(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
-    let password = collective_password(&profiles, &profile_id, password).await?;
+    let password =
+        collective_password_held(&profiles, &session, &collectives, &profile_id, password).await?;
     collectives
         .create_invitation(
             &profile_id,
@@ -2360,7 +2445,8 @@ async fn collective_join_request(
     office_files::ensure_collectives_editor(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
-    let password = collective_password(&profiles, &profile_id, password).await?;
+    let password =
+        collective_password_held(&profiles, &session, &collectives, &profile_id, password).await?;
     collectives
         .join_request(
             &profile_id,
@@ -2388,7 +2474,8 @@ async fn collective_invite_admit(
     office_files::ensure_collectives_editor(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
-    let password = collective_password(&profiles, &profile_id, password).await?;
+    let password =
+        collective_password_held(&profiles, &session, &collectives, &profile_id, password).await?;
     collectives
         .admit(
             &profile_id,
@@ -2415,18 +2502,163 @@ async fn collective_join_accept(
     office_files::ensure_collectives_editor(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
-    let password = collective_password(&profiles, &profile_id, password).await?;
+    let password =
+        collective_password_held(&profiles, &session, &collectives, &profile_id, password).await?;
     let joined = collectives
         .join_accept(&profile_id, password.clone(), &keys, &library_now())
         .await
         .map_err(|error| error.to_string())?;
-    collective_relay_auto(
+    if !office_files::collectives_lan_only(&handles) {
+        collective_relay_auto(
+            &collectives,
+            &profile_id,
+            &joined.collective.fingerprint,
+            &password,
+        )
+        .await;
+    }
+    Ok(joined)
+}
+
+/// Запросити за 6-значним кодом (рішення власника 07.12.2026): відкриває запрошення на
+/// 10 хвилин і повертає код. Новий учасник вводить код у себе (`collective_pair_join`);
+/// запрошувач підтверджує, що це та особа (`collective_pair_decide`). У картці LAN — лише
+/// локальна мережа; у картці WAN — також скринька на сервері EasyWAR (вбудований
+/// ретранслятор). Одне запрошення на профіль.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn collective_pair_start(
+    app: tauri::AppHandle,
+    webview: tauri::Webview,
+    profiles: tauri::State<'_, LocalProfileStore>,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    pairs: tauri::State<'_, collective_pair::PairSessions>,
+    password: String,
+    collective: String,
+) -> Result<collective_pair::PairStatus, String> {
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
+    let profile_id = active_profile_id(&session)?;
+    let password =
+        collective_password_held(&profiles, &session, &collectives, &profile_id, password).await?;
+    // Колектив має існувати в цьому профілі ще до відкриття порту.
+    let collective = collectives
+        .detail(&profile_id, &collective, Utc::now().timestamp())
+        .await
+        .map_err(|error| error.to_string())?
+        .fingerprint;
+    let wan =
+        (!office_files::collectives_lan_only(&handles)).then(collective_pair::PairWan::builtin);
+    let open = collective_pair::host_open(wan.as_ref()).await?;
+    let id = pairs.begin(&profile_id, &collective, &open);
+    let ask = pairs.asker(&profile_id, id);
+    let sessions = pairs.inner().clone();
+    let (profile, target) = (profile_id.clone(), collective.clone());
+    let task = tokio::spawn(async move {
+        let store = app.state::<CollectiveStore>();
+        let targets = collective_pair::PairLan::default().targets;
+        let outcome =
+            collective_pair::host_run(&store, &profile, password, &target, open, &targets, ask)
+                .await;
+        sessions.finish(&profile, id, outcome);
+    });
+    pairs.attach(&profile_id, id, task.abort_handle());
+    Ok(pairs.status(&profile_id))
+}
+
+/// Стан запрошення за кодом: чекає, питає «Впустити?», вступив чи не вдалося.
+#[tauri::command]
+async fn collective_pair_status(
+    webview: tauri::Webview,
+    session: tauri::State<'_, ProfileSession>,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    pairs: tauri::State<'_, collective_pair::PairSessions>,
+) -> Result<collective_pair::PairStatus, String> {
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
+    Ok(pairs.status(&active_profile_id(&session)?))
+}
+
+/// Рішення запрошувача: впустити того, хто ввів код, чи ні.
+#[tauri::command]
+async fn collective_pair_decide(
+    webview: tauri::Webview,
+    session: tauri::State<'_, ProfileSession>,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    pairs: tauri::State<'_, collective_pair::PairSessions>,
+    allow: bool,
+) -> Result<collective_pair::PairStatus, String> {
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
+    let profile_id = active_profile_id(&session)?;
+    if !pairs.decide(&profile_id, allow) {
+        return Err("Питання вже немає: запрошення завершилось або його скасовано.".to_owned());
+    }
+    Ok(pairs.status(&profile_id))
+}
+
+/// Скасувати запрошення за кодом: порт закривається, код більше не діє.
+#[tauri::command]
+async fn collective_pair_cancel(
+    webview: tauri::Webview,
+    session: tauri::State<'_, ProfileSession>,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    pairs: tauri::State<'_, collective_pair::PairSessions>,
+) -> Result<(), String> {
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
+    pairs.cancel(&active_profile_id(&session)?);
+    Ok(())
+}
+
+/// Вступити за 6-значним кодом: знайти запрошувача поруч, а в картці WAN — і через сервер
+/// EasyWAR; чекати, поки запрошувач підтвердить.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn collective_pair_join(
+    webview: tauri::Webview,
+    profiles: tauri::State<'_, LocalProfileStore>,
+    session: tauri::State<'_, ProfileSession>,
+    collectives: tauri::State<'_, CollectiveStore>,
+    handles: tauri::State<'_, office_files::OfficeFileHandles>,
+    password: String,
+    code: String,
+    member_name: String,
+) -> Result<collective_pair::PairJoined, String> {
+    office_files::ensure_collectives_editor(webview.label(), &handles)
+        .map_err(|error| error.to_string())?;
+    let profile_id = active_profile_id(&session)?;
+    let password =
+        collective_password_held(&profiles, &session, &collectives, &profile_id, password).await?;
+    let lan_only = office_files::collectives_lan_only(&handles);
+    let wan = (!lan_only).then(collective_pair::PairWan::builtin);
+    let discover = if lan_only {
+        collective_pair::PAIR_DISCOVER
+    } else {
+        collective_pair::PAIR_DISCOVER_BEFORE_WAN
+    };
+    let joined = collective_pair::guest_join(
         &collectives,
         &profile_id,
-        &joined.collective.fingerprint,
-        &password,
+        password.clone(),
+        &code,
+        &member_name,
+        &collective_pair::PairLan::default(),
+        wan.as_ref(),
+        discover,
     )
-    .await;
+    .await?;
+    if !lan_only {
+        collective_relay_auto(
+            &collectives,
+            &profile_id,
+            &joined.joined.collective.fingerprint,
+            &password,
+        )
+        .await;
+    }
     Ok(joined)
 }
 
@@ -2447,6 +2679,10 @@ async fn collective_report_prepare(
 ) -> Result<collective_sync::PrepareOutcome, String> {
     office_files::ensure_collectives_editor(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
+    // Картка «Колективи (LAN)» доповідає лише локальною мережею.
+    if office_files::collectives_lan_only(&handles) && transport != "lan" {
+        return Err(office_files::OfficeFileError::LanOnly.to_string());
+    }
     let profile_id = active_profile_id(&session)?;
     collectives
         .report_prepare(
@@ -2477,7 +2713,8 @@ async fn collective_report_confirm(
     office_files::ensure_collectives_editor(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
-    let password = collective_password(&profiles, &profile_id, password).await?;
+    let password =
+        collective_password_held(&profiles, &session, &collectives, &profile_id, password).await?;
     collectives
         .report_confirm(&profile_id, password, &intent, Utc::now().timestamp())
         .await
@@ -2500,7 +2737,8 @@ async fn collective_sync_export(
     office_files::ensure_collectives_editor(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
-    let password = collective_password(&profiles, &profile_id, password).await?;
+    let password =
+        collective_password_held(&profiles, &session, &collectives, &profile_id, password).await?;
     collectives
         .sync_export(&profile_id, password, &collective, Utc::now().timestamp())
         .await
@@ -2521,12 +2759,15 @@ async fn collective_sync_import(
     office_files::ensure_collectives_editor(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
-    let password = collective_password(&profiles, &profile_id, password).await?;
+    let password =
+        collective_password_held(&profiles, &session, &collectives, &profile_id, password).await?;
     let outcome = collectives
         .sync_import(&profile_id, password.clone(), &text, Utc::now().timestamp())
         .await
         .map_err(|error| error.to_string())?;
-    collective_relay_auto(&collectives, &profile_id, &outcome.collective, &password).await;
+    if !office_files::collectives_lan_only(&handles) {
+        collective_relay_auto(&collectives, &profile_id, &outcome.collective, &password).await;
+    }
     Ok(outcome)
 }
 
@@ -2544,7 +2785,7 @@ async fn collective_relay_probe(
     collectives: tauri::State<'_, CollectiveStore>,
     url: String,
 ) -> Result<collective_sync::RelayProbe, String> {
-    office_files::ensure_collectives_editor(webview.label(), &handles)
+    office_files::ensure_collectives_wan(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     active_profile_id(&session)?;
     collectives
@@ -2564,7 +2805,7 @@ async fn collective_relay_connect(
     url: String,
     node_fingerprint: String,
 ) -> Result<collective_sync::RelayStatus, String> {
-    office_files::ensure_collectives_editor(webview.label(), &handles)
+    office_files::ensure_collectives_wan(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     collectives
@@ -2582,7 +2823,7 @@ async fn collective_relay_share(
     collectives: tauri::State<'_, CollectiveStore>,
     collective: String,
 ) -> Result<String, String> {
-    office_files::ensure_collectives_editor(webview.label(), &handles)
+    office_files::ensure_collectives_wan(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     collectives
@@ -2601,7 +2842,7 @@ async fn collective_relay_join(
     collective: String,
     text: String,
 ) -> Result<collective_sync::RelayStatus, String> {
-    office_files::ensure_collectives_editor(webview.label(), &handles)
+    office_files::ensure_collectives_wan(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
     collectives
@@ -2680,10 +2921,11 @@ async fn collective_relay_enable_builtin(
     password: String,
     collective: String,
 ) -> Result<collective_sync::RelaySyncOutcome, String> {
-    office_files::ensure_collectives_editor(webview.label(), &handles)
+    office_files::ensure_collectives_wan(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
-    let password = collective_password(&profiles, &profile_id, password).await?;
+    let password =
+        collective_password_held(&profiles, &session, &collectives, &profile_id, password).await?;
     collectives
         .relay_enable_builtin(&profile_id, &collective, password, Utc::now().timestamp())
         .await
@@ -2724,7 +2966,11 @@ async fn collective_share_state(
     collectives: tauri::State<'_, CollectiveStore>,
     collective: String,
 ) -> Result<collective_sync::ShareState, String> {
-    ensure_editor_app(webview.label(), &handles, &["collectives", "easyfly"])?;
+    ensure_editor_app(
+        webview.label(),
+        &handles,
+        &["collectives", "collectives-lan", "easyfly"],
+    )?;
     let (profile_id, number) = active_profile_session(&session)?;
     collectives
         .share_state(&profile_id, &collective, number)
@@ -2749,9 +2995,10 @@ async fn collective_share_consent_set(
         .map_err(|error| error.to_string())?;
     let (profile_id, number) = active_profile_session(&session)?;
     let password = match (granted, password) {
-        (true, Some(password)) => {
-            Some(collective_password(&profiles, &profile_id, password).await?)
-        }
+        (true, Some(password)) => Some(
+            collective_password_held(&profiles, &session, &collectives, &profile_id, password)
+                .await?,
+        ),
         (true, None) => {
             return Err(collective_store::CollectiveStoreError::WrongPassword.to_string())
         }
@@ -2786,7 +3033,8 @@ async fn collective_share_recipients_set(
     office_files::ensure_collectives_editor(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     let (profile_id, number) = active_profile_session(&session)?;
-    let password = collective_password(&profiles, &profile_id, password).await?;
+    let password =
+        collective_password_held(&profiles, &session, &collectives, &profile_id, password).await?;
     collectives
         .share_recipients_set(
             &profile_id,
@@ -2814,7 +3062,8 @@ async fn collective_share_recipients_refresh(
     office_files::ensure_collectives_editor(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
-    let password = collective_password(&profiles, &profile_id, password).await?;
+    let password =
+        collective_password_held(&profiles, &session, &collectives, &profile_id, password).await?;
     collectives
         .share_recipients_refresh(&profile_id, &collective, password, &Utc::now().to_rfc3339())
         .await
@@ -2878,10 +3127,11 @@ async fn collective_relay_sync(
     password: String,
     collective: String,
 ) -> Result<collective_sync::RelaySyncOutcome, String> {
-    office_files::ensure_collectives_editor(webview.label(), &handles)
+    office_files::ensure_collectives_wan(webview.label(), &handles)
         .map_err(|error| error.to_string())?;
     let profile_id = active_profile_id(&session)?;
-    let password = collective_password(&profiles, &profile_id, password).await?;
+    let password =
+        collective_password_held(&profiles, &session, &collectives, &profile_id, password).await?;
     collectives
         .relay_sync(&profile_id, password, &collective, Utc::now().timestamp())
         .await
@@ -3950,6 +4200,53 @@ async fn library_reissue_recovery(
     })
 }
 
+/// Текст файла з кодом відновлення: код і коротке нагадування, без імені профілю й шляхів.
+fn recovery_code_file_text(code: &str) -> zeroize::Zeroizing<String> {
+    zeroize::Zeroizing::new(format!(
+        "EasyWAR — код відновлення пароля профілю\r\n\r\n{code}\r\n\r\n\
+         Хто має цей код, може задати новий пароль профілю й відкрити бібліотеку.\r\n\
+         Тримайте файл окремо від цього комп’ютера (флешка, папір) і видаліть його з диска після перенесення.\r\n\
+         Новий код (у «Бібліотеці» або після відновлення) робить цей недійсним.\r\n"
+    ))
+}
+
+/// «Зберегти у файл» на екрані коду відновлення: вікно збереження й текстовий файл.
+/// Записується лише справжній код відновлення (перевірка формату), а не довільний текст.
+/// Повертає ім'я файла; `None` — вікно закрили.
+#[tauri::command]
+async fn save_recovery_code(
+    app: tauri::AppHandle,
+    recovery_code: String,
+) -> Result<Option<String>, String> {
+    let code = zeroize::Zeroizing::new(recovery_code);
+    drop(office_library::parse_recovery_code(&code).map_err(|error| error.to_string())?);
+    let text = recovery_code_file_text(code.trim());
+    let selected = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_title("Зберегти код відновлення")
+            .set_file_name("EasyWAR — код відновлення.txt")
+            .add_filter("Текст", &["txt"])
+            .blocking_save_file()
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+    let Some(selected) = selected else {
+        return Ok(None);
+    };
+    let target = phone_export::save_target(
+        selected.into_path().map_err(|error| error.to_string())?,
+        &["txt"],
+        "txt",
+    );
+    let name = office_files::file_name(&target.path);
+    tauri::async_runtime::spawn_blocking(move || phone_export::save_file(&target, text.as_bytes()))
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())?;
+    Ok(Some(name))
+}
+
 // --- Дані профілю (зашифровані записи в прихованій теці, profile_data.rs) ---
 //
 // Команди `profile_data_*` працюють з розгорнутим під час входу ключем даних профілю сесії.
@@ -3979,6 +4276,11 @@ fn profile_data_window_allows(
     }
     if office_files::ensure_editor_window(window_label).is_ok() {
         let namespace = profile_data::namespace_of(key.strip_suffix('.').unwrap_or(key));
+        // Обидві картки колективів — один екран і одні дані профілю.
+        let editor_app = match editor_app {
+            Some(office_files::COLLECTIVES_LAN_APP) => Some(office_files::COLLECTIVES_APP),
+            other => other,
+        };
         if !key.is_empty() && editor_app == Some(namespace) {
             return Ok(());
         }
@@ -5704,7 +6006,13 @@ pub fn run() {
                 "Не вдалося визначити директорію даних EasyWAR",
             )
             .join("collective-keys");
+            let collective_lan_dir = collective_keys_dir.with_file_name("collective-lan-node");
             app.manage(CollectiveStore::new(pool.clone(), collective_keys_dir));
+            app.manage(collective_pair::PairSessions::default());
+            tauri::async_runtime::spawn(collective_lan::run(
+                app.handle().clone(),
+                collective_lan_dir,
+            ));
             app.manage(LibraryStore::new(pool.clone()));
             app.manage(LibrarySession::default());
             let profile_data_root = startup_recovery::or_exit(
@@ -5832,6 +6140,14 @@ pub fn run() {
             collective_relay_join,
             collective_relay_disable,
             collective_relay_status,
+            collective_lan_status,
+            collective_lan_ranges,
+            collective_lan_ranges_save,
+            collective_pair_start,
+            collective_pair_status,
+            collective_pair_decide,
+            collective_pair_cancel,
+            collective_pair_join,
             collective_relay_sync,
             collective_relay_enable_builtin,
             collective_share_state,
@@ -5900,6 +6216,7 @@ pub fn run() {
             library_unlink,
             library_recover,
             library_reissue_recovery,
+            save_recovery_code,
             workspace_files_list,
             profile_data_status,
             profile_data_get,
@@ -5950,6 +6267,16 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recovery_code_file_holds_the_code_and_a_warning_only() {
+        let (code, _) = office_library::generate_recovery_code();
+        let text = recovery_code_file_text(code.as_str());
+        assert!(text.contains(code.as_str()));
+        assert!(text.contains("окремо від цього комп’ютера"));
+        assert!(office_library::parse_recovery_code(code.as_str()).is_ok());
+        assert!(office_library::parse_recovery_code("будь-який текст").is_err());
+    }
 
     #[test]
     fn table_repo_files_open_in_their_editor() {

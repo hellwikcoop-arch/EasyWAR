@@ -49,6 +49,59 @@ pub fn route(method_is_post: bool, path: &str) -> Option<&str> {
     (method_is_post && (action == "node" || COLLECTIVE_ACTIONS.contains(&action))).then_some(action)
 }
 
+/// Дії сервера зустрічі для вступу за кодом (рішення власника 07.12.2026: код і
+/// підтвердження запрошувача). Обробляє один Durable Object [`PAIR_OBJECT`].
+pub const PAIR_ACTIONS: [&str; 5] = ["open", "join", "post", "take", "close"];
+/// Ім'я єдиного Durable Object скриньок (стан — лише в пам'яті).
+pub const PAIR_OBJECT: &str = "pair";
+/// Найбільше тіло запиту до сервера зустрічі: повідомлення в межах Worker, номер скриньки,
+/// ключ доступу й запас.
+pub const MAX_PAIR_BODY_BYTES: usize =
+    collective_core::rendezvous::RendezvousLimits::worker().max_message + 64;
+
+/// Маршрут сервера зустрічі: лише `POST /v1/pair/<дія>`.
+pub fn pair_route(method_is_post: bool, path: &str) -> Option<&str> {
+    let action = path.strip_prefix("/v1/pair/")?;
+    (method_is_post && PAIR_ACTIONS.contains(&action)).then_some(action)
+}
+
+/// Скільки нових скриньок і спроб приєднатися дозволено з однієї адреси за хвилину: сервер
+/// один на всіх, тож одна адреса не має вичерпати спільні ліміти.
+pub const PAIR_PER_ADDRESS: usize = 12;
+const PAIR_WINDOW_SECONDS: i64 = 60;
+const PAIR_ADDRESSES: usize = 4096;
+
+/// Ліміт `open`/`join` за адресою клієнта (пам'ять Durable Object скриньок).
+#[derive(Default)]
+pub struct PairLimiter {
+    seen: std::collections::HashMap<String, std::collections::VecDeque<i64>>,
+}
+
+impl PairLimiter {
+    /// Чи можна ще одну дію `open`/`join` з адреси `address` у момент `now`. Решта дій
+    /// (обмін повідомленнями у вже відкритій скриньці) не рахується.
+    pub fn allow(&mut self, address: &str, now: i64) -> bool {
+        self.seen.retain(|_, times| {
+            while times
+                .front()
+                .is_some_and(|at| now - at >= PAIR_WINDOW_SECONDS || *at > now)
+            {
+                times.pop_front();
+            }
+            !times.is_empty()
+        });
+        if !self.seen.contains_key(address) && self.seen.len() >= PAIR_ADDRESSES {
+            return false;
+        }
+        let times = self.seen.entry(address.to_owned()).or_default();
+        if times.len() >= PAIR_PER_ADDRESS {
+            return false;
+        }
+        times.push_back(now);
+        true
+    }
+}
+
 /// Секрет `RELAY_NODE_KEY`: 64 шістнадцяткові символи.
 pub fn parse_node_key(text: &str) -> Result<[u8; KEY_LEN], String> {
     let text = text.trim();
@@ -148,6 +201,24 @@ mod tests {
         assert_eq!(route(true, "/v1/pair/open"), None);
         assert_eq!(route(true, "/"), None);
         assert_eq!(route(true, "/v1/relay/put/x"), None);
+    }
+
+    #[test]
+    fn only_post_pair_actions_are_routed_and_addresses_are_limited() {
+        assert_eq!(pair_route(true, "/v1/pair/open"), Some("open"));
+        assert_eq!(pair_route(true, "/v1/pair/take"), Some("take"));
+        assert_eq!(pair_route(false, "/v1/pair/open"), None);
+        assert_eq!(pair_route(true, "/v1/pair/other"), None);
+        assert_eq!(pair_route(true, "/v1/relay/put"), None);
+        assert!(MAX_PAIR_BODY_BYTES < MAX_BODY_BYTES);
+
+        let mut limiter = PairLimiter::default();
+        for _ in 0..PAIR_PER_ADDRESS {
+            assert!(limiter.allow("198.51.100.7", 1_000));
+        }
+        assert!(!limiter.allow("198.51.100.7", 1_001));
+        assert!(limiter.allow("198.51.100.8", 1_001), "інша адреса");
+        assert!(limiter.allow("198.51.100.7", 1_000 + 60), "нове вікно");
     }
 
     #[test]

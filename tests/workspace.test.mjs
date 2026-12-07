@@ -58,13 +58,14 @@ test('розділ «Офіс» має EasyGreen, EasyDoc, EasySlide, «Особ
   assert.deepEqual(WORKSPACE_SECTIONS[0].apps, ['easygreen', 'easydoc', 'easyslide']);
   assert.deepEqual(WORKSPACE_SECTIONS[1].apps, ['easybase']);
   assert.deepEqual(WORKSPACE_SECTIONS[2].apps, ['weather', 'sun']);
-  assert.deepEqual(WORKSPACE_SECTIONS[3].apps, ['collectives', 'collective-demo']);
+  assert.deepEqual(WORKSPACE_SECTIONS[3].apps, ['collectives', 'collectives-lan']);
   assert.deepEqual(WORKSPACE_SECTIONS[4].apps, ['easypay']);
   assert.deepEqual(WORKSPACE_SECTIONS[5].apps, ['easyfly']);
   assert.deepEqual(AVIATION_APPS.map(app => app.id), ['easyfly']);
   assert.deepEqual(PERSONAL_APPS.map(app => app.id), ['easypay']);
-  assert.deepEqual(COLLECTIVE_APPS.map(app => app.id), ['collectives', 'collective-demo']);
-  assert.deepEqual(WORKSPACE_APPS.map(app => app.id), ['easygreen', 'easydoc', 'easyslide', 'easybase', 'weather', 'sun', 'collectives', 'collective-demo', 'easypay', 'easyfly']);
+  assert.deepEqual(COLLECTIVE_APPS.map(app => app.id), ['collectives', 'collectives-lan']);
+  assert.deepEqual(COLLECTIVE_APPS.map(app => app.title), ['Колективи (WAN)', 'Колективи (LAN)']);
+  assert.deepEqual(WORKSPACE_APPS.map(app => app.id), ['easygreen', 'easydoc', 'easyslide', 'easybase', 'weather', 'sun', 'collectives', 'collectives-lan', 'easypay', 'easyfly']);
   assert.equal(appById('easybase').title, 'easyBASE');
   assert.equal(formatsLabel(appById('easybase')), 'XLSX · XLS · DOCX');
   assert.equal(opensInEditorWindow('easybase'), false, 'easyBASE — у головному вікні: йому потрібні команди таблиць');
@@ -531,6 +532,11 @@ test('host.collectives є лише в застосунку «Колективи�
     ['collective_create', { password: 'пароль-профілю', name: 'Група', memberName: 'Синтетик' }],
   ]);
   assert.equal(createHost({ appEntry: appById('collectives') }).collectives, null, 'без Tauri');
+  // «Колективи (LAN)»: ті самі команди колективів, але без сервера файлового середовища.
+  const lan = createHost({ appEntry: appById('collectives-lan'), invoke });
+  assert.equal(typeof lan.collectives.lanStatus, 'function');
+  assert.equal(lan.workspaceSync, null, 'картка LAN не має сервера файлового середовища');
+  assert.equal(typeof createHost({ appEntry: appById('collectives'), invoke }).workspaceSync.call, 'function');
   assert.equal(createHost({ appEntry: appById('easygreen'), invoke }).collectives, null, 'інший застосунок');
 });
 
@@ -560,6 +566,15 @@ test('host.collectives: команди обміну передають лише 
   await host.collectives.relayJoin('ABCDEFGHIJ', 'EWRELAY1.x');
   await host.collectives.relayDisable('ABCDEFGHIJ');
   await host.collectives.relayStatus('ABCDEFGHIJ');
+  await host.collectives.lanStatus('ABCDEFGHIJ');
+  await host.collectives.lanRanges();
+  await host.collectives.lanRangesSave('пароль-профілю', ['100.64.0.0/10', 7, null]);
+  await host.collectives.pairStart('пароль-профілю', 'ABCDEFGHIJ');
+  await host.collectives.pairStatus();
+  await host.collectives.pairDecide(true);
+  await host.collectives.pairDecide('так');
+  await host.collectives.pairCancel();
+  await host.collectives.pairJoin('пароль-профілю', '482731', 'Синтетик');
   await host.collectives.relaySync('пароль-профілю', 'ABCDEFGHIJ');
   await host.collectives.relayEnableBuiltin('пароль-профілю', 'ABCDEFGHIJ');
   assert.deepEqual(calls, [
@@ -585,6 +600,15 @@ test('host.collectives: команди обміну передають лише 
     ['collective_relay_join', { collective: 'ABCDEFGHIJ', text: 'EWRELAY1.x' }],
     ['collective_relay_disable', { collective: 'ABCDEFGHIJ' }],
     ['collective_relay_status', { collective: 'ABCDEFGHIJ' }],
+    ['collective_lan_status', { collective: 'ABCDEFGHIJ' }],
+    ['collective_lan_ranges', undefined],
+    ['collective_lan_ranges_save', { password: 'пароль-профілю', ranges: ['100.64.0.0/10', '7', ''] }],
+    ['collective_pair_start', { password: 'пароль-профілю', collective: 'ABCDEFGHIJ' }],
+    ['collective_pair_status', undefined],
+    ['collective_pair_decide', { allow: true }],
+    ['collective_pair_decide', { allow: false }],
+    ['collective_pair_cancel', undefined],
+    ['collective_pair_join', { password: 'пароль-профілю', code: '482731', memberName: 'Синтетик' }],
     ['collective_relay_sync', { password: 'пароль-профілю', collective: 'ABCDEFGHIJ' }],
     ['collective_relay_enable_builtin', { password: 'пароль-профілю', collective: 'ABCDEFGHIJ' }],
   ], 'явний вибір WAN — лише true; прапорець reviewed з JS не передається (SEC-003)');
@@ -638,7 +662,7 @@ test('EasyFLY, easyPay і easyBASE: плитки-зображення, фон «
 
 test('обкладинки карток: банери модулів Погода, Сонце і Місяць, easyPay, easyBASE, EasyFLY, Колективи (WAN, LAN)', async () => {
   const dom = await read('src/workspace/workspace-dom.js');
-  for (const id of ['easyfly', 'easypay', 'easybase', 'sun', 'weather', 'collectives', 'collective-demo']) {
+  for (const id of ['easyfly', 'easypay', 'easybase', 'sun', 'weather', 'collectives', 'collectives-lan']) {
     const key = id.includes('-') ? `'${id}'` : id;
     assert.ok(dom.includes(`${key}: new URL('./covers/${id}.webp', import.meta.url).href`), `${id}: обкладинка через import.meta.url`);
     const file = await readFile(new URL(`../src/workspace/covers/${id}.webp`, import.meta.url));

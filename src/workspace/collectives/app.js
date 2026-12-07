@@ -15,9 +15,9 @@ import {
   assignMemberRole, canAssignRole, canCreateCollective, canCreateIdentity, checkHours,
   checkPassword, createCollectiveWorkspace, deleteWorkspaceFile, detailLine, expectText,
   formatAuditLine, formatInviteCode, isRelayShareText, issueInviteCode, keyStoreText, memberInitials,
-  memberLine, memberRoleLabel, membersWord, mergeWorkspaceStates, parseInviteCode,
-  pickCollective, preparedText, redeemInviteCode, relayEnableResult, relaySwitch, relaySyncText, shareView,
-  relayTransport, removeWorkspaceMember, reportText,
+  memberLine, membersWord, mergeWorkspaceStates, parseInviteCode,
+  lanRangesLine, lanStatusLine, pairCodeDigits, pairInviteView, pairJoinedHint, parseLanRanges, pickCollective, preparedText, redeemInviteCode, relayEnableResult, relaySwitch, relaySyncText, shareView,
+  relayTransport, removeWorkspaceMember, reportText, rosterTree,
   roleLabel, rolePermissions, saveWorkspaceFile, syncExportText, syncImportText, tableLine,
 } from './secure-core.js';
 import {
@@ -73,7 +73,9 @@ const SERVER_KEY = 'collectives.workspaceServer';
 const SESSION_KEY = 'collectives.workspaceSession';
 const BROADCAST_CHANNEL = 'easywar-collective-workspace-v1';
 
-export async function mount(container, host) {
+export async function mount(container, host, options = {}) {
+  // «Колективи (LAN)»: той самий екран без сервера. Серверні команди закриває ще й Rust.
+  const lanOnly = options.mode === 'lan';
   let draft = null;
   let handle = null;
   let fileName = '';
@@ -82,7 +84,7 @@ export async function mount(container, host) {
 
   const root = $('main', 'ec-root');
   const header = $('header', 'ec-header');
-  header.append($('p', 'ec-kicker', 'РОБОЧЕ СЕРЕДОВИЩЕ / КОЛЕКТИВИ'),
+  header.append($('p', 'ec-kicker', lanOnly ? 'РОБОЧЕ СЕРЕДОВИЩЕ / КОЛЕКТИВИ (LAN) — ЛИШЕ ЛОКАЛЬНА МЕРЕЖА' : 'РОБОЧЕ СЕРЕДОВИЩЕ / КОЛЕКТИВИ (WAN) — ЛОКАЛЬНА МЕРЕЖА І СЕРВЕР'),
     $('h1', '', 'Колективи та колективне файлове середовище'),
     $('p', 'ec-lead', 'Обмін даними між користувачами в одному колективі: запрошення за 6-значним кодом, спільне файлове середовище (таблиці й документи), ролі («Керівник», «Молодший керівник», «Користувач») та журнал редагувань.'));
   const warning = $('p', 'ec-warning', 'Захищений колектив шифрує ключі під паролем профілю; локальний файл .ewcoll зберігає план, файли та журнал колективу на диску.');
@@ -171,7 +173,8 @@ export async function mount(container, host) {
         activeCollId = savedUser.collectiveId;
       }
       const savedServer = await host.profile.readJson(SERVER_KEY);
-      if (typeof savedServer?.url === 'string') serverUrl = savedServer.url.trim();
+      // У режимі «лише локальна мережа» збережена адреса сервера не використовується.
+      if (!lanOnly && typeof savedServer?.url === 'string') serverUrl = savedServer.url.trim();
       const savedSession = await host.profile.readJson(SESSION_KEY);
       if (savedSession?.token && savedSession.url === serverUrl) {
         session = savedSession;
@@ -358,9 +361,13 @@ export async function mount(container, host) {
     hub.replaceChildren(
       $('p', 'ec-label', 'КОЛЕКТИВНЕ ФАЙЛОВЕ СЕРЕДОВИЩЕ / ОБМІН ДАНИМИ ЗА 6-ЗНАЧНИМ КОДОМ'),
       $('h2', '', 'Колективний робочий простір'),
-      $('p', 'ec-caption', 'Той, хто створює колектив, отримує роль «Керівник» і може призначати «Керівника», «Молодшого керівника» та «Користувача». Код запрошення вводить інша людина — і на іншому комп’ютері, якщо вказано сервер.'),
+      $('p', 'ec-caption', lanOnly
+        ? 'Той, хто створює колектив, отримує роль «Керівник» і може призначати «Керівника», «Молодшого керівника» та «Користувача». У цій картці файлове середовище працює лише на цьому комп’ютері; між комп’ютерами — у картці «Колективи (WAN)» із сервером.'
+        : 'Той, хто створює колектив, отримує роль «Керівник» і може призначати «Керівника», «Молодшого керівника» та «Користувача». Код запрошення вводить інша людина — і на іншому комп’ютері, якщо вказано сервер.'),
     );
-    const mode = $('p', 'ec-status', !serverUrl
+    const mode = $('p', 'ec-status', lanOnly
+      ? 'Лише локальна мережа: файлове середовище працює на цьому комп’ютері, сервер у цій картці не використовується. Сервер — у картці «Колективи (WAN)».'
+      : !serverUrl
       ? 'Локальний режим: обмін лише на цьому комп’ютері. Між різними комп’ютерами даних немає, доки не вказано адресу сервера.'
       : (host.workspaceSync
         ? `Сервер обміну: ${serverUrl}. Зміни надсилаються туди й з’являються в усіх учасників.`
@@ -402,7 +409,7 @@ export async function mount(container, host) {
       startPoll();
       hubSay('Сервер вимкнено. Залишився локальний режим.');
     });
-    hub.append(serverForm);
+    if (!lanOnly) hub.append(serverForm);
     if (serverUrl && !host.workspaceSync) {
       hub.append($('p', 'ec-warning', 'Обмін із сервером працює в настільному застосунку. У цьому вікні лишається локальний режим.'));
     }
@@ -950,6 +957,47 @@ export async function mount(container, host) {
   // Ретранслятор вибраного колективу: стан із Rust (`null` — вимкнено), відповідь вузла на
   // «Перевірити» (адреса й відбиток, ще не закріплені) і підсумок останнього обміну.
   let relay = null;
+  let lan = null;
+  // Адреси локальної мережі (стандартні й додані вручну) — з Rust; тут лише показ і поле вводу.
+  let lanRanges = null;
+  let lanRangesNote = '';
+  // Запрошення за кодом: стан тримає Rust; тут — показ коду, відлік і опитування, поки чекаємо.
+  let pair = null;
+  let pairTextEl = null;
+  const PAIR_LIVE = ['waiting', 'confirm', 'admitting'];
+  setInterval(async () => {
+    if (!PAIR_LIVE.includes(pair?.state) || !host.collectives.pairStatus) return;
+    const next = await host.collectives.pairStatus().catch(() => null);
+    if (!next) return;
+    const changed = next.state !== pair.state;
+    pair = next.state === 'none' ? null : next;
+    if (!changed) {
+      const view = pairInviteView(pair, Date.now() / 1000);
+      if (view && pairTextEl?.isConnected) pairTextEl.textContent = view.text;
+      return;
+    }
+    // Питання «Впустити?» з'явилось, хтось вступив або запрошення закрилось.
+    if (PAIR_LIVE.includes(next.state)) { openSections.add('invite'); renderSecure(); return; }
+    if (!secureBusy) secureAction(async () => {});
+    else renderSecure();
+  }, 1000);
+  // Рядок «Локальна мережа» оновлюється сам, без перемальовування форм (у них може бути текст).
+  let lanNoteEl = null;
+  let rosterEl = null;
+  setInterval(async () => {
+    if (!exchangeFp || !host.collectives.lanStatus || !(lanNoteEl?.isConnected || rosterEl?.isConnected)) return;
+    lan = await host.collectives.lanStatus(exchangeFp).catch(() => lan);
+    if (lanNoteEl?.isConnected) {
+      const line = lanStatusLine(lan, { lanOnly });
+      lanNoteEl.textContent = line.text;
+      lanNoteEl.dataset.state = line.state;
+    }
+    if (rosterEl?.isConnected && detail) {
+      const next = renderRoster();
+      rosterEl.replaceWith(next);
+      rosterEl = next;
+    }
+  }, 10000);
   let relayProbed = null;
   let relayResult = '';
   // Підсумок ввімкнення перемикача (`ok` / `pending`) і прапорець «показати форму пароля».
@@ -991,6 +1039,9 @@ export async function mount(container, host) {
       exchangeFp = pickCollective(secureState.collectives, exchangeFp);
       detail = exchangeFp ? await host.collectives.detail(exchangeFp).catch(() => null) : null;
       relay = exchangeFp ? await host.collectives.relayStatus(exchangeFp).catch(() => null) : null;
+      lan = exchangeFp && host.collectives.lanStatus
+        ? await host.collectives.lanStatus(exchangeFp).catch(() => null) : null;
+      if (host.collectives.lanRanges) lanRanges = await host.collectives.lanRanges().catch(() => lanRanges);
       shareInfo = exchangeFp && host.collectives.shareState
         ? await host.collectives.shareState(exchangeFp).catch(() => null) : null;
     }
@@ -1149,29 +1200,108 @@ export async function mount(container, host) {
     const invitation = area('EWINV1.…');
     const me = memberNameInput();
     const keys = area('EWKEYS1.…');
-    more.append(section('join-request', 'Вступити в колектив за запрошенням', [
-      $('p', 'ec-caption', 'Крок 1. Вставте запрошення й вкажіть своє ім’я: з’явиться відповідь для запрошувача.'),
-      withError(passwordForm('Підготувати відповідь', [field('Текст запрошення', invitation), field('Ваше ім’я в колективі', me)], async password => {
-        expectText(invitation.value, 'invitation');
-        const made = await host.collectives.joinRequest(password, invitation.value, me.value);
-        shared = { title: 'ВІДПОВІДЬ НА ЗАПРОШЕННЯ', text: made.text,
-          hint: `Колектив ${made.collectiveFingerprint}, запросив ${made.inviterFingerprint}. Звірте відбиток із запрошувачем особисто, при зустрічі, й передайте йому цей текст.` };
-      }, 'join-request'), 'join-request'),
-      $('p', 'ec-caption', 'Крок 2. Вставте пакет ключів, який повернув запрошувач.'),
-      withError(passwordForm('Прийняти й вступити', [field('Пакет ключів', keys)], async password => {
-        expectText(keys.value, 'keys');
-        const joined = await host.collectives.joinAccept(password, keys.value);
-        exchangeFp = joined.collective.fingerprint;
-        shared = { title: 'ВИ В КОЛЕКТИВІ', text: joined.members.map(memberLine).join('\n'),
-          hint: `«${joined.collective.name}»: відбитки учасників за перевіреним журналом. Звірте їх із запрошувачем.` };
-        keys.value = '';
-      }, 'join-accept'), 'join-accept'),
-    ], { open: secureErrorAt === 'join-accept' }));
+    const pairCode = input('482 731');
+    pairCode.inputMode = 'numeric';
+    pairCode.autocomplete = 'off';
+    pairCode.maxLength = 11;
+    const pairName = memberNameInput();
+    more.append(section('join-request', 'Вступити в колектив', [
+      ...(host.collectives.pairJoin ? [
+        $('p', 'ec-caption', `${lanOnly
+          ? 'Запрошувач поруч, у тій самій локальній мережі? Введіть 6 цифр, які він назвав, і своє ім’я.'
+          : 'Введіть 6 цифр, які назвав запрошувач, і своє ім’я. Застосунок шукає його поруч, а потім через сервер EasyWAR.'} Потім запрошувач побачить ваше ім’я й відбиток${secureState.identity?.fingerprint ? ` (${secureState.identity.fingerprint})` : ''} і підтвердить, що це ви: назвіть їх йому, якщо спитає. Зачекайте, поки він натисне «Впустити» — до 3 хвилин.`),
+        withError(passwordForm('Вступити за кодом', [field('Код запрошення', pairCode), field('Ваше ім’я в колективі', pairName)], async password => {
+          const code = pairCodeDigits(pairCode.value);
+          if (!code) throw new Error('Код запрошення — це 6 цифр, наприклад 482 731.');
+          const joined = await host.collectives.pairJoin(password, code, pairName.value);
+          exchangeFp = joined.collective.fingerprint;
+          shared = { title: 'ВИ В КОЛЕКТИВІ', text: joined.members.map(memberLine).join('\n'),
+            hint: pairJoinedHint(joined) };
+          pairCode.value = '';
+        }, 'pair-join'), 'pair-join'),
+      ] : []),
+      textWay('join-text', ['join-request', 'join-accept'], lanOnly ? 'Не поруч? Запрошення текстом' : 'Запрошення текстом (без коду)', [
+        $('p', 'ec-caption', 'Крок 1. Вставте запрошення й вкажіть своє ім’я: з’явиться відповідь для запрошувача.'),
+        withError(passwordForm('Підготувати відповідь', [field('Текст запрошення', invitation), field('Ваше ім’я в колективі', me)], async password => {
+          expectText(invitation.value, 'invitation');
+          const made = await host.collectives.joinRequest(password, invitation.value, me.value);
+          shared = { title: 'ВІДПОВІДЬ НА ЗАПРОШЕННЯ', text: made.text,
+            hint: `Колектив ${made.collectiveFingerprint}, запросив ${made.inviterFingerprint}. Звірте відбиток із запрошувачем особисто, при зустрічі, й передайте йому цей текст.` };
+        }, 'join-request'), 'join-request'),
+        $('p', 'ec-caption', 'Крок 2. Вставте пакет ключів, який повернув запрошувач.'),
+        withError(passwordForm('Прийняти й вступити', [field('Пакет ключів', keys)], async password => {
+          expectText(keys.value, 'keys');
+          const joined = await host.collectives.joinAccept(password, keys.value);
+          exchangeFp = joined.collective.fingerprint;
+          shared = { title: 'ВИ В КОЛЕКТИВІ', text: joined.members.map(memberLine).join('\n'),
+            hint: `«${joined.collective.name}»: відбитки учасників за перевіреним журналом. Звірте їх із запрошувачем.` };
+          keys.value = '';
+        }, 'join-accept'), 'join-accept'),
+      ]),
+    ], { open: ['join-accept', 'pair-join'].includes(secureErrorAt) }));
     secure.append(more);
-    secure.append($('p', 'ec-caption', 'Обмін іде через 6-значний код запрошення, тексти синхронізації та локальну чергу відправки.'));
+    secure.append($('p', 'ec-caption', lanOnly
+      ? 'Зміни таблиць доходять учасникам поруч локальною мережею. Новий учасник поруч вступає за 6-значним кодом із вашим підтвердженням; тому, хто не поруч, запрошення й пакети оновлення ви передаєте самі.'
+      : 'Зміни таблиць доходять учасникам поруч локальною мережею, решті — через сервер EasyWAR. Новий учасник вступає за 6-значним кодом із вашим підтвердженням — поруч чи з іншого міста.'));
   }
 
   // Обмін у колективі: склад, таблиці з класом, запрошення, вступ і «Доповісти».
+  // Картка запрошення за кодом: великий код і відлік, або хто вступив, або чому не вдалося.
+  function pairBox() {
+    const view = pairInviteView(pair, Date.now() / 1000);
+    if (!view) return [];
+    const box = $('div', 'ec-pair');
+    box.dataset.state = view.state;
+    if (view.code) {
+      const code = $('p', 'ec-pair-code', view.code);
+      code.setAttribute('aria-label', `Код запрошення ${view.code.split('').join(' ')}`);
+      box.append(code);
+    }
+    const text = $('p', 'ec-status', view.text);
+    if (view.state === 'failed') text.dataset.error = 'true';
+    pairTextEl = view.state === 'waiting' ? text : null;
+    box.append(text);
+    if (view.hint) box.append($('p', 'ec-caption', view.hint));
+    if (view.decide) {
+      const row = $('div', 'ec-pair-actions');
+      const allow = button('Впустити');
+      const deny = button('Відхилити');
+      allow.dataset.active = 'true';
+      for (const [el, yes] of [[allow, true], [deny, false]]) {
+        el.addEventListener('click', async () => {
+          allow.disabled = true; deny.disabled = true;
+          try { pair = await host.collectives.pairDecide(yes); }
+          catch (error) { pair = { state: 'failed', message: String(error?.message || error) }; }
+          renderSecure();
+        });
+      }
+      row.append(allow, deny);
+      box.append(row);
+      return [box];
+    }
+    if (view.state === 'admitting') return [box];
+    const close = button(view.cancel ? 'Скасувати запрошення' : 'Сховати');
+    close.addEventListener('click', async () => {
+      await host.collectives.pairCancel?.().catch(() => {});
+      pair = null;
+      renderSecure();
+    });
+    box.append(close);
+    return [box];
+  }
+  // Старий спосіб (три тексти, які люди передають самі) — для тих, хто не в одній мережі.
+  function textWay(key, errorKeys, title, body) {
+    const box = $('details', 'ec-textway');
+    box.dataset.section = key;
+    const summary = $('summary', 'ec-textway-head', title);
+    box.append(summary, ...body);
+    box.open = openSections.has(key) || errorKeys.includes(secureErrorAt);
+    box.addEventListener('toggle', event => {
+      event.stopPropagation();
+      if (box.open) openSections.add(key); else openSections.delete(key);
+    });
+    return box;
+  }
   function sharedBox() {
     if (!shared) return null;
     const box = $('div', 'ec-recovery');
@@ -1210,6 +1340,63 @@ export async function mount(container, host) {
     wrap.append(form, ...errorAt(at));
     return wrap;
   }
+  // «Дерево складу»: засновник угорі, учасники під ним, у кожного — стан зв'язку. Полів уводу
+  // тут немає, тож блок безпечно перемальовувати окремо, коли змінюється стан локальної мережі.
+  function rosterCard(item, tag) {
+    const card = $(tag, 'ec-tree-card');
+    if (item.me) card.dataset.me = 'true';
+    card.dataset.link = item.link.state;
+    const text = $('div', 'ec-person-text');
+    const nameLine = $('p', 'ec-person-name');
+    nameLine.append($('span', '', item.name));
+    if (item.me) nameLine.append($('span', 'ec-badge ec-badge-me', 'Ви'));
+    nameLine.append($('span', 'ec-badge', item.founder ? ROLES.leader : item.role));
+    const chip = $('span', 'ec-link', item.link.text);
+    chip.dataset.state = item.link.state;
+    text.append(nameLine, $('code', 'ec-person-fp', item.fingerprint), chip);
+    card.append(avatar(item.name === 'Учасник без імені' ? '' : item.name, item.me), text);
+    return card;
+  }
+  function renderRoster() {
+    const tree = rosterTree(detail, lan, relay, { lanOnly });
+    const root = $('div', 'ec-tree');
+    root.dataset.rail = String(tree.rail);
+    const strip = $('dl', 'ec-tree-strip');
+    strip.dataset.cells = String(tree.strip.length);
+    for (const cell of tree.strip) {
+      const box = $('div', '');
+      box.append($('dt', '', cell.label), $('dd', '', cell.value));
+      strip.append(box);
+    }
+    root.append(strip);
+    if (tree.founder) {
+      const top = $('div', 'ec-tree-top');
+      if (tree.members.length) top.dataset.stem = 'true';
+      const card = rosterCard(tree.founder, 'div');
+      card.prepend($('span', 'ec-tree-kicker', 'ЗАСНОВНИК'));
+      top.append(card);
+      root.append(top);
+    }
+    if (tree.members.length) {
+      const list = $('ul', 'ec-tree-members');
+      list.style.setProperty('--cols', String(tree.members.length));
+      for (const item of tree.members) list.append(rosterCard(item, 'li'));
+      root.append(list);
+    }
+    // «Запросити учасника» під деревом: відкриває розділ запрошення нижче й переводить туди фокус.
+    const invite = $('button', 'ec-tree-invite', 'Запросити учасника');
+    invite.type = 'button';
+    invite.addEventListener('click', () => {
+      const box = secure.querySelector('details[data-section="invite"]');
+      if (!box) return;
+      box.open = true;
+      openSections.add('invite');
+      box.scrollIntoView({ block: 'nearest' });
+      box.querySelector('summary')?.focus();
+    });
+    root.append(invite);
+    return root;
+  }
   function renderDetail() {
     const panel = $('section', 'ec-coll-panel');
     panel.setAttribute('aria-label', `Склад колективу «${detail.name}»`);
@@ -1221,41 +1408,45 @@ export async function mount(container, host) {
     head.append(title, big);
     panel.append(head);
 
-    const people = $('ul', 'ec-people');
-    for (const member of detail.members) {
-      const row = $('li', 'ec-person-card');
-      if (member.me) row.dataset.me = 'true';
-      const text = $('div', 'ec-person-text');
-      const nameLine = $('p', 'ec-person-name');
-      nameLine.append($('span', '', member.name || 'Учасник без імені'));
-      if (member.me) nameLine.append($('span', 'ec-badge ec-badge-me', 'Ви'));
-      nameLine.append($('span', 'ec-badge', member.founder ? ROLES.leader : memberRoleLabel(member)));
-      text.append(nameLine, $('code', 'ec-person-fp', member.fingerprint));
-      row.append(avatar(member.name, member.me), text);
-      people.append(row);
-    }
-    panel.append(people, $('p', 'ec-caption', 'Ім’я кожен учасник вказує сам; особу підтверджує відбиток — звіряйте його особисто, при зустрічі.'));
+    rosterEl = renderRoster();
+    panel.append(rosterEl,
+      $('p', 'ec-caption', 'Ім’я кожен учасник вказує сам; особу підтверджує відбиток — звіряйте його особисто, при зустрічі.'),
+      $('p', 'ec-caption', lanOnly
+        ? '«Поруч у мережі» — застосунок учасника зараз у вашій локальній мережі. Решті зміни дійдуть, коли вони з’являться поруч, або пакетом оновлення.'
+        : '«Поруч у мережі» — застосунок учасника зараз у вашій локальній мережі. «Через сервер» — зміни йдуть йому через сервер EasyWAR; чи він зараз у мережі, застосунок не знає.'));
 
     const hours = input('24');
     hours.value = '24';
     const request = area('EWJOIN1.…');
     const actions = $('div', 'ec-sections');
     actions.append(section('invite', 'Запросити учасника', [
-      $('p', 'ec-caption', 'Крок 1. Створіть одноразове запрошення й передайте його поза EasyWAR.'),
-      withError(passwordForm('Створити запрошення', [field('Строк, годин', hours)], async password => {
-        const made = await host.collectives.inviteCreate(password, exchangeFp, checkHours(hours.value));
-        shared = { title: 'ЗАПРОШЕННЯ', text: made.text,
-          hint: 'Одноразове. Передайте текст запрошеному поза EasyWAR; він поверне відповідь, яку ви вставите в «Запросити учасника» → крок 2.' };
-      }, 'invite'), 'invite'),
-      $('p', 'ec-caption', 'Крок 2. Вставте відповідь запрошеного, щоб впустити його.'),
-      withError(passwordForm('Впустити', [field('Відповідь запрошеного', request)], async password => {
-        expectText(request.value, 'request');
-        const admitted = await host.collectives.inviteAdmit(password, exchangeFp, request.value);
-        shared = { title: 'ПАКЕТ КЛЮЧІВ ДЛЯ НОВОГО УЧАСНИКА', text: admitted.text,
-          hint: `Учасник ${admitted.memberName ? `«${admitted.memberName}» ` : ''}${admitted.memberFingerprint} у журналі. Ім’я учасник вказав сам: звірте відбиток. Передайте йому цей текст; відкритих ключів у ньому немає.` };
-        request.value = '';
-      }, 'admit'), 'admit'),
-    ], { open: secureErrorAt === 'admit' }));
+      ...(host.collectives.pairStart ? [
+        $('p', 'ec-caption', lanOnly
+          ? 'Новий учасник поруч, у тій самій локальній мережі? Натисніть «Запросити за кодом» і назвіть йому 6 цифр. Коли він введе код, ви побачите його ім’я й відбиток і підтвердите, що це він. Більше нічого передавати не треба.'
+          : 'Натисніть «Запросити за кодом» і назвіть новому учасникові 6 цифр — особисто чи телефоном. Код діє поруч і через сервер EasyWAR. Коли він введе код, ви побачите його ім’я й відбиток і підтвердите, що це він. Більше нічого передавати не треба.'),
+        withError(passwordForm('Запросити за кодом', [], async password => {
+          pair = await host.collectives.pairStart(password, exchangeFp);
+          openSections.add('invite');
+        }, 'pair-start'), 'pair-start'),
+        ...pairBox(),
+      ] : []),
+      textWay('invite-text', ['invite', 'admit'], lanOnly ? 'Не поруч? Запрошення текстом' : 'Запрошення текстом (без коду)', [
+        $('p', 'ec-caption', 'Крок 1. Створіть одноразове запрошення й передайте його поза EasyWAR.'),
+        withError(passwordForm('Створити запрошення', [field('Строк, годин', hours)], async password => {
+          const made = await host.collectives.inviteCreate(password, exchangeFp, checkHours(hours.value));
+          shared = { title: 'ЗАПРОШЕННЯ', text: made.text,
+            hint: 'Одноразове. Передайте текст запрошеному поза EasyWAR; він поверне відповідь, яку ви вставите в «Запросити учасника» → крок 2.' };
+        }, 'invite'), 'invite'),
+        $('p', 'ec-caption', 'Крок 2. Вставте відповідь запрошеного, щоб впустити його.'),
+        withError(passwordForm('Впустити', [field('Відповідь запрошеного', request)], async password => {
+          expectText(request.value, 'request');
+          const admitted = await host.collectives.inviteAdmit(password, exchangeFp, request.value);
+          shared = { title: 'ПАКЕТ КЛЮЧІВ ДЛЯ НОВОГО УЧАСНИКА', text: admitted.text,
+            hint: `Учасник ${admitted.memberName ? `«${admitted.memberName}» ` : ''}${admitted.memberFingerprint} у журналі. Ім’я учасник вказав сам: звірте відбиток. Передайте йому цей текст; відкритих ключів у ньому немає.` };
+          request.value = '';
+        }, 'admit'), 'admit'),
+      ]),
+    ], { open: ['admit', 'pair-start'].includes(secureErrorAt) || Boolean(pair) }));
 
     const tables = $('div', 'ec-list');
     for (const table of detail.tables) {
@@ -1305,8 +1496,14 @@ export async function mount(container, host) {
         count: easyfly.mode === 'on' ? 'ділитеся' : null,
       }));
     }
-    actions.append(section('relay', 'Сервер', relayBody(), { open: secureErrorAt.startsWith('relay') || relayAsk, count: relaySwitch(relay, false).on ? 'увімкнено' : null }));
+    if (lanOnly) actions.append(section('lan', 'Локальна мережа', lanBody(), { open: true }));
+    else actions.append(section('relay', 'Сервер', relayBody(), { open: secureErrorAt.startsWith('relay') || relayAsk, count: relaySwitch(relay, false).on ? 'увімкнено' : null }));
     actions.append(section('sync', 'Пакет оновлення', syncBody()));
+    if (host.collectives.lanRangesSave) {
+      actions.append(section('lan-ranges', 'Адреси локальної мережі', lanRangesBody(), {
+        open: secureErrorAt === 'lan-ranges', count: lanRanges?.extra?.length ? 'змінено' : null,
+      }));
+    }
     actions.append(section('tech', 'Технічні дані', [$('p', 'ec-caption', detailLine(detail))]));
     panel.append(actions);
     secure.append(panel);
@@ -1335,7 +1532,7 @@ export async function mount(container, host) {
       let imported = '';
       // Ретранслятор увімкнено: той самий пароль забирає нові конверти перед збиранням таблиці.
       // Помилка ретранслятора не зупиняє ручний пакет і збирання таблиці (працює й без нього).
-      if (relay) {
+      if (relay && !lanOnly) {
         try { relayResult = relaySyncText(await host.collectives.relaySync(password, exchangeFp)); }
         catch (error) { relayResult = `Ретранслятор: ${String(error?.message || error || 'обмін не вдався')}`; }
       }
@@ -1405,10 +1602,49 @@ export async function mount(container, host) {
   // Обмін через сервер EasyWAR: один перемикач. Сервер бачить лише шифротекст і службові відбитки.
   // Вимкнене → «Увімкнути» питає пароль профілю (як «Синхронізувати», у JS не зберігається).
   // Адреса, «Перевірити», «Рядок для учасників» і вставка EWRELAY1. — у розділі «Для розробників».
+  // Картка «Колективи (LAN)»: замість розділу «Сервер» — стан локальної мережі. Перемикачів
+  // немає: застосунок сам шукає учасників поруч після першої дії з паролем профілю.
+  function lanBody() {
+    const line = lanStatusLine(lan, { lanOnly: true });
+    const note = $('p', 'ec-caption ec-lan-status', line.text);
+    note.dataset.state = line.state;
+    lanNoteEl = note;
+    const out = [note,
+      $('p', 'ec-caption', 'Мережею йдуть лише зашифровані й підписані зміни таблиць; прочитати їх можуть тільки учасники колективу. У цій картці застосунок на сервер не звертається.')];
+    if (relay?.url) {
+      out.push($('p', 'ec-warning', 'Для цього колективу ввімкнено сервер EasyWAR. Зміни, що не дійшли локально, підуть через нього, коли ви відкриєте картку «Колективи (WAN)» і оновите таблицю.'));
+    }
+    return out;
+  }
+  // Налаштування (рішення власника 07.12.2026): стандартно лише приватні адреси; тут можна
+  // додати діапазони своєї мережі. Перевіряє й застосовує Rust, потрібен пароль профілю.
+  function lanRangesBody() {
+    const extra = area('100.64.0.0/10');
+    extra.value = (lanRanges?.extra || []).join('\n');
+    extra.maxLength = 400;
+    const max = Number(lanRanges?.maxExtra) || 8;
+    return [
+      $('p', 'ec-caption', lanRangesLine(lanRanges)),
+      $('p', 'ec-caption', `Якщо у вашій мережі комп’ютери мають інші адреси (учасники в одній мережі, а «поруч» нікого не видно), додайте її діапазон у вигляді адреса/маска, по одному в рядку, не більше ${max}. Маска — від /8 до /32. Порожнє поле повертає стандартні межі. Діє на цьому комп’ютері для всіх колективів.`),
+      $('p', 'ec-warning', 'Додавайте лише мережу, якій довіряєте: у цих межах застосунок сам звертається до комп’ютерів учасників. Зміни таблиць і далі зашифровані й підписані.'),
+      withError(passwordForm('Зберегти адреси', [field('Додаткові діапазони', extra)], async password => {
+        lanRanges = await host.collectives.lanRangesSave(password, parseLanRanges(extra.value));
+        lanRangesNote = lanRanges.extra.length
+          ? `Збережено. Додаткові діапазони: ${lanRanges.extra.join(', ')}.`
+          : 'Збережено. Діють стандартні межі: лише приватні мережі.';
+      }, 'lan-ranges'), 'lan-ranges'),
+      ...(lanRangesNote ? [$('p', 'ec-status', lanRangesNote)] : []),
+    ];
+  }
   function relayBody() {
     const founder = Boolean(detail?.members.some(member => member.me && member.founder));
     const sw = relaySwitch(relay, founder);
     const out = [];
+    const lanLine = lanStatusLine(lan);
+    const lanNote = $('p', 'ec-caption ec-lan-status', lanLine.text);
+    lanNote.dataset.state = lanLine.state;
+    lanNoteEl = lanNote;
+    out.push(lanNote);
     const toggle = $('button', 'ec-switch');
     toggle.type = 'button';
     toggle.setAttribute('role', 'switch');
@@ -1441,7 +1677,7 @@ export async function mount(container, host) {
     } else if (sw.custom) {
       out.push($('p', 'ec-caption', 'Підключено власний сервер — див. «Для розробників».'));
     } else if (!relayAsk) {
-      out.push($('p', 'ec-caption', 'Вимкнено. Зміни доходять пакетом оновлення, який ви передаєте самі.'));
+      out.push($('p', 'ec-caption', 'Вимкнено. Учасникам поруч зміни доходять локальною мережею; іншим — пакетом оновлення, який ви передаєте самі.'));
     }
     if (relayAsk && !relay?.url) {
       out.push(passwordForm('Увімкнути', [], async password => {
@@ -1546,7 +1782,7 @@ export async function mount(container, host) {
   function syncBody() {
     const pack = area('EWSYNC1.…');
     return [
-      $('p', 'ec-caption', 'Поки немає передачі локальною мережею, зміни доходять до учасників пакетом оновлення: у ньому склад колективу, таблиці й усі пакети змін. Прочитати його можуть лише учасники. Передайте текст самі, як запрошення.'),
+      $('p', 'ec-caption', 'Учасникам у тій самій локальній мережі зміни доходять самі. Пакет оновлення — запасний спосіб, коли немає ні мережі, ні сервера: у ньому склад колективу, таблиці й усі пакети змін. Прочитати його можуть лише учасники. Передайте текст самі, як запрошення.'),
       withError(passwordForm('Створити пакет', [], async password => {
         const made = await host.collectives.syncExport(password, exchangeFp);
         shared = { title: 'ПАКЕТ ОНОВЛЕННЯ', text: made.text, hint: syncExportText(made) };
@@ -1567,7 +1803,9 @@ export async function mount(container, host) {
   }
   function tableDataBody(table) {
     const body = [];
-    const note = $('p', 'ec-caption', 'Пакети змін інших учасників приходять пакетом оновлення: вставте його в поле вище й натисніть «Оновити таблицю». Після кроку передачі локальною мережею це відбуватиметься само.');
+    const note = $('p', 'ec-caption', lanOnly
+      ? 'Зміни учасників поруч приходять самі локальною мережею; натисніть «Оновити таблицю», щоб побачити їх. Від тих, кого поруч немає, — пакетом оновлення: вставте його в поле вище.'
+      : 'Зміни учасників поруч приходять самі локальною мережею, інших — через сервер EasyWAR; натисніть «Оновити таблицю», щоб побачити їх. Пакет оновлення вставляйте в поле вище, лише коли немає ні мережі, ні сервера.');
     if (!table.columns.length) {
       if (!table.mine) return [$('p', 'ec-caption', 'Власник таблиці ще не задав стовпці.')];
       const columns = input('Підрозділ, Стан, Примітка');
@@ -1707,7 +1945,7 @@ export async function mount(container, host) {
       // Rust перевіряє зміну, маршрут і права й запам'ятовує намір на 60 секунд.
       const operation = changeOperation(tablePreview, columns);
       const outcome = await host.collectives.reportPrepare({ collective: exchangeFp, table: table.fingerprint,
-        transport: relayTransport(relay), explicitWan: false, operation });
+        transport: lanOnly ? 'lan' : relayTransport(relay), explicitWan: false, operation });
       if (outcome.allowed) prepared = { intent: outcome.intent, text: preparedText(outcome) };
       else openTable.message = reportText(outcome);
     }, 'data'));
