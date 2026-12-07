@@ -81,3 +81,9 @@ test('«Офіс» (EasyDoc, EasyGreen, EasySlide) шар не змінює: р�
   // вікно редактора офісу шар не підключає
   assert.doesNotMatch(readFileSync('src/workspace/app.html', 'utf8'), /tactical-3\.css/);
 });
+
+test('РВ/УДШВ: банер «Ракетні удари», картки KPI і рядки «Тип цілі» без фото й кольорових рамок (rocket.html не змінено)', () => {
+  assert.match(css, /#p-kpis \.kh\.kh::before[\s\S]*?\{[^}]*background:\s*none\s*!important/);
+  assert.match(css, /#p-kpis \.kc\.ewr-kc\.ewr-kc\.ewr-kc, \.tt-row\.ewr-tt\.ewr-tt\) \{[^}]*background:\s*var\(--tp-surface-card\)\s*!important[^}]*border-color:\s*var\(--tp-line-quiet\)/);
+  assert.match(css, /\.kc-t\.kc-t \{[^}]*box-shadow:\s*none/);
+});
