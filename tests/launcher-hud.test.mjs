@@ -102,7 +102,10 @@ test('зображення HUD і заставки йдуть через new URL
     assert.match(hud, new RegExp(`new URL\\('\\./brand-art/emblems/${id}\\.webp', import\\.meta\\.url\\)`));
   }
   assert.match(hud, /new URL\('\.\/brand-art\/easywar-ew\.svg', import\.meta\.url\)/);
-  assert.match(splash, /new URL\('\.\/brand-art\/easywar-logo\.webp', import\.meta\.url\)/);
+  assert.match(splash, /new URL\('\.\/brand-art\/easywar-ew\.svg', import\.meta\.url\)/);
+  for (const id of HUD_CARDS.map(card => card.id)) {
+    assert.match(splash, new RegExp(`new URL\\('\\./brand-art/emblems/${id}\\.webp', import\\.meta\\.url\\)`));
+  }
 });
 
 test('лаунчер: українські підписи, без фейкової телеметрії, подвійний клік відкриває модуль', async () => {
