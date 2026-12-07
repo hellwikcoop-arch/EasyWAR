@@ -119,6 +119,7 @@ const RUST_NETWORK_ALLOWLIST = new Set([
   'collective_workspace_net.rs', // явний сервер файлового середовища: лише адреса, яку ввів користувач
   'collective_lan.rs',  // обмін колективу в локальній мережі: маяки UDP і вузол для сусідів, лише приватні адреси (рішення власника 07.12.2026)
   'collective_sync/lan.rs', // захід обміну в LAN: запити лише через pair_relay::RelayClient::new_lan
+  'collective_pair.rs', // вступ за 6-значним кодом у LAN: сервер зустрічі на час запрошення й маяк запрошення, клієнт — лише PairServer::new_lan (рішення власника 07.12.2026)
 ]);
 const RUST_NETWORK = /\breqwest\b|\bstd::net\b|\btokio::net\b|TcpListener|TcpStream|UdpSocket/;
 
