@@ -69,6 +69,17 @@
 .ws-card-spine { background: var(--app); box-shadow: 0 0 14px color-mix(in srgb, var(--app) 55%, transparent); }
 .ws-card-action { color: var(--app); border-top-color: color-mix(in srgb, var(--app) 18%, var(--dp-line-quiet)); }
 
+/* світло під курсором (cursor-spotlight.js ставить --sl-x/--sl-y і is-lit): шар під вмістом картки */
+.ws-card { isolation: isolate; }
+.ws-card::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
+  background: radial-gradient(circle 220px at var(--sl-x, 50%) var(--sl-y, 50%),
+    color-mix(in srgb, var(--app) 34%, rgba(255, 255, 255, .14)), transparent 70%);
+  opacity: 0; transition: opacity 180ms ease;
+}
+.ws-card.is-lit::before { opacity: 1; }
+.ws-card.is-unavailable::before { display: none; }
+
 /* значок застосунку — «скляна» плитка зі світінням */
 .ws-icon-tile {
   color: var(--dp-text);
@@ -138,10 +149,12 @@
 
 @media (prefers-reduced-motion: reduce) {
   .ws-card, .ws-card:hover { transition: none; transform: none; }
+  .ws-card::before { display: none; }
   .ws-topbar-home, .ws-home-heading, .ws-cards > .ws-card { animation: none; }
 }
 :root[data-motion="off"] .ws-card,
 :root[data-motion="off"] .ws-card:hover { transition: none; transform: none; }
+:root[data-motion="off"] .ws-card::before { display: none; }
 :root[data-motion="off"] .ws-topbar-home,
 :root[data-motion="off"] .ws-home-heading,
 :root[data-motion="off"] .ws-cards > .ws-card { animation: none; }
