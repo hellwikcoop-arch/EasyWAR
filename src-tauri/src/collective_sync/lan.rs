@@ -9,7 +9,7 @@ use super::relay::{
     RELAY_EXPIRY_MARGIN_SECONDS,
 };
 use super::*;
-use crate::collective::envelope::Envelope;
+use crate::collective::envelope::{Envelope, HEADER_LEN};
 use crate::collective::relay::RELAY_MAX_TTL_SECONDS;
 use crate::collective::relay_auth::{JournalRequest, PutRequest};
 use crate::collective::relay_node::RelayNode;
@@ -37,11 +37,17 @@ impl LanSecrets {
     }
 }
 
-/// Підсумок заходу: скільки конвертів лягло у власний вузол, скільки нових прийшло від
-/// сусідів, скільки з черги доставлено локально і зі скількома сусідами вдалось обмінятися.
+/// Скільки вже отриманих конвертів «усім» за один захід лягає у власний вузол для передачі
+/// далі (решта — наступними заходами).
+const LAN_FORWARD_PER_ROUND: usize = 32;
+
+/// Підсумок заходу: скільки конвертів лягло у власний вузол, скільки з уже отриманих
+/// виставлено для передачі далі, скільки нових прийшло від сусідів, скільки з черги
+/// доставлено локально і зі скількома сусідами вдалось обмінятися.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct LanRound {
     pub published: usize,
+    pub forwarded: usize,
     pub received: usize,
     pub delivered: usize,
     pub peers: usize,
@@ -249,6 +255,21 @@ impl CollectiveStore {
             }
         }
 
+        // Свої конверти вже у вузлі (вище), тож тут лишаються отримані від інших і ті свої,
+        // що вже вийшли з черги.
+        if hosted {
+            round.forwarded = self
+                .lan_forward(
+                    profile_id,
+                    collective_id,
+                    &me.member_id,
+                    &device(),
+                    node,
+                    now,
+                )
+                .await?;
+        }
+
         // Забрати з вузлів сусідів: свій адресат (з підтвердженням) і «усіх».
         let keys: Vec<EpochKey> = secrets
             .keys
@@ -322,6 +343,91 @@ impl CollectiveStore {
             .await?;
         }
         Ok(round)
+    }
+
+    /// Передача далі (рішення власника 07.12.2026): конверти «усім», які цей застосунок уже
+    /// має (свої й отримані від інших), лежать у його вузлі до 7 діб від запису тут, тож
+    /// учасник, якого не було поруч з автором, забере їх у будь-кого з колективу. Конверти
+    /// одному адресатові (зокрема дані EasyFLY) сюди не потрапляють: їх віддає лише автор.
+    /// Вузол і далі відповідає лише учасникам за журналом; зміст лишається запечатаним.
+    async fn lan_forward(
+        &self,
+        profile_id: &str,
+        collective_id: CollectiveId,
+        me: &MemberId,
+        device: &DeviceIdentity,
+        node: &LanNode,
+        now: i64,
+    ) -> Result<usize> {
+        let scope_at = i64::try_from(HEADER_LEN - ID_LEN + 1).unwrap_or(i64::MAX);
+        let held = sqlx::query(
+            "SELECT envelope_id, CAST(strftime('%s', recorded_at) AS INTEGER)
+             FROM collective_table_ops
+             WHERE profile_id = ? AND collective_id = ? AND recorded_at > ?
+               AND substr(envelope, ?, ?) = ?
+             ORDER BY recorded_at, envelope_id",
+        )
+        .bind(profile_id)
+        .bind(collective_id.as_slice())
+        .bind(unix_text(now - RELAY_MAX_TTL_SECONDS))
+        .bind(scope_at)
+        .bind(i64::try_from(ID_LEN).unwrap_or(i64::MAX))
+        .bind(COLLECTIVE_SCOPE.as_slice())
+        .fetch_all(&self.pool)
+        .await?;
+        let mut forwarded = 0;
+        for row in held {
+            if forwarded >= LAN_FORWARD_PER_ROUND {
+                break;
+            }
+            let (id, recorded): (Vec<u8>, Option<i64>) = (row.get(0), row.get(1));
+            let (Ok(id), Some(recorded)) = (<[u8; ID_LEN]>::try_from(id.as_slice()), recorded)
+            else {
+                continue;
+            };
+            if self.lan.put_at(&id).is_some() {
+                continue;
+            }
+            let expires_at = (recorded + RELAY_MAX_TTL_SECONDS)
+                .min(now + RELAY_MAX_TTL_SECONDS - RELAY_EXPIRY_MARGIN_SECONDS);
+            if expires_at <= now {
+                continue;
+            }
+            let envelope: Option<Vec<u8>> = sqlx::query_scalar(
+                "SELECT envelope FROM collective_table_ops
+                 WHERE profile_id = ? AND collective_id = ? AND envelope_id = ?",
+            )
+            .bind(profile_id)
+            .bind(collective_id.as_slice())
+            .bind(id.as_slice())
+            .fetch_optional(&self.pool)
+            .await?;
+            let Some(envelope) = envelope else {
+                continue;
+            };
+            if !Envelope::from_bytes(&envelope)
+                .is_ok_and(|parsed| parsed.header.recipient_scope == COLLECTIVE_SCOPE)
+            {
+                continue;
+            }
+            let request = PutRequest::sign(&collective_id, *me, device, envelope, expires_at, now);
+            let body = [collective_id.as_slice(), &request.to_bytes()].concat();
+            let node = node.clone();
+            let stored = tokio::task::spawn_blocking(move || {
+                node.lock()
+                    .map(|mut node| node.handle("put", &body, now).is_ok())
+                    .unwrap_or(false)
+            })
+            .await
+            .map_err(join_error)?;
+            if !stored {
+                // Вузол повний або відмовив: решта чекає наступного заходу.
+                break;
+            }
+            self.lan.note_put(id, now);
+            forwarded += 1;
+        }
+        Ok(forwarded)
     }
 
     async fn lan_cursors(
