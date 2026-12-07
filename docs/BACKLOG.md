@@ -362,10 +362,10 @@
   обох картках, у картці WAN — також через сервер EasyWAR (`/v1/pair/*` у Worker, `RelayPair`); новачок одразу
   отримує таблиці (`collective_pair.rs`, `collective_pair_*`; `AGENTS.md`, ADR, `COLLECTIVES_PLAN.md` 7б,
   `USER_GUIDE.md`, `RELAY_CLOUDFLARE.md`).
-- [ ] Колективи: розгорнути оновлений Worker ретранслятора з `/v1/pair/*`. Готово розгортання з телефона
-  (`.github/workflows/relay-deploy.yml`): власнику — додати секрет `CLOUDFLARE_API_TOKEN` і «Re-run jobs»
-  (`docs/RELAY_CLOUDFLARE.md`, «Вступ за кодом»). Після цього — `EASYWAR_LIVE_RELAY=1 cargo test --locked
-  live_builtin_relay -- --ignored` (вступ за кодом через справжній сервер).
+- [x] Колективи: розгорнуто оновлений Worker ретранслятора з `/v1/pair/*` (2026-12-07) через
+  `.github/workflows/relay-deploy.yml` (секрет `CLOUDFLARE_API_TOKEN`; акаунт з піддоменом `easywar` обирається сам).
+  `EASYWAR_LIVE_RELAY=1 cargo test --locked live_builtin_relay -- --ignored`: обидва живі тести пройшли
+  (звіт учасника доходить до засновника; вступ за кодом через справжній сервер).
 - [ ] Колективи, LAN: IPv6 і кілька мережевих інтерфейсів.
 - [x] Колективи: склад колективу як «дерево складу» (2026-12-07): смуга стану обміну, засновник угорі, картки
   учасників зі станом зв'язку («Поруч у мережі» / «Через сервер» / «Не на зв'язку»), `rosterTree` у
