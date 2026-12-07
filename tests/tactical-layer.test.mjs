@@ -92,30 +92,10 @@ test('РВ/УДШВ: картку-постер із QR у бічному мен�
   assert.match(css, /:root\.rocket-ref24:not\(\[data-ds="legacy"\]\) body \.side \.side-foot\.side-foot \{\s*display:\s*none\s*!important/);
 });
 
-test('легкий салатовий відтінок: значення як у DESIGN_TOKENS.json, контраст не нижчий за затверджену тему', async () => {
-  const { contrastRatio, deltaE2000, hexToRgb, rgbToHex } = await import('../script/design-system/color-metrics.mjs');
-  const dark = tokens.themes.dark.color;
-  const t = tokens.tint;
-  for (const name of ['background', 'surface-navigation', 'surface-card', 'surface-input']) {
-    assert.ok(css.includes(`--tp-${name}: ${t[name]}`), `--tp-${name} ${t[name]} немає в шарі`);
-  }
-  assert.ok(css.includes(`--tp-tint: ${t.tint}`));
-  assert.match(css, new RegExp(`--tp-card-fill: linear-gradient\\(180deg, color-mix\\(in srgb, var\\(--tp-tint\\) ${t.cardTopMix * 100}%`));
-  const mix = (a, b, p) => rgbToHex(hexToRgb(a).map((v, i) => Math.round(v * p + hexToRgb(b)[i] * (1 - p))));
-  const top = mix(t.tint, t['surface-card'], t.cardTopMix);
-  for (const bg of [t['surface-card'], top]) {
-    assert.ok(contrastRatio(dark['text-primary'].value, bg) >= 4.5, `текст на ${bg}`);
-    assert.ok(contrastRatio(dark['text-secondary'].value, bg) >= 4.5, `вторинний текст на ${bg}`);
-  }
-  assert.ok(contrastRatio(dark['text-secondary'].value, t['surface-input']) >= 4.5, 'вторинний текст на полі');
-  assert.ok(contrastRatio(dark['border-control'].value, t['surface-input']) >= 3, 'рамка поля');
-  assert.ok(deltaE2000(t['surface-navigation'], t['surface-card']) >= 2, 'навігація ≠ картка');
-  assert.ok(deltaE2000(t['surface-card'], t['surface-input']) >= 2, 'картка ≠ поле');
-});
-
 test('легка фонова картинка лише на тлі сторінки (body), картки лишаються непрозорими', () => {
-  assert.match(css, /body:not\(#ds\) \{\s*background:[^;]*url\("\.\/design-art\/bg-owner\.webp"\)[^;]*var\(--tp-background\) !important/);
-  assert.match(css, /background-blend-mode: normal, color, normal !important/);
-  assert.ok(readFileSync('src/design-art/bg-owner.webp').length > 1000);
+  assert.match(css, /body:not\(#ds\) \{\s*background: url\("\.\/design-art\/bg-owner-lime\.webp"\)[^;]*#000 !important/);
+  assert.doesNotMatch(css, /background-blend-mode/);
+  assert.match(css, /--tp-card-fill: var\(--tp-surface-card\)/);
+  assert.ok(readFileSync('src/design-art/bg-owner-lime.webp').length > 1000);
   assert.match(css, /\.ws-screen \{\s*background: transparent !important/);
 });

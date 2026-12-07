@@ -23,28 +23,18 @@
   --tp-depth-2: 0 4px 12px rgba(0, 0, 0, .4);
 }
 
-/* ---------- 0. Легкий салатовий відтінок (DESIGN_TOKENS.json → tint) ----------
-   Як картка EasyGREEN в «Офісі», але без світіння. Яскравість поверхонь та сама, що в затвердженій темі,
-   тому контраст тексту й рамок не змінюється. Статуси й значення KPI не тонуються (DS-006). */
+/* ---------- 0. Картки й поверхні — затверджені сірі токени; фон сторінки — картинка власника ---------- */
 :root:not([data-ds="legacy"]) {
-  --tp-background: #191E14; --tp-surface-navigation: #24291E;
-  --tp-surface-card: #2C3126; --tp-surface-input: #353A2F;
-  --tp-tint: #A8D85A;
-  /* картка: зверху трохи салатового, донизу суцільна поверхня (непрозора, DS-001) */
-  --tp-card-fill: linear-gradient(180deg, color-mix(in srgb, var(--tp-tint) 10%, var(--tp-surface-card)), var(--tp-surface-card) 60%);
-  --tp-card-edge: color-mix(in srgb, var(--tp-tint) 26%, var(--tp-line-quiet));
+  --tp-card-fill: var(--tp-surface-card);
+  --tp-card-edge: var(--tp-line-quiet);
 }
 
-/* Фонова картинка сторінки від власника (07.12.2026): лише тло між картками, картки непрозорі (DS-001),
-   тож на читання цифр вона не впливає. Картинка чорно-біла; шар «color» фарбує її в салатовий (--tp-tint),
-   темний шар зверху приглушує блиск. Заміна: інший файл у src/design-art/ і url нижче. */
+/* Фонова картинка сторінки від власника (07.12.2026): чорне тло, лінії салатові (слово власника «чорний з салатовими
+   лініями»; bg-owner-lime.webp зроблено з його чорно-білої bg-owner.webp: яскравість → чорний…#A8D85A, темне → чисто
+   чорне). Лише тло між картками; картки сірі й непрозорі (DS-001), на читання цифр не впливає.
+   Безбарвний варіант: url("./design-art/bg-owner.webp"). */
 :root:not([data-ds="legacy"]):not([data-theme="light"]):not(#ds) body:not(#ds) {
-  background:
-    linear-gradient(rgba(14, 17, 11, .35), rgba(14, 17, 11, .35)),
-    linear-gradient(#A8D85A, #A8D85A),
-    url("./design-art/bg-owner.webp") center / cover no-repeat fixed,
-    var(--tp-background) !important;
-  background-blend-mode: normal, color, normal !important;
+  background: url("./design-art/bg-owner-lime.webp") center / cover no-repeat fixed, #000 !important;
 }
 
 /* ---------- 1. Токени модулів → токени 3.0 (акцент роду військ --accent не чіпаємо, DS-006) ---------- */
