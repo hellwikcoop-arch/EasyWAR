@@ -1,0 +1,117 @@
+{
+  "$schema": "./design-tokens.schema.json",
+  "name": "EasyWAR 3.0 · Tactical Professional",
+  "version": "0.2.0",
+  "status": "approved-dark",
+  "statusNote": "Темна тема затверджена власником 07.12.2026 («Згоден») разом із двома правками за результатом числової перевірки: border-control #777E87 → #8A919B, surface-card #292C30 → #2C2F34 і surface-input #30343A → #34383E (щоб навігація, картка й поле відрізнялися без ліній). Світла й висококонтрастна теми не задані.",
+  "themes": {
+    "dark": {
+      "status": "approved",
+      "color": {
+        "background": {
+          "value": "#1A1C1F",
+          "role": "Основний фон вікна",
+          "source": "owner-2026-12-07"
+        },
+        "surface-navigation": {
+          "value": "#24272B",
+          "role": "Навігація: бічна панель, верхня смуга",
+          "source": "owner-2026-12-07"
+        },
+        "surface-card": {
+          "value": "#2C2F34",
+          "role": "Робочі картки, таблиці, форми (непрозорі, DS-001)",
+          "source": "owner-2026-12-07-approved",
+          "previous": "#292C30"
+        },
+        "surface-input": {
+          "value": "#34383E",
+          "role": "Поля введення",
+          "source": "owner-2026-12-07-approved",
+          "previous": "#30343A"
+        },
+        "border-control": {
+          "value": "#8A919B",
+          "role": "Функціональні межі: рамки полів, роздільники, контури елементів керування (≥ 3:1)",
+          "source": "owner-2026-12-07-approved",
+          "previous": "#777E87"
+        },
+        "text-primary": {
+          "value": "#E6E8EB",
+          "role": "Основний текст (≥ 4,5:1)",
+          "source": "owner-2026-12-07"
+        },
+        "text-secondary": {
+          "value": "#A4ABB5",
+          "role": "Другорядний текст, підписи (≥ 4,5:1)",
+          "source": "owner-2026-12-07"
+        },
+        "status-warning": {
+          "value": "#E9B65E",
+          "role": "Попередження (лише разом із формою, символом і словом, DS-005)",
+          "source": "owner-2026-12-07"
+        },
+        "status-critical": {
+          "value": "#FF7474",
+          "role": "Критичний стан (лише разом із формою, символом і словом, DS-005)",
+          "source": "owner-2026-12-07"
+        }
+      }
+    },
+    "light": {
+      "status": "not-defined",
+      "note": "Власник не задав. Потрібно до DS-009; пропозицію дає VALIDATION_PROTOCOL.md, розділ 6."
+    },
+    "high-contrast": {
+      "status": "not-defined",
+      "note": "Власник не задав. Потрібно до DS-009; базується на prefers-contrast: more і forced-colors."
+    }
+  },
+  "typography": {
+    "body-min": {
+      "value": "14px",
+      "weight": 400,
+      "role": "Мінімум основного тексту (DS-003)"
+    },
+    "caption-min": {
+      "value": "12px",
+      "weight": 400,
+      "role": "Мінімум для підписів осей і допоміжних позначок; не для робочого тексту"
+    },
+    "board-min": {
+      "value": "20px",
+      "role": "Мінімум тексту для режиму табло (читання з 2–3 м). Внутрішня інженерна вимога, не норматив"
+    }
+  },
+  "surface": {
+    "opacity-working": {
+      "value": 1.0,
+      "role": "Непрозорість робочих карток, таблиць, форм (DS-001)"
+    },
+    "opacity-overlay-min": {
+      "value": 0.85,
+      "role": "Мінімальна непрозорість тимчасових накладок (меню, підказка, діалог). Внутрішня інженерна вимога, не норматив"
+    },
+    "blur-overlay-max": {
+      "value": "20px",
+      "role": "Максимальне розмиття тла під накладкою. Внутрішня інженерна вимога, не норматив"
+    },
+    "decorative-glow": {
+      "value": "none",
+      "role": "Декоративне світіння заборонене (DS-008). Дозволена лише функціональна тінь шару"
+    }
+  },
+  "checks": {
+    "text-on-surface-min": 4.5,
+    "graphics-on-surface-min": 3.0,
+    "surface-step-min-deltaE": 2.0,
+    "status-pair-min-deltaE": 20.0,
+    "status-pair-cvd-min-deltaE": 8.0,
+    "surface-step-required": true
+  },
+  "open": [
+    "Немає токенів для стану «норма/виконано», «інформація», «вимкнено», фокусної рамки, посилання, виділення. Потрібне рішення власника.",
+    "Акценти модулів (ПС, РВ, УДШВ, артилерія, армійська авіація, ССО) у стандарт не входять; DS-006 вимагає відокремити їх від статусів. Поточні кольори родів військ: src/design-depth.css.",
+    "Світла й висококонтрастна теми не задані."
+  ]
+}
