@@ -112,7 +112,10 @@ test('колонки: фото на кожен рід військ, підклю
   }
   assert.match(await read('launcher-tools.js'), /import '\.\/launcher-hud\.js';\nimport '\.\/start-dust\.js';\nimport '\.\/launcher-columns\.js';/);
   assert.match(js, /window\.EW_LAUNCHER\?\.openBranch\(id\)/);
-  assert.match(js, /if \(card\.soon\) \{ window\.EW_HUD\?\.toast\?\.\(`Модуль \$\{card\.code\} перебуває у розробці`\); return; \}/);
+  // Дані картки — лише з моделі: ні каталогу hudCard, ні мертвої гілки «у розробці» (ССО в моделі немає).
+  assert.doesNotMatch(js, /hudCard|card\.soon|перебуває у розробці/);
+  assert.match(js, /function fillStage\(id\) \{\n    const card = state\.card\(id\);/);
+  assert.match(js, /desc\.textContent = card\.description;/);
   assert.match(js, /stage\.setAttribute\('aria-modal', 'true'\)/);
   assert.doesNotMatch(js, /innerHTML|fetch\(|https?:\/\//);
   const css = await read('launcher-columns.css');

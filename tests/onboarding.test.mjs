@@ -59,6 +59,9 @@ test('кожен модуль має тур українською, а чекл�
     }
   }
   assert.equal(TOURS.hangar[0].selector, '#stage');
+  // Стартовий екран — «Колонки»: старої сітки карток і чекліста «З чого почати» на ньому немає.
+  assert.deepEqual(TOURS.launcher.map(item => item.selector), ['[data-ew-tour="wiki"]', '.ew-cols', '.ew-help-trigger']);
+  assert.match(TOURS.launcher[1].body, /«Власний модуль» з’являється сьомою смугою, коли в профілі є власні таблиці/);
   assert.equal(TOURS.hangar[0].marks, 'hangar');
   assert.equal(CHECKLIST.length, 5);
   assert.deepEqual(CHECKLIST.map(item => item.id), ['hangar', 'air', 'rocket', 'artillery', 'own']);

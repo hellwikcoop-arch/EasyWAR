@@ -54,6 +54,9 @@ try {
   const { page, errors } = await startPage(context);
   await page.waitForSelector('#view-start.hud-ready.hud-shell .ew-col');
   await dismissOnboarding(page);
+  // Рух вимкнено (reducedMotion): «Повторити інтро» не мовчить, а пояснює, чому підйому смуг немає.
+  await page.getByRole('button', { name: '▶ Повторити інтро' }).click();
+  assert.match(await page.locator('.hud-toast:not([hidden])').textContent(), /анімацію вимкнено/);
   for (const how of ['×', 'Escape', 'тло']) {
     await openPanelFrom(page, 'air');
     if (how === '×') await page.click('.hud-lock-x');

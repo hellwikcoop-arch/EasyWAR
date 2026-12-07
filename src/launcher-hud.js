@@ -415,7 +415,11 @@ if (view) {
     motionBtn.setAttribute('aria-pressed', String(!motionOff()));
   }
 
-  replay.addEventListener('click', boot);
+  // Підйом смуг — це анімація: коли її вимкнено, кнопка пояснює, чому нічого не відбувається.
+  replay.addEventListener('click', () => {
+    if (motionOff()) toast('Інтро не грає, поки анімацію вимкнено: увімкніть її кнопкою «Анімація».');
+    else boot();
+  });
   motionBtn.addEventListener('click', () => {
     motionBtn.dataset.user = '1';
     document.documentElement.dataset.motion = motionOff() ? 'full' : 'off';

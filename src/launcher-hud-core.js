@@ -83,9 +83,9 @@ export function startCardModel({ shown = () => true, table = () => ({}), custom 
     number: columnNumber(HUD_CARDS, card.id),
     code: card.code,
     name: card.name,
+    description: card.description,
     accent: card.accent,
     slot: card.slot,
-    soon: Boolean(card.soon),
     shown: allowed(card) && (!card.reveal || customCardShown(customState, othersShown)),
     status: Object.freeze({ ...cardStatus(card, { ...(table(card.slot) || {}), ...customState }) }),
   }));

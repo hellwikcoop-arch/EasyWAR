@@ -4,7 +4,6 @@
 // прив'язка таблиці — панель захоплення (window.EW_HUD.openPanel), повідомлення — EW_HUD.toast.
 // Шапка колонки — лише текст (номер, риска, скорочення, назва, стан): емблем-піктограм тут немає.
 import './launcher-columns.css';
-import { hudCard } from './launcher-hud-core.js';
 import { insetFromRect, stageEyebrow, tileRowSize } from './launcher-columns-core.js';
 import { canFocus, focusLost, trapTab } from './launcher-focus-core.js';
 import { PHOTO_SRC, stripPhoto } from './launcher-photos.js';
@@ -121,31 +120,30 @@ if (view && topRight && dock) {
     if (openId) fillStage(openId);
   }
 
+  // Усі поля картки — з моделі startState() (одне джерело з панеллю HUD і самими колонками).
   function fillStage(id) {
-    const card = hudCard(id);
+    const card = state.card(id);
     const entry = columns.get(id);
-    const model = state.card(id);
-    if (!card || !entry || !model) return;
+    if (!card || !entry) return;
     stage.style.setProperty('--accent', card.accent);
     stage.dataset.card = id; // CSS бере з нього межі предмета фото: зсув кадру й ширина тексту сцени
     stage.toggleAttribute('data-mono', MONO_PHOTOS.has(id));
     stageArt.style.backgroundImage = `url("${PHOTO_SRC[id]}")`;
     ghost.textContent = card.code;
     codeNode.textContent = stageEyebrow(entry.number, card.code);
-    title.textContent = model.name;
+    title.textContent = card.name;
     desc.textContent = card.description;
-    statusLabel.textContent = model.status.label;
-    statusLabel.dataset.tone = model.status.tone;
-    statusFile.textContent = model.status.file;
+    statusLabel.textContent = card.status.label;
+    statusLabel.dataset.tone = card.status.tone;
+    statusFile.textContent = card.status.file;
     openLabel.textContent = `Відкрити дашборд ${card.code}`;
     tableBtn.hidden = !card.slot;
   }
 
   function expand(id) {
-    const card = hudCard(id);
     const entry = columns.get(id);
-    if (!card || !entry) return;
-    if (card.soon) { window.EW_HUD?.toast?.(`Модуль ${card.code} перебуває у розробці`); return; }
+    // Колонки є лише для карток моделі (ССО «у розробці» в ній немає), тож окремої гілки для неї не треба.
+    if (!entry || !state.card(id)) return;
     openId = id;
     lastFocus = entry.column;
     fillStage(id);

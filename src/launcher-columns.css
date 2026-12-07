@@ -10,7 +10,7 @@
 
 .ew-cols, .ew-col-stage {
   --ew-display: "EW Columns", "Arial Narrow", "Roboto Condensed", var(--hud-sans);
-  --ew-idle: #b8c2d0; /* стан без тону: світліший за --hud-dim, щоб читався й на фото */
+  --ew-idle: #b8c2d0; /* стан без тону: світліший за --hud-muted, щоб читався й на фото */
   --ew-ink: 0 1px 2px rgba(2, 6, 12, .9), 0 0 14px rgba(2, 6, 12, .75);
 }
 .ew-cols {
@@ -20,7 +20,6 @@
   display: flex; gap: var(--ew-col-gap); border: 1px solid var(--hud-line); border-radius: 14px; overflow: hidden;
   background: #05080f; container-type: inline-size;
 }
-.ew-cols[hidden] { display: none; }
 .ew-col {
   appearance: none; cursor: pointer; position: relative; flex: 1 1 0; min-width: 0; min-height: 420px;
   padding: 0; border: 0; background: #070b14; color: var(--hud-text); overflow: hidden; isolation: isolate;
@@ -129,7 +128,6 @@ body.is-booting .ew-col:nth-child(4) { animation-delay: 180ms; }
 body.is-booting .ew-col:nth-child(5) { animation-delay: 240ms; }
 body.is-booting .ew-col:nth-child(6) { animation-delay: 300ms; }
 body.is-booting .ew-col:nth-child(7) { animation-delay: 360ms; }
-body.is-booting .ew-col:nth-child(8) { animation-delay: 420ms; }
 @keyframes ew-col-rise { from { opacity: 0; translate: 0 26px; } }
 
 /* розгорнута колонка */

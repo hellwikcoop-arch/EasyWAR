@@ -197,6 +197,9 @@ test('startCardModel: шість карток 01–06 і ВЛАСН 07 у пор
   for (const card of model) {
     assert.equal(card.name, hudCard(card.id).name);
     assert.equal(card.code, hudCard(card.id).code);
+    assert.equal(card.description, hudCard(card.id).description, `${card.id}: опис для розгорнутої колонки`);
+    assert.ok(card.description, `${card.id}: опис не порожній`);
+    assert.equal('soon' in card, false, 'у моделі лише картки, що відкриваються: поля «у розробці» немає');
     assert.ok(Object.isFrozen(card) && Object.isFrozen(card.status));
   }
   // ССО не з'являється за жодного стану: її немає в моделі.
@@ -350,4 +353,31 @@ test('радар прибрано повністю: файлів, правил, 
   const keyUsers = [];
   for (const name of files) if ((await read(name)).includes('ew.startView')) keyUsers.push(name);
   assert.deepEqual(keyUsers, ['launcher-columns.js'], 'ключ вигляду згадує лише рядок його видалення');
+});
+
+test('«Повторити інтро» при вимкненій анімації не мовчить: підказка замість порожнього кліку', async () => {
+  const hud = await read('launcher-hud.js');
+  assert.match(hud, /const replay = el\('button', 'hud-chip', '▶ Повторити інтро'\);/);
+  // boot() при вимкненій анімації нічого не робить, тож кнопка пояснює, чому, і де її ввімкнути.
+  assert.match(hud, /function boot\(\) \{\n    if \(motionOff\(\)\) return;/);
+  assert.match(hud, /replay\.addEventListener\('click', \(\) => \{\n    if \(motionOff\(\)\) toast\('Інтро не грає, поки анімацію вимкнено: увімкніть її кнопкою «Анімація»\.'\);\n    else boot\(\);\n  \}\);/);
+  assert.doesNotMatch(hud, /replay\.addEventListener\('click', boot\)/);
+});
+
+test('мертвий CSS після радара прибрано: змінні без var(), правила для неможливих станів', async () => {
+  const hudCss = await read('launcher-hud.css');
+  const columnsCss = await read('launcher-columns.css');
+  for (const name of ['--hud-panel', '--hud-panel-on', '--hud-dim', '--hud-gold', '--hud-snap']) {
+    assert.ok(!hudCss.includes(`${name}:`) && !columnsCss.includes(name), `${name} не оголошено й не згадано`);
+  }
+  // Кожна оголошена змінна --hud-* десь використовується.
+  for (const [, name] of hudCss.matchAll(/^\s+(--hud-[a-z-]+):/gm)) {
+    const used = [hudCss, columnsCss, await read('start-dust.css')].some(css => css.includes(`var(${name}`));
+    assert.ok(used, `${name} використовується`);
+  }
+  assert.doesNotMatch(hudCss, /\.ct-phone|\.ct-bind/, 'кнопки панелі мають власні класи hud-bind');
+  assert.doesNotMatch(columnsCss, /\.ew-cols\[hidden\]/, 'ряд колонок цілком не ховається');
+  // Колонок щонайбільше сім (шість постійних і ВЛАСН): затримок підйому — для 2..7.
+  assert.doesNotMatch(columnsCss, /\.ew-col:nth-child\(8\)/);
+  assert.match(columnsCss, /body\.is-booting \.ew-col:nth-child\(7\) \{ animation-delay: 360ms; \}/);
 });
