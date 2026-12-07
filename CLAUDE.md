@@ -22,7 +22,7 @@ Vite-фронтендом для внесення, перевірки та ан�
 | Відомі ризики й знахідки аудиту | `docs/AUDIT_2026-10-13.md`, `docs/AUDIT_2026-10-19.md` (свіжіший, у кінці — стан виправлень) |
 | Архітектура, база, фронтенд | `docs/ARCHITECTURE.md`, `docs/DATABASE.md`, `docs/UNIFIED_FRONTEND.md` |
 | Сценарії користувача | `docs/USER_GUIDE.md` |
-| Дизайн-стандарт 3.0 (токени, DS-001…DS-012, Quality Gate, валідація палітри) | `docs/design-system/DESIGN_STANDARD.md`; перевірка `node script/design-system/check_tokens.mjs` |
+| Дизайн-стандарт 3.0 (токени, DS-001…DS-012, Quality Gate, валідація палітри) | `docs/design-system/DESIGN_STANDARD.md`; перевірки `node script/design-system/check_tokens.mjs` (палітра) і `node script/design-system/check_css.mjs` (CSS-храповик, `--write` після прибирання порушень) |
 | Запуск і скриншоти застосунку в хмарній сесії | скіл `run-easywar` (`.claude/skills/run-easywar/SKILL.md`) |
 
 ## Команди

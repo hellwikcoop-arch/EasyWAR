@@ -1,0 +1,263 @@
+{
+  "note": "Базова лінія статичної перевірки CSS (script/design-system/check_css.mjs). Лічильники можна лише зменшувати.",
+  "rules": {
+    "blur": "DS-001 розмиття під панелями (backdrop-filter)",
+    "photoBackground": "DS-001/DS-002 фото або постер як фон (url(...webp|jpg|png) у background)",
+    "glow": "DS-008 кольорове світіння (box-shadow/filter: drop-shadow з насиченим кольором)",
+    "textShadow": "DS-008 тінь тексту (text-shadow)",
+    "tinyText": "DS-003 текст менше 12 px",
+    "smallText": "DS-003 робочий текст 12–13 px (вимога ≥ 14 px)"
+  },
+  "files": {
+    "src/air-background.css": {
+      "photoBackground": 1
+    },
+    "src/air.html": {
+      "blur": 5,
+      "photoBackground": 1,
+      "glow": 32,
+      "textShadow": 2,
+      "tinyText": 37,
+      "smallText": 95
+    },
+    "src/aircraft-viewer.html": {
+      "blur": 1,
+      "tinyText": 6,
+      "smallText": 3
+    },
+    "src/artillery.css": {
+      "blur": 2,
+      "photoBackground": 7,
+      "glow": 2,
+      "tinyText": 9,
+      "smallText": 20
+    },
+    "src/assistant/assistant-ui.css": {
+      "tinyText": 33,
+      "smallText": 19
+    },
+    "src/custom.css": {
+      "photoBackground": 1,
+      "glow": 1,
+      "smallText": 2
+    },
+    "src/dashboard-layout.css": {
+      "blur": 2,
+      "photoBackground": 2,
+      "glow": 3,
+      "textShadow": 2,
+      "tinyText": 11,
+      "smallText": 18
+    },
+    "src/dashboard-module-catalog.css": {
+      "blur": 1,
+      "glow": 3,
+      "tinyText": 95,
+      "smallText": 76
+    },
+    "src/dashboard-theme.css": {
+      "photoBackground": 2,
+      "glow": 6,
+      "textShadow": 2
+    },
+    "src/guides/aviation/style.css": {
+      "smallText": 10
+    },
+    "src/guides/brigades/style.css": {
+      "photoBackground": 1,
+      "tinyText": 1,
+      "smallText": 3
+    },
+    "src/guides/enemy-ground/style.css": {
+      "tinyText": 3,
+      "smallText": 4
+    },
+    "src/guides/ground-forces/style.css": {
+      "tinyText": 3,
+      "smallText": 4
+    },
+    "src/guides/hub.css": {
+      "photoBackground": 1,
+      "glow": 3
+    },
+    "src/guides/ppo/style.css": {
+      "tinyText": 3,
+      "smallText": 4
+    },
+    "src/guides/rvia/style.css": {
+      "textShadow": 1,
+      "tinyText": 3,
+      "smallText": 2
+    },
+    "src/guides/uav/style.css": {
+      "textShadow": 1,
+      "tinyText": 3,
+      "smallText": 4
+    },
+    "src/index.html": {
+      "blur": 9,
+      "photoBackground": 6,
+      "glow": 9,
+      "textShadow": 7,
+      "tinyText": 2,
+      "smallText": 7
+    },
+    "src/launcher-hud.css": {
+      "blur": 4,
+      "glow": 7,
+      "textShadow": 1,
+      "smallText": 4
+    },
+    "src/launcher-tools.css": {
+      "blur": 4,
+      "smallText": 1
+    },
+    "src/licenses.css": {
+      "smallText": 1
+    },
+    "src/local-profiles.css": {
+      "tinyText": 3,
+      "smallText": 8
+    },
+    "src/manual-entry.css": {
+      "glow": 1,
+      "tinyText": 2,
+      "smallText": 7
+    },
+    "src/map.css": {
+      "blur": 14,
+      "glow": 2,
+      "tinyText": 4,
+      "smallText": 1
+    },
+    "src/mobile/easyfly/phone.css": {
+      "tinyText": 2,
+      "smallText": 3
+    },
+    "src/own-losses-dashboard.css": {
+      "tinyText": 1,
+      "smallText": 10
+    },
+    "src/profile-gate.css": {
+      "blur": 2,
+      "photoBackground": 1,
+      "glow": 6,
+      "textShadow": 1,
+      "tinyText": 2,
+      "smallText": 11
+    },
+    "src/public/module-styles.css": {
+      "glow": 4,
+      "tinyText": 10,
+      "smallText": 9
+    },
+    "src/public/module-tech.css": {
+      "smallText": 1
+    },
+    "src/pvk-dashboard.css": {
+      "photoBackground": 1,
+      "glow": 1,
+      "tinyText": 7,
+      "smallText": 6
+    },
+    "src/ref-wiki.css": {
+      "glow": 3,
+      "tinyText": 2,
+      "smallText": 18
+    },
+    "src/rocket-background.css": {
+      "photoBackground": 2
+    },
+    "src/rocket.html": {
+      "blur": 10,
+      "glow": 52,
+      "textShadow": 18,
+      "tinyText": 90,
+      "smallText": 131
+    },
+    "src/signal-settings.css": {
+      "smallText": 4
+    },
+    "src/start-tech.css": {
+      "glow": 1,
+      "textShadow": 2
+    },
+    "src/startup-splash.css": {
+      "blur": 4,
+      "glow": 3,
+      "textShadow": 1,
+      "tinyText": 1,
+      "smallText": 1
+    },
+    "src/udshv-dashboard.css": {
+      "blur": 2,
+      "photoBackground": 2,
+      "tinyText": 4,
+      "smallText": 16
+    },
+    "src/ui-kit.css": {
+      "blur": 4,
+      "photoBackground": 2,
+      "glow": 7,
+      "textShadow": 3,
+      "tinyText": 11,
+      "smallText": 11
+    },
+    "src/viewer.html": {
+      "photoBackground": 1,
+      "smallText": 1
+    },
+    "src/workspace/collective-demo/collective-demo.css": {
+      "smallText": 10
+    },
+    "src/workspace/collectives/collectives.css": {
+      "glow": 1,
+      "tinyText": 2,
+      "smallText": 18
+    },
+    "src/workspace/easybase/easybase.css": {
+      "blur": 1,
+      "glow": 3,
+      "smallText": 3
+    },
+    "src/workspace/easyfly/easyfly.css": {
+      "blur": 10,
+      "glow": 3,
+      "tinyText": 43,
+      "smallText": 89
+    },
+    "src/workspace/easyfly/views/navigator.css": {
+      "glow": 1,
+      "tinyText": 3,
+      "smallText": 19
+    },
+    "src/workspace/easyfly/views/sunmoon.css": {
+      "tinyText": 3,
+      "smallText": 7
+    },
+    "src/workspace/easypay/easypay.css": {
+      "tinyText": 3,
+      "smallText": 29
+    },
+    "src/workspace/sun/sun.css": {
+      "glow": 1,
+      "smallText": 1
+    },
+    "src/workspace/weather/weather.css": {
+      "glow": 2,
+      "textShadow": 1,
+      "smallText": 3
+    },
+    "src/workspace/workspace-depth.css": {
+      "glow": 5
+    },
+    "src/workspace/workspace.css": {
+      "blur": 2,
+      "photoBackground": 3,
+      "glow": 4,
+      "textShadow": 2,
+      "tinyText": 21,
+      "smallText": 47
+    }
+  }
+}
