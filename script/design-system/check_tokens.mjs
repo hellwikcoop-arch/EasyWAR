@@ -39,7 +39,7 @@ export function checkTheme(tokens, themeName = 'dark') {
   for (let i = 0; i < surfaces.length - 1; i += 1) {
     const a = surfaces[i];
     const b = surfaces[i + 1];
-    push('Поверхні', `${a} / ${b}`, 'ΔE2000', deltaE2000(c[a], c[b]), lim['surface-step-min-deltaE'], false);
+    push('Поверхні', `${a} / ${b}`, 'ΔE2000', deltaE2000(c[a], c[b]), lim['surface-step-min-deltaE'], Boolean(lim['surface-step-required']));
   }
   push('Статуси', 'status-warning / status-critical', 'ΔE2000', deltaE2000(c['status-warning'], c['status-critical']), lim['status-pair-min-deltaE']);
   for (const kind of ['protanopia', 'deuteranopia', 'tritanopia']) {

@@ -16,7 +16,8 @@ test('метрики кольору: контраст WCAG, ΔE2000, симул�
 
 test('DESIGN_TOKENS.json: усі обов’язкові пари темної теми проходять', () => {
   const tokens = loadTokens();
-  assert.equal(tokens.status, 'candidate');
+  assert.equal(tokens.status, 'approved-dark');
+  assert.equal(tokens.themes.dark.color['border-control'].value, '#8A919B');
   const res = checkTheme(tokens, 'dark');
   assert.ok(res.rows.length > 20);
   assert.deepEqual(res.failures.map((r) => r.pair), [], JSON.stringify(res.failures));

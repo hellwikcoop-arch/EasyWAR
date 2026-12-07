@@ -1,0 +1,146 @@
+/*
+ * EasyWAR 3.0 «Tactical Professional»: шар стандарту (docs/design-system/DESIGN_STANDARD.md).
+ * Підключається ОСТАННІМ на робочих сторінках. Лише вигляд: розмітка, логіка, тексти ті самі.
+ * Значення кольорів збігаються з docs/design-system/DESIGN_TOKENS.json (перевіряє tests/tactical-layer.test.mjs).
+ * Робить: суцільні непрозорі поверхні (DS-001), без декоративного світіння й тіней тексту (DS-008),
+ * без фото-фонів під робочими картками, видима фокусна рамка.
+ * Не робить (наступні кроки): KPI/bullet graph, статуси форма+символ+слово, розміри тексту, світла тема.
+ * Порівняння зі старим виглядом: html[data-ds="legacy"] вимикає шар.
+ */
+:root {
+  --tp-background: #1A1C1F;
+  --tp-surface-navigation: #24272B;
+  --tp-surface-card: #2C2F34;
+  --tp-surface-input: #34383E;
+  --tp-border-control: #8A919B;
+  --tp-text-primary: #E6E8EB;
+  --tp-text-secondary: #A4ABB5;
+  --tp-status-warning: #E9B65E;
+  --tp-status-critical: #FF7474;
+  --tp-line-quiet: color-mix(in srgb, var(--tp-border-control) 38%, var(--tp-surface-card));
+  /* нейтральна тінь шару — дозволена, передає порядок шарів */
+  --tp-depth-1: 0 1px 2px rgba(0, 0, 0, .35);
+  --tp-depth-2: 0 4px 12px rgba(0, 0, 0, .4);
+}
+
+/* ---------- 1. Токени модулів → токени 3.0 (акцент роду військ --accent не чіпаємо, DS-006) ---------- */
+:root:not([data-ds="legacy"]):not([data-theme="light"]) {
+  /* дашборди (air.html, rocket.html, artillery) */
+  --bg: var(--tp-background);
+  --map-bg: var(--tp-background);
+  --surface: var(--tp-surface-card);
+  --surface-2: var(--tp-surface-input);
+  --line: var(--tp-line-quiet);
+  --line-strong: var(--tp-border-control);
+  --ink: var(--tp-text-primary);
+  --muted: var(--tp-text-secondary);
+  --shadow: var(--tp-depth-1);
+  /* ui-kit */
+  --ew-card: var(--tp-surface-card);
+  --ew-card-hi: var(--tp-surface-card);
+  --ew-line: var(--tp-line-quiet);
+  --ew-line-hi: var(--tp-border-control);
+  --ew-glow: transparent;
+  --ew-shadow: var(--tp-depth-1);
+  --ew-shadow-hi: var(--tp-depth-2);
+  --th-glow: transparent;
+  /* «Глибина» (design-depth.css) */
+  --dp-bg-0: var(--tp-background);
+  --dp-bg-1: var(--tp-background);
+  --dp-surface-1: var(--tp-surface-card);
+  --dp-surface-2: var(--tp-surface-card);
+  --dp-surface-3: var(--tp-surface-input);
+  --dp-panel-top: var(--tp-surface-card);
+  --dp-panel-bottom: var(--tp-surface-card);
+  --dp-panel: var(--tp-surface-card);
+  --dp-line-quiet: var(--tp-line-quiet);
+  --dp-line: var(--tp-border-control);
+  --dp-text: var(--tp-text-primary);
+  --dp-text-2: var(--tp-text-secondary);
+  --dp-text-3: var(--tp-text-secondary);
+  --dp-glow: var(--tp-text-secondary);
+  --dp-depth-1: var(--tp-depth-1);
+  --dp-depth-2: var(--tp-depth-1);
+  --dp-depth-3: var(--tp-depth-2);
+  --dp-depth-4: var(--tp-depth-2);
+  /* «Робоче середовище» */
+  --panel: var(--tp-surface-card);
+  --raised: var(--tp-surface-card);
+  --editor: var(--tp-surface-input);
+  --line-2: var(--tp-line-quiet);
+  --text: var(--tp-text-primary);
+}
+
+/* РВ/УДШВ (rocket.html, шкіра rocket-ref24): нейтральні поверхні; золото --ref-gold — акцент роду, лишається */
+:root.rocket-ref24:not([data-ds="legacy"]):not([data-theme="light"]) {
+  --ref-bg: var(--tp-background);
+  --ref-deep: var(--tp-surface-navigation);
+  --ref-panel: var(--tp-surface-card);
+  --ref-line: var(--tp-line-quiet);
+  --ref-text: var(--tp-text-primary);
+  --ref-muted: var(--tp-text-secondary);
+  --ref-soft: var(--tp-text-secondary);
+  --ref-hero: none;
+  --ref-act: none;
+  --ref-act-wide: none;
+  --ref-types-wide: none;
+  --ref-units-wide: none;
+}
+
+/* ---------- 2. DS-001: суцільний фон, без розмиття під панелями, без фото під картками ---------- */
+:root:not([data-ds="legacy"]):not([data-theme="light"]),
+:root:not([data-ds="legacy"]):not([data-theme="light"]) body {
+  background: var(--tp-background) !important;
+  background-image: none !important;
+}
+:root:not([data-ds="legacy"]) *,
+:root:not([data-ds="legacy"]) *::before,
+:root:not([data-ds="legacy"]) *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  text-shadow: none !important;
+}
+/* панелі, що були напівпрозорими «склом», стають суцільними */
+:root:not([data-ds="legacy"]):not([data-theme="light"]) :is(.appbar, .ws-topbar, .dmain > .toolbar, #view-dash.shell > .side, .side, .snav) {
+  background: var(--tp-surface-navigation) !important;
+  box-shadow: none !important;
+}
+:root:not([data-ds="legacy"]):not([data-theme="light"]) .ws-screen {
+  background: var(--tp-background) !important;
+}
+:root:not([data-ds="legacy"]):not([data-theme="light"]) :is(.ud-hero, .pvk-hero) {
+  background-image: none !important;
+  background-color: var(--tp-surface-card) !important;
+}
+:root:not([data-ds="legacy"]) .kpi[data-art]::after {
+  display: none !important;
+}
+/* декоративні фото всередині робочих карток (KPI РВ/УДШВ, типи цілей, шапка бази ПС) */
+:root:not([data-ds="legacy"]) body :is(.kc-art, img.tt-photo.tt-photo, img.kc-photo.kc-photo, img.ref-status-photo.ref-status-photo, img.dh-jet.dh-jet) {
+  display: none !important;
+}
+/* картки «Робочого середовища»: суцільна поверхня замість кольорового ореолу застосунку */
+:root:not([data-ds="legacy"]):not([data-theme="light"]) :is(.ws-card, .ws-card:hover, .ws-card:active) {
+  background: var(--tp-surface-card) !important;
+  border-color: var(--tp-line-quiet) !important;
+}
+:root:not([data-ds="legacy"]):not([data-theme="light"]) .ws-card:is(:hover, :focus-visible) {
+  border-color: var(--tp-border-control) !important;
+}
+
+/* ---------- 3. DS-008: без кольорового світіння ---------- */
+:root:not([data-ds="legacy"]) :is(.ws-card, .ws-card:hover, .ws-card:focus-visible, .ws-icon-tile, .ws-icon-tile.has-art, .ws-dash-strack i.is-ok) {
+  box-shadow: var(--tp-depth-1) !important;
+}
+:root:not([data-ds="legacy"]) .ws-card-spine {
+  box-shadow: none !important;
+}
+:root:not([data-ds="legacy"]) :is(.btn, .ws-button-primary, .snav-b.on, .rw-search) {
+  box-shadow: none !important;
+}
+
+/* ---------- 4. Видима фокусна рамка (замість світіння, яке її заміняло) ---------- */
+:root:not([data-ds="legacy"]) :focus-visible {
+  outline: 2px solid var(--tp-text-primary) !important;
+  outline-offset: 2px;
+}

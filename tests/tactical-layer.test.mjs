@@ -1,0 +1,68 @@
+// Шар стандарту EasyWAR 3.0 (src/tactical-3.css): синхронність токенів, підключення останнім,
+// і «храповик»: нових файлів із розмиттям під панелями не додаємо (DS-001, DS-012).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import path from 'node:path';
+
+const css = readFileSync('src/tactical-3.css', 'utf8');
+const tokens = JSON.parse(readFileSync('docs/design-system/DESIGN_TOKENS.json', 'utf8'));
+
+test('кольори шару збігаються з DESIGN_TOKENS.json (темна тема)', () => {
+  for (const [name, { value }] of Object.entries(tokens.themes.dark.color)) {
+    const m = css.match(new RegExp(`--tp-${name}:\\s*(#[0-9A-Fa-f]{6})`));
+    assert.ok(m, `немає --tp-${name}`);
+    assert.equal(m[1].toUpperCase(), value.toUpperCase(), name);
+  }
+});
+
+test('шар підключено останнім стилем на робочих сторінках', () => {
+  const pages = { 'src/air.html': './tactical-3.css', 'src/rocket.html': './tactical-3.css',
+    'src/artillery.html': './tactical-3.css', 'src/workspace/index.html': '../tactical-3.css' };
+  for (const [page, href] of Object.entries(pages)) {
+    const html = readFileSync(page, 'utf8');
+    const links = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)].map((m) => m[1]);
+    assert.equal(links.at(-1), href, page);
+    const after = html.slice(html.lastIndexOf(`href="${href}"`));
+    assert.doesNotMatch(after, /<style[\s>]/, `${page}: після шару не має бути <style>`);
+  }
+});
+
+test('шар прибирає розмиття, тіні тексту, фото-фон і світіння; лишає фокус', () => {
+  assert.match(css, /backdrop-filter:\s*none\s*!important/);
+  assert.match(css, /text-shadow:\s*none\s*!important/);
+  assert.match(css, /background-image:\s*none\s*!important/);
+  assert.match(css, /--ew-glow:\s*transparent/);
+  assert.match(css, /:focus-visible\s*\{[^}]*outline:\s*2px solid/);
+  assert.match(css, /data-ds="legacy"/);
+  // шар сам не світиться: жодної кольорової тіні з розсіюванням
+  for (const m of css.matchAll(/box-shadow:\s*([^;]+);/g)) {
+    assert.doesNotMatch(m[1], /color-mix|--accent|--app|--ew-glow|--th-glow|#[0-9a-f]{3,6}/i, m[0]);
+  }
+});
+
+// Файли, де розмиття ще лишилося на 07.12.2026 (знешкоджене шаром або поза робочими екранами).
+// Список можна лише скорочувати; новий файл із backdrop-filter — порушення DS-001.
+const BLUR_BASELINE = new Set([
+  'src/air.html', 'src/aircraft-viewer.html', 'src/artillery.css', 'src/dashboard-layout.css',
+  'src/dashboard-module-catalog.css', 'src/index.html', 'src/launcher-hud.css', 'src/launcher-tools.css',
+  'src/map.css', 'src/profile-gate.css', 'src/public/module-editor.js', 'src/public/rocket-refs.js',
+  'src/rocket.html', 'src/startup-splash.css', 'src/udshv-dashboard.css', 'src/ui-kit.css',
+  'src/workspace/easybase/easybase.css', 'src/workspace/easyfly/easyfly.css', 'src/workspace/workspace.css',
+]);
+
+function walk(dir, out = []) {
+  for (const name of readdirSync(dir)) {
+    const p = path.join(dir, name);
+    if (p === path.join('src', 'models') || name === 'node_modules') continue;
+    if (statSync(p).isDirectory()) walk(p, out);
+    else if (/\.(css|html|js)$/.test(name)) out.push(p.split(path.sep).join('/'));
+  }
+  return out;
+}
+
+test('храповик DS-001: нових файлів із backdrop-filter немає', () => {
+  const found = walk('src').filter((f) => f !== 'src/tactical-3.css' && /backdrop-filter/.test(readFileSync(f, 'utf8')));
+  const extra = found.filter((f) => !BLUR_BASELINE.has(f));
+  assert.deepEqual(extra, [], 'нові файли з розмиттям: приберіть або обґрунтуйте в docs/design-system/GAP_ANALYSIS.md');
+});
