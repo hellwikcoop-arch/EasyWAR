@@ -91,3 +91,20 @@ test('РВ/УДШВ: банер «Ракетні удари», картки KPI 
 test('РВ/УДШВ: картку-постер із QR у бічному меню приховано шаром (rocket.html не змінено)', () => {
   assert.match(css, /:root\.rocket-ref24:not\(\[data-ds="legacy"\]\) body \.side \.side-foot\.side-foot \{\s*display:\s*none\s*!important/);
 });
+
+test('тонування поверхонь родом військ: значення як у DESIGN_TOKENS.json, контраст не нижчий за затверджену тему', async () => {
+  const { contrastRatio, deltaE2000 } = await import('../script/design-system/color-metrics.mjs');
+  const dark = tokens.themes.dark.color;
+  const val = (name) => (dark[name]?.value ?? dark[name]);
+  const text = { primary: val('text-primary'), secondary: val('text-secondary'), border: val('border-control') };
+  for (const [id, b] of Object.entries(tokens.branchTints.branches)) {
+    for (const name of ['background', 'surface-navigation', 'surface-card', 'surface-input']) {
+      assert.ok(css.includes(`--tp-${name}: ${b[name]}`), `${id}: --tp-${name} ${b[name]} немає в шарі`);
+    }
+    assert.ok(contrastRatio(text.primary, b['surface-card']) >= 4.5, `${id}: текст на картці`);
+    assert.ok(contrastRatio(text.secondary, b['surface-input']) >= 4.5, `${id}: вторинний текст на полі`);
+    assert.ok(contrastRatio(text.border, b['surface-input']) >= 3, `${id}: рамка поля`);
+    assert.ok(deltaE2000(b['surface-navigation'], b['surface-card']) >= 2, `${id}: навігація ≠ картка`);
+    assert.ok(deltaE2000(b['surface-card'], b['surface-input']) >= 2, `${id}: картка ≠ поле`);
+  }
+});

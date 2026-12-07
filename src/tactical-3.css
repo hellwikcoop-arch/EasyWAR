@@ -23,6 +23,29 @@
   --tp-depth-2: 0 4px 12px rgba(0, 0, 0, .4);
 }
 
+/* ---------- 0. Тонування поверхонь відтінком роду військ (DESIGN_TOKENS.json → branchTints) ----------
+   Яскравість та сама, що в затвердженій темі: контраст тексту й рамок не змінюється. Акцент і статуси не чіпаємо. */
+:root:not([data-ds="legacy"]) { /* ПС, ПВК, лаунчер і Робоче середовище (типово) */
+  --tp-background: #101D2C; --tp-surface-navigation: #1A2838;
+  --tp-surface-card: #223040; --tp-surface-input: #2B394A;
+}
+:root.rocket-ref24:not([data-ds="legacy"]) { /* РВ */
+  --tp-background: #201B0E; --tp-surface-navigation: #2B2619;
+  --tp-surface-card: #342E20; --tp-surface-input: #3D3729;
+}
+:root[data-command="dshv"]:not([data-ds="legacy"]):not(#ds) { /* УДШВ */
+  --tp-background: #261718; --tp-surface-navigation: #322223;
+  --tp-surface-card: #3B2A2B; --tp-surface-input: #443333;
+}
+:root[data-ew-module="artillery"]:not([data-ds="legacy"]) { /* Артилерія */
+  --tp-background: #221A0E; --tp-surface-navigation: #2E2519;
+  --tp-surface-card: #362D21; --tp-surface-input: #3F3629;
+}
+:root[data-module="army"]:not([data-ds="legacy"]):not(#ds) { /* Армійська авіація */
+  --tp-background: #181E12; --tp-surface-navigation: #22291D;
+  --tp-surface-card: #2A3224; --tp-surface-input: #333B2D;
+}
+
 /* ---------- 1. Токени модулів → токени 3.0 (акцент роду військ --accent не чіпаємо, DS-006) ---------- */
 :root:not([data-ds="legacy"]):not([data-theme="light"]) {
   /* дашборди (air.html, rocket.html, artillery) */
