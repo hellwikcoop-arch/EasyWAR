@@ -50,6 +50,12 @@ pub enum CollectiveStoreError {
     InvalidMemberName,
     #[error("гранична кількість захищених колективів — 20")]
     TooManyCollectives,
+    #[error(
+        "«{0}» не схоже на діапазон адрес: потрібен вигляд 100.64.0.0/10, маска від /8 до /32"
+    )]
+    InvalidLanRange(String),
+    #[error("додаткових діапазонів локальної мережі — не більше 8")]
+    TooManyLanRanges,
     #[error("колектив не знайдено в цьому профілі")]
     CollectiveNotFound,
     #[error("таблицю колективу не знайдено")]
@@ -148,6 +154,8 @@ pub struct CollectiveStore {
     /// Черга відправки: запечатування EasyFLY, відправка на вузол і прибирання після
     /// відкликання згоди не перетинаються (інакше конверт міг би піти вже після відкликання).
     pub(crate) outbox_lock: tokio::sync::Mutex<()>,
+    /// Обмін у локальній мережі: сусіди, утримані паролі, доставлене на нашому вузлі.
+    pub(crate) lan: std::sync::Arc<crate::collective_lan::LanShared>,
 }
 
 impl CollectiveStore {
@@ -159,6 +167,7 @@ impl CollectiveStore {
             intents: Default::default(),
             share_sessions: Default::default(),
             outbox_lock: Default::default(),
+            lan: Default::default(),
         }
     }
 
@@ -171,6 +180,7 @@ impl CollectiveStore {
             intents: Default::default(),
             share_sessions: Default::default(),
             outbox_lock: Default::default(),
+            lan: Default::default(),
         }
     }
 

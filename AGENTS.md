@@ -69,6 +69,73 @@ See also `docs/PROJECT_CONTEXT.md` (project brief, glossary), `docs/WORKFLOW.md`
   розуміти і самі оновлюються… ніхто нікому не доповідає»; «пілот поки не доданий в колектив —
   нікому нічого не передає… додається в колектив, і в нього питають: ділитися з цим колективом
   даними».
+- Owner decision (2026-12-07, collective exchange in the local network): members of a collective
+  on the same local network exchange that collective's envelopes **automatically, with no switch
+  and nothing to paste**. Once the profile password has been entered in «Колективи» in the current
+  login session, the app keeps it in memory until logout, opens one HTTP port for the same relay
+  node protocol (`/v1/relay/*` only), announces itself with a UDP broadcast beacon (port 47913)
+  whose per-collective tags are HMACs under a key derived from the collective epoch key (no names,
+  no collective or member fingerprints), and fetches envelopes from neighbours' nodes through the
+  same verification path as the EasyWAR server. HTTP without TLS is allowed only to private and
+  loopback IPv4 addresses; content stays end-to-end encrypted and signed. No port is opened and no
+  beacon is sent before the password is entered or when the profile has no collectives. «LAN
+  first, WAN as reserve»: while a member is nearby an envelope waits up to 3 minutes for local
+  delivery before going to the EasyWAR relay, and one delivered locally is not uploaded at all.
+  Stated in `docs/USER_GUIDE.md` and shown in the UI («Локальна мережа»). Two cards open the same
+  screen and the same collectives (owner decision, same day: «Дві справжні картки»): «Колективи
+  (WAN)» uses the local network and the EasyWAR relay; «Колективи (LAN)» uses the local network
+  only, and while it is open the app makes no relay or workspace-server call (enforced in Rust by
+  `office_files::ensure_collectives_wan`, not only hidden in the UI). Owner's words:
+  «Користувач не робить технічні дії, все автоматично в залежності від дій»; «Вони просто є у
+  колективі, дані кружляють і оновлюється самі»; «LAN спершу, WAN запасний».
+- Owner decision (2026-12-07, forwarding in the local network): a member's app also keeps in its
+  local node the envelopes **addressed to the whole collective** that it already holds (its own and
+  those received from others), for up to 7 days after it recorded them, so a member who was not
+  nearby when the author was can fetch them from any other member. Automatic, no switch, no
+  separate consent (this replaces the «separate explicit consent» of
+  `docs/adr/collective-store-forward.md`, point 4, for this one case; JE-19 and JE-20 are answered
+  «yes» within these limits). Limits: envelopes addressed to one member (reports to the founder,
+  EasyFLY data) are never forwarded, only their author serves them; the node answers only members
+  on the verified journal; the forwarder is always itself a recipient, so nothing reaches a
+  computer that would not have it anyway; local network only, nothing extra goes to the EasyWAR
+  relay; the node's disk quota (64 MB) and the 7-day term bound it. Owner's answer to «передавати
+  зміни через третього учасника, коли автора вже немає поруч?»: «Так, автоматично».
+- Owner decision (2026-12-07, local network addresses): by default the app talks plain HTTP only
+  to private and loopback IPv4 addresses. The collectives screen has a setting «Адреси локальної
+  мережі» where the user may add up to 8 extra IPv4 ranges (`address/mask`, mask /8 to /32) for
+  networks with other addressing. It needs the profile password, applies to this computer, is
+  checked in Rust both on a received beacon and before a connection, and an empty list restores
+  the default. No range wider than /8, so «the whole internet» cannot be added. Owner's words:
+  «Стандартно залиш приватні, але десь в налаштуваннях має бути пункт де це можна змінити».
+- Owner decision (2026-12-07, joining by a 6-digit code with the inviter's confirmation): a new
+  member joins with a 6-digit code, in both cards, instead of the three texts passed by hand. The
+  inviter presses «Запросити за кодом» and says the code; the new member types it in «Вступити в
+  колектив»; the inviter then sees the name and fingerprint of whoever typed it and presses
+  «Впустити» or «Відхилити» (up to 3 minutes; no answer means no). No key of the collective leaves
+  the inviter's app before that confirmation. The apps run the existing pairing session (PAKE on
+  the code, key confirmation, then the same invitation, request and key package inside the
+  encrypted channel, then the update package with the collective's tables). No voice check of the
+  control number. Owner's words: «Зроби тільки код 6-ти значний і там і там»; then «код і
+  підтвердження того, хто запрошує… щоб він підтвердив, чи це саме та особа».
+  - Local network (both cards): for the 10 minutes of an invitation the inviter's app opens one
+    HTTP port serving `/v1/pair/*` only and broadcasts a beacon on UDP 47913 (`EWPAIR1`, the port
+    and the slot number, which is the two public digits of the code; no secret digits, names or
+    keys); the new member's app listens on that UDP port for a few seconds after the profile
+    password is entered and contacts only inviters with its slot (it opens no HTTP port and sends
+    no beacon).
+  - Through the EasyWAR server («Колективи (WAN)» only, never the LAN card): the same code also
+    opens a slot on the built-in EasyWAR relay (`/v1/pair/*` on the Cloudflare Worker, one Durable
+    Object, slots kept in memory up to 10 minutes, messages up to 256 KiB, `open`/`join` limited
+    per client address). The new member tries the local network first, then the server. The
+    server sees the slot number, timing and sizes of encrypted messages, never the code, names or
+    keys. The app's client for this (`PairServer::new_relay`) reaches only the built-in relay
+    address under `GatePolicy.relay_accepted`; the general `PairServer::new` stays closed
+    (`wan_transport_accepted` = false). The Worker needs the owner's redeploy.
+  - Both commands need the profile password. The code is single-use: one attempt with a wrong code
+    closes the invitation. Accepted risk: someone who guesses the code (1 in 10 000 per
+    invitation) still has to be confirmed by the inviter, who sees a name and fingerprint that are
+    not the person he is waiting for; a wrong guess can be used to break an invitation. The three
+    texts remain as a fallback.
 - Ukrainian UI only.
 
 ## Source-of-truth rule

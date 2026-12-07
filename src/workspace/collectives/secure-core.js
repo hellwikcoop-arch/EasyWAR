@@ -288,6 +288,157 @@ export function isRelayShareText(text) {
   return String(text ?? '').replace(/\s+/g, '').startsWith(RELAY_SHARE_PREFIX);
 }
 
+/**
+ * Рядок стану обміну в локальній мережі. Користувач нічого не вмикає: застосунок сам шукає
+ * учасників колективу поруч, щойно в цьому сеансі введено пароль профілю.
+ */
+export function lanStatusLine(status, { lanOnly = false } = {}) {
+  if (!status?.active) {
+    return { state: 'idle', text: 'Локальна мережа: почне працювати сама після першої дії з паролем профілю.' };
+  }
+  const nearby = Number(status.nearby) || 0;
+  if (nearby <= 0) {
+    return { state: 'alone', text: lanOnly
+      ? 'Локальна мережа: учасників поруч не видно. Зміни чекають у черзі, доки хтось з’явиться поруч.'
+      : 'Локальна мережа: учасників поруч не видно. Зміни підуть через сервер EasyWAR, якщо його ввімкнено.' };
+  }
+  const word = nearby === 1 ? 'застосунок учасника' : nearby < 5 ? 'застосунки учасників' : 'застосунків учасників';
+  return { state: 'near', text: `Локальна мережа: поруч ${nearby} ${word}. Зміни доходять самі, без сервера.` };
+}
+
+/** Шість цифр коду запрошення з того, що ввела людина («482 731», «482-731»), або null. */
+export function pairCodeDigits(text) {
+  const raw = String(text ?? '');
+  if (/[^0-9\s\u00a0-]/u.test(raw)) return null;
+  const digits = raw.replace(/[^0-9]/gu, '');
+  return digits.length === 6 ? digits : null;
+}
+
+/**
+ * Що показати запрошувачу про запрошення за кодом. Код, питання «Впустити?» і підсумок
+ * приходять із Rust; тут лише слова й відлік часу.
+ */
+export function pairInviteView(status, nowSec) {
+  const state = status?.state;
+  const who = status?.memberName ? `«${status.memberName}»` : 'учасник без імені';
+  const fp = status?.memberFingerprint ?? '—';
+  if (state === 'waiting' && status.code) {
+    const left = Math.max(0, Math.floor(Number(status.expiresAt) - Number(nowSec)) || 0);
+    const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+    const where = status.viaServer
+      ? 'Код діє і поруч (одна локальна мережа), і через сервер EasyWAR — з іншого міста.'
+      : 'Ви обоє маєте бути в одній локальній мережі.';
+    return { state, code: String(status.code), cancel: true, decide: false,
+      text: left > 0 ? `Чекаю нового учасника. Код діє ще ${clock}.` : 'Строк коду минає.',
+      hint: `Назвіть цей код новому учасникові: він вводить його у себе в «Вступити в колектив». ${where} Коли він введе код, ви побачите його ім’я й відбиток і вирішите, чи впускати. Код одноразовий: якщо хтось введе не той код, запрошення закриється.` };
+  }
+  if (state === 'confirm') {
+    return { state, code: null, cancel: false, decide: true,
+      text: `Код увів ${who}, відбиток ${fp}. Впустити в колектив?`,
+      hint: 'Переконайтеся, що це та людина, якій ви називали код: спитайте в неї ім’я й відбиток (він видно в неї у вікні «Колективи»). Ім’я учасник вказав сам. Якщо сумніваєтеся — «Відхилити».' };
+  }
+  if (state === 'admitting') {
+    return { state, code: null, cancel: false, decide: false, text: `Впускаю ${who}…`, hint: '' };
+  }
+  if (state === 'joined') {
+    return { state, code: null, cancel: false, decide: false,
+      text: `Вступив ${who}, відбиток ${fp}.`, hint: '' };
+  }
+  if (state === 'failed') {
+    return { state, code: null, cancel: false, decide: false,
+      text: String(status.message || 'Запрошення не вдалося.'), hint: '' };
+  }
+  return null;
+}
+
+/** Підсумок вступу за кодом для нового учасника. */
+export function pairJoinedHint(joined) {
+  const name = joined?.collective?.name ?? '';
+  const via = joined?.via === 'server' ? 'через сервер EasyWAR' : 'у локальній мережі';
+  const tables = joined?.tablesReceived
+    ? 'Таблиці колективу вже у вас.'
+    : 'Таблиці колективу не прийшли разом із вступом (завеликі чи зв’язок обірвався): попросіть у запрошувача пакет оновлення.';
+  return `«${name}»: ви в колективі (вступ ${via}). ${tables}`;
+}
+
+/**
+ * Додаткові діапазони адрес локальної мережі з поля налаштувань: по одному в рядку або через
+ * кому чи пробіл. Тут лише розбір тексту; чи діапазон придатний, вирішує Rust.
+ */
+export function parseLanRanges(text) {
+  const seen = new Set();
+  return String(text ?? '').split(/[\s,;]+/u).map(part => part.trim()).filter(part => {
+    if (!part || seen.has(part)) return false;
+    seen.add(part);
+    return true;
+  }).slice(0, 64);
+}
+
+/** Підпис до налаштування адрес: що діє зараз. */
+export function lanRangesLine(ranges) {
+  const builtin = Array.isArray(ranges?.builtin) ? ranges.builtin : [];
+  const extra = Array.isArray(ranges?.extra) ? ranges.extra : [];
+  const base = `Стандартно застосунок шукає учасників лише в приватних мережах: ${builtin.join(', ')}.`;
+  return extra.length
+    ? `${base} Додано вручну: ${extra.join(', ')}.`
+    : `${base} Додаткових діапазонів немає.`;
+}
+
+/** Найбільше учасників, для яких дерево малює лінії до кожної картки (один ряд). */
+export const ROSTER_RAIL_MAX = 4;
+
+/**
+ * «Дерево складу»: засновник угорі, решта учасників під ним, у кожного — як до нього доходять
+ * зміни. `near` — застосунок учасника щойно звертався до вузла цього комп'ютера (точно поруч);
+ * `relay` — не поруч, але для колективу ввімкнено сервер; `off` — ні мережі, ні сервера.
+ * Чи учасник зараз у мережі через сервер, застосунок не знає і не вдає, що знає.
+ */
+export function rosterTree(detail, lan, relay, { lanOnly = false } = {}) {
+  const members = detail?.members ?? [];
+  const near = new Set(lan?.nearbyMembers ?? []);
+  const relayOn = Boolean(relay?.url);
+  const link = member => {
+    if (member.me) return { state: 'me', text: 'Цей комп’ютер' };
+    if (near.has(member.fingerprint)) return { state: 'near', text: 'Поруч у мережі' };
+    // «Лише локальна мережа»: про сервер картка не говорить, навіть якщо його ввімкнено деінде.
+    if (lanOnly) return { state: 'off', text: 'Не поруч' };
+    if (relayOn) return { state: 'relay', text: 'Через сервер' };
+    return { state: 'off', text: 'Не на зв’язку' };
+  };
+  const card = member => ({
+    fingerprint: member.fingerprint,
+    name: member.name || 'Учасник без імені',
+    initials: memberInitials(member.name),
+    me: Boolean(member.me),
+    founder: Boolean(member.founder),
+    role: memberRoleLabel(member),
+    link: link(member),
+  });
+  const founder = members.find(member => member.founder) ?? null;
+  const order = { me: 0, near: 1, relay: 2, off: 3 };
+  const others = members.filter(member => member !== founder).map(card)
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => order[a.item.link.state] - order[b.item.link.state] || a.index - b.index)
+    .map(entry => entry.item);
+  const nearby = Number(lan?.nearby) || 0;
+  const lanText = !lan?.active ? 'локальна мережа — після пароля профілю'
+    : nearby > 0 ? `локальна мережа, поруч: ${nearby}` : 'локальна мережа, поруч нікого';
+  const relayText = !relayOn ? 'сервер вимкнено' : relay.builtin ? 'сервер EasyWAR' : 'власний сервер';
+  return {
+    founder: founder ? card(founder) : null,
+    members: others,
+    rail: others.length > 0 && others.length <= ROSTER_RAIL_MAX,
+    strip: lanOnly ? [
+      { label: 'Обмін', value: lanText },
+      { label: 'У черзі на відправку', value: String(Number(detail?.outbox) || 0) },
+    ] : [
+      { label: 'Обмін', value: `${lanText}; ${relayText}` },
+      { label: 'Останній обмін через сервер', value: relayOn ? relayTime(relay.lastSyncAt) ?? 'ще не було' : '—' },
+      { label: 'У черзі на відправку', value: String(Number(detail?.outbox) || 0) },
+    ],
+  };
+}
+
 /** Транспорт «Доповісти»: `relay`, коли ретранслятор увімкнено (рішення все одно за Rust). */
 export function relayTransport(status) {
   return status?.url ? 'relay' : 'lan';

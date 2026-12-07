@@ -34,6 +34,41 @@ pub const MAX_MESSAGE: usize = MAX_FRAME_PLAINTEXT + 256;
 /// Скільки повідомлень чекає на одну сторону.
 pub const MAX_QUEUED: usize = 16;
 
+/// Межі сервера зустрічі. Стандартні — для сервера в застосунку чи на своєму комп'ютері;
+/// Worker на Cloudflare має обмежену пам'ять і задає менші ([`RendezvousLimits::worker`]).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RendezvousLimits {
+    pub max_message: usize,
+    /// Скільки байтів повідомлень разом чекає в усіх скриньках.
+    pub max_queued_bytes: usize,
+    pub max_opens_per_window: usize,
+    pub max_joins_per_window: usize,
+}
+
+impl Default for RendezvousLimits {
+    fn default() -> Self {
+        Self {
+            max_message: MAX_MESSAGE,
+            max_queued_bytes: usize::MAX,
+            max_opens_per_window: MAX_OPENS_PER_WINDOW,
+            max_joins_per_window: MAX_JOINS_PER_WINDOW,
+        }
+    }
+}
+
+impl RendezvousLimits {
+    /// Спільний сервер EasyWAR на Cloudflare: повідомлення до 256 КіБ, разом у черзі до
+    /// 24 МіБ, більше відкриттів і спроб за хвилину (сервер один на всіх).
+    pub const fn worker() -> Self {
+        Self {
+            max_message: 256 * 1024,
+            max_queued_bytes: 24 * 1024 * 1024,
+            max_opens_per_window: 120,
+            max_joins_per_window: 120,
+        }
+    }
+}
+
 /// Ключ доступу сторони до скриньки: випадкові 16 байтів, видаються при відкритті чи
 /// приєднанні й ходять лише в захищеному транспорті (TLS).
 pub type SlotToken = [u8; ID_LEN];
@@ -67,6 +102,107 @@ impl RendezvousDenied {
             RendezvousDenied::TooLarge => "повідомлення завелике",
             RendezvousDenied::QueueFull => "інша сторона не відповідає",
         }
+    }
+}
+
+impl RendezvousDenied {
+    /// Короткий код у тілі відповіді HTTP.
+    pub fn code(self) -> &'static str {
+        match self {
+            RendezvousDenied::Full => "full",
+            RendezvousDenied::RateLimited => "rate-limited",
+            RendezvousDenied::NoSuchSlot => "no-such-slot",
+            RendezvousDenied::AlreadyJoined => "already-joined",
+            RendezvousDenied::BadToken => "bad-token",
+            RendezvousDenied::TooLarge => "too-large",
+            RendezvousDenied::QueueFull => "queue-full",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Self> {
+        [
+            RendezvousDenied::Full,
+            RendezvousDenied::RateLimited,
+            RendezvousDenied::NoSuchSlot,
+            RendezvousDenied::AlreadyJoined,
+            RendezvousDenied::BadToken,
+            RendezvousDenied::TooLarge,
+            RendezvousDenied::QueueFull,
+        ]
+        .into_iter()
+        .find(|denied| denied.code() == code)
+    }
+
+    pub fn http_status(self) -> u16 {
+        match self {
+            RendezvousDenied::Full | RendezvousDenied::QueueFull => 503,
+            RendezvousDenied::RateLimited => 429,
+            RendezvousDenied::NoSuchSlot => 404,
+            RendezvousDenied::AlreadyJoined => 409,
+            RendezvousDenied::BadToken => 403,
+            RendezvousDenied::TooLarge => 413,
+        }
+    }
+}
+
+/// Відповідь на запит `POST /v1/pair/<дія>`: `(статус HTTP, тіло)`. Спільна для сервера в
+/// застосунку (`pair_relay.rs`) і Worker на Cloudflare, щоб протокол був один.
+pub fn handle_request(
+    server: &mut Rendezvous,
+    action: &str,
+    body: &[u8],
+    now: i64,
+) -> (u16, Vec<u8>) {
+    use super::codec::{Reader, Writer};
+    let outcome = (|| -> Option<Result<Vec<u8>, RendezvousDenied>> {
+        let mut r = Reader::new(body);
+        Some(match action {
+            "open" => {
+                r.finish().ok()?;
+                server.open(now).map(|(slot, token)| {
+                    let mut w = Writer::with_capacity(1 + ID_LEN);
+                    w.u8(slot).fixed(&token);
+                    w.finish()
+                })
+            }
+            "join" => {
+                let slot = r.u8().ok()?;
+                r.finish().ok()?;
+                server.join(slot, now).map(|token| token.to_vec())
+            }
+            "post" | "take" | "close" => {
+                let slot = r.u8().ok()?;
+                let token: SlotToken = r.fixed().ok()?;
+                match action {
+                    "post" => server
+                        .post(slot, &token, r.rest(), now)
+                        .map(|()| Vec::new()),
+                    "take" => {
+                        r.finish().ok()?;
+                        server.take(slot, &token, now).map(|messages| {
+                            let mut w = Writer::with_capacity(
+                                messages.iter().map(|m| m.len() + 4).sum::<usize>() + 4,
+                            );
+                            w.u32(messages.len() as u32);
+                            for message in &messages {
+                                w.var(message);
+                            }
+                            w.finish()
+                        })
+                    }
+                    _ => {
+                        r.finish().ok()?;
+                        server.close(slot, &token, now).map(|()| Vec::new())
+                    }
+                }
+            }
+            _ => return None,
+        })
+    })();
+    match outcome {
+        Some(Ok(body)) => (200, body),
+        Some(Err(denied)) => (denied.http_status(), denied.code().as_bytes().to_vec()),
+        None => (400, b"bad-request".to_vec()),
     }
 }
 
@@ -107,11 +243,31 @@ pub struct Rendezvous {
     opens: VecDeque<i64>,
     joins: VecDeque<i64>,
     suspicious: u64,
+    limits: RendezvousLimits,
 }
 
 impl Rendezvous {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn with_limits(limits: RendezvousLimits) -> Self {
+        Self {
+            limits,
+            ..Self::default()
+        }
+    }
+
+    pub fn limits(&self) -> RendezvousLimits {
+        self.limits
+    }
+
+    fn queued_bytes(&self) -> usize {
+        self.slots
+            .values()
+            .flat_map(|slot| slot.to_host.iter().chain(slot.to_guest.iter()))
+            .map(Vec::len)
+            .sum()
     }
 
     fn sweep(&mut self, now: i64) {
@@ -144,9 +300,23 @@ impl Rendezvous {
         if free.is_empty() {
             return Err(RendezvousDenied::Full);
         }
-        Self::admit(&mut self.opens, MAX_OPENS_PER_WINDOW, now)?;
         let pick = u16::from_le_bytes(random_array::<2>()) as usize % free.len();
         let slot = free[pick];
+        self.open_at(slot, now).map(|token| (slot, token))
+    }
+
+    /// Відкрити скриньку з наперед відомим номером. Так запрошувач тримає один код для
+    /// двох серверів: номер дає сервер EasyWAR, а сервер у застосунку (локальна мережа)
+    /// відкриває скриньку з тим самим номером.
+    pub fn open_at(&mut self, slot: u8, now: i64) -> Result<SlotToken, RendezvousDenied> {
+        self.sweep(now);
+        if slot >= SLOTS {
+            return Err(RendezvousDenied::NoSuchSlot);
+        }
+        if self.slots.contains_key(&slot) {
+            return Err(RendezvousDenied::Full);
+        }
+        Self::admit(&mut self.opens, self.limits.max_opens_per_window, now)?;
         let host = random_array::<ID_LEN>();
         self.slots.insert(
             slot,
@@ -158,13 +328,13 @@ impl Rendezvous {
                 to_guest: VecDeque::new(),
             },
         );
-        Ok((slot, host))
+        Ok(host)
     }
 
     /// Новий учасник приєднується за номером скриньки. Лише один раз на скриньку.
     pub fn join(&mut self, slot: u8, now: i64) -> Result<SlotToken, RendezvousDenied> {
         self.sweep(now);
-        Self::admit(&mut self.joins, MAX_JOINS_PER_WINDOW, now)?;
+        Self::admit(&mut self.joins, self.limits.max_joins_per_window, now)?;
         let Some(entry) = self.slots.get_mut(&slot) else {
             self.suspicious += 1;
             return Err(RendezvousDenied::NoSuchSlot);
@@ -201,8 +371,17 @@ impl Rendezvous {
         message: &[u8],
         now: i64,
     ) -> Result<(), RendezvousDenied> {
-        if message.len() > MAX_MESSAGE {
+        if message.len() > self.limits.max_message {
             return Err(RendezvousDenied::TooLarge);
+        }
+        self.slot_for(slot, token, now)?;
+        if message.len()
+            > self
+                .limits
+                .max_queued_bytes
+                .saturating_sub(self.queued_bytes())
+        {
+            return Err(RendezvousDenied::QueueFull);
         }
         let (entry, side) = self.slot_for(slot, token, now)?;
         let queue = match side {
@@ -255,6 +434,63 @@ mod tests {
     use crate::pairing::{PairCode, PairStart, Role};
 
     const T0: i64 = 1_761_800_000;
+
+    #[test]
+    fn open_at_keeps_one_number_for_two_servers_and_limits_bind() {
+        let mut server = Rendezvous::new();
+        let token = server.open_at(42, T0).unwrap();
+        assert_eq!(server.open_at(42, T0), Err(RendezvousDenied::Full));
+        assert_eq!(server.open_at(SLOTS, T0), Err(RendezvousDenied::NoSuchSlot));
+        server.post(42, &token, b"x", T0).unwrap();
+
+        let mut small = Rendezvous::with_limits(RendezvousLimits {
+            max_message: 8,
+            max_queued_bytes: 12,
+            ..RendezvousLimits::default()
+        });
+        let (slot, host) = small.open(T0).unwrap();
+        assert_eq!(
+            small.post(slot, &host, &[0; 9], T0),
+            Err(RendezvousDenied::TooLarge)
+        );
+        small.post(slot, &host, &[0; 8], T0).unwrap();
+        assert_eq!(
+            small.post(slot, &host, &[0; 5], T0),
+            Err(RendezvousDenied::QueueFull)
+        );
+        small.post(slot, &host, &[0; 4], T0).unwrap();
+        assert!(RendezvousLimits::worker().max_message < MAX_MESSAGE);
+    }
+
+    #[test]
+    fn handle_request_speaks_the_same_protocol_and_codes() {
+        let mut server = Rendezvous::new();
+        let (status, opened) = handle_request(&mut server, "open", &[], T0);
+        assert_eq!((status, opened.len()), (200, 1 + ID_LEN));
+        let (status, body) = handle_request(&mut server, "join", &[opened[0]], T0);
+        assert_eq!((status, body.len()), (200, ID_LEN));
+        let (status, body) = handle_request(&mut server, "join", &[opened[0]], T0);
+        assert_eq!(
+            (status, body.as_slice()),
+            (409, b"already-joined".as_slice())
+        );
+        let mut post = opened.clone();
+        post.extend_from_slice(b"hello");
+        assert_eq!(handle_request(&mut server, "post", &post, T0).0, 200);
+        let (status, _) = handle_request(&mut server, "nope", &[], T0);
+        assert_eq!(status, 400);
+        for denied in [
+            RendezvousDenied::Full,
+            RendezvousDenied::RateLimited,
+            RendezvousDenied::NoSuchSlot,
+            RendezvousDenied::AlreadyJoined,
+            RendezvousDenied::BadToken,
+            RendezvousDenied::TooLarge,
+            RendezvousDenied::QueueFull,
+        ] {
+            assert_eq!(RendezvousDenied::from_code(denied.code()), Some(denied));
+        }
+    }
 
     #[test]
     fn two_sides_meet_and_finish_pake_through_the_server() {

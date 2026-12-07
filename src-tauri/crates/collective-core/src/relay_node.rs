@@ -468,6 +468,61 @@ impl<S: NodeStore> RelayNode<S> {
         Ok(latest)
     }
 
+    /// Вузол у застосунку учасника (обмін у локальній мережі): обслуговувати колектив, чий
+    /// журнал складу застосунок уже перевірив і тримає сам. Засновника на цьому вузлі не
+    /// чекаємо (застосунок — учасник цього журналу); колектив додається до списку, тож далі
+    /// журнал оновлюють лише чинні учасники звичайним `journal`. Імен журнал не містить,
+    /// розходження з відомим вузлу — відмова, коротший журнал нічого не змінює.
+    pub fn host_verified(
+        &mut self,
+        collective_id: CollectiveId,
+        records: Vec<Vec<u8>>,
+    ) -> Result<u64, NodeDenied> {
+        if records.iter().any(|bytes| {
+            matches!(
+                MembershipRecord::from_bytes(bytes),
+                Ok(MembershipRecord::SetName(_))
+            )
+        }) {
+            return Err(NodeDenied::NamesRefused);
+        }
+        let membership = rebuild(collective_id, &records)?;
+        let founder = founder(&collective_id, &membership).ok_or(NodeDenied::JournalInvalid)?;
+        if let HostedPolicy::Listed(list) = &mut self.allowed {
+            let entry = HostedCollective {
+                collective: fingerprint(&collective_id),
+                founder: fingerprint(&founder),
+            };
+            if !list.contains(&entry) {
+                list.push(entry);
+            }
+        }
+        if let Some(hosted) = self.hosted.get_mut(&collective_id) {
+            let common = hosted.records.len().min(records.len());
+            if hosted.records[..common] != records[..common] {
+                return Err(NodeDenied::JournalDiverged);
+            }
+            if records.len() > hosted.records.len() {
+                self.store.write_journal(&collective_id, &records)?;
+                hosted.records = records;
+                hosted.membership = membership;
+            }
+            return Ok(hosted.membership.latest_seq());
+        }
+        let relay = self.relay_for(&collective_id)?;
+        self.store.write_journal(&collective_id, &records)?;
+        let latest = membership.latest_seq();
+        self.hosted.insert(
+            collective_id,
+            Hosted {
+                records,
+                membership,
+                relay,
+            },
+        );
+        Ok(latest)
+    }
+
     /// Обробити запит `дія` з тілом `колектив (16) ‖ запит`. `node` — без тіла.
     pub fn handle(&mut self, action: &str, body: &[u8], now: i64) -> Result<Vec<u8>, NodeDenied> {
         if action == "node" {
@@ -670,6 +725,7 @@ mod tests {
 
         on_both_stores!(
             founder_journal_then_put_fetch_ack_survive_restart,
+            member_app_hosts_verified_journal,
             only_listed_collectives_and_the_founder_start_a_journal,
             journal_grows_only_from_members_and_never_diverges,
             node_keeps_packets_up_to_seven_days,
@@ -785,6 +841,57 @@ mod tests {
             Err(NodeDenied::NotFounder)
         );
         assert_eq!(relay.hosted_len(), 0);
+    }
+
+    /// Вузол у застосунку учасника: журнал дає сам застосунок (без засновника), далі
+    /// звичайні put/fetch; коротший журнал нічого не змінює, розходження — відмова.
+    fn member_app_hosts_verified_journal<S: NodeStore>(make: impl Fn() -> S) {
+        let world = World::new();
+        let mut relay = RelayNode::with_store(make(), Vec::new(), limits()).unwrap();
+        assert_eq!(
+            relay.host_verified(world.collective, world.records(4)),
+            Ok(4)
+        );
+        assert_eq!(
+            relay.host_verified(world.collective, world.records(2)),
+            Ok(4)
+        );
+        let scope = member_scope(&world.collective, &world.founder.id());
+        let envelope = world.envelope(&world.bob, scope);
+        let put = world.body(
+            PutRequest::sign(
+                &world.collective,
+                world.bob.id(),
+                &world.bob.device,
+                envelope.clone(),
+                NOW + 3600,
+                NOW,
+            )
+            .to_bytes(),
+        );
+        relay.handle("put", &put, NOW).unwrap();
+        let fetch = world.body(
+            FetchRequest::sign(
+                &world.collective,
+                world.founder.id(),
+                &world.founder.device,
+                scope,
+                0,
+                10,
+                NOW + 1,
+            )
+            .to_bytes(),
+        );
+        let page = Page::from_bytes(&relay.handle("fetch", &fetch, NOW + 1).unwrap()).unwrap();
+        assert_eq!(page.envelopes, vec![envelope]);
+        // Чужий журнал із тим самим ідентифікатором не підміняє відомий.
+        let other = World::new();
+        let foreign: Vec<Vec<u8>> = other.records(4);
+        assert_eq!(
+            relay.host_verified(world.collective, foreign),
+            Err(NodeDenied::JournalInvalid)
+        );
+        assert_eq!(relay.hosted_len(), 1);
     }
 
     fn founder_journal_then_put_fetch_ack_survive_restart<S: NodeStore>(make: impl Fn() -> S) {

@@ -1,0 +1,112 @@
+name: Relay deploy
+
+# Розгортання ретранслятора EasyWAR (relay-worker/) на Cloudflare без комп'ютера власника.
+# Власник один раз додає секрет репозиторію CLOUDFLARE_API_TOKEN (шаблон токена «Edit Cloudflare
+# Workers» у панелі Cloudflare). Якщо токен бачить кілька акаунтів, процес сам бере той, чий піддомен
+# workers.dev — «easywar» (там, де вже працює ретранслятор); секрет CLOUDFLARE_ACCOUNT_ID — лише щоб задати вручну.
+# Далі розгортання запускається пушем змін Worker у main чи робочу гілку колективів або кнопкою
+# «Run workflow» / «Re-run jobs». Секрет вузла RELAY_NODE_KEY уже лежить у Cloudflare і цим
+# процесом не змінюється. Список колективів — змінна репозиторію RELAY_COLLECTIVES (без неї —
+# відкритий режим `*`, рішення власника 05.12.2026). Докладно: docs/RELAY_CLOUDFLARE.md.
+
+on:
+  push:
+    branches: [main, claude/collectives-lan-wan]
+    paths:
+      - relay-worker/**
+      - src-tauri/crates/collective-core/**
+      - .github/workflows/relay-deploy.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: relay-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      RELAY_COLLECTIVES: ${{ vars.RELAY_COLLECTIVES }}
+      RELAY_URL: https://easywar-relay.easywar.workers.dev
+    steps:
+      - name: Secret present
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            {
+              echo "### Ретранслятор не розгорнуто"
+              echo
+              echo "Додайте секрет репозиторію **CLOUDFLARE_API_TOKEN** (Settings → Secrets and variables → Actions)"
+              echo "з токеном Cloudflare за шаблоном «Edit Cloudflare Workers» і натисніть «Re-run jobs»."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::Немає секрету CLOUDFLARE_API_TOKEN: розгортання неможливе."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: relay-worker
+      - name: Worker checks
+        run: |
+          cargo fmt --all --manifest-path relay-worker/Cargo.toml --check
+          cargo test --locked --manifest-path relay-worker/Cargo.toml
+      - name: Install worker-build
+        run: cargo install worker-build --version 0.9.0 --locked
+      - name: Account
+        run: |
+          set -euo pipefail
+          if [ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then echo "Акаунт задано секретом."; exit 0; fi
+          api() { curl -sS --fail-with-body -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4$1"; }
+          ids=$(api "/accounts?per_page=50" | jq -r '.result[].id')
+          count=$(printf '%s\n' "$ids" | grep -c . || true)
+          chosen=""
+          for id in $ids; do
+            sub=$(api "/accounts/$id/workers/subdomain" 2>/dev/null | jq -r '.result.subdomain // empty' || true)
+            echo "Акаунт $id: піддомен workers.dev «${sub:-немає}»"
+            if [ "$sub" = "easywar" ]; then chosen="$id"; fi
+          done
+          if [ -z "$chosen" ] && [ "$count" = 1 ]; then chosen="$ids"; fi
+          if [ -z "$chosen" ]; then
+            echo "::error::Не знайдено акаунта з піддоменом easywar.workers.dev. Додайте секрет CLOUDFLARE_ACCOUNT_ID."
+            exit 1
+          fi
+          echo "CLOUDFLARE_ACCOUNT_ID=$chosen" >> "$GITHUB_ENV"
+          echo "Розгортання в акаунт $chosen"
+      - name: Deploy
+        working-directory: relay-worker
+        run: |
+          collectives="${RELAY_COLLECTIVES:-*}"
+          npx --yes wrangler@4.171.0 deploy --var "RELAY_COLLECTIVES:${collectives}"
+      - name: Smoke check
+        run: |
+          set -u
+          status() { curl -s -o /tmp/body -w '%{http_code}' -X POST "$RELAY_URL$1"; }
+          # Нова версія розходиться мережею Cloudflare кілька секунд: перевіряємо до хвилини.
+          for attempt in $(seq 1 12); do
+            node=$(status /v1/relay/node)
+            pair=$(status /v1/pair/open)
+            pair_bytes=$(wc -c < /tmp/body)
+            if [ "$node" = 200 ] && [ "$pair" = 200 ] && [ "$pair_bytes" = 17 ]; then break; fi
+            sleep 5
+          done
+          {
+            echo "### Ретранслятор розгорнуто"
+            echo
+            echo "- \`POST /v1/relay/node\`: $node"
+            echo "- \`POST /v1/pair/open\`: $pair (тіло $pair_bytes байтів; очікується 17)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          test "$node" = 200
+          test "$pair" = 200
+          test "$pair_bytes" = 17

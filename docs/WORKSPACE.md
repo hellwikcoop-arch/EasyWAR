@@ -231,7 +231,7 @@ export async function mount(container, host) {
 Оболонку перенесено з макета, специфікація й еталонні знімки — у
 [`design/workspace-office/`](design/workspace-office/SPEC.md): токени кольорів (`--interactive-line`,
 `--weak` для контрасту 4,5:1), шрифт UAF Sans (`src/fonts/UAFSans.ttf`,
-рішення власника замість IBM Plex з макета; дрібні підписи — тим самим шрифтом), власні монохромні іконки (`APP_ICONS` у `workspace-core.js`); EasyGreen, EasyDoc і EasySlide показують замість них кольорові емблеми з логотипів власника (`src/brand-art/easygreen-mark.svg`, `easydoc-mark.svg`, `easyslide-mark.svg`, векторизовані, без растру), на темній плитці `.ws-icon-tile.has-mark`, з двоколірною назвою картки й акцентом `--app` кольору логотипа. EasyFLY і easyPay мають готові плитки-зображення `src/brand-art/easyfly-mark.webp` і `easypay-mark.webp` (`art: true`, клас `.has-art`, на всю плитку). Обкладинки карток — банери модулів `src/workspace/covers/{weather,sun,easypay,easyfly,collectives,collective-demo}.webp` (у «Колективів» — банер WAN, у демо — LAN) (640×360, `appCover` у `workspace-dom.js`, клас `.has-cover`, смуга-«корінець» тоді не малюється). Тло екрана — фон «Середовища» `src/brand-art/workspace-bg.webp` (графітові грані й лінії рельєфу, під затемненням, нерухомий при прокручуванні; правило `#ws-home.ws-screen` у `workspace.css`). Ті самі емблеми: `fileMark` (20 px) у рядках «Бібліотеки» (`appForExt(item.ext)`) і «Файлів» (`file.app`), значок вікна редактора й емблема над завантаженням (`app-frame.js`), шапка EasyGreen (`easygreen-panel.js`), завантаження EasySlide (`easyslide/app.js`) і EasyDoc (копія `src/public/workspace/easydoc/easydoc-mark.svg`, бо сторінка редактора лежить у `public` і не проходить через Vite; тест звіряє копію з `src/brand-art`). Екран
+рішення власника замість IBM Plex з макета; дрібні підписи — тим самим шрифтом), власні монохромні іконки (`APP_ICONS` у `workspace-core.js`); EasyGreen, EasyDoc і EasySlide показують замість них кольорові емблеми з логотипів власника (`src/brand-art/easygreen-mark.svg`, `easydoc-mark.svg`, `easyslide-mark.svg`, векторизовані, без растру), на темній плитці `.ws-icon-tile.has-mark`, з двоколірною назвою картки й акцентом `--app` кольору логотипа. EasyFLY і easyPay мають готові плитки-зображення `src/brand-art/easyfly-mark.webp` і `easypay-mark.webp` (`art: true`, клас `.has-art`, на всю плитку). Обкладинки карток — банери модулів `src/workspace/covers/{weather,sun,easypay,easyfly,collectives,collectives-lan}.webp` (банери WAN і LAN) (640×360, `appCover` у `workspace-dom.js`, клас `.has-cover`, смуга-«корінець» тоді не малюється). Тло екрана — фон «Середовища» `src/brand-art/workspace-bg.webp` (графітові грані й лінії рельєфу, під затемненням, нерухомий при прокручуванні; правило `#ws-home.ws-screen` у `workspace.css`). Ті самі емблеми: `fileMark` (20 px) у рядках «Бібліотеки» (`appForExt(item.ext)`) і «Файлів» (`file.app`), значок вікна редактора й емблема над завантаженням (`app-frame.js`), шапка EasyGreen (`easygreen-panel.js`), завантаження EasySlide (`easyslide/app.js`) і EasyDoc (копія `src/public/workspace/easydoc/easydoc-mark.svg`, бо сторінка редактора лежить у `public` і не проходить через Vite; тест звіряє копію з `src/brand-art`). Екран
 завантаження показує етапи «Завантаження…» (вантажиться `app.js`) → «Підготовка…» (працює
 `mount`) → «Готово» (зникає); що відбувається в редакторі після `mount`, показує сам застосунок.
 Кольори — темно-синя схема лаунчера з акцентом роду військ (рішення власника 20.10.2026, замість
@@ -876,14 +876,24 @@ Rust) → `table_repo_journal_append(folderId, rows)` (`excel_forms/journal.rs`:
 (припущено 12 місяців), 
 друк/PDF/CSV через Tauri на пристрої не перевірені.
 
-## «Колектив (демо)» (розділ «Колективи»)
+## «Колективи (WAN)» і «Колективи (LAN)» (розділ «Колективи»)
 
-Застосунок `collective-demo`, без файлів (`extensions: []`), відкривається в iframe головного вікна, як
-«Погода» (`opensInEditorWindow` → `false`). Демонстрація S1 Sync MVP (наказ JE 29.10.2026): два
-ізольовані клієнти в пам'яті вікна на синтетичних даних. Логіка — `collective-demo-core.js` поверх наявних
-ядер `shared-table-core.js` (C1b), `report-submission-core.js` і `sync-policy-core.js` (C1d); паралельних
-реалізацій немає. Без мережі, команд Tauri, профілів, бази й сховищ браузера — це перевіряє
-`tests/collective-demo.test.mjs`; `tests/collective-core-boundaries.test.mjs` дозволяє ядра C1 лише цьому
-файлу. Підпис — демонстраційна позначка, не криптографія; S2 замінить доставку в пам'яті сховищем і
-перевіркою в Rust без зміни сценарію.
+Дві картки одного екрана (рішення власника 07.12.2026). `collectives` — «Колективи (WAN)»: локальна мережа
+спершу, сервер EasyWAR запасний. `collectives-lan` — «Колективи (LAN)»: `src/workspace/collectives-lan/app.js`
+лише викликає `mount` з `collectives/app.js` з `{ mode: 'lan' }`. Обидві — застосунки вікна редактора
+(`EDITOR_APPS` у `office_files.rs`), ті самі колективи профілю й ті самі дані профілю (простір імен
+`collectives`; для `collectives-lan` його відкриває `profile_data_window_allows`).
 
+Режим `lan` в екрані: немає розділу «Сервер» і форми сервера файлового середовища, збережена адреса сервера
+не читається, «Доповісти» йде з транспортом `lan`, «Оновити таблицю» не викликає `relaySync`; дерево складу
+показує «Не поруч» замість «Через сервер». `createHost` для `collectives-lan` дає `workspaceSync: null`.
+Межу тримає Rust, не інтерфейс: `office_files::ensure_collectives_wan` пускає команди сервера
+(`collective_relay_probe/connect/share/join/sync/enable_builtin`, `collective_workspace_call`) лише з картки
+WAN (з LAN — `OfficeFileError::LanOnly`), автоперевірка вбудованого сервера (`collective_relay_auto`) з картки
+LAN не виконується, а `collective_report_prepare` з неї приймає лише транспорт `lan`. Перевіряє
+`tests/office-isolation.test.mjs` і тест `collective_commands_require_active_collectives_app`.
+
+Демонстрацію S1 «Колектив (демо)» (`collective-demo`, спільна таблиця двох клієнтів у пам'яті вікна) прибрано
+07.12.2026 разом із `tests/collective-demo.test.mjs`. Ядра C1 (`shared-table-core.js`,
+`report-submission-core.js`, `sync-policy-core.js`) лишаються з власними тестами; застосунок їх не імпортує
+(`tests/collective-core-boundaries.test.mjs`). Її обкладинка (банер LAN) тепер у `covers/collectives-lan.webp`.

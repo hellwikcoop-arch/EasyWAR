@@ -5,11 +5,14 @@ import { createRadarScope } from './launcher-radar.js';
 import { echoForTone } from './launcher-radar-core.js';
 import {
   HUD_CARDS,
+  REVEAL_CARDS,
+  START_CARDS,
   azimuthDeg,
   bindLabel,
   cardEdgePoint,
   cardIdFromButton,
   cardStatus,
+  customCardShown,
   hudCard,
   lockLines,
   readoutText,
@@ -98,10 +101,19 @@ function el(tag, className, text) {
   return node;
 }
 
+// Схована за станом профілю картка (ВЛАСН без власних таблиць). Окремий клас, а не ew-module-off:
+// той означає «модуль вимкнено в профілі», а «Колонки» й радар ховають обидва (launcher-hud.css).
+const START_HIDDEN = 'ew-start-hidden';
+/** Картку видно на стартовому екрані: її не вимкнено в профілі й не сховано за станом профілю. */
+const shownOnStart = button => Boolean(button) && !button.classList.contains('ew-module-off') && !button.classList.contains(START_HIDDEN);
+
 if (view) {
   const profiles = () => window.EWProfiles || null;
   let customKnown = false;
   let customCount = 0;
+  let customProfile; // активний профіль з останньої ew-profiles-changed: для іншого лічильник ще невідомий
+  let customSeq = 0; // відповідь застарілого читання не перезаписує новішу
+  let startShownKey = null; // які картки видно на стартовому екрані (syncStartCards): зміна — новий масштаб
   let lockedId = '';
   let hoverId = '';
   let frame = 0;
@@ -208,7 +220,10 @@ if (view) {
   }
 
   const backs = new Map();
-  for (const card of HUD_CARDS) {
+  // Сховану картку (ССО) не переносимо в колонки радара: кнопка лишається в схованій сітці
+  // .branch-cards, тож її немає ні на екрані, ні в порядку Tab, ні серед цілей радара.
+  // ВЛАСН (REVEAL_CARDS) переноситься останньою праворуч, а видно її лише за станом профілю (syncStartCards).
+  for (const card of [...START_CARDS, ...REVEAL_CARDS]) {
     const button = card.id === 'pvk' || card.id === 'dshv'
       ? view.querySelector(`[aria-controls="${card.id}-tile"]`)
       : view.querySelector(`.branch-card[data-branch="${card.id}"]`);
@@ -235,15 +250,9 @@ if (view) {
     button.append(edge);
     bindTilt(button);
   }
-  for (const column of [leftCol, rightCol]) {
-    const visible = [...column.children].filter(node => !node.hidden);
-    if (visible[0]) visible[0].classList.add('orb-arc');
-    if (visible[3]) visible[3].classList.add('orb-arc');
-  }
-
   const tray = el('div', 'hud-launch-tray');
   tray.hidden = true;
-  for (const id of [...HUD_CARDS.filter(card => !card.soon).map(card => card.id), 'map']) {
+  for (const id of [...START_CARDS.filter(card => !card.soon).map(card => card.id), 'map']) {
     const button = el('button', '', 'Відкрити');
     button.type = 'button';
     button.dataset.hudLaunch = id;
@@ -383,8 +392,34 @@ if (view) {
     if (bar) bar.dataset.fill = status.fill;
   }
 
+  /**
+   * ВЛАСН (REVEAL_CARDS) видно лише за customCardShown; схована картка випадає з екрана (CSS),
+   * з порядку Tab (inert) і з цілей радара (radarTargets). «Колонки» читають той самий клас.
+   * Захоплену чи наведену картку, яку щойно сховано (ВЛАСН або модуль, вимкнений у профілі), відпускаємо.
+   * Змінився набір видимих карток — колонка стала вищою чи нижчою: index.html (fitStart) має
+   * переміряти масштаб стартового екрана, тож шлемо resize, як і перемикач «Радар / Колонки».
+   */
+  function syncStartCards() {
+    const othersShown = START_CARDS.filter(card => shownOnStart(backs.get(card.id))).length;
+    for (const card of REVEAL_CARDS) {
+      const button = backs.get(card.id);
+      if (!button) continue;
+      const show = customCardShown({ customKnown, customCount }, othersShown);
+      if (button.classList.contains(START_HIDDEN) === !show) continue;
+      button.classList.toggle(START_HIDDEN, !show);
+      button.inert = !show;
+      if (!show) button.style.removeProperty('--ping');
+    }
+    if (lockedId && backs.has(lockedId) && !shownOnStart(backs.get(lockedId))) release();
+    if (hoverId && !shownOnStart(backs.get(hoverId))) hoverId = '';
+    const shownKey = [...backs].filter(([, button]) => shownOnStart(button)).map(([id]) => id).join(' ');
+    if (startShownKey !== null && shownKey !== startShownKey) requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+    startShownKey = shownKey;
+  }
+
   function refresh() {
     for (const [id, button] of backs) paintCard(button, hudCard(id));
+    syncStartCards();
     if (lockedId) fillPanel(lockedId);
     schedule(); // без руху радар малюється лише на запит: нові стани карток мають потрапити на нього
   }
@@ -462,6 +497,7 @@ if (view) {
   function lock(id) {
     const card = hudCard(id);
     if (!card) return;
+    if (backs.has(id) && !shownOnStart(backs.get(id))) return; // сховану картку панель не відкриває
     if (card.soon) {
       toast('Модуль ССО перебуває у розробці');
       return;
@@ -488,7 +524,7 @@ if (view) {
     const card = hudCard(id);
     const button = id ? backs.get(id) : null;
     const cone = radar.querySelector('.ring-cone');
-    if (!button || button.classList.contains('ew-module-off')) {
+    if (!shownOnStart(button)) {
       radar.classList.remove('is-aimed');
       readout.classList.remove('is-aimed');
       readout.textContent = readoutText(null);
@@ -541,7 +577,7 @@ if (view) {
     const list = [];
     for (const card of HUD_CARDS) {
       const button = backs.get(card.id);
-      if (button) list.push({ button, accent: card.accent, ...echoForTone(tones.get(card.id)) });
+      if (shownOnStart(button)) list.push({ button, accent: card.accent, ...echoForTone(tones.get(card.id)) });
     }
     return list;
   }
@@ -580,7 +616,7 @@ if (view) {
     const id = targetId();
     const card = hudCard(id);
     const button = id ? backs.get(id) : null;
-    if (card && button && !button.classList.contains('ew-module-off')) {
+    if (card && shownOnStart(button)) {
       const radarRect = radar.getBoundingClientRect();
       const from = { x: radarRect.left + radarRect.width / 2, y: radarRect.top + radarRect.height / 2 };
       const to = cardEdgePoint(button.getBoundingClientRect(), card.side);
@@ -711,7 +747,7 @@ if (view) {
     const button = event.target.closest?.('[data-hud]');
     if (!button || !view.contains(button)) return;
     const card = hudCard(button.dataset.hud);
-    if (!card || card.soon || button.classList.contains('ew-module-off')) return;
+    if (!card || card.soon || !shownOnStart(button)) return;
     event.preventDefault();
     release();
     window.EW_LAUNCHER?.openBranch(card.id);
@@ -734,7 +770,23 @@ if (view) {
   tickClock();
   setInterval(tickClock, 1000);
 
-  window.addEventListener('ew-profiles-changed', () => { refresh(); void loadCustom(); });
+  window.addEventListener('ew-profiles-changed', (event) => {
+    // Інший профіль: лічильник попереднього не показуємо, доки не прочитано свій (ВЛАСН ховається).
+    const profileId = event?.detail?.activeProfileId ?? null;
+    if (customProfile !== undefined && profileId !== customProfile) { customKnown = false; customCount = 0; }
+    customProfile = profileId;
+    refresh();
+    void loadCustom();
+  });
+  // Таблиці «Власного модуля» створюють і видаляють у самому модулі, а ew-profiles-changed тоді не
+  // надходить: лічильник перечитуємо, щойно користувач повертається на стартовий екран
+  // (showBranches в index.html знімає data-active-branch з body).
+  let shownBranch = document.body.dataset.activeBranch || '';
+  new MutationObserver(() => {
+    const branch = document.body.dataset.activeBranch || '';
+    if (shownBranch && !branch) void loadCustom();
+    shownBranch = branch;
+  }).observe(document.body, { attributes: true, attributeFilter: ['data-active-branch'] });
   const CHECKLIST_MIN_OPEN = 120;
   function placeChecklist() {
     const gap = 12;
@@ -754,7 +806,8 @@ if (view) {
     }
     if (check.hidden || check.offsetHeight === 0) return;
     check.style.bottom = `${bottom}px`;
-    const last = leftCol.querySelector('.orb-card:last-child');
+    // Остання видима ліва картка (АА): схована (вимкнена в профілі) має нульову рамку.
+    const last = [...leftCol.children].filter(shownOnStart).at(-1);
     const limitTop = last ? last.getBoundingClientRect().bottom + gap : gap;
     const available = Math.floor(dockTop - gap - limitTop);
     // На низьких екранах (1024×768, 1280×720) список не влазить під картки: згортаємо до
@@ -812,9 +865,9 @@ if (view) {
   }
 
   window.addEventListener('resize', () => { aim(); placeChecklist(); });
-  // Межу чекліста міряємо по рамці останньої картки, а 3D-нахил колонок (transition .5s) і
-  // вступна анімація змінюють цю рамку вже після першого виміру: перераховуємо, коли вони
-  // закінчились і коли колонка змінила розмір, інакше список налазить на «Артилерію».
+  // Межу чекліста міряємо по рамці останньої видимої лівої картки (АА: ліворуч три картки авіації),
+  // а 3D-нахил колонок (transition .5s) і вступна анімація змінюють цю рамку вже після першого виміру:
+  // перераховуємо, коли вони закінчились і коли колонка змінила розмір, інакше список налазить на картку.
   leftCol.addEventListener('transitionend', (event) => {
     if (event.target === leftCol && event.propertyName === 'transform') placeChecklist();
   });
@@ -835,13 +888,19 @@ if (view) {
   }
 
   async function loadCustom() {
+    const seq = ++customSeq;
     if (typeof window.__TAURI_INTERNALS__?.invoke !== 'function') { customKnown = false; refresh(); return; }
+    let known = false;
+    let count = 0;
     try {
       const { invoke } = await import('@tauri-apps/api/core');
       const list = await invoke('list_dashboard_modules', { branch: 'custom' });
-      customCount = Array.isArray(list) ? list.length : 0;
-      customKnown = true;
-    } catch { customKnown = false; }
+      count = Array.isArray(list) ? list.length : 0;
+      known = true;
+    } catch { known = false; }
+    if (seq !== customSeq) return; // поки чекали, профіль змінився: діє новіше читання
+    customKnown = known;
+    customCount = known ? count : 0;
     refresh();
   }
 
