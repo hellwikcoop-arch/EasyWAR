@@ -24,7 +24,7 @@ import {
   mainTableOf, modulesFor, roleLabelOf, sourceTables, tableLabelOf,
 } from './easybase-catalog-core.js';
 import {
-  cleanFilter, cleanPeriod, createStateCore, defaultLayout, defaultState, filterValueLabel, medicalWindow, sizesFor,
+  cleanFilter, cleanPeriod, createStateCore, defaultLayout, defaultState, filterValueLabel, mapCodesOf, medicalWindow, sizesFor,
 } from './easybase-state-core.js';
 import { FILE_STATES, LINK_UNIT, LLK_MONTHS, PMO_MONTHS } from './easybase-data-core.js';
 import { carries, roleLabel } from './easybase-roles-core.js';
@@ -150,11 +150,10 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
     ctx.fuelTables = ctx.tables.filter(table => table.kind === 'fuel').map(table => table.id);
     // Номери частин підрозділу: ручна карта прийнятого зв'язку або те, що вивів набір даних.
     const map = ctx.accepted.has(LINK_UNIT) && isObject(decisions.links?.maps?.[LINK_UNIT]) ? decisions.links.maps[LINK_UNIT] : {};
+    // Порожній список у карті — рішення «номера немає»: виведений номер тоді не діє.
     ctx.codesOf = name => {
       const subunit = SUBUNIT_BY_NAME.get(name);
-      const decided = [map[name], subunit ? map[subunit.id] : null].map(value => arr(Array.isArray(value) ? value : [value]))
-        .map(list => unique(list.filter(code => typeof code === 'string' && code.trim()).map(code => code.trim()))).find(list => list.length);
-      return decided ?? arr(subunit?.unitCodes);
+      return mapCodesOf(map, [name, subunit?.id]) ?? arr(subunit?.unitCodes);
     };
     ctxMemo = { key, value: ctx };
     return ctx;
@@ -459,12 +458,15 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
       return person && f21 && ids.has(item.personId) && c.has(f21.table, item.kind) && c.has(person.table, item.kind);
     });
   }
-  BUILD['kpi-links'] = env => {
-    if (!env.c.people.length) return noPeople(env);
+  /** Числа картки «Зв’язки»: особи (з фільтрами дашборда), ті, що в кількох таблицях, і розбіжності Д-02 ↔ Ф-21. */
+  function linksNumbers(env) {
     const people = peopleOf(env);
     const ids = new Set(people.map(p => p.id));
-    const linked = people.filter(p => recordsOf(env.c, p) >= 2);
-    const conflicts = conflictsOf(env.c, ids);
+    return { people, linked: people.filter(p => recordsOf(env.c, p) >= 2), conflicts: conflictsOf(env.c, ids) };
+  }
+  BUILD['kpi-links'] = env => {
+    if (!env.c.people.length) return noPeople(env);
+    const { people, linked, conflicts } = linksNumbers(env);
     return ok(kpi(env, {
       icon: 'link', label: 'Зв’язки', sub: 'Особи в кількох таблицях', valueText: num(linked.length),
       tone: conflicts.length ? 'warn' : 'good', statusTone: true, noteTone: conflicts.length ? 'warn' : null,
@@ -1556,6 +1558,29 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
   /** Підрозділи для «Картки підрозділу» і фільтра. */
   const unitOptions = () => SUBUNITS.map(subunit => ({ id: subunit.name, label: subunit.name, short: subunit.short ?? subunit.name }));
 
+  /**
+   * Числа картки «Зв’язки» (ті самі, що в `BUILD['kpi-links']`) для шторки «Зв’язки таблиць»: { linked, people,
+   * conflicts, filters: ['Підрозділ — Управління'] } або null, коли картку не можна побудувати.
+   */
+  function linksSummary(state) {
+    const inst = resolveInstance(state, 'kpi-links');
+    if (!inst) return null;
+    const c = ctxFor(state);
+    const env = envFor(state, inst, c);
+    if (!availability(c, env.module).available || !c.people.length) return null;
+    const { people, linked, conflicts } = linksNumbers(env);
+    return {
+      linked: linked.length, people: people.length, conflicts: conflicts.length,
+      filters: env.applied.map(filter => `${LABELS.filterRoles[filter.role]} — ${filter.label}`),
+    };
+  }
+  /** Модуль бере таблицю ПММ із графою «Військова частина», а про зв'язок LINK_UNIT уже вирішено (зв’язано чи ні). */
+  function linkDecidedFor(state, module) {
+    if (!module || module.group !== 'data') return false;
+    const c = ctxFor(state);
+    if (!c.accepted.has(LINK_UNIT) && !c.declined.has(LINK_UNIT)) return false;
+    return sourceTables(c, module).some(table => c.tableById.get(table)?.kind === 'fuel' && c.has(table, 'unitCode'));
+  }
   /** Усе, що треба меню «⋯» одного модуля, або null. */
   function menuFor(state, id) {
     const inst = findInstance(state, id);
@@ -1570,6 +1595,10 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
     const range = stateCore.periodRange(state, active);
     const hiddenParts = arr(inst.hiddenParts);
     const carousel = isObject(state?.layout?.carousel) ? state.layout.carousel : {};
+    // Картка пального після рішення про зв'язок «Підрозділ ↔ Військова частина» (смуги вже немає) веде до шторки
+    // «Зв’язки таблиць»: там зв'язок розривають, повертають пропозицію чи міняють номери частин, навіть коли
+    // картки «Зв’язки» на дашборді немає або її не можна поставити.
+    const opensPanel = module.opensPanel ?? (linkDecidedFor(state, source) ? 'links' : null);
     return {
       id: inst.id, moduleId: module.id, title: module.title,
       sizes: sizesFor(module.id).map(w => ({ w, label: LABELS.sizes[w], current: inst.w === w })),
@@ -1590,8 +1619,8 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
         .map((item, i) => ({ id: item.id, title: `Карусель ${i + 1}`, has: arr(carousel[item.id]?.slides).includes(inst.id) })),
       opensTab: module.opensTab, opensTabLabel: module.opensTab ? LABELS.tabs[module.opensTab] : null,
       // Картка без вкладки, що відкриває шторку («Зв’язки» → «Зв’язки таблиць»), теж кудись веде.
-      opensPanel: module.opensPanel, opensPanelLabel: module.opensPanel ? LABELS.panels[module.opensPanel] : null,
-      noTabText: module.opensTab || module.opensPanel ? null : module.group === 'personal' ? MSG.noTabPersonal : MSG.noTab,
+      opensPanel, opensPanelLabel: opensPanel ? LABELS.panels[opensPanel] : null,
+      noTabText: module.opensTab || opensPanel ? null : module.group === 'personal' ? MSG.noTabPersonal : MSG.noTab,
       removeNote: module.group === 'personal' ? MSG.removeNotePersonal : MSG.removeNote,
     };
   }
@@ -1602,7 +1631,7 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
   return Object.freeze({
     ...stateCore,
     dataset, today, modules, defaultLayout: () => defaultLayout(today), defaultState: () => defaultState(today),
-    viewFor, filesReport, filePreview, columnsReport, peopleList, head, menuFor, bannerSources, unitOptions, medicalOf,
+    viewFor, filesReport, filePreview, columnsReport, peopleList, head, menuFor, bannerSources, unitOptions, medicalOf, linksSummary,
     VIEW_MODULES,
   });
 }

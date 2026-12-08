@@ -15,7 +15,7 @@ import { LINK_CONFLICT_LIMIT, filterConflicts } from '../tables-links-core.js';
 import { LINKS } from './easybase-catalog-core.js';
 import { LINK_UNIT } from './easybase-data-core.js';
 import { count, date, num, quote } from './easybase-format-core.js';
-import { cleanLinkMap } from './easybase-state-core.js';
+import { cleanLinkMap, mapCodesOf } from './easybase-state-core.js';
 
 const arr = value => (Array.isArray(value) ? value : []);
 const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -69,7 +69,26 @@ export const LINKS_TEXT = Object.freeze({
   decisions: 'Рішення про зв’язки',
   decisionsNote: 'Нічого не зв’язується мовчки: зв’язок діє лише після вашого «Зв’язати».',
   openRecord: 'Відкрити запис',
+  /** Чому числа шторки й картки «Зв’язки» різні: шторка порівнює файли інакше й без фільтрів дашборда. */
+  compareNote: 'Розбіжності нижче — окреме порівняння, як у «Зв’язках між таблицями»: усі книги теки за прізвищем з ініціалами, '
+    + 'усі спільні графи й без фільтрів дашборда. Тому їхні числа можуть відрізнятися від картки.',
 });
+
+/**
+ * Що каже картка «Зв’язки» (`core.linksSummary`): ті самі числа, що на дашборді, разом із фільтром, якщо він діє.
+ * → { text, filters, note } або null.
+ */
+export function cardSummaryPart(summary) {
+  if (!isObject(summary)) return null;
+  const filters = arr(summary.filters);
+  const text = `Картка «Зв’язки»: у кількох таблицях ${num(summary.linked)} з ${count(summary.people, ['особи', 'осіб', 'осіб'])}, `
+    + `розбіжностей між бойовим розрахунком і Ф-21 — ${num(summary.conflicts)}.`;
+  return {
+    text,
+    filters: filters.length ? `${filters.length === 1 ? 'Діє фільтр' : 'Діють фільтри'} дашборда: ${filters.join('; ')}.` : null,
+    note: LINKS_TEXT.compareNote,
+  };
+}
 
 /** Звідки easyBASE узяв номер частини підрозділу (data-core, `unitCodeSource`). */
 export const SOURCE_TEXT = Object.freeze({
@@ -79,6 +98,9 @@ export const SOURCE_TEXT = Object.freeze({
   decision: 'вказано вами',
   found: 'знайдено в таблицях',
 });
+
+/** Підрозділ без номера частини (у таблицях немає або знято рішенням). */
+const NO_CODE = 'номера немає';
 
 const STATUS_TONES = Object.freeze({ accepted: 'good', declined: 'neutral', open: 'warn' });
 const STATUS_LABELS = Object.freeze({ accepted: 'зв’язано', declined: 'не зв’язано', open: 'не вирішено' });
@@ -103,7 +125,8 @@ const codesLabel = codes => codes.join(', ');
  *   (і збережений раніше набір із кількох номерів, якщо він є);
  * - `derived` — номер, який easyBASE вивів сам (рівно один доказ у таблицях), `source` — звідки;
  * - `derivable` — номер виведено для кожного підрозділу: «Зв’язати» тоді приймає зв'язок без діалогу;
- * - `selected` — попередній вибір: збережена карта, інакше виведений номер, інакше «— не вказано —».
+ * - `selected` — попередній вибір: збережена карта, інакше виведений номер, інакше «— не вказано —»;
+ * - `cleared` — користувач зняв виведений номер («— не вказано —»): у карті порожній список, номер не діє.
  */
 export function unitLinkModel(dataset, state) {
   const codes = unique(arr(dataset?.unitCodes).filter(code => typeof code === 'string' && code.trim()));
@@ -111,11 +134,13 @@ export function unitLinkModel(dataset, state) {
   const rows = arr(dataset?.subunits).map(sub => {
     const candidates = arr(sub.unitCodeCandidates).slice();
     const derived = candidates.length === 1 ? [candidates[0]] : [];
-    const kept = arr(saved[sub.name] ?? saved[sub.id]);
+    const decided = mapCodesOf(saved, [sub.name, sub.id]);
+    const kept = arr(decided);
+    const cleared = decided !== null && !kept.length;
     const source = !derived.length ? null
       : sub.unitCodeSource && sub.unitCodeSource !== 'decision' ? sub.unitCodeSource : 'found';
     const options = [{ label: LINKS_TEXT.none, codes: [] }, ...codes.map(code => ({ label: code, codes: [code] }))];
-    const chosen = kept.length ? kept : derived;
+    const chosen = kept.length ? kept : cleared ? [] : derived;
     let selected = 0;
     if (chosen.length === 1 && codes.includes(chosen[0])) selected = codes.indexOf(chosen[0]) + 1;
     else if (chosen.length) {
@@ -124,10 +149,11 @@ export function unitLinkModel(dataset, state) {
     }
     let note;
     if (kept.length) note = `${SOURCE_TEXT.decision}: ${codesLabel(kept)}`;
+    else if (cleared) note = `${SOURCE_TEXT.decision}: ${NO_CODE}`;
     else if (derived.length) note = SOURCE_TEXT[source];
     else if (candidates.length > 1) note = `у таблицях кілька номерів: ${codesLabel(candidates)}`;
     else note = 'у таблицях номера немає';
-    return { key: sub.name, name: sub.name, derived, source, candidates, saved: kept, note, options, selected };
+    return { key: sub.name, name: sub.name, derived, source, candidates, saved: kept, cleared, note, options, selected };
   });
   return {
     id: LINK_UNIT, title: UNIT_LINK?.title ?? '', status: statusOf(state, LINK_UNIT), codes, rows,
@@ -144,7 +170,8 @@ const namesText = names => {
 /**
  * Карта з вибору в діалозі. `picks` — номер обраного варіанта для кожного рядка моделі (по порядку; рядок
  * чи індекс, як дає <select>). → { map, chosen, total, missing: [назви без номера], ok }: `map` — для
- * `setLinkMap` (лише підрозділи з номером), `ok` — обрано хоч один номер.
+ * `setLinkMap` (підрозділи з номером; підрозділ із виведеним номером, для якого обрано «— не вказано —», —
+ * з порожнім списком: інакше виведений номер діяв би далі), `ok` — обрано хоч один номер.
  */
 export function linkMapFrom(model, picks) {
   const rows = arr(model?.rows);
@@ -155,11 +182,14 @@ export function linkMapFrom(model, picks) {
     const at = Number.parseInt(list[index], 10);
     const codes = Number.isInteger(at) ? arr(row.options[at]?.codes) : [];
     if (codes.length) map[row.key] = codes.slice();
-    else missing.push(row.name);
+    else {
+      if (arr(row.derived).length) map[row.key] = [];
+      missing.push(row.name);
+    }
   });
   const clean = cleanLinkMap(map);
-  const chosen = clean ? Object.keys(clean).length : 0;
-  return { map: clean, chosen, total: rows.length, missing, ok: chosen > 0 };
+  const chosen = clean ? Object.values(clean).filter(codes => codes.length).length : 0;
+  return { map: chosen ? clean : null, chosen, total: rows.length, missing, ok: chosen > 0 };
 }
 
 /** Що сказати після «Зв’язати» з номерами: скільки підрозділів отримали номер і хто лишився без нього. */
@@ -180,8 +210,9 @@ export function linkedText(result, { saved = false } = {}) {
 export function unitCodesList(dataset, state) {
   const model = unitLinkModel(dataset, state);
   return model.rows.map(row => {
+    if (row.cleared) return { name: row.name, codes: [], text: `${NO_CODE} · ${SOURCE_TEXT.decision}` };
     const codes = row.saved.length ? row.saved : row.derived;
-    if (!codes.length) return { name: row.name, codes: [], text: 'номера немає' };
+    if (!codes.length) return { name: row.name, codes: [], text: NO_CODE };
     return { name: row.name, codes: codes.slice(), text: `${codesLabel(codes)} · ${row.saved.length ? SOURCE_TEXT.decision : SOURCE_TEXT[row.source]}` };
   });
 }
@@ -311,7 +342,8 @@ export function decisionsPart(core, dataset, state) {
 /**
  * Модель шторки «Зв’язки таблиць». `links` — linksModel книг теки (null, поки «Льотний склад» читається);
  * `marks` і `names` — неоднозначні позначки EasyFLY (див. inexactRows); `field` — обрана графа розбіжностей.
- * → { title, loading, conflicts, inexact: { rows, total, cut }, decisions }.
+ * `card` — числа картки «Зв’язки» з фільтром дашборда (`cardSummaryPart`; null, коли картку не побудувати).
+ * → { title, loading, card, conflicts, inexact: { rows, total, cut }, decisions }.
  */
 export function linksDrawer({ core = null, dataset = null, state = null, links = null, marks = [], names = {}, field = '' } = {}) {
   const all = inexactRows(dataset, { marks, names });
@@ -319,6 +351,7 @@ export function linksDrawer({ core = null, dataset = null, state = null, links =
   return {
     title: LINKS_TEXT.drawer,
     loading: !links,
+    card: cardSummaryPart(core?.linksSummary ? core.linksSummary(state) : null),
     conflicts: links ? conflictsPart(links, field) : null,
     inexact: { rows, total: all.length, cut: cutText(rows.length, all.length, 'неточних збігів') },
     decisions: decisionsPart(core, dataset, state),

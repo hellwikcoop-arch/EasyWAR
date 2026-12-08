@@ -714,10 +714,11 @@ test('номер частини: прийнятий зв’язок, та сам
   const maps = { [LINK_UNIT]: { 'вертолітна ланка': ['А0003'], 'Група керівництва польотами': ['А0001', 'А0002'], 'навчальна ланка': [] } };
   const accepted = buildDataset(input, { today: TODAY, decisions: { links: { accepted: [LINK_UNIT], declined: [], maps } } });
   assert.deepEqual(codes(accepted), [
-    derived[0], derived[1], derived[2],
+    ['Навчальна ланка', null, 'decision', [], ['А0001']],
+    derived[1], derived[2],
     ['Вертолітна ланка', 'А0003', 'decision', ['А0003'], ['А0001', 'А0003']],
     ['Група керівництва польотами', 'А0001', 'decision', ['А0001', 'А0002'], []],
-  ], 'карта прийнятого зв’язку переважає; порожній список — як немає');
+  ], 'карта прийнятого зв’язку переважає; порожній список — явне «не вказано», виведений номер не діє');
   assert.deepEqual(accepted.links.unit, { id: LINK_UNIT, state: 'accepted' });
   const declined = buildDataset(input, { today: TODAY, decisions: { links: { accepted: [], declined: [LINK_UNIT], maps } } });
   assert.deepEqual(codes(declined), derived, 'карта відхиленого зв’язку не читається');

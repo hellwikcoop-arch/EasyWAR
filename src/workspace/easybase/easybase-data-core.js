@@ -786,10 +786,13 @@ export function buildDataset(raw = {}, { today = '', decisions = null, folder = 
   for (const record of f21) addEvidence(record.subunit, [...new Set(arr(f21Cells.get(record.id)).flatMap(value => unitCodesIn(value, unitCodes)))], 'text');
   const SOURCES = ['name', 'title', 'text'];
   const codeOf = (id, name) => {
-    const decided = [unitMap[id], unitMap[name]].map(value => (Array.isArray(value) ? value : [value]))
-      .map(list => [...new Set(list.filter(code => typeof code === 'string' && code.trim()).map(text))]).find(list => list.length);
+    // Рішення за id чи назвою підрозділу; порожній список — «номера немає»: виведений номер тоді не діє.
+    const lists = [id, name].filter(key => Object.hasOwn(unitMap, key)).map(key => (Array.isArray(unitMap[key]) ? unitMap[key] : [unitMap[key]]))
+      .map(list => [...new Set(list.filter(code => typeof code === 'string' && code.trim()).map(text))]);
+    const decided = lists.length ? lists.find(list => list.length) ?? [] : null;
     const found = evidence.get(id) ?? new Map();
     const candidates = [...found.keys()].sort((a, b) => a.localeCompare(b, 'uk'));
+    if (decided && !decided.length) return { unitCode: null, unitCodes: [], unitCodeSource: 'decision', unitCodeCandidates: candidates };
     if (decided) return { unitCode: decided[0], unitCodes: decided, unitCodeSource: 'decision', unitCodeCandidates: candidates };
     if (candidates.length !== 1) return { unitCode: null, unitCodes: [], unitCodeSource: null, unitCodeCandidates: candidates };
     const source = SOURCES.find(item => found.get(candidates[0]).has(item));

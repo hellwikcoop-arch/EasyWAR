@@ -1135,7 +1135,7 @@ export function mountEasybaseDashboard(root, {
     const p = `m:${id}:`;
     for (const part of menuModel(m, { edit: editing(), style: inst.style })) {
       if (part.type === 'open') {
-        box.append(button('eb-menu-item', part.label, `${p}open`, () => {
+        box.append(button('eb-menu-item', part.label, part.panel ? `${p}panel` : `${p}open`, () => {
           closeMenu(true);
           if (part.panel) openLinks(`menu:${id}`); else gotoTab(part.tab);
         }, part.panel ? { 'aria-haspopup': 'dialog' } : {}));

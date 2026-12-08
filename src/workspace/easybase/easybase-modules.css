@@ -386,6 +386,9 @@
 }
 /* ---------- «Зв’язки таблиць»: шторка з картки «Зв’язки» і діалог номерів частин ---------- */
 .ws-easybase .eb-links-part{display:grid;gap:8px;min-width:0}
+/* Числа картки «Зв’язки» згори шторки: рядки один під одним, а не поруч (як інші смужки). */
+.ws-easybase .eb-links-card{display:grid;gap:4px}
+.ws-easybase .eb-links-card > p{flex:none}
 .ws-easybase .eb-links-part + .eb-links-part{padding-top:12px;border-top:1px solid var(--eb-line)}
 .ws-easybase .eb-links-sub{color:var(--weak);font:700 14px/1.3 var(--sans)}
 .ws-easybase .eb-links-pairs,.ws-easybase .eb-links-list,.ws-easybase .eb-links-codes{margin:0;padding:0;list-style:none}
@@ -622,7 +625,7 @@
 .ws-easybase .ebc-kpi-value{font:800 40px/1 var(--sans);letter-spacing:-.01em;font-variant-numeric:proportional-nums;white-space:nowrap}
 .ws-easybase .ebc-kpi-unit{font-size:.5em;font-weight:700;letter-spacing:0}
 .ws-easybase .ebc-kpi-body .eb-chip{order:3}
-.ws-easybase .ebc-kpi-note{/* ds:caption */margin:0!important;color:var(--muted);font-size:12px;line-height:1.35}
+.ws-easybase .ebc-kpi-note{/* ds:caption */margin:0!important;color:var(--muted);font-size:12px;line-height:1.35;text-wrap:balance}
 .ws-easybase .ebc-kpi-note[data-tone="bad"]{color:var(--danger)}
 .ws-easybase .ebc-kpi-note[data-tone="warn"]{color:var(--eb-warn)}
 .ws-easybase .ebc-ring{flex:none;width:56px;height:56px;margin-left:auto}

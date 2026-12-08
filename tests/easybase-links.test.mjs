@@ -176,6 +176,11 @@ test('шторка «Зв’язки таблиць»: шар дашборда �
   assert.equal(aside.all(hasClass('eb-drawer-title'))[0].textContent, 'Зв’язки таблиць');
   assert.equal(byFk(aside, 'links-close').getAttribute('aria-label'), 'Закрити «Зв’язки таблиць»');
   assert.deepEqual(aside.all(hasClass('eb-cat-group')).map(node => node.textContent), ['Розбіжності між таблицями', 'Неточні збіги осіб', 'Рішення про зв’язки']);
+  // Згори — числа картки «Зв’язки» і чому розбіжності нижче інші (P6 review F3).
+  const card = aside.all(hasClass('eb-links-card'))[0];
+  assert.equal(card.getAttribute('role'), 'note');
+  assert.match(card.textContent, /^Картка «Зв’язки»: у кількох таблицях \d+ з \d+ ос/u);
+  assert.ok(card.textContent.includes(LINKS_TEXT.compareNote));
   assert.deepEqual(aside.all(hasClass('eb-links-cut')).map(node => node.textContent), ['Показано 300 з 305 розбіжностей.']);
   const items = aside.all(hasClass('eb-links-item'));
   assert.equal(items.filter(node => !node.getAttribute('data-kind')).length, 300, 'розбіжностей не більше 300');

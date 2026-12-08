@@ -25,6 +25,7 @@ import {
 import { DOC_MSG } from '../src/workspace/easybase/easybase-doc-core.js';
 import { defaultLayout } from '../src/workspace/easybase/easybase-state-core.js';
 import { linksFolder } from './helpers/easybase-links-folder.mjs';
+import { columnsFolder } from './helpers/easybase-columns-folder.mjs';
 
 const TODAY = '2026-12-07';
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -136,6 +137,38 @@ test('меню «⋯»: усі пункти по порядку; у констр
   const bare = menuModel(core.menuFor(without(plain, 'p-carousel'), id));
   assert.deepEqual(bare.filter(part => part.type.startsWith('carousel')).map(part => [part.type, part.small]), [['carousel-none', 'каруселі ще немає']]);
   assert.equal(menuModel(null).length, 0);
+});
+
+test('меню «⋯» картки пального: після «Зв’язати» чи «Не зв’язувати» — «Відкрити «Зв’язки таблиць»», навіть без картки «Зв’язки»', () => {
+  // Розрахунок + ПММ: картку «Зв’язки» не поставити (одна таблиця з П.І.Б.), смуга зникає після рішення.
+  const f = columnsFolder();
+  const placed = f.core.place(f.state, 'fuel-left');
+  const id = placed.lastId;
+  assert.equal(f.core.place(placed, 'kpi-links').notice?.tone, 'warn', 'картку «Зв’язки» тут не поставити');
+  const parts = state => menuModel(f.core.menuFor(state, id)).filter(part => part.type === 'open');
+  const open = parts(placed);
+  assert.deepEqual(open.map(part => part.tab ?? part.panel), ['files'], 'до рішення — смуга на картці, у меню лише вкладка');
+  const panel = { type: 'open', label: 'Відкрити «Зв’язки таблиць»', panel: 'links' };
+  for (const decided of [f.core.acceptLink(placed, 'unit-unitCode'), f.core.declineLink(placed, 'unit-unitCode')]) {
+    assert.deepEqual(parts(decided).map(part => part.tab ?? part.panel), ['files', 'links']);
+    assert.deepEqual(parts(decided)[1], panel);
+    assert.equal(menuModel(f.core.menuFor(decided, id), { edit: true }).some(part => part.type === 'open'), false, 'у конструкторі — без переходів');
+  }
+  // «Розірвати» в шторці повертає пропозицію — і смугу на картці, тож пункт меню зникає.
+  const broken = f.core.breakLink(f.core.acceptLink(placed, 'unit-unitCode'), 'unit-unitCode');
+  assert.deepEqual(parts(broken).map(part => part.tab ?? part.panel), ['files']);
+  // Модуль без таблиці ПММ пункту не отримує.
+  const people = f.core.place(f.core.acceptLink(f.state, 'unit-unitCode'), 'kpi-people');
+  assert.equal(menuModel(f.core.menuFor(people, people.lastId)).some(part => part.panel), false);
+});
+
+test('P6 review: шторка «Зв’язки таблиць» — числа картки рядками, свій ключ фокуса пункту шторки; рядок KPI без самотнього слова', () => {
+  const css = read('src/workspace/easybase/easybase-modules.css');
+  assert.match(css, /\.ws-easybase \.ebc-kpi-note\{[^}]*text-wrap:balance/u);
+  assert.match(css, /\.ws-easybase \.eb-links-card\{display:grid;gap:4px\}/u);
+  // Кожен пункт меню «Відкрити…» має свій ключ фокуса: вкладка — :open, шторка — :panel.
+  const dash = read('src/workspace/easybase/easybase-dashboard.js');
+  assert.ok(dash.includes("part.panel ? `${p}panel` : `${p}open`"));
 });
 
 test('каталог: пошук за основами слів, апостроф будь-якого написання, фільтри й лічильники', () => {

@@ -5,11 +5,13 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { linksFolder } from './helpers/easybase-links-folder.mjs';
+import { LINKS_TODAY, linksFolder } from './helpers/easybase-links-folder.mjs';
+import { createEasybaseCore } from '../src/workspace/easybase/easybase-views-core.js';
 import { LINK_UNIT } from '../src/workspace/easybase/easybase-data-core.js';
 import {
-  LINKS_LIMIT, LINKS_TEXT, SOURCE_TEXT, actionText, inexactRows, linkMapFrom, linkedText, linksDrawer, unitCodesList, unitLinkModel,
+  LINKS_LIMIT, LINKS_TEXT, SOURCE_TEXT, actionText, cardSummaryPart, inexactRows, linkMapFrom, linkedText, linksDrawer, unitCodesList, unitLinkModel,
 } from '../src/workspace/easybase/easybase-links-core.js';
+import { columnsFolder } from './helpers/easybase-columns-folder.mjs';
 
 const unitFilter = value => ({ role: 'unit', value, label: value });
 const rowsOf = model => model.rows.map(row => [row.name, row.derived, row.source, row.note, row.options[row.selected].label]);
@@ -83,6 +85,34 @@ test('«Зв’язати» з картою: карта лягає в decisions.
   assert.deepEqual(linkMapFrom(pair, ['0', String(pair.rows[1].selected)]).map, { Управління: ['А0001', 'А0002'] });
 });
 
+test('«— не вказано —» для виведеного номера — рішення: номер більше не діє, пальне за фільтром порожнє, діалог пам’ятає вибір', () => {
+  const { core, dataset, state, rebuild } = linksFolder();
+  const model = unitLinkModel(dataset, state);
+  assert.deepEqual(model.rows[1].derived, ['А0002'], 'для «Управління» номер виведено з графи «Посада»');
+  const pick = linkMapFrom(model, ['1', '0']);
+  assert.deepEqual(pick, { map: { 'Навчальна ланка': ['А0001'], Управління: [] }, chosen: 1, total: 2, missing: ['Управління'], ok: true });
+  assert.equal(linkedText(pick).includes('Без номера лишився «Управління»'), true);
+  const linked = core.acceptLink(core.setLinkMap(state, LINK_UNIT, pick.map), LINK_UNIT);
+  assert.deepEqual(linked.decisions.links.maps[LINK_UNIT], { 'Навчальна ланка': ['А0001'], Управління: [] });
+  const next = rebuild(linked.decisions);
+  assert.deepEqual(next.subunits.map(sub => [sub.name, sub.unitCode, sub.unitCodeSource, sub.unitCodes]),
+    [['Навчальна ланка', 'А0001', 'decision', ['А0001']], ['Управління', null, 'decision', []]]);
+  assert.deepEqual(unitCodesList(next, linked)[1], { name: 'Управління', codes: [], text: 'номера немає · вказано вами' });
+  // Дашборд перебудовує ядро з рішеннями: модулі пального за фільтром «Управління» вже не беруть А0002.
+  const after = createEasybaseCore(next, { today: LINKS_TODAY });
+  const left = after.viewFor('fuel-left', after.addFilter(linked, unitFilter('Управління')));
+  assert.equal(left.status, 'empty');
+  assert.match(left.meta.hint, /У підрозділу «Управління» не вказано номерів частин/u);
+  assert.equal(after.viewFor('fuel-left', after.addFilter(linked, unitFilter('Навчальна ланка'))).status, 'ok');
+  // Новий діалог «Номери частин…» показує «— не вказано —», а не виведений номер.
+  const again = unitLinkModel(next, linked);
+  assert.deepEqual([again.rows[1].cleared, again.rows[1].options[again.rows[1].selected].label, again.rows[1].note],
+    [true, LINKS_TEXT.none, `${SOURCE_TEXT.decision}: номера немає`]);
+  assert.deepEqual(linkMapFrom(again, ['1', '0']).map, pick.map, 'той самий вибір — та сама карта');
+  // Без явного вибору (рядок не з виведеним номером) порожнього списку в карті немає.
+  assert.deepEqual(linkMapFrom(model, ['0', '2']).map, { Управління: ['А0002'] });
+});
+
 test('неточні збіги: інший запис імені, лише дата народження, різні дати, кілька посад і записів, тезки, позначки EasyFLY', () => {
   const { dataset } = linksFolder();
   const rows = inexactRows(dataset, {
@@ -142,6 +172,36 @@ test('шторка: пари й розбіжності не більше 300 з 
   const many = { ...dataset, links: { ...dataset.links, multiRecord: Array.from({ length: 310 }, () => dataset.links.multiRecord[0]) } };
   const inexact = linksDrawer({ core, dataset: many, state, links: fakeLinks(1) }).inexact;
   assert.deepEqual([inexact.rows.length, inexact.total, inexact.cut], [300, 315, 'Показано 300 з 315 неточних збігів.']);
+});
+
+test('шторка: згори — числа картки «Зв’язки» з фільтром дашборда і чому розбіжності нижче рахуються інакше', () => {
+  const { core, dataset, state } = linksFolder();
+  const cardOf = next => {
+    const placed = core.place(next, 'kpi-links');
+    return core.viewFor(placed.lastId, placed).view;
+  };
+  const plainCard = cardOf(state);
+  const plain = linksDrawer({ core, dataset, state, links: fakeLinks(4) }).card;
+  assert.equal(plain.text, `Картка «Зв’язки»: у кількох таблицях ${plainCard.valueText} з 6 осіб, розбіжностей між бойовим розрахунком і Ф-21 — 0.`);
+  assert.equal(plainCard.note, 'розбіжностей 0 · з 6 осіб', 'ті самі числа, що на картці');
+  assert.equal(plain.filters, null, 'без фільтрів — без рядка про фільтр');
+  assert.equal(plain.note, LINKS_TEXT.compareNote);
+  assert.match(plain.note, /прізвищем з ініціалами.*без фільтрів дашборда/u);
+  // Під фільтром «Підрозділ» шторка каже те саме, що картка, і називає фільтр.
+  const filtered = core.addFilter(state, unitFilter('Управління'));
+  const card = cardOf(filtered);
+  const drawer = linksDrawer({ core, dataset, state: filtered, links: fakeLinks(4) });
+  assert.equal(drawer.card.text, `Картка «Зв’язки»: у кількох таблицях ${card.valueText} з 1 особи, розбіжностей між бойовим розрахунком і Ф-21 — 0.`);
+  assert.equal(card.note, 'розбіжностей 0 · з 1 особи');
+  assert.equal(drawer.card.filters, 'Діє фільтр дашборда: Підрозділ — Управління.');
+  assert.equal(drawer.conflicts.total, 4, 'розбіжності шторки фільтр не звужує');
+  assert.deepEqual(core.linksSummary(filtered), { linked: Number(card.valueText), people: 1, conflicts: 0, filters: ['Підрозділ — Управління'] });
+  // Картку «Зв’язки» не побудувати (одна таблиця з П.І.Б.) — рядка немає.
+  const one = columnsFolder();
+  assert.equal(one.core.linksSummary(one.state), null);
+  assert.equal(linksDrawer({ core: one.core, dataset: one.dataset, state: one.state, links: fakeLinks(0) }).card, null);
+  assert.equal(cardSummaryPart(null), null);
+  assert.equal(cardSummaryPart({ linked: 2, people: 3, conflicts: 1, filters: ['А — Б', 'В — Г'] }).filters, 'Діють фільтри дашборда: А — Б; В — Г.');
 });
 
 test('шторка: рішення про зв’язки — стан, примітка, номери прийнятого й дії «Розірвати» / «Номери частин…» / «Повернути пропозицію»', () => {

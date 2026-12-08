@@ -363,12 +363,18 @@ test('зв’язки: нічого не зв’язується мовчки; �
     'без номера': [],
     'задовгий номер': ['н'.repeat(41)],
   });
-  assert.deepEqual(links(state).maps, { [LINK_UNIT]: { 'перша ланка тестенка': ['А1234', 'Б5678'], 'Друга ланка Пробенка': ['В9012'] } });
+  // Порожній список — явне «— не вказано —» (номер виведено з таблиць, а користувач його прибрав); сміття — ні.
+  assert.deepEqual(links(state).maps, { [LINK_UNIT]: { 'перша ланка тестенка': ['А1234', 'Б5678'], 'Друга ланка Пробенка': ['В9012'], 'без номера': [] } });
   const broken = core.breakLink(state, LINK_UNIT);
   assert.deepEqual([links(broken).accepted, links(broken).declined], [[], []]);
   assert.deepEqual(links(broken).maps, links(state).maps, 'карта лишається для нового «Зв’язати»');
   assert.deepEqual(links(core.setLinkMap(state, LINK_UNIT, null)).maps, {});
-  assert.deepEqual(links(core.setLinkMap(state, LINK_UNIT, { x: [] })).maps, {});
+  assert.deepEqual(links(core.setLinkMap(state, LINK_UNIT, { x: [] })).maps, { [LINK_UNIT]: { x: [] } }, 'лише «не вказано» — теж рішення');
+  assert.deepEqual(links(core.setLinkMap(state, LINK_UNIT, { x: [''] })).maps, {}, 'список із самого сміття — не рішення');
+  assert.deepEqual(S.mapCodesOf({ 'ланка': [] }, ['ланка', 'Ланка']), [], 'явне «не вказано»');
+  assert.deepEqual(S.mapCodesOf({ 'ланка': [], 'Ланка': ['А1234'] }, ['ланка', 'Ланка']), ['А1234'], 'номер за будь-яким ключем переважає');
+  assert.deepEqual(S.mapCodesOf({ 'Ланка': ['А1234'] }, ['ланка', 'Ланка']), ['А1234']);
+  assert.equal(S.mapCodesOf({ 'інша': ['А1234'] }, ['ланка']), null, 'немає ключа — немає рішення');
   assert.deepEqual(links(core.setLinkMap(state, 'невідомий', { x: ['А1234'] })).maps, links(state).maps);
   const many = Object.fromEntries(Array.from({ length: 250 }, (_, i) => [`ланка ${i}`, Array.from({ length: 30 }, (__, j) => `А${1000 + j}`)]));
   const capped = S.cleanLinkMap(many);

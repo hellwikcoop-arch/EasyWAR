@@ -182,11 +182,20 @@ export function createLinksUi(ctx) {
     drawer.field = model.conflicts?.field ?? drawer.field;
     const top = drawer.body.scrollTop;
     drawer.body.textContent = '';
-    drawer.body.append(conflictsPart(model), inexactPart(model), decisionsPart(model));
+    drawer.body.append(...cardPart(model), conflictsPart(model), inexactPart(model), decisionsPart(model));
     drawer.body.scrollTop = top;
   }
 
   const part = (id, title) => el('section', { class: 'eb-links-part', 'aria-labelledby': id }, el('h3', { class: 'eb-cat-group', id, text: title }));
+
+  /** Числа картки «Зв’язки» (з фільтром дашборда) і чому розбіжності нижче рахуються інакше. */
+  function cardPart(model) {
+    if (!model.card) return [];
+    return [el('div', { class: 'eb-strip eb-strip--info eb-links-card', role: 'note' },
+      el('p', { class: 'eb-links-text', text: model.card.text }),
+      model.card.filters ? el('p', { class: 'eb-links-text', text: model.card.filters }) : null,
+      el('p', { class: 'eb-links-text', text: model.card.note }))];
+  }
 
   /** Пари таблиць і розбіжності (tables-links-core): не більше 300, графа на вибір, клік по значенню — запис. */
   function conflictsPart(model) {

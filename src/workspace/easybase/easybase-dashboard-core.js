@@ -140,9 +140,10 @@ export function countdownText(left, auto, count) {
 export function menuModel(menu, { edit = false, style = 'standard' } = {}) {
   if (!menu) return [];
   const out = [];
+  // Картка пального після рішення про зв'язок веде і на свою вкладку, і до шторки «Зв’язки таблиць».
   if (menu.opensTab && !edit) out.push({ type: 'open', label: `Відкрити вкладку ${quote(menu.opensTabLabel)}`, tab: menu.opensTab });
-  else if (menu.opensPanel && !edit) out.push({ type: 'open', label: `Відкрити ${quote(menu.opensPanelLabel)}`, panel: menu.opensPanel });
-  else if (menu.noTabText) out.push({ type: 'note', text: `${menu.noTabText}.` });
+  if (menu.opensPanel && !edit) out.push({ type: 'open', label: `Відкрити ${quote(menu.opensPanelLabel)}`, panel: menu.opensPanel });
+  if (!menu.opensTab && !menu.opensPanel && menu.noTabText) out.push({ type: 'note', text: `${menu.noTabText}.` });
   const options = (id, label, list, keyOf = item => item.id) => ({
     type: 'options', id, label, options: list.map(item => ({ key: keyOf(item), label: item.label, current: Boolean(item.current) })),
   });

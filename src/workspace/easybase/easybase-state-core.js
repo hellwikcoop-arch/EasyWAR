@@ -282,7 +282,9 @@ export function applySettings(moduleId, settings, patch, { units = null } = {}) 
 
 /**
  * Карта зв'язку «підрозділ → номери військових частин» без сміття: до 200 підрозділів (ключ — id або
- * назва, до 200 символів), до 20 номерів кожному (до 40 символів, без повторів). Порожня — null.
+ * назва, до 200 символів), до 20 номерів кожному (до 40 символів, без повторів). Порожній список `[]` —
+ * рішення «номера немає» (користувач зняв виведений номер): він лишається, щоб виведений номер не
+ * повертався сам. Без жодного запису — null.
  */
 export function cleanLinkMap(raw) {
   if (!isObject(raw)) return null;
@@ -291,14 +293,28 @@ export function cleanLinkMap(raw) {
   for (const [key, value] of Object.entries(raw)) {
     if (size >= MAP_LIMITS.keys) break;
     if (!key.trim() || key.length > MAP_LIMITS.keyLength || key === '__proto__') continue;
+    const none = Array.isArray(value) && value.length === 0;
     const codes = unique((Array.isArray(value) ? value : [value])
       .filter(code => typeof code === 'string').map(code => code.trim())
       .filter(code => code && code.length <= MAP_LIMITS.codeLength)).slice(0, MAP_LIMITS.codes);
-    if (!codes.length) continue;
+    if (!codes.length && !none) continue;
     out[key] = codes;
     size += 1;
   }
   return size ? out : null;
+}
+
+/**
+ * Рішення карти зв'язку для підрозділу: номери за назвою чи id. → список номерів (порожній — «номера немає»)
+ * або null, коли рішення про підрозділ немає (тоді діє виведений номер). Запис із номерами важить більше за порожній.
+ */
+export function mapCodesOf(map, keys) {
+  if (!isObject(map)) return null;
+  const lists = arr(keys).filter(key => typeof key === 'string' && Object.hasOwn(map, key))
+    .map(key => unique((Array.isArray(map[key]) ? map[key] : [map[key]])
+      .filter(code => typeof code === 'string' && code.trim()).map(code => code.trim())));
+  if (!lists.length) return null;
+  return lists.find(list => list.length) ?? [];
 }
 
 const linkStatus = (state, id) => {
