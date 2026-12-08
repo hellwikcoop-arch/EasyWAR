@@ -2,7 +2,9 @@
 // Смоук дашборда easyBASE на справжній сторінці (workspace/app.html?app=easybase) у headless Chromium.
 // Дані — лише синтетична тека з макета команд (easybase-mock.mjs → /tmp/easywar-easybase-mock.js,
 // підключається addInitScript у кожен фрейм). Перенесено з прототипу (proto/test/smoke.mjs) з
-// перевірками P4 плану: розклад, періоди, свій період, фільтри, меню, «Таблицею», копії, каталог,
+// перевірками P4 і P5 плану: розклад, періоди, свій період, фільтри, меню, «Таблицею», копії, каталог,
+// конструктор (режим, «⠿» «←» «→», стрілки, перетягування мишею й пальцем, з каталогу, «Прийняти зміни?»,
+// «Повернути типовий дашборд»),
 // карусель, стани (завантаження, помилка, застарілі), вкладки, «Картка підрозділу», живий регіон,
 // перезавантаження, закритий профіль, приватність, бічна прокрутка, помилки консолі.
 //
@@ -49,6 +51,16 @@ const COPY_LIMIT_TEXT = 'Один модуль на одній таблиці м
 const DOC_LOCKED = 'Розклад дашборда не збережеться: дані профілю закриті. Увійдіть у профіль із паролем.';
 const STRIP_LOCKED = 'Рішення easyBASE недоступні: дані профілю закриті.';
 const MOTION = { on: 'Анімація: увімк.', off: 'Анімація: вимк.', system: 'Анімація: вимк. (налаштування системи)' };
+// Конструктор (P5): тексти прототипу; довгі — з ядра конструктора, щоб не розійтися з ним у розділових знаках.
+const { RESET: RESET_TEXTS, leaveText } = await import(new URL('../../../src/workspace/easybase/easybase-edit-core.js', import.meta.url).href);
+const LEAVE_TITLE = 'Прийняти зміни?';
+const LEAVE_BUTTONS = ['leave-stay:Редагувати далі', 'leave-discard:Не приймати', 'leave-accept:Прийняти'];
+const EDIT_ENTER = 'Конструктор увімкнено. Зміни зберігаються лише після того, як ви їх приймете.';
+const ACCEPTED = 'Зміни прийнято.';
+const DISCARDED = 'Зміни не прийнято: модулі повернуто до вигляду, який був до конструктора. Період і фільтри залишилися як зараз.';
+const RESET_TITLE = 'Повернути типовий розклад?';
+const RESET_TEXT = RESET_TEXTS.text;
+const RESET_DONE = 'Повернуто типовий розклад. Зміни ще не прийнято.';
 const PHONE_RE = /0000-000-\d+|\+?380\d{9}|\b0\d{2}[ -]?\d{3}[ -]?\d{2}[ -]?\d{2}\b/u;
 const SECRET_RE = /службового користування|ДСК/u;
 
@@ -123,17 +135,21 @@ async function setPeriod(t, m) {
   } else await hitFk(t, `period:${m}`);
 }
 async function noSideScroll(t, where) {
-  const m = await t.page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+  // І сторінка, і #ws-container (у ньому гортається робоче середовище) не мають гортатися вбік.
+  const m = await t.page.evaluate(() => {
+    const box = document.getElementById('ws-container') ?? document.scrollingElement;
+    return { sw: Math.max(document.documentElement.scrollWidth, box.scrollWidth), cw: Math.min(document.documentElement.clientWidth, box.clientWidth) };
+  });
   ok(m.sw <= m.cw + 1, `${where}: сторінка гортається вбік (${m.sw} > ${m.cw})`);
 }
 async function noSideScrollDown(t, where) {
-  const height = await t.page.evaluate(() => document.documentElement.scrollHeight);
+  const height = await t.page.evaluate(() => (document.getElementById('ws-container') ?? document.scrollingElement).scrollHeight);
   for (let y = 0; y < height; y += Math.max(300, t.vp.height - 100)) {
-    await t.page.evaluate(top => window.scrollTo(0, top), y);
+    await t.page.evaluate(top => (document.getElementById('ws-container') ?? document.scrollingElement).scrollTo(0, top), y);
     await t.page.waitForTimeout(40);
     await noSideScroll(t, `${where}, y=${y}`);
   }
-  await t.page.evaluate(() => window.scrollTo(0, 0));
+  await t.page.evaluate(() => (document.getElementById('ws-container') ?? document.scrollingElement).scrollTo(0, 0));
 }
 async function inViewport(t, locator, what) {
   const b = await locator.boundingBox();
@@ -153,7 +169,8 @@ async function rest(t) {
   let last = -1;
   let same = 0;
   for (let i = 0; i < 60 && same < 3; i += 1) {
-    const y = await t.page.evaluate(() => Math.round(window.scrollY));
+    // Сторінка робочого середовища не гортається: гортається #ws-container (position: fixed; overflow: auto).
+    const y = await t.page.evaluate(() => Math.round((document.getElementById('ws-container') ?? document.scrollingElement).scrollTop));
     same = y === last ? same + 1 : 0;
     last = y;
     await t.page.waitForTimeout(50);
@@ -237,7 +254,8 @@ async function start(t) {
       noPeriod: document.querySelectorAll('#eb-grid .eb-badge--noperiod').length,
       ownPeriod: [...document.querySelectorAll('#eb-grid .eb-badge--ownperiod')].map(n => n.closest('.eb-mod').dataset.id),
       bars: document.querySelectorAll('.eb-bar').length,
-      edit: document.querySelector('[data-fk="edit-toggle"]')?.getAttribute('aria-disabled'),
+      edit: ['aria-disabled', 'aria-pressed'].map(a => document.querySelector('[data-fk="edit-toggle"]')?.getAttribute(a) ?? null),
+      mode: document.querySelector('.ws-easybase')?.getAttribute('data-mode') ?? null,
       focus: !document.activeElement || document.activeElement === document.body ? 'body' : document.activeElement.getAttribute('data-fk') || document.activeElement.id || document.activeElement.tagName,
     };
   });
@@ -267,7 +285,8 @@ async function start(t) {
   has(facts.foot, 'Телефони й особисті графи', 'примітка про телефони внизу дашборда');
   eq(facts.live, 1, 'один живий регіон дашборда');
   eq(facts.bars, 1, 'одна шапка easyBASE (шапка оболонки не дублюється)');
-  eq(facts.edit, 'true', '«Конструктор» позначено недоступним');
+  eq(facts.edit, [null, 'false'], '«Конструктор» доступний і не натиснутий');
+  eq(facts.mode, null, 'на старті конструктор вимкнено');
   eq(facts.focus, 'body', 'перше читання не забирає фокус');
   ok(facts.noPeriod > 0, 'жоден модуль не позначено «Не залежить від періоду»');
   eq(facts.ownPeriod, ['i9'], 'типово свій період має лише «Строки ЛЛК/ВЛК»');
@@ -324,7 +343,7 @@ async function periods(t, { shots = false } = {}) {
     fuel[m] = await body(t, 'i11');
     staff[m] = await body(t, 'i8');
     eq(await focusKey(t), periodFocus(t, m), 'фокус лишається на перемикачі періоду');
-    if (shots) { await page.evaluate(() => window.scrollTo(0, 0)); await shot(t, `period-${m}`); }
+    if (shots) { await page.evaluate(() => (document.getElementById('ws-container') ?? document.scrollingElement).scrollTo(0, 0)); await shot(t, `period-${m}`); }
   }
   eq(seen.week, RANGES.week, 'тиждень');
   eq(seen.month, RANGES.month, 'місяць');
@@ -336,7 +355,7 @@ async function periods(t, { shots = false } = {}) {
   await fk(t, 'period-from').fill('2026-10-01');
   await fk(t, 'period-to').fill('2026-10-31');
   eq(await text(), RANGES.chosen, 'обраний період');
-  if (shots) { await page.evaluate(() => window.scrollTo(0, 0)); await shot(t, 'period-range-chosen'); }
+  if (shots) { await page.evaluate(() => (document.getElementById('ws-container') ?? document.scrollingElement).scrollTo(0, 0)); await shot(t, 'period-range-chosen'); }
   await setPeriod(t, 'all');
   eq(await text(), seen.all, 'знову весь період');
 }
@@ -357,7 +376,7 @@ async function twoChips(t, { shots = false } = {}) {
   eq(await chipCount(t), 2, 'два чипи різних ролей');
   eq(await fk(t, 'chips-clear').count(), 1, '«Скинути всі» з двома чипами');
   if (shots) {
-    await page.evaluate(() => { const n = document.querySelector('.eb-fchips'); window.scrollTo(0, n.getBoundingClientRect().top + window.scrollY - 260); });
+    await page.evaluate(() => { const n = document.querySelector('.eb-fchips'); (document.getElementById('ws-container') ?? document.scrollingElement).scrollTo(0, n.getBoundingClientRect().top + (document.getElementById('ws-container') ?? document.scrollingElement).scrollTop - 260); });
     await shot(t, 'filters');
   }
   await noSideScroll(t, 'два чипи');
@@ -522,7 +541,7 @@ async function tabs(t) {
   const { page } = t;
   const tab = m => page.locator(`#ws-tables-tab-${m}`);
   const before = await layoutSig(t);
-  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.evaluate(() => (document.getElementById('ws-container') ?? document.scrollingElement).scrollTo(0, 0));
   await tab('dash').focus();
   await page.keyboard.press('ArrowRight');
   await until(t, () => document.querySelector('#ws-tables-tab-people')?.getAttribute('aria-selected') === 'true', null, 'вкладка «Льотний склад»');
@@ -559,6 +578,436 @@ async function reloadKeeps(t) {
   return sig;
 }
 
+/* ------------------------------------------------------------------ конструктор (P5) */
+
+const editMode = t => t.page.locator('.ws-easybase[data-mode="edit"]').count();
+const dlg = t => t.page.evaluate(() => {
+  const box = document.querySelector('.eb-dialog');
+  if (!box) return null;
+  return { title: box.querySelector('.eb-dialog-title')?.textContent ?? '', text: box.querySelector('.eb-dialog-text')?.textContent ?? '',
+    buttons: [...box.querySelectorAll('.eb-dialog-actions button')].map(n => `${n.getAttribute('data-fk')}:${n.textContent}`) };
+});
+async function noDialog(t, what) { eq(await t.page.locator('.eb-dialog').count(), 0, `${what}: діалогу немає`); }
+async function centerOf(locator, dx = 0.5, dy = 0.5) {
+  await locator.scrollIntoViewIfNeeded();
+  const b = await locator.boundingBox();
+  ok(b, 'елемента для перетягування немає на сторінці');
+  return { x: Math.round(b.x + b.width * dx), y: Math.round(b.y + b.height * dy) };
+}
+/** Точка в елементі без прокрутки; і вона, і решта точок мають бути далі від країв вікна, ніж зона автопрокрутки. */
+async function pointIn(t, locator, dx = 0.5, dy = 0.5) {
+  const b = await locator.boundingBox();
+  ok(b, 'елемента для перетягування немає на сторінці');
+  const p = { x: Math.round(b.x + b.width * dx), y: Math.round(b.y + b.height * dy) };
+  ok(p.y > 90 && p.y < t.vp.height - 90 && p.x > 0 && p.x < t.vp.width, `точка ${JSON.stringify(p)} у зоні автопрокрутки чи за екраном`);
+  return p;
+}
+/** Поставити картку посередині вікна (щоб і джерело, і ціль були на екрані, далеко від країв). */
+async function centerCard(t, id) {
+  await t.page.evaluate(i => document.querySelector(`#eb-grid > .eb-mod[data-id="${i}"]`)?.scrollIntoView({ block: 'center' }), id);
+  await rest(t);
+}
+/** Прокрутити вікно так, щоб верх елемента опинився на висоті `y`. */
+async function alignTo(t, locator, y) {
+  await rest(t);
+  await locator.evaluate((n, top) => {
+    const box = document.getElementById('ws-container') ?? document.scrollingElement;
+    box.scrollTo({ top: Math.max(0, box.scrollTop + n.getBoundingClientRect().top - top), behavior: 'instant' });
+  }, y);
+  await rest(t);
+}
+const scrolled = t => t.page.evaluate(() => Math.round((document.getElementById('ws-container') ?? document.scrollingElement).scrollTop));
+async function toTop(t) {
+  await t.page.evaluate(() => (document.getElementById('ws-container') ?? document.scrollingElement).scrollTo({ top: 0, behavior: 'instant' }));
+  await rest(t);
+}
+/** Поставити елемент посередині його власної прокрутки (список каталогу), не рухаючи вікно. */
+async function centerInScroller(locator) {
+  await locator.evaluate(n => {
+    for (let p = n.parentElement; p; p = p.parentElement) {
+      const o = getComputedStyle(p).overflowY;
+      if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight) {
+        const r = n.getBoundingClientRect();
+        const box = p.getBoundingClientRect();
+        p.scrollTop += r.top - box.top - (box.height - r.height) / 2;
+        return;
+      }
+    }
+  });
+}
+/** Мишею: натиснути, повести кроками (поріг 6 px), постояти над ціллю (пауза заглушки 160 мс), `mid` — поки несемо. */
+async function mouseDrag(t, from, to, mid = null) {
+  const m = t.page.mouse;
+  await m.move(from.x, from.y);
+  await m.down();
+  await m.move(from.x + 4, from.y + 3, { steps: 2 });
+  await m.move(to.x, to.y, { steps: 14 });
+  await t.page.waitForTimeout(260);
+  await m.move(to.x + 2, to.y + 1, { steps: 2 });
+  await t.page.waitForTimeout(120);
+  if (mid) await mid();
+  await m.up();
+  await t.page.waitForTimeout(120);
+}
+/** Пальцем: справжні дотики через CDP (Input.dispatchTouchEvent) — сторінка бачить pointerType «touch». */
+async function touchDrag(t, from, to, mid = null) {
+  const cdp = await t.page.context().newCDPSession(t.page);
+  const touch = (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p.x, y: p.y, id: 1, radiusX: 4, radiusY: 4, force: 1 }] : [] });
+  await t.page.evaluate(() => {
+    window.__ebPointer = null;
+    window.addEventListener('pointerdown', event => { window.__ebPointer = event.pointerType; }, { capture: true, once: true });
+  });
+  await touch('touchStart', from);
+  eq(await t.page.evaluate(() => window.__ebPointer), 'touch', 'сторінка бачить дотик (pointerType)');
+  for (let i = 1; i <= 16; i += 1) {
+    await touch('touchMove', { x: Math.round(from.x + (to.x - from.x) * i / 16), y: Math.round(from.y + (to.y - from.y) * i / 16) });
+    await t.page.waitForTimeout(16);
+  }
+  await t.page.waitForTimeout(260);
+  await touch('touchMove', { x: to.x + 2, y: to.y + 1 });
+  await t.page.waitForTimeout(120);
+  if (mid) await mid();
+  await touch('touchEnd', null);
+  await cdp.detach();
+  await t.page.waitForTimeout(120);
+}
+const dragFacts = t => t.page.evaluate(() => ({
+  ghost: document.querySelectorAll('.eb-ghost').length,
+  drop: [...document.querySelectorAll('#eb-grid > .eb-drop')].map(n => `${n.getAttribute('data-w')}:${n.textContent}`),
+  dragging: [...document.querySelectorAll('#eb-grid > .eb-mod[data-dragging]')].map(n => n.dataset.id),
+}));
+/** Порядок, у якому модуль `id` стоїть на місці `index` (як core.move: місце серед карток без нього). */
+const movedTo = (list, id, index) => { const rest = list.filter(x => x !== id); rest.splice(index, 0, id); return rest; };
+
+async function enterEdit(t) {
+  await toTop(t);
+  await dropToast(t);
+  await hitFk(t, 'edit-toggle');
+  await until(t, () => Boolean(document.querySelector('.ws-easybase[data-mode="edit"]')), null, 'конструктор увімкнено');
+  eq(await fk(t, 'edit-toggle').getAttribute('aria-pressed'), 'true', '«Конструктор» натиснуто');
+}
+/** «Завершити» без змін — одразу, без питання. */
+async function leaveClean(t) {
+  await hitFk(t, 'edit-done');
+  await until(t, () => !document.querySelector('.ws-easybase[data-mode="edit"]'), null, 'конструктор вимкнено');
+  await noDialog(t, 'вихід без змін');
+  eq(await focusKey(t), 'edit-toggle', 'фокус на «Конструктор» після виходу');
+}
+/** Відкрити «Прийняти зміни?» (`how`: функція, що просить вийти) і натиснути `pick` (stay/discard/accept). */
+async function leaveWith(t, how, pick, { shots = false } = {}) {
+  await how();
+  await until(t, () => Boolean(document.querySelector('.eb-dialog')), null, '«Прийняти зміни?»');
+  const d = await dlg(t);
+  eq(d.title, LEAVE_TITLE, 'заголовок діалогу виходу');
+  eq(d.text, leaveText(false), 'текст діалогу виходу');
+  eq(d.buttons, LEAVE_BUTTONS, 'кнопки діалогу виходу й їхній порядок');
+  eq(await focusKey(t), 'leave-accept', 'фокус на «Прийняти»');
+  if (shots) {
+    await trapped(t, '.eb-dialog', 6);
+    await shot(t, 'leave-dialog');
+  }
+  await hitFk(t, `leave-${pick}`);
+  await noDialog(t, `«${pick}»`);
+}
+
+/** Повний обхід конструктора на широкому екрані. */
+async function constructorFull(t) {
+  const { page } = t;
+  let before = null;
+  await step(t, 'конструктор: режим, смуга, «⠿» «←» «→», каталог поруч, живий регіон', async () => {
+    before = await layoutSig(t);
+    await enterEdit(t);
+    eq(await liveText(t), EDIT_ENTER, 'живий регіон: конструктор увімкнено');
+    const f = await page.evaluate(() => ({
+      bar: document.querySelector('.eb-edit-bar')?.textContent ?? '',
+      buttons: [...document.querySelectorAll('.eb-edit-bar button')].map(n => n.getAttribute('data-fk')),
+      cards: document.querySelectorAll('#eb-grid > .eb-mod').length,
+      handles: [...document.querySelectorAll('#eb-grid > .eb-mod')].filter(c => ['drag', 'left', 'right']
+        .every(k => c.querySelector(`[data-fk="${k}:${c.dataset.id}"]`))).length,
+      handleLabel: document.querySelector('[data-fk="drag:i1"]')?.getAttribute('aria-label') ?? '',
+      touch: getComputedStyle(document.querySelector('[data-fk="drag:i1"]')).touchAction,
+      dashed: getComputedStyle(document.querySelector('#eb-grid > .eb-mod')).borderTopStyle,
+      opens: document.querySelectorAll('#eb-grid [data-fk^="open:"]').length,
+      dock: document.querySelectorAll('.eb-layout[data-dock="open"]').length,
+      grips: document.querySelectorAll('.eb-dock [data-fk^="cat-drag:"]').length,
+      draggable: document.querySelectorAll('.eb-dock .eb-cat-card[draggable="true"]').length,
+    }));
+    has(f.bar, 'Конструктор. Перетягуйте модулі за «⠿» або рухайте кнопками «←» і «→».', 'смуга конструктора');
+    has(f.bar, 'Зміни ще не прийнято.', 'смуга каже, що зміни не прийнято');
+    eq(f.buttons, ['edit-reset', 'edit-done'], 'кнопки смуги (каталог уже відкритий поруч)');
+    eq(f.handles, f.cards, 'на кожній картці «⠿», «←» і «→»');
+    match(f.handleLabel, /^Перетягнути модуль «.+»/u, 'підпис «⠿» для читача екрана');
+    eq(f.touch, 'none', '«⠿» не гортає сторінку пальцем');
+    eq(f.dashed, 'dashed', 'картки в конструкторі — пунктиром');
+    eq(f.opens, 0, 'у конструкторі назви модулів нікуди не ведуть');
+    eq(f.dock, 1, 'каталог відкрито поруч');
+    ok(f.grips > 0 && f.grips === f.draggable, `у каталозі «⠿» на доступних модулях: ${f.grips} / ${f.draggable}`);
+    await shot(t, 'constructor');
+    await privacy(t, 'конструктор');
+    await noSideScroll(t, 'конструктор');
+  });
+
+  await step(t, 'конструктор: «←» «→» і стрілки на «⠿»; краї; фокус лишається', async () => {
+    const start = await order(t);
+    const [a, , c] = start;
+    const last = start[start.length - 1];
+    await hitFk(t, `right:${a}`);
+    eq(await order(t), movedTo(start, a, 1), '«→» — на одне місце праворуч');
+    eq(await focusKey(t), `right:${a}`, 'фокус лишився на «→»');
+    match(await liveText(t), new RegExp(`^Модуль «.+» тепер 2-й із ${start.length}\\.$`, 'u'), 'живий регіон каже нове місце');
+    await hitFk(t, `left:${a}`);
+    eq(await order(t), start, '«←» — назад');
+    await hitFk(t, `left:${a}`);
+    eq(await order(t), start, 'перший модуль не рухається ліворуч');
+    eq(await toastText(t), 'Модуль уже перший.', 'повідомлення на лівому краї');
+    await dropToast(t);
+    await fk(t, `drag:${c}`).focus();
+    await page.keyboard.press('ArrowRight');
+    eq(await order(t), movedTo(start, c, 3), 'стрілка праворуч на «⠿»');
+    eq(await focusKey(t), `drag:${c}`, 'фокус лишився на «⠿»');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowUp');
+    eq(await order(t), movedTo(start, c, 1), 'стрілки ліворуч і вгору');
+    await page.keyboard.press('ArrowDown');
+    eq(await order(t), start, 'стрілка вниз');
+    await fk(t, `drag:${last}`).focus();
+    await page.keyboard.press('ArrowRight');
+    eq(await order(t), start, 'останній модуль не рухається праворуч');
+    eq(await toastText(t), 'Модуль уже останній.', 'повідомлення на правому краї');
+    await dropToast(t);
+    await toTop(t);
+  });
+
+  await step(t, 'конструктор: перетягування мишею — привид, заглушка «Модуль стане тут», нове місце', async () => {
+    const start = await order(t);
+    const [, b, , , e] = start;
+    await alignTo(t, fk(t, `drag:${b}`), 120);
+    const from = await pointIn(t, fk(t, `drag:${b}`));
+    const to = await pointIn(t, card(t, e), 0.85, 0.3);
+    await mouseDrag(t, from, to, async () => {
+      const f = await dragFacts(t);
+      eq(f.ghost, 1, 'привид картки під вказівником');
+      eq(f.dragging, [b], 'картку, яку несуть, позначено');
+      eq(f.drop.length, 1, 'одна заглушка на сітці');
+      has(f.drop[0], 'Модуль стане тут', 'текст заглушки');
+      match(await liveText(t), /^Модуль «.+» піднято\./u, 'живий регіон: модуль піднято');
+      await shot(t, 'drag');
+    });
+    eq(await order(t), movedTo(start, b, 4), 'модуль став за п’ятим');
+    eq(await dragFacts(t), { ghost: 0, drop: [], dragging: [] }, 'після відпускання ні привида, ні заглушки');
+    eq(await focusKey(t), `drag:${b}`, 'фокус на «⠿» перенесеного модуля');
+    match(await liveText(t), new RegExp(`^Модуль «.+» тепер 5-й із ${start.length}\\.$`, 'u'), 'живий регіон: нове місце');
+    // Escape посеред перетягування скасовує його; відпущений поза сіткою модуль лишається на місці.
+    const now = await order(t);
+    const m = page.mouse;
+    await toTop(t);
+    const p = await centerOf(fk(t, `drag:${now[0]}`));
+    const y0 = await scrolled(t);
+    await m.move(p.x, p.y);
+    await m.down();
+    await m.move(p.x + 60, p.y + 120, { steps: 6 });
+    await m.move(p.x + 60, t.vp.height - 20, { steps: 8 });
+    await page.waitForTimeout(600);
+    ok((await scrolled(t)) > y0 + 100, `біля нижнього краю дашборд не прокрутився сам: ${y0} → ${await scrolled(t)}`);
+    await m.move(p.x + 60, 30, { steps: 8 });
+    await page.waitForTimeout(400);
+    const up = await scrolled(t);
+    await page.waitForTimeout(300);
+    ok((await scrolled(t)) < up, 'біля верхнього краю дашборд прокручується вгору');
+    await page.keyboard.press('Escape');
+    await m.up();
+    await toTop(t);
+    await noDialog(t, 'Escape посеред перетягування');
+    eq(await order(t), now, 'Escape скасовує перетягування');
+    eq(await toastText(t), 'Перетягування скасовано.', 'повідомлення про скасування');
+    eq(await editMode(t), 1, 'після скасування конструктор лишається');
+    await dropToast(t);
+    await mouseDrag(t, await centerOf(fk(t, `drag:${now[0]}`)), { x: 6, y: 6 });
+    eq(await order(t), now, 'відпущений поза сіткою модуль на місці');
+    eq(await toastText(t), 'Модуль залишився на місці: його відпущено поза сіткою.', 'повідомлення про відпускання поза сіткою');
+    await dropToast(t);
+  });
+
+  await step(t, 'конструктор: модуль з каталогу перетягуванням — за картку мишею, на місце серед модулів', async () => {
+    const start = await order(t);
+    const kpi = page.locator('.eb-dock .eb-cat-card[draggable="true"][data-module^="kpi-"]');
+    const entry = (await kpi.count()) ? kpi.first() : page.locator('.eb-dock .eb-cat-card[draggable="true"]').first();
+    const moduleId = await entry.getAttribute('data-module');
+    const had = await idsOf(t, moduleId);
+    await alignTo(t, card(t, start[1]), 120);
+    await centerInScroller(entry);
+    const from = await pointIn(t, entry.locator('.eb-cat-prev'));
+    const to = await pointIn(t, card(t, start[1]), 0.15, 0.5);
+    await mouseDrag(t, from, to, async () => {
+      const f = await dragFacts(t);
+      eq([f.ghost, f.drop.length, f.dragging.length], [1, 1, 0], 'з каталогу: привид і заглушка, картки на сітці не ховаються');
+    });
+    const added = (await idsOf(t, moduleId)).filter(id => !had.includes(id));
+    eq(added.length, 1, `модуль ${moduleId} поставлено`);
+    eq(await order(t), movedTo([...start, added[0]], added[0], 1), 'модуль з каталогу став на друге місце');
+    eq(await focusKey(t), `drag:${added[0]}`, 'фокус на «⠿» нового модуля');
+    has(await toastText(t), 'поставлено на дашборд.', 'повідомлення про поставлений модуль');
+    await dropToast(t);
+  });
+
+  await step(t, '«Прийняти зміни?»: Escape і «Редагувати далі» лишають у конструкторі; «Не приймати» повертає все', async () => {
+    await leaveWith(t, () => hitFk(t, 'edit-done'), 'stay', { shots: true });
+    eq(await editMode(t), 1, '«Редагувати далі» — конструктор лишається');
+    eq(await focusKey(t), 'edit-done', 'фокус повернувся на «Завершити»');
+    await hitFk(t, 'edit-done');
+    await until(t, () => Boolean(document.querySelector('.eb-dialog')), null, '«Прийняти зміни?» вдруге');
+    await page.keyboard.press('Escape');
+    await noDialog(t, 'Escape у діалозі');
+    eq(await editMode(t), 1, 'Escape у діалозі = «Редагувати далі»');
+    eq(await focusKey(t), 'edit-done', 'фокус повернувся на «Завершити» після Escape');
+    // Escape на верхньому рівні (фокус на «⠿») теж питає.
+    await fk(t, 'drag:i1').focus();
+    await leaveWith(t, () => page.keyboard.press('Escape'), 'discard');
+    eq(await editMode(t), 0, '«Не приймати» вимикає конструктор');
+    eq(await layoutSig(t), before, '«Не приймати» повертає розклад, який був до конструктора');
+    eq(await liveText(t), DISCARDED, 'живий регіон: зміни не прийнято');
+    eq(await focusKey(t), 'edit-toggle', 'фокус на «Конструктор»');
+  });
+
+  await step(t, 'конструктор: зміни до «Прийняти» не записуються; вкладка й «← Розділи» питають', async () => {
+    await enterEdit(t);
+    await leaveClean(t);
+    await enterEdit(t);
+    const start = await order(t);
+    await hitFk(t, `right:${start[0]}`);
+    await page.waitForTimeout(700);
+    await page.reload();
+    await ready(t, start.length);
+    eq(await editMode(t), 0, 'після перезавантаження конструктор вимкнено');
+    eq(await layoutSig(t), before, 'неприйняті зміни не записано: розклад із даних профілю — як до конструктора');
+    await enterEdit(t);
+    await hitFk(t, `right:${start[0]}`);
+    await leaveWith(t, () => page.locator('#ws-tables-tab-people').click(), 'stay');
+    eq(await page.locator('#ws-tables-tab-dash').getAttribute('aria-selected'), 'true', '«Редагувати далі» лишає вкладку «Дашборд»');
+    await leaveWith(t, () => page.locator('.eb-back').click(), 'stay');
+    eq(await editMode(t), 1, '«← Розділи» і «Редагувати далі» — конструктор лишається');
+    await leaveWith(t, () => page.locator('#ws-tables-tab-people').click(), 'accept');
+    await until(t, () => document.querySelector('#ws-tables-tab-people')?.getAttribute('aria-selected') === 'true', null, '«Прийняти» — і вкладка змінилася');
+    await page.locator('#ws-tables-tab-dash').click();
+    await ready(t, start.length);
+    eq(await order(t), movedTo(start, start[0], 1), 'прийнятий порядок на дашборді');
+    before = await reloadKeeps(t);
+  });
+
+  await step(t, '«Повернути типовий дашборд»: питає; повертає; «Не приймати» відновлює', async () => {
+    await enterEdit(t);
+    await hitFk(t, 'edit-reset');
+    await until(t, () => Boolean(document.querySelector('.eb-dialog')), null, 'питання про типовий розклад');
+    const d = await dlg(t);
+    eq([d.title, d.text], [RESET_TITLE, RESET_TEXT], 'питання про типовий розклад: тексти');
+    eq(d.buttons, ['reset-cancel:Скасувати', 'reset-ok:Повернути'], 'кнопки питання');
+    eq(await focusKey(t), 'reset-cancel', 'фокус на «Скасувати»');
+    await shot(t, 'reset-dialog');
+    await page.keyboard.press('Escape');
+    await noDialog(t, 'Escape у питанні');
+    eq(await focusKey(t), 'edit-reset', 'фокус повернувся на кнопку');
+    eq(await layoutSig(t), before, 'Escape нічого не змінив');
+    await hitFk(t, 'edit-reset');
+    await until(t, () => Boolean(document.querySelector('.eb-dialog')), null, 'питання вдруге');
+    await hitFk(t, 'reset-ok');
+    eq(await order(t), DEFAULT_ORDER, 'типовий порядок');
+    eq(await modules(t), DEFAULT_MODULES, 'типові модулі');
+    eq(await liveText(t), RESET_DONE, 'живий регіон: повернуто типовий розклад');
+    eq(await focusKey(t), 'edit-reset', 'фокус на «Повернути типовий дашборд»');
+    eq(await editMode(t), 1, 'конструктор лишається');
+    await leaveWith(t, () => hitFk(t, 'edit-done'), 'discard');
+    eq(await layoutSig(t), before, '«Не приймати» скасовує «Повернути типовий дашборд»');
+    await noSideScroll(t, 'після конструктора');
+    eq((await mockInfo(t)).unknown, [], 'команди, яких макет не знає');
+  });
+}
+
+/** Короткий обхід конструктора на вужчих екранах: каталог шторкою, дотик на телефоні. */
+async function constructorShort(t) {
+  const { page } = t;
+  let before = null;
+  await step(t, 'конструктор: режим, «←» «→», стрілки, «Завершити» без змін', async () => {
+    before = await layoutSig(t);
+    await enterEdit(t);
+    eq(await page.locator('.eb-layout[data-dock="open"]').count(), 0, 'на вузькому екрані каталог сам не відкривається');
+    eq(await page.locator('.eb-edit-bar button').evaluateAll(list => list.map(n => n.getAttribute('data-fk'))),
+      ['edit-catalog', 'edit-reset', 'edit-done'], 'кнопки смуги конструктора');
+    await shot(t, 'constructor');
+    await noSideScroll(t, 'конструктор');
+    const start = await order(t);
+    await hitFk(t, `right:${start[0]}`);
+    eq(await order(t), movedTo(start, start[0], 1), '«→»');
+    await fk(t, `drag:${start[0]}`).focus();
+    await page.keyboard.press('ArrowLeft');
+    eq(await order(t), start, 'стрілка ліворуч на «⠿»');
+    await leaveClean(t);
+  });
+  await step(t, `конструктор: перетягування ${phone(t) ? 'пальцем' : 'мишею'} і з каталогу-шторки`, async () => {
+    await enterEdit(t);
+    const start = await order(t);
+    const carry = phone(t) ? touchDrag : mouseDrag;
+    // На телефоні модулі в один стовпець: несемо другий за третій (вертикальне правило для широких карток).
+    const target = phone(t) ? start[2] : start[3];
+    await alignTo(t, fk(t, `drag:${start[1]}`), 110);
+    const from = await pointIn(t, fk(t, `drag:${start[1]}`));
+    const to = await pointIn(t, card(t, target), phone(t) ? 0.7 : 0.85, 0.3);
+    await carry(t, from, to, async () => {
+      const f = await dragFacts(t);
+      eq([f.ghost, f.drop.length, f.dragging], [1, 1, [start[1]]], 'привид, заглушка, позначена картка');
+    });
+    eq(await order(t), movedTo(start, start[1], phone(t) ? 2 : 3), 'модуль на новому місці');
+    eq(await focusKey(t), `drag:${start[1]}`, 'фокус на «⠿» перенесеного модуля');
+    await hitFk(t, 'edit-catalog');
+    await until(t, () => Boolean(document.querySelector('.eb-layout[data-dock="open"] .eb-cat-card')), null, 'каталог-шторка');
+    const grip = page.locator('.eb-dock [data-fk^="cat-drag:"]').first();
+    const moduleId = (await grip.getAttribute('data-fk')).slice('cat-drag:'.length);
+    const had = await idsOf(t, moduleId);
+    const now = await order(t);
+    await centerInScroller(grip.locator('xpath=ancestor::article[1]'));
+    await centerCard(t, now[2]);
+    const p = await pointIn(t, grip);
+    const behind = await pointIn(t, card(t, now[2]), 0.3, 0.5);
+    await carry(t, p, behind, async () => {
+      eq(await page.evaluate(() => getComputedStyle(document.querySelector('.eb-dock')).visibility), 'hidden', 'шторка відходить, поки модуль несуть');
+    });
+    const added = (await idsOf(t, moduleId)).filter(id => !had.includes(id));
+    eq(added.length, 1, `модуль ${moduleId} поставлено з шторки`);
+    eq((await order(t)).filter(id => id !== added[0]), now, 'інші модулі на місцях');
+    eq(await page.locator('.eb-layout[data-dock="open"]').count(), 0, 'шторка закрилася');
+    eq(await focusKey(t), `drag:${added[0]}`, 'фокус на «⠿» нового модуля');
+    await dropToast(t);
+    await leaveWith(t, () => hitFk(t, 'edit-done'), 'discard', { shots: true });
+    eq(await layoutSig(t), before, '«Не приймати» повертає розклад');
+    eq(await editMode(t), 0, 'конструктор вимкнено');
+    await noSideScroll(t, 'після конструктора');
+  });
+}
+
+/** Під «зменшити рух»: конструктор без анімацій, вихід «Прийняти». */
+async function constructorReduced(t) {
+  const { page } = t;
+  await step(t, 'конструктор під «зменшити рух»: без анімацій; «Прийняти» записує', async () => {
+    await enterEdit(t);
+    const start = await order(t);
+    await hitFk(t, `right:${start[0]}`);
+    const p = await centerOf(fk(t, `drag:${start[2]}`));
+    const m = page.mouse;
+    await m.move(p.x, p.y);
+    await m.down();
+    await m.move(p.x + 40, p.y + 30, { steps: 6 });
+    const running = await page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running').map(a => a.animationName || a.constructor.name));
+    eq(running, [], 'анімації під час перетягування під «зменшити рух»');
+    eq(await page.evaluate(() => getComputedStyle(document.querySelector('.eb-ghost')).transitionDuration), '0s', 'привид без переходів');
+    await page.keyboard.press('Escape');
+    await m.up();
+    await dropToast(t);
+    await leaveWith(t, () => hitFk(t, 'edit-done'), 'accept');
+    eq(await liveText(t), ACCEPTED, 'живий регіон: зміни прийнято');
+    eq(await order(t), movedTo(start, start[0], 1), 'прийнятий порядок');
+    await reloadKeeps(t);
+  });
+}
+
 /* ------------------------------------------------------------------ повний обхід (широкий екран) */
 
 async function fullWalk(t) {
@@ -568,10 +1017,10 @@ async function fullWalk(t) {
     await start(t);
     await shot(t, '01-dashboard');
     for (const [i, y] of [[2, 860], [3, 1720], [4, 2580]].entries()) {
-      await page.evaluate(top => window.scrollTo(0, top), y[1]);
+      await page.evaluate(top => (document.getElementById('ws-container') ?? document.scrollingElement).scrollTo(0, top), y[1]);
       await shot(t, `0${i + 2}-dashboard-lower`);
     }
-    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.evaluate(() => (document.getElementById('ws-container') ?? document.scrollingElement).scrollTo(0, 0));
   });
 
   await step(t, 'спільний період: чотири періоди й обраний діапазон', () => periods(t, { shots: true }));
@@ -722,11 +1171,10 @@ async function fullWalk(t) {
 
   await step(t, 'вкладки теки: стрілки, Home, End; дашборд той самий', () => tabs(t));
 
-  await step(t, '«Конструктор» і анімація', async () => {
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await hitFk(t, 'edit-toggle');
-    has(await toastText(t), 'Конструктор: з’явиться в наступному кроці.', '«Конструктор» пояснює');
-    await dropToast(t);
+  await constructorFull(t);
+
+  await step(t, 'анімація', async () => {
+    await page.evaluate(() => (document.getElementById('ws-container') ?? document.scrollingElement).scrollTo(0, 0));
     if (t.reduced) {
       eq(await fk(t, 'motion').textContent(), MOTION.system, 'перемикач анімації під «зменшити рух»');
       return;
@@ -750,7 +1198,7 @@ async function fullWalk(t) {
   });
 
   await step(t, 'стан «Дані завантажуються…» під час «Оновити»', async () => {
-    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.evaluate(() => (document.getElementById('ws-container') ?? document.scrollingElement).scrollTo(0, 0));
     await mock(t, { delay: 1500 });
     await hitFk(t, 'refresh');
     await until(t, () => {
@@ -802,7 +1250,7 @@ async function fullWalk(t) {
     eq(await card(t, 'i8').getAttribute('data-status'), null, 'інші модулі працюють');
     await scrollToCard(t, 'i11');
     await shot(t, 'read-error');
-    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.evaluate(() => (document.getElementById('ws-container') ?? document.scrollingElement).scrollTo(0, 0));
     await shot(t, 'read-error-top');
     await mock(t, { readError: null });
     await page.reload();
@@ -821,7 +1269,7 @@ async function fullWalk(t) {
     await closeMenu(t);
     await page.waitForTimeout(700);
     eq((await mockInfo(t)).sets, sets, 'із закритим профілем нічого не записується');
-    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.evaluate(() => (document.getElementById('ws-container') ?? document.scrollingElement).scrollTo(0, 0));
     await shot(t, 'locked');
     await mock(t, { locked: false });
     await page.reload();
@@ -863,10 +1311,10 @@ async function fullWalk(t) {
       eq(norm(value), norm(cards[MINE_TO_MODULE[tile]]), `плитка «${tile}» = картка ${MINE_TO_MODULE[tile]}`);
     }
     has(await page.locator('.ewmc-tables').textContent(), 'станом на 07.12.2026', 'смуга каже «станом на»');
-    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.evaluate(() => (document.getElementById('ws-container') ?? document.scrollingElement).scrollTo(0, 0));
     await rest(t);
     // Смуга згори й ряд KPI-карток під нею — на одному знімку.
-    const bottom = await page.evaluate(() => Math.ceil(document.querySelector('#eb-grid > .eb-mod[data-id="i1"]').getBoundingClientRect().bottom + window.scrollY + 12));
+    const bottom = await page.evaluate(() => Math.ceil(document.querySelector('#eb-grid > .eb-mod[data-id="i1"]').getBoundingClientRect().bottom + (document.getElementById('ws-container') ?? document.scrollingElement).scrollTop + 12));
     const stripShot = path.join(SHOTS, `${t.name}-mine-strip.png`);
     await page.screenshot({ path: stripShot, fullPage: true, clip: { x: 0, y: 0, width: t.vp.width, height: bottom } });
     t.shots.push(stripShot);
@@ -910,9 +1358,9 @@ async function shortWalk(t) {
     await noSideScrollDown(t, 'дашборд');
     if (phone(t)) {
       eq(await fk(t, 'period-select').isVisible(), true, 'на телефоні період — списком');
-      await page.evaluate(() => window.scrollTo(0, 900));
+      await page.evaluate(() => (document.getElementById('ws-container') ?? document.scrollingElement).scrollTo(0, 900));
       await shot(t, '02-dashboard-lower');
-      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.evaluate(() => (document.getElementById('ws-container') ?? document.scrollingElement).scrollTo(0, 0));
     }
   });
   await step(t, 'спільний період: чотири періоди', () => periods(t));
@@ -927,6 +1375,7 @@ async function shortWalk(t) {
   await step(t, 'каталог висувною панеллю: пастка фокусу, фільтри, поставити, Escape', () => catalog(t, { shots: true }));
   await step(t, 'знак бригади: меню з клавіатури, Escape', () => emblemKeys(t));
   await step(t, 'вкладки теки вміщаються: стрілки, Home, End', () => tabs(t));
+  await constructorShort(t);
   await step(t, 'перезавантаження відновлює розклад', async () => {
     await reloadKeeps(t);
     await privacy(t, 'дашборд після перезавантаження');
@@ -958,10 +1407,11 @@ async function reducedWalk(t) {
     ok(Math.abs(jump[0] - jump[1]) <= 1, `карусель не перескочила одразу: ${jump.join(' / ')}`);
     await scrollToCard(t, 'i18');
     await shot(t, 'carousel');
-    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.evaluate(() => (document.getElementById('ws-container') ?? document.scrollingElement).scrollTo(0, 0));
     await shot(t, 'dashboard');
     await noSideScroll(t, 'дашборд під «зменшити рух»');
   });
+  await constructorReduced(t);
 }
 
 /* ------------------------------------------------------------------ годинник: карусель гортає сама */
