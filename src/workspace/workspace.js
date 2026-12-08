@@ -1,7 +1,8 @@
 // Оболонка модуля «Робоче середовище»: розділи «Офіс», «Обстановка» і «Особисте» з картками застосунків і перегляд одного
 // застосунку в iframe (app.html?app=<id>) під верхньою смугою «← Розділи · назва · Закрити».
 // Незбережені зміни застосунок повідомляє через postMessage; перед закриттям оболонка просить
-// підтвердження у власній смузі, без системних діалогів. Лаунчер (workspace-launcher.js) питає
+// підтвердження у власній смузі, без системних діалогів, а застосунок із власним питанням
+// (beforeClose; easyBASE — «Прийняти зміни?») питає сам, у своїй сторінці. Лаунчер (workspace-launcher.js) питає
 // дозволу закритися через EW_WORKSPACE.requestClose(), а «← На стартову» просить його закритися.
 // У настільному застосунку застосунок працює не в головному вікні, а в окремому вікні
 // редактора з дозволом лише на команди office_* (shellMode, docs/WORKSPACE.md, «Ізоляція»).
@@ -300,6 +301,27 @@ function focusApp() {
   frame.focus();
 }
 
+/**
+ * Власне питання застосунку перед закриттям (EW_WORKSPACE_APP.beforeClose, easyBASE: «Прийняти зміни?»
+ * у сторінці) або null. Незбережене, про яке застосунок сказав через host.setDirty, питає смуга оболонки.
+ */
+function appCloseQuestion() {
+  if (current.dirty) return null;
+  try {
+    const ask = frame.contentWindow?.EW_WORKSPACE_APP?.beforeClose;
+    return typeof ask === 'function' ? ask : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Смуга оболонки «Є незбережені зміни.»: true — «Закрити без збереження», false — «Залишитися». */
+function askInBar() {
+  confirmBar.hidden = false;
+  confirmBar.querySelector('[data-confirm="stay"]').focus();
+  return new Promise(resolve => { pendingConfirm = resolve; });
+}
+
 /** true — застосунок закрито (або нічого не було відкрито), false — користувач залишився. */
 function requestCloseApp() {
   if (!current) return Promise.resolve(true);
@@ -308,9 +330,12 @@ function requestCloseApp() {
     return Promise.resolve(true);
   }
   if (pendingClose) return pendingClose;
-  confirmBar.hidden = false;
-  confirmBar.querySelector('[data-confirm="stay"]').focus();
-  pendingClose = new Promise(resolve => { pendingConfirm = resolve; }).then(leave => {
+  const ask = appCloseQuestion();
+  // Одне питання, а не два: застосунок питає своїм діалогом у сторінці (фокус — у його iframe); якщо
+  // питання не вдалося (null), питає смуга оболонки.
+  if (ask) frame.focus();
+  const answer = ask ? Promise.resolve(ask()).then(leave => (leave === null ? askInBar() : leave), () => askInBar()) : askInBar();
+  pendingClose = answer.then(leave => {
     pendingClose = null;
     if (leave) closeApp();
     else focusApp();

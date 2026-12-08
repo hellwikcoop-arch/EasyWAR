@@ -165,8 +165,10 @@ async function start() {
     mounted = normalizeMounted(await entry.mount(container, host));
     // Оболонка питає перед закриттям, чи є незбережені зміни (крім host.setDirty) і повертає
     // фокус у застосунок після «Залишитися» (iframe редактора, якщо застосунок не взяв фокус сам).
+    // Застосунок із власним питанням (beforeClose, easyBASE: «Прийняти зміни?») питає сам, у сторінці.
     window.EW_WORKSPACE_APP = Object.freeze({
       isDirty: () => mounted.isDirty(),
+      beforeClose: mounted.beforeClose,
       focus: () => {
         if (mounted.focus()) return;
         const frame = container.querySelector('iframe');

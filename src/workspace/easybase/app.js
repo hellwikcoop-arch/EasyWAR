@@ -70,6 +70,7 @@ export async function mount(container) {
   }
   mounted = mountTables(root, { invoke, initial: tablesDeepLink(location.search), toolbar });
   await mounted.activate();
-  // Оболонка питає перед закриттям, якщо в конструкторі дашборда є неприйняті зміни (план easyBASE, Q8).
-  return { unmount: () => container.replaceChildren(), isDirty: () => mounted.isDirty() };
+  // Оболонка питає перед закриттям, якщо в конструкторі дашборда є неприйняті зміни (план easyBASE, Q8),
+  // тим самим діалогом «Прийняти зміни?», що й «← Розділи»: beforeClose — проміс leave() (true — закривати).
+  return { unmount: () => container.replaceChildren(), isDirty: () => mounted.isDirty(), beforeClose: () => mounted.leave() };
 }

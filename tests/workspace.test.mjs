@@ -132,6 +132,34 @@ test('результат mount: unmount/destroy та isDirty необов\'яз�
   assert.equal(normalizeMounted({ focus() { throw new Error('x'); } }).focus(), false);
 });
 
+test('результат mount: beforeClose — власне питання застосунку перед закриттям (easyBASE: «Прийняти зміни?»)', async () => {
+  assert.equal(normalizeMounted(undefined).beforeClose, null, 'без beforeClose питає смуга оболонки');
+  assert.equal(normalizeMounted({ beforeClose: 'так' }).beforeClose, null);
+  let self = null;
+  const app = { beforeClose() { self = this; return Promise.resolve(false); } };
+  assert.equal(await normalizeMounted(app).beforeClose(), false, '«Редагувати далі» — лишитися');
+  assert.equal(self, app);
+  assert.equal(await normalizeMounted({ beforeClose: () => 1 }).beforeClose(), true, 'не проміс — теж відповідь');
+  assert.equal(await normalizeMounted({ beforeClose: () => Promise.reject(new Error('x')) }).beforeClose(), null, 'збій — null');
+  assert.equal(await normalizeMounted({ beforeClose() { throw new Error('x'); } }).beforeClose(), null);
+});
+
+test('оболонка: закриття застосунку з незбереженим питає одне — діалог застосунку або власну смугу', async () => {
+  const shell = await read('src/workspace/workspace.js');
+  const frame = await read('src/workspace/app-frame.js');
+  assert.match(frame, /beforeClose: mounted\.beforeClose,/, 'iframe віддає питання застосунку оболонці');
+  const ask = shell.slice(shell.indexOf('function appCloseQuestion('), shell.indexOf('/** «← На стартову»'));
+  // host.setDirty (current.dirty) — смуга оболонки; інакше — beforeClose застосунку, якщо він є.
+  assert.match(ask, /if \(current\.dirty\) return null;/);
+  assert.match(ask, /frame\.contentWindow\?\.EW_WORKSPACE_APP\?\.beforeClose/);
+  assert.match(ask, /if \(!appIsDirty\(\)\) \{\n\s*closeApp\(\);/, 'без незбереженого — закрити одразу');
+  assert.match(ask, /if \(ask\) frame\.focus\(\);/, 'діалог застосунку отримує фокус');
+  assert.match(ask, /leave === null \? askInBar\(\) : leave/, 'якщо питання не вдалося — смуга оболонки');
+  assert.match(ask, /if \(leave\) closeApp\(\);\n\s*else focusApp\(\);/);
+  const app = await read('src/workspace/easybase/app.js');
+  assert.match(app, /beforeClose: \(\) => mounted\.leave\(\)/, 'easyBASE питає «Прийняти зміни?» і при закритті оболонкою');
+});
+
 test('без WebGL2 і WebGPU редактор не запускається, а сторінка пояснює це українською', async () => {
   assert.equal(graphicsProblem({ webgl2: true, webgpu: false }), '');
   assert.equal(graphicsProblem({ webgl2: false, webgpu: true }), '');

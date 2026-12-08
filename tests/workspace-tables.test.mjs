@@ -180,8 +180,9 @@ test('таблиці — окремий застосунок easyBASE, вкла�
 test('easyBASE: конструктор дашборда питає «Прийняти зміни?» до зміни вкладки й теки, «← Розділи» і закриття оболонкою', async () => {
   const app = await read('src/workspace/easybase/app.js');
   const tables = await read('src/workspace/tables.js');
-  // mount повертає isDirty: оболонка (requestCloseApp) питає перед закриттям, поки є неприйняті зміни (Q8).
-  assert.match(app, /return \{ unmount: \(\) => container\.replaceChildren\(\), isDirty: \(\) => mounted\.isDirty\(\) \};/);
+  // mount повертає { unmount, isDirty, beforeClose }: оболонка (requestCloseApp) питає перед закриттям, поки є
+  // неприйняті зміни (Q8), тим самим діалогом «Прийняти зміни?», що й «← Розділи» (beforeClose = leave()).
+  assert.match(app, /return \{ unmount: \(\) => container\.replaceChildren\(\), isDirty: \(\) => mounted\.isDirty\(\), beforeClose: \(\) => mounted\.leave\(\) \};/);
   // «← Розділи» спершу виходить із конструктора (діалог у сторінці), і лише тоді просить оболонку закрити.
   assert.match(app, /if \(!\(await beforeClose\(\)\)\) return;\n\s*window\.parent\?\.EW_WORKSPACE\?\.requestClose\?\.\(\);/);
   assert.match(app, /brandBar\(\(\) => \(mounted \? mounted\.leave\(\) : Promise\.resolve\(true\)\)\)/);
