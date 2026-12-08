@@ -65,6 +65,7 @@ const { restoredText, ownNoteText } = await import(new URL('../../../src/workspa
 // Зв’язки таблиць (P6, ч. 3) і документ теки: тексти з ядер.
 const { LINKS_TEXT, linkedText } = await import(new URL('../../../src/workspace/easybase/easybase-links-core.js', import.meta.url).href);
 const { DOC_MSG, docKey } = await import(new URL('../../../src/workspace/easybase/easybase-doc-core.js', import.meta.url).href);
+const { FILES_TEXT, inFileForgotText } = await import(new URL('../../../src/workspace/easybase/easybase-files-core.js', import.meta.url).href);
 const ROSTER_FILE = SYNTHETIC_FILES.cmd;
 const LEAVE_TITLE = 'Прийняти зміни?';
 const LEAVE_BUTTONS = ['leave-stay:Редагувати далі', 'leave-discard:Не приймати', 'leave-accept:Прийняти'];
@@ -673,11 +674,23 @@ async function filesTab(t, { shots = false } = {}) {
   })));
   match(await page.locator('.eb-files-head .eb-head-sub').textContent(), new RegExp(`файлів: ${tiles.length}$`, 'u'), 'шапка «Файлів» рахує плитки');
   for (const tile of tiles) {
-    ok(['Внесення даних', 'Лише перегляд', 'Документ Word', 'Знімок за датою', 'Перегляд в EasyDoc'].includes(tile.chip), `плитка ${tile.name}: стан «${tile.chip}»`);
+    ok(['Внесення даних', 'Лише перегляд', 'Документ Word', 'Знімок за датою', 'Перегляд в EasyDoc', 'Word 97–2003 не читається'].includes(tile.chip), `плитка ${tile.name}: стан «${tile.chip}»`);
     match(tile.used, /^Використовують модулі: /u, `плитка ${tile.name}: модулі`);
     eq(tile.icon, tile.name.split('.').pop().toUpperCase(), `плитка ${tile.name}: значок формату`);
   }
   ok(tiles.some(tile => tile.chip === 'Внесення даних'), 'є файл для внесення даних');
+  // E1: документ Word 97–2003 — лише «Відкрити в EasyDoc» і підказка, як зберегти таблицю в .xlsx.
+  const doc = tiles.find(tile => tile.icon === 'DOC');
+  ok(doc, 'у макеті є плитка .doc');
+  if (doc) {
+    eq(doc.chip, 'Word 97–2003 не читається', 'стан плитки .doc');
+    const facts = await page.evaluate(name => {
+      const tile = [...document.querySelectorAll('.ws-tables-files .eb-file')].find(n => n.getAttribute('data-file') === name);
+      return { buttons: [...tile.querySelectorAll('button')].map(b => b.textContent), hint: tile.querySelector('.eb-file-hint')?.textContent ?? '' };
+    }, doc.name);
+    eq(facts.buttons, ['Відкрити в EasyDoc'], 'на плитці .doc лише «Відкрити в EasyDoc»');
+    eq(facts.hint, FILES_TEXT.docHint, 'підказка E1 на плитці .doc');
+  }
   if (shots) await shot(t, 'files');
   await noSideScroll(t, '«Файли»');
   await privacy(t, '«Файли»');
@@ -718,14 +731,66 @@ async function filesTab(t, { shots = false } = {}) {
     eq(await chipOf(), 'не визначено', 'графа «не та»');
     await hitFk(t, `cols-ok:${id}`);
     eq(await chipOf(), 'підтверджено', 'графа знову підтверджена');
-    // Документ теки записується з паузою: рішення про роль лягає в decisions.roles, не у файл.
-    await until(t, key => {
+    // Рішення вкладки «Файли» записується в документ теки одразу (не з паузою): у decisions.roles, не у файл.
+    const roleOf = () => page.evaluate(i => {
       const dump = window.__EASYBASE_MOCK__.dump();
       const doc = Object.entries(dump).find(([k]) => k.startsWith('tables.easybase.'))?.[1];
-      const text = typeof doc === 'string' ? doc : JSON.stringify(doc ?? '');
-      return text.includes('"roles"') && text.includes(key);
-    }, id.split('|').pop(), 'рішення записано в документ теки (decisions.roles)', 5000);
+      try { return (typeof doc === 'string' ? JSON.parse(doc) : doc)?.decisions?.roles?.[i] ?? null; } catch { return 'зіпсовано'; }
+    }, id);
+    try {
+      await until(t, i => {
+        const dump = window.__EASYBASE_MOCK__.dump();
+        const doc = Object.entries(dump).find(([k]) => k.startsWith('tables.easybase.'))?.[1];
+        try { return (typeof doc === 'string' ? JSON.parse(doc) : doc)?.decisions?.roles?.[i] === 'confirmed'; } catch { return false; }
+      }, id, 'рішення записано в документ теки (decisions.roles)', 3000);
+    } catch (error) {
+      // Що саме пішло не так: роль у документі, кількість записів профілю, примітка про закритий профіль.
+      const info = await mockInfo(t);
+      const note = await page.locator('.eb-view > .eb-strip[role="note"]').allTextContents().catch(() => []);
+      t.notes.push(`рішення про роль не в документі: роль=${JSON.stringify(await roleOf())}, записів=${info.sets}, примітки=${JSON.stringify(note)}`);
+      throw error;
+    }
+    eq(await roleOf(), 'confirmed', 'у документі — саме «підтверджено»');
   } else t.notes.push('панель «Стовпці»: у першому файлі немає графи з «Підтвердити»');
+  // Назви модулів після «Можна побудувати зараз:» — жирним (F5).
+  const can = await panel.locator('.eb-col-can').first().evaluate(n => ({ text: n.textContent, bold: n.querySelector('b')?.textContent ?? '' })).catch(() => null);
+  if (can) {
+    ok(can.text.startsWith(`${FILES_TEXT.canBuild}: `) && can.bold.length > 0 && can.text.includes(can.bold), `назви модулів жирним: ${JSON.stringify(can)}`);
+    ok(!can.text.endsWith('..'), 'одна крапка в кінці рядка');
+  }
+  // «Видалити стовпець…» у панелі «Стовпці» (F4): те саме попередження; «Скасувати» у фокусі, пастка Tab, Escape
+  // повертає фокус на кнопку; «Видалити стовпець» — графа серед прихованих, фокус на «Повернути», файл не змінено.
+  const delKey = await panel.locator('[data-fk^="cols-del:"]').first().getAttribute('data-fk');
+  ok(delKey, 'у графи є «Видалити стовпець…»');
+  if (delKey) {
+    const colId = delKey.slice('cols-del:'.length);
+    const label = await page.evaluate(i => document.querySelector(`.ws-tables-columns .eb-col[data-col="${CSS.escape(i)}"] .eb-col-name`)?.firstChild?.textContent ?? '', colId);
+    eq(await fk(t, delKey).getAttribute('aria-haspopup'), 'dialog', '«Видалити стовпець…» відкриває діалог');
+    const setsBefore = (await mockInfo(t)).sets;
+    await hitFk(t, delKey);
+    await until(t, () => Boolean(document.querySelector('.ws-tables-dialogs .eb-dialog[role="alertdialog"]')), null, 'попередження «Видалити стовпець…» у вкладці');
+    eq(await page.locator('.ws-tables-dialogs .eb-dialog-title').textContent(), `Видалити стовпець «${label}»?`, 'заголовок попередження');
+    eq(await focusKey(t), 'del-cancel', 'фокус на «Скасувати»');
+    has(await page.locator('.ws-tables-dialogs .eb-dialog').innerText(), 'EasyWAR ваш файл не змінює', 'чесне останнє речення');
+    await trapped(t, '.ws-tables-dialogs .eb-dialog', 6);
+    await page.keyboard.press('Escape');
+    eq(await page.locator('.ws-tables-dialogs .eb-dialog').count(), 0, 'Escape закриває попередження');
+    eq(await focusKey(t), delKey, 'фокус повернувся на «Видалити стовпець…»');
+    eq((await mockInfo(t)).sets, setsBefore, '«Скасувати» нічого не записує');
+    await hitFk(t, delKey);
+    await until(t, () => Boolean(document.querySelector('.ws-tables-dialogs [data-fk="del-ok"]')), null, 'попередження знову');
+    await hitFk(t, 'del-ok');
+    await until(t, i => document.activeElement?.getAttribute('data-fk') === `cols-restore:${i}`, colId, 'фокус на «Повернути» прихованої графи');
+    match(await page.locator('.ws-lib-message').textContent(), /приховано в easyBASE\. У файлі «.+» стовпець лишається: EasyWAR ваш файл не змінює\.$/u, 'рядок стану після «Видалити»');
+    await until(t, i => {
+      const doc = Object.entries(window.__EASYBASE_MOCK__.dump()).find(([k]) => k.startsWith('tables.easybase.'))?.[1];
+      try { return (typeof doc === 'string' ? JSON.parse(doc) : doc).decisions.hiddenColumns.includes(i); } catch { return false; }
+    }, colId, 'прихована графа — у документі теки', 3000);
+    ok(await page.evaluate(() => !window.__EASYBASE_MOCK__.calls.some(c => /^(excel_form_(write|preview|copy_for_date)|table_repo_journal_append)$/u.test(c.cmd))),
+      'жодної команди запису у файл');
+    await hitFk(t, `cols-restore:${colId}`);
+    await until(t, i => Boolean(document.querySelector(`.ws-tables-columns [data-fk="cols-del:${CSS.escape(i)}"]`)), colId, '«Повернути» вертає графу');
+  }
   if (shots) await shot(t, 'columns');
   // Сама панель не ширша за вікно (бічну прокрутку редактора запису на 390 px P6 не чіпає: він лишається як був).
   const box = await panel.evaluate(n => ({ right: Math.round(n.getBoundingClientRect().right), sw: n.scrollWidth, cw: n.clientWidth }));
@@ -1221,6 +1286,16 @@ async function linksFlow(t, { shots = false } = {}) {
   await linksDoc(t, l => l.declined.includes(LINK_ID) && !l.accepted.length, 'рішення «Не зв’язувати» в документі теки');
   await dropToast(t);
 
+  // Смуги вже немає, а до рішення можна дійти з меню картки пального: «Відкрити «Зв’язки таблиць»» (P6 review F8).
+  await menuOpen(t, left);
+  eq(await fk(t, `m:${left}:panel`).textContent(), `Відкрити «${LINKS_TEXT.drawer}»›`, 'у меню картки пального — шторка «Зв’язки таблиць»');
+  ok(await fk(t, `m:${left}:open`).count() === 1, 'і перехід на вкладку лишився');
+  await hitFk(t, `m:${left}:panel`);
+  await until(t, () => Boolean(document.querySelector('.eb-links')), null, 'шторка з меню картки пального');
+  eq((await drawerFacts(t)).decision.status, 'declined', 'у шторці — рішення «не зв’язано» з «Повернути пропозицію»');
+  await page.keyboard.press('Escape');
+  eq(await focusKey(t), `menu:${left}`, 'Escape повертає фокус на меню картки пального');
+
   // Картка «Зв’язки» (з каталогу) відкриває шторку «Зв’язки таблиць» мишею.
   const links = await placeLinks(t);
   eq(await fk(t, `open:${links}`).getAttribute('aria-label'), `Зв’язки. ${LINKS_TEXT.open}`, 'назва картки «Зв’язки» каже, що відкриває');
@@ -1236,6 +1311,12 @@ async function linksFlow(t, { shots = false } = {}) {
   eq(d.cut, 0, 'розбіжностей менше 300: список не обрізано');
   ok(d.inexact > 0 && d.opens > 0, `неточні збіги з «Відкрити запис»: ${d.inexact} / ${d.opens}`);
   eq(d.decision, { status: 'declined', chip: 'не зв’язано', actions: [`links-restore:${LINK_ID}`], codes: [] }, 'рішення «не зв’язано» з «Повернути пропозицію»');
+  // Згори шторки — числа картки «Зв’язки» з фільтром дашборда і чому розбіжності нижче рахуються інакше (F3).
+  const cardValue = (await card(t, links).locator('.ebc-kpi-value').textContent()).trim();
+  const summary = await page.locator('.eb-links .eb-links-card').innerText();
+  ok(summary.startsWith(`Картка «Зв’язки»: у кількох таблицях ${cardValue} з `), `числа картки в шторці: ${summary.split('\n')[0]}`);
+  match(summary, /Діє фільтр дашборда: Підрозділ — /u, 'шторка називає фільтр дашборда');
+  has(summary, LINKS_TEXT.compareNote, 'пояснення, чому розбіжності нижче інші');
   ok(await page.evaluate(() => document.querySelector('.eb-links').contains(document.activeElement)), 'фокус у шторці');
   await trapped(t, '.eb-links', 8);
   await inViewport(t, page.locator('.eb-links'), 'шторка «Зв’язки таблиць»');
@@ -1328,8 +1409,8 @@ async function linksFlow(t, { shots = false } = {}) {
   await anchor.focus();
   await page.keyboard.press('Enter');
   await until(t, () => Boolean(document.querySelector('.eb-menu--fixed')), null, 'меню картки «Зв’язки»');
-  eq(await focusKey(t), `m:${links}:open`, 'перший пункт меню — «Відкрити «Зв’язки таблиць»»');
-  eq(await fk(t, `m:${links}:open`).textContent(), `Відкрити «${LINKS_TEXT.drawer}»›`, 'текст пункту меню');
+  eq(await focusKey(t), `m:${links}:panel`, 'перший пункт меню — «Відкрити «Зв’язки таблиць»»');
+  eq(await fk(t, `m:${links}:panel`).textContent(), `Відкрити «${LINKS_TEXT.drawer}»›`, 'текст пункту меню');
   await page.keyboard.press('Enter');
   await until(t, () => Boolean(document.querySelector('.eb-links')), null, 'шторка з меню');
   const accepted = (await drawerFacts(t)).decision;

@@ -44,10 +44,14 @@ const FOLDER = {
   createdAt: `${fixture.SYNTHETIC_TODAY}T08:00:00Z`,
 };
 
+// Документ Word 97–2003 (.doc) лише в скані теки: плитка E1 — «Відкрити в EasyDoc» і підказка, без «Відкрити».
+const DOC97 = { name: 'Пам’ятка чергового (синтетична).doc', size: 4096, modified: `${fixture.SYNTHETIC_TODAY}T08:00:00Z`, format: 'doc', writable: false, readOnlyReason: null };
+
 const data = {
   folder: FOLDER,
   fuelFile: fixture.SYNTHETIC_FILES.pmm,
-  files: output.files,
+  docFile: DOC97.name,
+  files: [...output.files, DOC97],
   books: output.books,
   views: output.views,
   extras: output.extras,
