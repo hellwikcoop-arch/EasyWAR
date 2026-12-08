@@ -1322,9 +1322,10 @@ SPEC прототипу; доступність — на синтетичних 
   справді кличе (`table_repo_list_folders`, `table_repo_scan`, `excel_form_inspect`, `excel_form_read`,
   `excel_form_check_extras`, `excel_form_folder_journal`, `excel_form_history`, `collective_share_inbox`
   для опитувача EasyFLY, `profile_data_*` у пам'яті вкладки); невідома команда відхиляється й потрапляє в
-  `__EASYBASE_MOCK__.unknown`. Перемикачі (`set`, `reset`, `&ebmock=locked,error,stale,slow`): закриті
+  `__EASYBASE_MOCK__.unknown`. Перемикачі (`set`, `reset`, `&ebmock=locked,error,stale,slow,stray`): закриті
   дані профілю, помилка читання файла (до перезавантаження: спільне читання кешує добрі файли), застарілий
-  файл (після першого читання + подія `focus`), затримка відповідей.
+  файл (після першого читання + подія `focus`), затримка відповідей, одна відпустка 2016 року в одного
+  синтетичного запису (`stray`, лише для смоуку: перелік не врахованих дат «Весь доступний період»).
 - `driver.mjs --init <файл>` — скрипт до коду сторінки (`context.addInitScript`), так макет підключається й
   до звичайного драйвера.
 - `easybase-smoke.mjs` — смок P4 (з `proto/test/smoke.mjs` прототипу): екрани 1440×900, 1180×800, 1024×700,
