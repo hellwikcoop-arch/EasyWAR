@@ -260,6 +260,14 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
           button('Прибрати', () => run(async () => {
             const removed = state.folderId;
             await api.removeFolder(removed);
+            // Спершу закрити дашборд цієї теки (відкладений запис і слухачі), потім стерти її дані:
+            // інакше запис розкладу після стирання повернув би tables.easybase.<id>.
+            const closing = dashboard?.folderId === removed ? dashboard : null;
+            if (closing) {
+              dashboard = null;
+              dashHost.replaceChildren();
+            }
+            await closeFolderDashboard(closing, removed);
             forgetFolder(removed);
             await forgetFolderData(profile, removed);
             state.confirmRemove = false;
@@ -890,6 +898,21 @@ function folderValueStore(profile, folderId, key) {
       await profile.write(key, JSON.stringify(all));
     },
   };
+}
+
+/**
+ * «Прибрати теку»: дашборд цієї теки (`{ folderId, view: проміс }` або null) записує відкладене й знімає
+ * слухачі. Викликати до forgetFolderData. → чи був дашборд цієї теки.
+ */
+export async function closeFolderDashboard(dashboard, folderId) {
+  if (!dashboard || dashboard.folderId !== folderId) return false;
+  const view = await Promise.resolve(dashboard.view).catch(() => null);
+  try {
+    await view?.dispose?.();
+  } catch {
+    // Запис не вдався: дані теки однаково стираються далі.
+  }
+  return true;
 }
 
 /**
