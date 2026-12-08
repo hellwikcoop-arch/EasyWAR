@@ -348,6 +348,8 @@ p.ws-lib-hint{margin:0}
 .ws-tables-bulk input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent)}
 /* «Повернути з історії» */
 .ws-tables-history-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.ws-tables-version-change{display:block;opacity:.8;padding-left:12px}
+.ws-tables-trash{display:flex;flex-direction:column;gap:6px}
 .ws-tables-restore{padding:3px 10px;font-size:12px}
 /* Дашборд таблиць: «Зв'язки між таблицями». */
 .ws-dash-linkpairs, .ws-dash-linkvals { display: flex; flex-wrap: wrap; gap: 6px; }

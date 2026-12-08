@@ -259,6 +259,71 @@ export function buildRestoreRequest(view, copyName) {
   };
 }
 
+/** Підписи дій із запису історії файла (поле `action` копії). */
+export const HISTORY_ACTIONS = {
+  edit: 'Правка',
+  add: 'Новий запис',
+  batch: 'Масове внесення',
+  vacate: 'Звільнено посаду',
+  delete: 'Видалено запис',
+  restore: 'Повернуто файл з історії',
+  undelete: 'Повернуто з кошика',
+};
+
+/**
+ * Версія файла для списку «хто, коли, що»: копія з історії — це стан ДО запису, тож рядок
+ * описує запис, що стався після неї. Копії без опису (старі, «Офіс») — лише час.
+ */
+export function versionLine(copy) {
+  const when = copyLabel(copy?.fileName);
+  const what = HISTORY_ACTIONS[copy?.action] ?? (copy?.action ? copy.action : 'Копія без опису');
+  const parts = [when, what];
+  if (copy?.record) parts.push(copy.record);
+  if (copy?.author) parts.push(copy.author);
+  const changes = (copy?.changes ?? [])
+    .filter(change => change.label && change.label !== 'Видалений запис' && change.label !== 'Новий запис' && change.label !== 'Повернутий запис')
+    .slice(0, 5)
+    .map(change => `${change.label}: «${change.before}» → «${change.after}»`);
+  const more = Math.max(0, (copy?.changeCount ?? 0) - (copy?.changes?.length ?? 0));
+  return { title: parts.join(' · '), changes, more };
+}
+
+/**
+ * Кошик: видалені записи, чия копія «до видалення» ще в історії, і яких уже немає у файлі.
+ * → [{ copy, record, label }] — від найновішого.
+ */
+export function trashItems(copies, view) {
+  const norm = key => String(key ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+  const present = new Set((view?.layout?.records ?? []).map(record => norm(record.key)));
+  const seen = new Set();
+  return (copies ?? [])
+    .filter(copy => copy.action === 'delete' && copy.record && (!view || copy.sheet === view.layout.sheet))
+    .filter(copy => {
+      const key = norm(copy.record);
+      if (present.has(key) || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .map(copy => ({
+      copy: copy.fileName,
+      record: copy.record,
+      label: `${copy.record} · видалено ${copyLabel(copy.fileName)}${copy.author ? ` · ${copy.author}` : ''}`,
+    }));
+}
+
+/** Запит «Повернути з кошика»: запис стане на своє місце з копії до видалення. */
+export function buildUndeleteRequest(view, copyName, recordKey) {
+  return {
+    sheet: view.layout.sheet,
+    row: 0,
+    recordKey: String(recordKey ?? ''),
+    expectedDigest: view.digest,
+    expectedFingerprint: view.layout.fingerprint,
+    changes: [],
+    undelete: String(copyName ?? ''),
+  };
+}
+
 /** Графи для масового внесення: редаговані, не ключові. */
 export function bulkFields(layout) {
   return (layout?.fields ?? []).filter(field => field.editable && !field.key);
