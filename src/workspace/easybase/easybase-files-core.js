@@ -165,7 +165,7 @@ const CHIP_TONES = { confirmed: 'confirmed', proposed: 'proposed', ambiguous: 'a
  * Модель панелі «Стовпці» з `columnsReport(state, tableId)` ядра і рядка рішень без таблиць (`orphans`).
  * → { title, count, caption, columns, structure, almost, lacking, removed, empty, phones, orphans, summary } або
  *   null, коли таблиці в наборі даних немає. Графа:
- *   { id, label, chip: { text, tone }, role, mark, hidden, personal, canConfirm, canReject, confirmLabel,
+ *   { id, label, roleLabel, chip: { text, tone }, role, mark, hidden, personal, canConfirm, canReject, confirmLabel,
  *     rejectLabel, can, blocked, almost }.
  */
 export function columnsPanel(report, { orphans = null } = {}) {
@@ -178,7 +178,7 @@ export function columnsPanel(report, { orphans = null } = {}) {
     const rejected = col.roleState === 'rejected';
     const roleText = personal ? col.roleLabel : rejected ? `не визначено (не ${quote(col.roleLabel)})` : col.roleLabel || LABELS.roleStates.unknown;
     return {
-      id: col.id, label: col.label,
+      id: col.id, label: col.label, roleLabel: col.roleLabel ?? '',
       chip: personal ? { text: FILES_TEXT.hidden, tone: 'unknown' } : { text: col.roleStateLabel, tone: CHIP_TONES[col.roleState] ?? 'unknown' },
       role: `Роль: ${roleText} · ${col.typeLabel}`,
       mark: col.added ? col.note : null,

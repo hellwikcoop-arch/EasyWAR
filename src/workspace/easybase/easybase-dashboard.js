@@ -27,6 +27,8 @@ import {
   DRAG_THRESHOLD, DROP_PAUSE, EDIT_TEXT, LEAVE, RESET, dropSlot, edgeScroll, edgeText, finishEdit as finishSnapshot, handleLabel, isDirty,
   leaveText, liftText, nudgeKey, nudgePlan, persistable, placedText, positionText, resetToDefault, stayText, takeSnapshot,
 } from './easybase-edit-core.js';
+import { forgetOrphans } from './easybase-doc-core.js';
+import { columnsPanel, filesInfo, roleSaidText, sheetTable } from './easybase-files-core.js';
 
 const quote = text => `«${text}»`;
 const CAT_TITLE_ID = 'eb-cat-title';
@@ -70,9 +72,10 @@ function field(label, control, col = false) {
  * `folderId`, `folderLabel`; `emblem` / `emblemImage` — сховища знака теки (tables.js); `focus` —
  * показник з плитки «Мого дашборда»; `view` — 'stats' | 'people'; `onView(вкладка)` — перейти на
  * вкладку ('dashboard' | 'people' | 'files'); `selfUpdates()` — позначки EasyFLY; `onOpenRecord(запис)`.
- * → { refresh, setView, checkStale, dispose, leave, isDirty, editing }: `leave()` виходить із конструктора
+ * → { refresh, setView, checkStale, dispose, leave, isDirty, editing, files }: `leave()` виходить із конструктора
  * (зі змінами — через «Прийняти зміни?»; проміс true — вийшли, false — «Редагувати далі»), `isDirty()` —
- * у конструкторі є неприйняті зміни, `editing()` — конструктор відкритий.
+ * у конструкторі є неприйняті зміни, `editing()` — конструктор відкритий; `files` — те, що вкладка «Файли»
+ * бере з ядра теки (плитки, панель «Стовпці», рішення про ролі — у документі теки, не у файлі).
  */
 export function mountEasybaseDashboard(root, {
   api, profile, folderId, folderLabel = '', emblem: emblemStore = null, emblemImage: imageStore = null, focus = '', view = 'stats',
@@ -185,8 +188,50 @@ export function mountEasybaseDashboard(root, {
     if (!quiet) render(focusKey);
     if (note?.text) toast(note.text, note.tone === 'warn');
     else if (sayText) toast(sayText);
+    notify();
     return !(note && note.tone === 'warn');
   }
+
+  /* ------------------------------------------------------------------ вкладка «Файли» (tables.js) */
+
+  // Слухачі змін ядра теки: вкладка «Файли» перемальовує плитки й панель «Стовпці» після читання й рішень.
+  const listeners = new Set();
+  function notify() {
+    for (const fn of listeners) {
+      try { fn(); } catch { /* слухач вкладки не зупиняє дашборд */ }
+    }
+  }
+  /**
+   * Рішення з вкладки «Файли» — через той самий apply (документ теки, перебудова набору даних, перемальовування
+   * дашборда, що зараз прихований). Тости дашборда тоді не видно: що сказати, повертається вкладці.
+   * → { ok, text }.
+   */
+  function decide(next, said) {
+    if (!core || !next) return { ok: false, text: '' };
+    const note = next.notice?.text ?? '';
+    const ok = apply(next);
+    return { ok, text: note || said };
+  }
+  const files = Object.freeze({
+    /** → { loading, error }: ядро ще читає теку або не прочитало її. */
+    status: () => ({ loading: ui.loading, error: ui.error }),
+    /** Відомості для плиток (filesInfo) або null, поки теку не прочитано. */
+    info: () => (core && state ? filesInfo(core, state) : null),
+    /** Модель панелі «Стовпці» аркуша або null (теку не прочитано чи аркуш не форма). */
+    columns: (fileName, sheet) => {
+      if (!core || !state) return null;
+      const info = filesInfo(core, state);
+      return columnsPanel(core.columnsReport(state, sheetTable(fileName, sheet)), { orphans: info.orphans });
+    },
+    /** «Підтвердити» / «Це не вона»: рішення про роль графи — у decisions.roles документа теки. */
+    setRole: (column, decision) => (core && state ? decide(core.setRoleState(state, column.id, decision), roleSaidText(column, decision)) : { ok: false, text: '' }),
+    /** «Повернути» приховану графу файла. */
+    restore: item => (core && state ? decide(core.restoreColumn(state, item.id), `Стовпець ${quote(item.label)} повернуто.`) : { ok: false, text: '' }),
+    /** «Забути» рішення для таблиць, яких немає в теці. */
+    forget: () => (core && state ? decide(forgetOrphans(state, dataset), 'Рішення для таблиць, яких немає в теці, забуто.') : { ok: false, text: '' }),
+    /** Підписатися на зміни ядра теки; → функція відписки. */
+    subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn); },
+  });
 
   /* ------------------------------------------------------------------ фокус після перемальовування */
 
@@ -1608,6 +1653,7 @@ export function mountEasybaseDashboard(root, {
     } finally {
       ui.loading = false;
       render();
+      notify();
     }
     if (!done) { toast(ui.error, true); return; }
     if (!first) toast(`Дані оновлено: ${core.head(state).todayText}.`);
@@ -1685,6 +1731,7 @@ export function mountEasybaseDashboard(root, {
   function dispose() {
     if (disposed) return Promise.resolve();
     disposed = true;
+    listeners.clear();
     clearDrag();
     // Неприйняте з конструктора не записується: у документі вже те, що дало б «Не приймати».
     if (ui.edit) {
@@ -1707,5 +1754,5 @@ export function mountEasybaseDashboard(root, {
 
   emblem.load();
   render();
-  return { refresh, setView, checkStale, dispose, leave, isDirty: dirty, editing };
+  return { refresh, setView, checkStale, dispose, leave, isDirty: dirty, editing, files };
 }

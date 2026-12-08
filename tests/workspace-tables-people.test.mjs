@@ -112,7 +112,7 @@ test('вигляд «Особи»: DOM без innerHTML і сховищ, пер�
   assert.ok(tab.includes("['people', 'Льотний склад']"));
   // «Льотний склад» — вигляд дашборда easyBASE: той самий peopleView (easybase-hero.js).
   const dash = readFileSync(new URL('../src/workspace/easybase/easybase-dashboard.js', import.meta.url), 'utf8');
-  assert.ok(dash.includes('return { refresh, setView, checkStale, dispose, leave, isDirty: dirty, editing };'));
+  assert.ok(dash.includes('return { refresh, setView, checkStale, dispose, leave, isDirty: dirty, editing, files };'));
   const hero = readFileSync(new URL('../src/workspace/easybase/easybase-hero.js', import.meta.url), 'utf8');
   assert.ok(hero.includes('peopleView('));
   assert.ok(hero.includes('peopleModel(model.records, model.forms, { identity: identityId })'));

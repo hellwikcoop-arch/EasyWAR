@@ -586,7 +586,7 @@ test('дашборд easyBASE: власні стилі, без каталогу 
   assert.doesNotMatch(read('src/workspace/tables.js'), /tables-dashboard\.js/);
   assert.match(read('src/workspace/tables.js'), /import\('\.\/easybase\/easybase-dashboard\.js'\)/);
   assert.match(dash, /export function mountEasybaseDashboard\(root, \{/);
-  assert.match(dash, /return \{ refresh, setView, checkStale, dispose, leave, isDirty: dirty, editing \};/);
+  assert.match(dash, /return \{ refresh, setView, checkStale, dispose, leave, isDirty: dirty, editing, files \};/);
   assert.match(dash, /raw = await loadFolder\(api, folderId, raw\);/);
   assert.match(dash, /createEasybaseStore\(\{ profile, folderId, today: ui\.today/);
 });
@@ -765,7 +765,7 @@ test('дашборд easyBASE: оновлення у фоні не забира�
   // Кнопки, які натискає користувач, — refreshByUser; назовні (tables.js: «Файли», опитування EasyFLY) — фоновий refresh.
   for (const text of ["button('eb-btn', ui.loading ? 'Читаю таблиці…' : 'Оновити', 'refresh', refreshByUser)", "onClick: refreshByUser",
     "`stale:${id}`, refreshByUser,"]) assert.ok(dash.includes(text), `«Оновити» користувачем: немає ${text}`);
-  assert.ok(dash.includes('return { refresh, setView, checkStale, dispose, leave, isDirty: dirty, editing };'));
+  assert.ok(dash.includes('return { refresh, setView, checkStale, dispose, leave, isDirty: dirty, editing, files };'));
   assert.equal((dash.match(/, refresh\)/gu) ?? []).length, 0, 'жодна кнопка не викликає фоновий refresh напряму');
 });
 
