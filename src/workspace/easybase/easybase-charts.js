@@ -1306,4 +1306,3 @@ export function preview(kind, variant) {
   for (const [tag, attrs] of previewShapes(kind, variant)) svg.append(s(tag, attrs));
   return svg;
 }
-
