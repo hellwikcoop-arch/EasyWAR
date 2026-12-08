@@ -20,6 +20,8 @@ export const PERIOD_HINT = `Діє на модулі, у таблиці яких
 export const CONSTRUCTOR_SOON = 'З’явиться в наступному кроці';
 export const EMPTY_DASHBOARD = 'На дашборді ще немає модулів. Відкрийте каталог і поставте перший.';
 export const NO_FILTERS = 'Фільтрів немає. Натисніть на значення в модулі — смугу, сегмент, рядок чи плитку.';
+/** «Льотний склад»: фільтри не додаються тут, лише показуються й прибираються (прототип, `buildChips('p')`). */
+export const PEOPLE_NO_FILTERS = 'Фільтрів немає. Їх додають на дашборді — натисканням на значення в модулі.';
 /** Примітка внизу дашборда (план §1.9): що easyBASE не показує і де воно лишається. */
 export const PHONES_NOTE = 'Телефони й особисті графи на дашборді, у прев’ю та перевірках не показуються. У редакторі запису вони лишаються: це ваш файл.';
 export const MOTION_TEXT = Object.freeze({
@@ -191,8 +193,10 @@ export function countdownText(left, auto, count) {
 export function menuModel(menu, { edit = false, style = 'standard' } = {}) {
   if (!menu) return [];
   const out = [];
+  // Картка пального після рішення про зв'язок веде і на свою вкладку, і до шторки «Зв’язки таблиць».
   if (menu.opensTab && !edit) out.push({ type: 'open', label: `Відкрити вкладку ${quote(menu.opensTabLabel)}`, tab: menu.opensTab });
-  else if (menu.noTabText) out.push({ type: 'note', text: `${menu.noTabText}.` });
+  if (menu.opensPanel && !edit) out.push({ type: 'open', label: `Відкрити ${quote(menu.opensPanelLabel)}`, panel: menu.opensPanel });
+  if (!menu.opensTab && !menu.opensPanel && menu.noTabText) out.push({ type: 'note', text: `${menu.noTabText}.` });
   const options = (id, label, list, keyOf = item => item.id) => ({
     type: 'options', id, label, options: list.map(item => ({ key: keyOf(item), label: item.label, current: Boolean(item.current) })),
   });
@@ -441,4 +445,25 @@ export function slideAddGroups({ instances = [], catalog = [], slides = [] } = {
   const fromCat = arr(catalog).filter(entry => entry.available && entry.id !== 'p-carousel' && !taken.has(entry.id))
     .map(entry => ({ ref: entry.id, label: entry.title }));
   return [{ label: SLIDE_TEXT.onDash, options: onDash }, { label: SLIDE_TEXT.fromCat, options: fromCat }].filter(group => group.options.length);
+}
+
+/* ------------------------------------------------------------------ «Льотний склад»: фільтри дашборда */
+
+/**
+ * Посилання на записи таблиць (`<таблиця>|r<рядок>`), що лишилися після фільтрів дашборда, з `peopleList`
+ * ядра: картка особи «Льотного складу» показується, коли хоч один її запис серед них (`filterPeople`,
+ * опція `only`). Без чинних фільтрів — null: картки не відбираються. Так число карток дорівнює kpi-people.
+ */
+export function peopleRefs(list) {
+  if (!arr(list?.appliedFilters).length) return null;
+  return new Set(arr(list?.rows).flatMap(row => arr(row?.refs)));
+}
+
+/** «На цій вкладці не діють фільтри: Клас — 1 клас.» (фільтри, яких таблиці осіб не мають) або null. */
+export function peopleIgnoredText(list, filters) {
+  const ignored = arr(list?.ignoredFilters);
+  if (!ignored.length) return null;
+  const labelOf = role => arr(filters).find(filter => filter?.role === role)?.label;
+  const parts = ignored.map(item => [item.label, labelOf(item.role)].filter(Boolean).join(' — '));
+  return `На цій вкладці не діють фільтри: ${parts.join('; ')}.`;
 }

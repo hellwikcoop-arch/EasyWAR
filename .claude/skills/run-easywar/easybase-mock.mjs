@@ -48,6 +48,8 @@ const FOLDER = {
   createdAt: `${fixture.SYNTHETIC_TODAY}T08:00:00Z`,
 };
 
+// Документ Word 97–2003 (.doc) лише в скані теки: плитка E1 — «Відкрити в EasyDoc» і підказка, без «Відкрити».
+const DOC97 = { name: 'Пам’ятка чергового (синтетична).doc', size: 4096, modified: `${fixture.SYNTHETIC_TODAY}T08:00:00Z`, format: 'doc', writable: false, readOnlyReason: null };
 // «Обріж»: одна відокремлена дата відпустки. Беремо перший запис зі справжньою датою відпустки
 // посеред інших (не найранішу й не найпізнішу), ставимо 09.02.2016 і ядром easyBASE перевіряємо,
 // що межі «Весь доступний період» не змінилися, а в переліку не врахованих — рівно ця дата.
@@ -89,7 +91,8 @@ if (!stray) {
 const data = {
   folder: FOLDER,
   fuelFile: fixture.SYNTHETIC_FILES.pmm,
-  files: output.files,
+  docFile: DOC97.name,
+  files: [...output.files, DOC97],
   books: output.books,
   views: output.views,
   extras: output.extras,

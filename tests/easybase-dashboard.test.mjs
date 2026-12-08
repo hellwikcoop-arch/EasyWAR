@@ -12,10 +12,11 @@ import { COPY_LIMIT, LABELS, MSG, catalogFor } from '../src/workspace/easybase/e
 import { createEasybaseCore } from '../src/workspace/easybase/easybase-views-core.js';
 import { MINE_TO_MODULE as MINE } from '../src/workspace/tables-mine-core.js';
 import {
-  CAT_FILTERS, CONSTRUCTOR_SOON, MINE_TO_MODULE, OUTLIERS_HIDE, OUTLIERS_LABEL, OUTLIERS_SHOW, OUTLIER_REASONS, OUTLIER_WHAT, PERIOD_CAPTION,
-  PERSONAL_EDIT, PERSONAL_TEXT, PHONES_NOTE, SLIDE_TEXT, TITLE, TURN,
-  addsText, artOptions, bannerNumberHint, bannerSourceOptions, canTable, cardBadges, catMatch, catPass, catalogMeta, catalogView, countdownText, decisionsChanged,
-  filterText, focusTarget, gridRows, menuModel, normWord, outlierNote, outlierRows, periodOptions, personalFields, personalGroupLabel, slideAddGroups, slideAddedText,
+  CAT_FILTERS, CONSTRUCTOR_SOON, MINE_TO_MODULE, OUTLIERS_HIDE, OUTLIERS_LABEL, OUTLIERS_SHOW, OUTLIER_REASONS, OUTLIER_WHAT, PEOPLE_NO_FILTERS,
+  PERIOD_CAPTION, PERSONAL_EDIT, PERSONAL_TEXT, PHONES_NOTE, SLIDE_TEXT, TITLE, TURN, addsText, artOptions, bannerNumberHint, bannerSourceOptions,
+  canTable, cardBadges, catMatch, catPass, catalogMeta, catalogView, countdownText, decisionsChanged, filterText, focusTarget, gridRows, menuModel,
+  normWord, outlierNote, outlierRows, peopleIgnoredText, peopleRefs, periodOptions, personalFields, personalGroupLabel, slideAddGroups,
+  slideAddedText,
   slideEdgeText, slideKey, slideMovedText, slidePlan, slideRemovedText, stateText, staleInstances, stemOf, subLine, titleParts,
 } from '../src/workspace/easybase/easybase-dashboard-core.js';
 import {
@@ -25,6 +26,8 @@ import {
 } from '../src/workspace/easybase/easybase-edit-core.js';
 import { DOC_MSG } from '../src/workspace/easybase/easybase-doc-core.js';
 import { defaultLayout } from '../src/workspace/easybase/easybase-state-core.js';
+import { linksFolder } from './helpers/easybase-links-folder.mjs';
+import { columnsFolder } from './helpers/easybase-columns-folder.mjs';
 
 const TODAY = '2026-12-07';
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -191,6 +194,15 @@ test('меню «⋯»: усі пункти по порядку; у констр
   assert.equal(menuModel(core.menuFor(plain, id), { edit: true })[0].type, 'options');
   // Без вкладки (позначки) — примітка замість переходу.
   assert.equal(menuModel(core.menuFor(plain, idOf(plain, 'kpi-marks')))[0].type, 'note');
+  // «Зв’язки» вкладки не мають, але відкривають шторку «Зв’язки таблиць»; у конструкторі — ні переходу, ні примітки.
+  const two = linksFolder();
+  const linked = two.core.place(two.state, 'kpi-links');
+  assert.ok(linked.lastId, 'дві таблиці з П.І.Б. — «Зв’язки» ставляться');
+  const links = menuModel(two.core.menuFor(linked, linked.lastId));
+  assert.deepEqual(links[0], { type: 'open', label: 'Відкрити «Зв’язки таблиць»', panel: 'links' });
+  assert.equal(menuModel(two.core.menuFor(linked, linked.lastId), { edit: true })[0].type, 'options');
+  assert.equal(two.core.viewFor(linked.lastId, linked).meta.opensPanel, 'links');
+  assert.equal(core.viewFor(id, plain).meta.opensPanel, null);
   const carousel = menuModel(core.menuFor(plain, idOf(plain, 'p-carousel')));
   assert.ok(carousel.some(part => part.type === 'carousel'));
   assert.ok(!carousel.some(part => part.type === 'carousel-add' || part.type === 'carousel-none'));
@@ -198,6 +210,48 @@ test('меню «⋯»: усі пункти по порядку; у констр
   const bare = menuModel(core.menuFor(without(plain, 'p-carousel'), id));
   assert.deepEqual(bare.filter(part => part.type.startsWith('carousel')).map(part => [part.type, part.small]), [['carousel-none', 'каруселі ще немає']]);
   assert.equal(menuModel(null).length, 0);
+});
+
+test('меню «⋯» картки пального: після «Зв’язати» чи «Не зв’язувати» — «Відкрити «Зв’язки таблиць»», навіть без картки «Зв’язки»', () => {
+  // Розрахунок + ПММ: картку «Зв’язки» не поставити (одна таблиця з П.І.Б.), смуга зникає після рішення.
+  const f = columnsFolder();
+  const placed = f.core.place(f.state, 'fuel-left');
+  const id = placed.lastId;
+  assert.equal(f.core.place(placed, 'kpi-links').notice?.tone, 'warn', 'картку «Зв’язки» тут не поставити');
+  const parts = state => menuModel(f.core.menuFor(state, id)).filter(part => part.type === 'open');
+  const open = parts(placed);
+  assert.deepEqual(open.map(part => part.tab ?? part.panel), ['files'], 'до рішення — смуга на картці, у меню лише вкладка');
+  const panel = { type: 'open', label: 'Відкрити «Зв’язки таблиць»', panel: 'links' };
+  for (const decided of [f.core.acceptLink(placed, 'unit-unitCode'), f.core.declineLink(placed, 'unit-unitCode')]) {
+    assert.deepEqual(parts(decided).map(part => part.tab ?? part.panel), ['files', 'links']);
+    assert.deepEqual(parts(decided)[1], panel);
+    assert.equal(menuModel(f.core.menuFor(decided, id), { edit: true }).some(part => part.type === 'open'), false, 'у конструкторі — без переходів');
+  }
+  // «Розірвати» в шторці повертає пропозицію — і смугу на картці, тож пункт меню зникає.
+  const broken = f.core.breakLink(f.core.acceptLink(placed, 'unit-unitCode'), 'unit-unitCode');
+  assert.deepEqual(parts(broken).map(part => part.tab ?? part.panel), ['files']);
+  // Модуль без таблиці ПММ пункту не отримує.
+  const people = f.core.place(f.core.acceptLink(f.state, 'unit-unitCode'), 'kpi-people');
+  assert.equal(menuModel(f.core.menuFor(people, people.lastId)).some(part => part.panel), false);
+});
+
+test('P6 review: шторка «Зв’язки таблиць» — числа картки рядками, свій ключ фокуса пункту шторки; рядок KPI без самотнього слова', () => {
+  const css = read('src/workspace/easybase/easybase-modules.css');
+  assert.match(css, /\.ws-easybase \.ebc-kpi-note\{[^}]*text-wrap:balance/u);
+  assert.match(css, /\.ws-easybase \.eb-links-card\{display:grid;gap:4px\}/u);
+  // Кожен пункт меню «Відкрити…» має свій ключ фокуса: вкладка — :open, шторка — :panel.
+  const dash = read('src/workspace/easybase/easybase-dashboard.js');
+  assert.ok(dash.includes("part.panel ? `${p}panel` : `${p}open`"));
+});
+
+test('P6 review: проміжки панелі «Стовпці», кільце фокуса назви в шторці — var(--eb-focus); рішення «Файлів» пишуться одразу', () => {
+  const css = read('src/workspace/easybase/easybase-modules.css');
+  assert.ok(css.includes('.ws-easybase .ws-tables-columns-slot{margin-block:12px}'), 'панель «Стовпці» не прилипає до вкладок аркушів');
+  assert.ok(css.includes('.ws-easybase .eb-links-head > b[tabindex]:focus-visible{outline:2px solid var(--eb-focus);'), 'кільце фокуса — var(--eb-focus)');
+  assert.doesNotMatch(css, /focus-visible\{outline:2px solid var\(--accent\)/u, 'жодного кільця фокуса кольором акценту');
+  // Рішення з вкладки «Файли» записуються в документ теки одразу (P6 review F1).
+  const dash = read('src/workspace/easybase/easybase-dashboard.js');
+  assert.ok(dash.includes('const ok = apply(next, { now: true });'));
 });
 
 test('каталог: пошук за основами слів, апостроф будь-якого написання, фільтри й лічильники', () => {
@@ -658,25 +712,60 @@ test('дашборд easyBASE: власні стилі, без каталогу 
   assert.doesNotMatch(read('src/workspace/tables.js'), /tables-dashboard\.js/);
   assert.match(read('src/workspace/tables.js'), /import\('\.\/easybase\/easybase-dashboard\.js'\)/);
   assert.match(dash, /export function mountEasybaseDashboard\(root, \{/);
-  assert.match(dash, /return \{ refresh, setView, checkStale, dispose, leave, isDirty: dirty, editing \};/);
+  assert.match(dash, /return \{ refresh, setView, checkStale, dispose, leave, isDirty: dirty, editing, files \};/);
   assert.match(dash, /raw = await loadFolder\(api, folderId, raw\);/);
   assert.match(dash, /createEasybaseStore\(\{ profile, folderId, today: ui\.today/);
 });
 
 test('дашборд easyBASE: шапка, період, фільтри, примітка, каталог', () => {
-  for (const text of ["'Оновити'", "'Каталог модулів'", "'Конструктор'", 'CONSTRUCTOR_SOON', "'aria-disabled': 'true'", 'store.saveUi({ motion: ui.motion })',
+  for (const text of ["'Оновити'", "'Каталог модулів'", "'Конструктор'", 'store.saveUi({ motion: ui.motion })',
     'periodOptions(mode)', "class: 'eb-input eb-period-select'", "field('з', from), field('по', to)", 'range.text',
     "'Скинути всі'", 'filters.length >= 2', 'PHONES_NOTE', "'Назва модуля або стовпця…'", "'Поставити'", 'core.place(state, moduleId)',
-    'charts.preview(', 'addsText(entry)', 'catalogMeta(entry)', "'За стовпцями'"]) {
+    'charts.preview(', 'addsText(entry)', 'catalogMeta(entry)']) {
     assert.ok(dash.includes(text), `немає ${text}`);
   }
+  // P6: «За стовпцями» вже не заглушка — перемикач вигляду каталогу, стовпці таблиці, «Додати стовпці…» на картці,
+  // «Відкрити в EasyGreen» під «Немає даних»; діалог уміє попередження (alertdialog) і власний вміст.
+  for (const text of ['COLUMNS_TEXT.modules', 'COLUMNS_TEXT.view', "'cat-view:columns'", "{ 'aria-pressed': String(byColumns) }", 'columns.fill(list)',
+    'columns.addButton(entry)', 'columns.catalogNotes(entry)', 'columns.decorateState(chart, inst.moduleId, res,',
+    "role: options.alert ? 'alertdialog' : 'dialog'", 'options.build?.(box, done)', "first ??= box.querySelector('[data-autofocus]')", 'api.openInEditor(folderId, fileName)']) {
+    assert.ok(dash.includes(text), `немає ${text}`);
+  }
+  assert.ok(!dash.includes('CONSTRUCTOR_SOON') && !dash.includes("'aria-disabled': 'true', title"), '«За стовпцями» без заглушки «з’явиться в наступному кроці»');
   // Тости — одна ввічлива жива область.
   assert.match(dash, /el\('div', \{ class: 'eb-sr', 'aria-live': 'polite', 'aria-atomic': 'true' \}\)/);
   assert.equal((dash.match(/'aria-live'/g) ?? []).length, 1);
 });
 
+test('«Льотний склад»: фільтри дашборда — смужка, «Скинути всі», записи для карток, примітка про фільтри без граф', () => {
+  assert.equal(PEOPLE_NO_FILTERS, 'Фільтрів немає. Їх додають на дашборді — натисканням на значення в модулі.');
+  assert.equal(peopleRefs(core.peopleList(plain, '')), null, 'без фільтрів картки не відбираються');
+  const rank = dataset.people.find(person => person.rank)?.rank;
+  const filtered = core.addFilter(plain, { role: 'rank', value: rank });
+  const list = core.peopleList(filtered, '');
+  const refs = peopleRefs(list);
+  assert.ok(refs instanceof Set && refs.size >= list.rows.length, 'кожен рядок дає свої записи');
+  assert.ok([...refs].every(ref => /\|r\d+$/u.test(ref)), 'посилання — «<таблиця>|r<рядок>»');
+  assert.equal(peopleIgnoredText(list, filtered.layout.filters), null);
+  assert.equal(peopleIgnoredText({ ignoredFilters: [{ role: 'klass', label: 'Клас' }] }, [{ role: 'klass', value: '1 клас', label: '1 клас' }]),
+    'На цій вкладці не діють фільтри: Клас — 1 клас.');
+
+  for (const text of ["buildChips('p')", 'PEOPLE_NO_FILTERS', "prefix === 'p' ? 'people-search' : periodKey()", '`${prefix}chip:${filter.role}`',
+    '`${prefix}chips-clear`', 'peopleRefs(list)', 'peopleIgnoredText(list, state.layout.filters)', "core.peopleList(state, '')",
+    'filters: () => peopleFilters()']) {
+    assert.ok(dash.includes(text), `дашборд: немає ${text}`);
+  }
+  const hero = read('src/workspace/easybase/easybase-hero.js');
+  assert.ok(hero.includes('filters: filters()'), 'createPeople передає фільтри в peopleView');
+  const view = read('src/workspace/tables-people.js');
+  for (const text of ["'data-fk': 'people-search'", "only: filters?.only ?? null", 'filters?.chips ?? null', 'filters?.note']) {
+    assert.ok(view.includes(text), `peopleView: немає ${text}`);
+  }
+  assert.match(view, /Показано \$\{filtered\.length\} з \$\{people\.length\}/u, 'лік карток — після фільтрів дашборда');
+});
+
 test('дашборд easyBASE: «Весь доступний період» — примітка «Не враховано …», «Показати» і розкривний перелік', () => {
-  const period = dash.slice(dash.indexOf('function buildPeriod()'), dash.indexOf('function buildChips()'));
+  const period = dash.slice(dash.indexOf('function buildPeriod()'), dash.indexOf('function buildChips('));
   assert.ok(period.includes("const outliers = mode === 'all' ? buildOutliers() : null;"), 'лише у «Весь доступний період»');
   for (const text of ['const rows = outlierRows(dataset);', 'if (!rows.length) return null;', 'outlierNote(rows.length)',
     "open ? OUTLIERS_HIDE : OUTLIERS_SHOW, 'outliers-toggle'", "ui.outliers = !ui.outliers; render('outliers-toggle');",
@@ -718,10 +807,19 @@ test('дашборд easyBASE: конструктор — режим, «⠿» «
   // інакше нерухомий вказівник над цією порожнечею перекидав її між двома місцями (рев'ю P5).
   assert.ok(read('src/workspace/easybase/easybase-modules.css').includes('.ws-easybase .eb-grid > .eb-drop{align-self:stretch}'));
   // Картка в конструкторі: «⠿» (перетягування й стрілки), «←» і «→» з назвами для читача екрана; назва не веде на вкладку.
-  const card = slice('function buildCard(inst, jobs)', 'function linkStrip(');
+  const card = slice('function buildCard(inst, jobs)', 'function drawChart(');
   for (const text of ["'⠿', `drag:${id}`", 'handleLabel(title)', "'←', `left:${id}`", "'→', `right:${id}`", '`${EDIT_TEXT.left}: ${title}`',
     '`${EDIT_TEXT.right}: ${title}`', 'const dir = nudgeKey(event.key);', "handle.addEventListener('pointerdown', event => startDrag(event,",
     'const canOpen = Boolean(meta.opensTab) && !edit;']) assert.ok(card.includes(text), `картка: немає ${text}`);
+  // «Зв’язки» відкривають шторку «Зв’язки таблиць» (назва, клік по картці KPI, пункт меню), у конструкторі — ні;
+  // смуга «Зв’язати» на картках пального — з easybase-links.js, шторка перемальовується разом із дашбордом.
+  for (const text of ["const canPanel = !canOpen && meta.opensPanel === 'links' && !edit;", 'openLinks(`open:${id}`)', 'links.strip(inst, meta.linkSuggestion)']) {
+    assert.ok(card.includes(text), `картка: немає ${text}`);
+  }
+  assert.ok(!dash.includes('function linkStrip('), 'смуга зв’язку — лише в easybase-links.js');
+  assert.ok(dash.includes('if (part.panel) openLinks(`menu:${id}`); else gotoTab(part.tab);'));
+  assert.ok(dash.includes('    syncMenu(menuTop);\n    links.sync();'), 'шторка зв’язків — з нового стану після перемальовування');
+  assert.ok(dash.includes('if (options.back) layer.back = options.back;'), 'діалог повертає фокус туди, куди сказано');
   assert.ok(dash.includes('menuModel(m, { edit: editing(), style: inst.style })'), 'у конструкторі меню без «Відкрити вкладку»');
   // Смуга конструктора: текст прототипу, «Каталог модулів» (коли закритий), «Повернути типовий дашборд», «Завершити».
   const bar = slice('function buildEditBar()', 'function evenKpi(');
@@ -827,13 +925,13 @@ test('дашборд easyBASE: оновлення у фоні не забира�
   // Кнопки, які натискає користувач, — refreshByUser; назовні (tables.js: «Файли», опитування EasyFLY) — фоновий refresh.
   for (const text of ["button('eb-btn', ui.loading ? 'Читаю таблиці…' : 'Оновити', 'refresh', refreshByUser)", "onClick: refreshByUser",
     "`stale:${id}`, refreshByUser,"]) assert.ok(dash.includes(text), `«Оновити» користувачем: немає ${text}`);
-  assert.ok(dash.includes('return { refresh, setView, checkStale, dispose, leave, isDirty: dirty, editing };'));
+  assert.ok(dash.includes('return { refresh, setView, checkStale, dispose, leave, isDirty: dirty, editing, files };'));
   assert.equal((dash.match(/, refresh\)/gu) ?? []).length, 0, 'жодна кнопка не викликає фоновий refresh напряму');
 });
 
 test('дашборд easyBASE: персоналізація й карусель на картці в конструкторі — поля, число лише для читання, «↑» «↓» «✕», «Додати»', () => {
   const slice = (from, to) => dash.slice(dash.indexOf(from), dash.indexOf(to));
-  const card = slice('function buildCard(inst, jobs)', 'function linkStrip(');
+  const card = slice('function buildCard(inst, jobs)', 'function drawChart(');
   // Поля на картці — незалежно від стану виду: банер без показника на цих таблицях усе одно редагується.
   assert.ok(card.includes('if (edit && PERSONAL_EDIT.includes(inst.moduleId)) card.append(personalForm(inst, res, chart));'));
   assert.ok(!card.includes('edit && ok && PERSONAL_EDIT'));

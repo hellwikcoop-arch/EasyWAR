@@ -126,7 +126,7 @@ test('ядро без таблиць: усі 45 модулів — вид або
   assert.deepEqual([core.filesReport(state), core.unitOptions(), core.peopleList(state).rows], [[], [], []]);
   assert.equal(core.peopleList(state).countText, '0 осіб');
   assert.deepEqual(core.filePreview(state, 'немає'), { columns: [], rows: [], total: 0, shownText: '' });
-  assert.deepEqual(core.columnsReport(state, 'немає'), { table: null, columns: [], structure: [], removed: [], almost: [], lacking: [] });
+  assert.deepEqual(core.columnsReport(state, 'немає'), { table: null, columns: [], structure: [], removed: [], almost: [], lacking: [], inFile: [] });
   assert.equal(core.menuFor(state, 'немає'), null);
   assert.throws(() => createEasybaseCore(handDataset([], TODAY), { today: '07.12.2026' }), /рррр-мм-дд|today/i);
 });

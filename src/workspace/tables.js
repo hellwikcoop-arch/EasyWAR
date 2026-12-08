@@ -7,17 +7,20 @@
 // Вкладки «Дашборд | Льотний склад | Файли» (role=tablist): дашборд теки з модулів easyBASE
 // (easybase/easybase-dashboard.js, окремий чанк) читає ті самі форми тими самими командами через
 // спільне читання теки, «Льотний склад» — список осіб (easybase/easybase-hero.js) з відкриттям
-// запису у формі цієї вкладки.
+// запису у формі цієї вкладки. «Файли» — плитки easyBASE (easybase/easybase-files.js: стан E1/E2,
+// «Використовують модулі: …», «додано, бо потрібен модулю «…»») і панель «Стовпці» відкритого аркуша;
+// рішення про ролі граф дашборд зберігає в документі теки, файл користувача від них не змінюється.
 // Усі виклики Tauri — через tablesApi (tables-core.js). DOM лише через createElement і textContent.
 import { findInvoke } from './workspace-host.js';
 import { createProfileStore } from './profile-store.js';
 import { forgetFolder, forgetFolderFile, readFolderBooks } from './tables-folder-read.js';
 import { forgetFolderDocument } from './easybase/easybase-store.js';
+import { columnsBlock, filesBlock } from './easybase/easybase-files.js';
 import {
   APPLIED_KEY, CELL_BASELINE_KEY, POLL_MS, RESULT_WRITTEN, cellsForInbox, mergeApplied, mergeBaselineCells, normalizeApplied, planEasyflyWrites, selfUpdateMark, spansApplied, statusText, tableCellChanges, unsentCells,
 } from './tables-easyfly-core.js';
 import {
-  buildChanges, buildWriteRequest, canOpen, editorFor, errorText, openedInEditorText, fieldBlocks, fileChip, filterRecords, formFields, formatLabel, markFieldIds, recordSummary,
+  buildChanges, buildWriteRequest, canOpen, editorFor, errorText, openedInEditorText, fieldBlocks, fileChip, filterRecords, formFields, markFieldIds, recordSummary,
   buildBatchRequest, buildRestoreRequest, buildUndeleteRequest, copyLabel, trashItems, versionLine, bulkFields, bulkRows, draftKey, groupRecords, isDateText, newRecordDraft, recordActions, sectionTemplates, isPermissionError, journalLine, previewLines, sortRepoFiles, tablesApi, todayText, tabKeyTarget,
 } from './tables-core.js';
 
@@ -64,12 +67,17 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
     mode: ['files', 'dash', 'people'].includes(initial?.mode) ? initial.mode : 'dash',
     restore: null,   // «Повернути з історії»: { copy, preview, request } до підтвердження
     bulk: null,      // масове внесення: { fieldId, section, checked: Set(row), values: { row: текст }, one }
+    columnsOpen: false, // панель «Стовпці» відкритого аркуша розгорнуто (пам'ятається до закриття вкладки)
   };
   let busy = false;
   // Дашборд монтується один раз на теку; його вузол переживає перемальовування вкладки.
   const dashHost = el('div', { class: 'ws-dash-host' });
-  // { folderId, view: проміс { refresh, setView, checkStale, dispose, leave, isDirty, editing }, current: те саме, коли змонтовано }
+  // { folderId, view: проміс { refresh, setView, checkStale, dispose, leave, isDirty, editing, files }, current: те саме, коли змонтовано }
   let dashboard = null;
+  // Вузли «Файлів», які дашборд оновлює після читання теки й рішень (без перемальовування редактора запису).
+  let filesSlot = null;
+  let columnsSlot = null;
+  let nextFk = null;  // кнопка, на яку повернути фокус після рішення в панелі «Стовпці»
 
   const message = el('p', { class: 'ws-lib-message', role: 'status', 'aria-live': 'polite' });
   const say = (text, tone = '') => {
@@ -77,9 +85,11 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
     message.dataset.tone = tone;
   };
   const body = el('div', { class: 'ws-tables-body' });
+  // Діалоги дашборда теки, відкриті з панелі «Стовпці» («Видалити стовпець…»): вузол переживає оновлення панелі.
+  const dialogHost = el('div', { class: 'ws-tables-dialogs' });
   // Рядок стану оновлень EasyFLY (2б): переживає перемальовування вкладки.
   const easyflyLine = el('p', { class: 'ws-tables-easyfly', role: 'status', hidden: true });
-  root.replaceChildren(el('div', { class: 'ws-lib ws-tables' }, message, easyflyLine, body));
+  root.replaceChildren(el('div', { class: 'ws-lib ws-tables' }, message, easyflyLine, body, dialogHost));
 
   async function run(action) {
     if (busy) {
@@ -168,7 +178,8 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
   /** Вкладка дашборда для режиму вкладки: 'people' → «Льотний склад», решта — модулі. */
   const dashView = () => (state.mode === 'people' ? 'people' : 'stats');
 
-  function showDashboard() {
+  /** Дашборд теки змонтовано (і на «Файлах»: плитки й панель «Стовпці» беруть дані з його ядра). → запис або null. */
+  function ensureDashboard() {
     const folder = state.folders.find(item => item.id === state.folderId);
     if (!folder) return null;
     if (dashboard?.folderId !== folder.id) {
@@ -195,6 +206,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
           });
           pendingFocus = '';
           entry.current = view;
+          view.files?.subscribe(() => { if (dashboard === entry) dashboardChanged(); });
           view.refresh();
           return view;
         }).catch(error => {
@@ -202,8 +214,47 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
           dashHost.replaceChildren(el('p', { class: 'ws-lib-note', text: `Не вдалося відкрити дашборд: ${errorText(error)}` }));
         });
     }
-    dashboard.view?.then(view => view?.setView(dashView()));
+    return dashboard;
+  }
+
+  function showDashboard() {
+    const entry = ensureDashboard();
+    if (!entry) return null;
+    entry.view?.then(view => view?.setView(dashView()));
     return dashHost;
+  }
+
+  /** Ядро теки змінилося (прочитано теку, рішення про графу): оновити плитки «Файлів» чи панель «Стовпці». */
+  function dashboardChanged() {
+    if (state.blocked) return;
+    if (state.file) refill(columnsSlot, columnsNode);
+    else if (state.mode === 'files') refill(filesSlot, fileTiles);
+  }
+
+  /** Замінити вміст вузла, повернувши фокус на ту саму кнопку (`data-fk`). */
+  function refill(node, build) {
+    if (!node?.isConnected) return;
+    const active = document.activeElement;
+    const fk = nextFk ?? (node.contains(active) ? active.getAttribute?.('data-fk') : null);
+    node.replaceChildren(...[build()].flat().filter(Boolean));
+    if (!fk) return;
+    const keys = [...node.querySelectorAll('[data-fk]')];
+    const find = key => keys.find(item => item.getAttribute('data-fk') === key);
+    (find(fk) ?? (nextFk ? find('cols-toggle') : null))?.focus();
+  }
+
+  /** Рішення з «Файлів» (роль графи, «Повернути», «Забути») — у документ теки через дашборд; сказати, що зроблено. */
+  function decideFiles(action, fk) {
+    const view = dashboard?.current;
+    if (!view?.files) return;
+    nextFk = fk;
+    let result = null;
+    try {
+      result = action(view.files);
+    } finally {
+      nextFk = null;
+    }
+    if (result?.text) say(result.text, result.ok ? '' : 'error');
   }
 
   /**
@@ -318,31 +369,68 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
       current ? el('span', { class: 'ws-lib-meta ws-files-path', text: current.path }) : null);
   }
 
+  /**
+   * Плитки файлів теки (easyBASE, прототип): стан E1/E2, рядок формату, «Використовують модулі: …», позначка
+   * «додано, бо потрібен модулю «…»» і додані стовпці — з ядра дашборда теки, поки його прочитано.
+   */
   function fileTiles() {
     if (!state.folderId) {
       return el('p', { class: 'ws-lib-note', text: 'Додайте теку, де лежать ваші таблиці (.xlsx, .xls, .docx). EasyWAR покаже їх тут і вноситиме дані у форми прямо у файли, з резервною копією перед кожним записом.' });
     }
     if (!state.files.length) return el('p', { class: 'ws-lib-note', text: 'У теці немає таблиць Excel чи документів Word.' });
-    return el('ul', { class: 'ws-lib-list ws-tables-tiles' }, state.files.map(file => {
-      const chip = fileChip(file);
-      return el('li', { class: 'ws-lib-card ws-tables-tile' },
-        el('strong', { class: 'ws-lib-title', text: file.name }),
-        el('span', { class: 'ws-lib-meta', text: formatLabel(file.format) }),
-        el('span', { class: `ws-tables-chip ws-tables-chip-${chip.tone}`, text: chip.label }),
-        file.readOnlyReason ? el('span', { class: 'ws-lib-meta', text: file.readOnlyReason }) : null,
-        canOpen(file) ? button('Відкрити', () => run(() => openFile(file))) : null,
-        editorButton(file));
-    }));
+    ensureDashboard();
+    const view = dashboard?.current ?? null;
+    const folder = state.folders.find(item => item.id === state.folderId);
+    return filesBlock({
+      files: state.files,
+      info: view?.files?.info() ?? null,
+      folderLabel: folder?.label ?? '',
+      loading: !view || view.files.status().loading,
+      actions: file => [
+        canOpen(file) ? button('Відкрити', () => run(() => openFile(file)), { class: 'eb-btn eb-btn--sm', 'data-fk': `file-open:${file.name}`, 'aria-label': `Відкрити: ${file.name}` }) : null,
+        editorButton(file, { class: 'eb-btn eb-btn--sm', 'data-fk': `file-editor:${file.name}` }),
+      ],
+      onForget: () => decideFiles(files => files.forget(), 'files-forget'),
+    });
   }
 
   /** «Відкрити в EasyGreen / EasyDoc»: файл відкривається у вікні редактора «Офісу». */
-  function editorButton(file) {
+  function editorButton(file, extra = {}) {
     const editor = editorFor(file);
     if (!editor) return null;
     return button(`Відкрити в ${editor}`, () => run(async () => {
       await api.openInEditor(state.folderId, file.name);
       say(openedInEditorText(file));
-    }));
+    }), extra);
+  }
+
+  /**
+   * Панель «Стовпці» відкритого аркуша: роль і стан графи, «Підтвердити» / «Це не вона», «приховано» для
+   * особистих, примітка про телефони, рішення без таблиць із «Забути». Редактор запису під нею — без змін.
+   */
+  function columnsNode() {
+    ensureDashboard();
+    const view = dashboard?.current ?? null;
+    return columnsBlock({
+      panel: view?.files?.columns(state.file.name, state.sheet) ?? null,
+      loading: !view || view.files.status().loading,
+      open: state.columnsOpen,
+      sheet: state.sheet,
+      onToggle: () => {
+        state.columnsOpen = !state.columnsOpen;
+        nextFk = 'cols-toggle';
+        try { refill(columnsSlot, columnsNode); } finally { nextFk = null; }
+      },
+      onRole: (column, decision) => decideFiles(files => files.setRole(column, decision), decision === 'confirmed' ? `cols-no:${column.id}` : `cols-ok:${column.id}`),
+      // «Видалити стовпець…»: попередження дашборда; після «Видалити» фокус — на «Повернути» цієї графи.
+      onDelete: column => view?.files?.askDelete(column, {
+        mount: dialogHost,
+        run: (act, restorable) => decideFiles(() => act(), restorable ? `cols-restore:${column.id}` : 'cols-toggle'),
+      }),
+      onRestore: item => decideFiles(files => files.restore(item), 'cols-toggle'),
+      onForget: () => decideFiles(files => files.forget(), 'cols-toggle'),
+      onForgetAdded: ids => decideFiles(files => files.forgetAdded(ids), 'cols-toggle'),
+    });
   }
 
   function sheetTabs() {
@@ -757,8 +845,9 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
     if (!state.file) {
       const dash = state.mode === 'dash' || state.mode === 'people' ? showDashboard() : null;
       const tabs = modeSwitch();
-      // Панель вкладки: вузол дашборда або обгортка плиток (список лишається списком).
-      const panel = tabs ? dash ?? el('div', { class: 'ws-tables-files' }, fileTiles()) : dash ?? fileTiles();
+      // Панель вкладки: вузол дашборда або обгортка плиток.
+      filesSlot = dash ? null : el('div', { class: 'ws-tables-files eb-stack' }, fileTiles());
+      const panel = tabs ? dash ?? filesSlot : dash ?? fileTiles();
       if (tabs) {
         panel.id = PANEL_ID;
         panel.setAttribute('role', 'tabpanel');
@@ -782,7 +871,8 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
       : state.view
       ? el('div', { class: 'ws-tables-split' }, recordList(), recordForm())
       : el('p', { class: 'ws-lib-note', text: 'У книзі немає аркушів.' });
-    body.replaceChildren(...[header, sheetTabs(), fileTools(), historyBlock(), content].filter(Boolean));
+    columnsSlot = state.view ? el('div', { class: 'ws-tables-columns-slot' }, columnsNode()) : null;
+    body.replaceChildren(...[header, sheetTabs(), columnsSlot, fileTools(), historyBlock(), content].filter(Boolean));
   }
 
   // ── EasyFLY → колектив, частина 2б: «Таблиці» самі вносять свіжі дані пілотів у XLSX теки. ──

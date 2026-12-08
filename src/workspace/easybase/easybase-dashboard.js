@@ -1,6 +1,9 @@
 // easyBASE: дашборд теки з модулів (DOM). Перенесено з прототипу (proto/src/app.js) під правила
 // робочого середовища: шапка «Основні показники» зі знаком бригади, «Спільний період», фільтри
-// кліком, сітка карток на 12 колонок із меню «⋯», стани карток, карусель, каталог «Модулі»,
+// кліком, сітка карток на 12 колонок із меню «⋯», стани карток, карусель, каталог «Модулі» і «За стовпцями»
+// (easybase-columns.js: «Видалити стовпець…», «Повернути», «Додати стовпці…» — рішення лише в документі теки),
+// зв'язки таблиць (easybase-links.js: смуга «Зв’язати» на картках пального, діалог номерів частин і шторка
+// «Зв’язки таблиць» з картки «Зв’язки» — рішення лише в `decisions.links` документа теки),
 // конструктор (перетягування мишею й пальцем, «←» «→», стрілки, «Прийняти зміни?», поля персоналізації
 // й слайди каруселі просто на картці) і «Льотний склад» (easybase-hero.js). Дані: loadFolder (спільне читання теки) → buildDataset → createEasybaseCore;
 // розклад і рішення теки — easybase-store.js у даних профілю. Чиста логіка — easybase-dashboard-core.js
@@ -17,10 +20,10 @@ import { createEasybaseCore } from './easybase-views-core.js';
 import { createEmblem, el } from './easybase-emblem.js';
 import { createPeople, peopleData } from './easybase-hero.js';
 import {
-  CAT_FILTERS, CONSTRUCTOR_SOON, EMPTY_DASHBOARD, MOTION_TEXT, NO_FILTERS, OUTLIERS_HIDE, OUTLIERS_LABEL, OUTLIERS_SHOW, PERIOD_CAPTION,
-  PERIOD_HINT, PERSONAL_EDIT, PHONES_NOTE, SLIDE_TEXT, TITLE, TURN, addsText, artOptions, bannerNumberHint, bannerSourceOptions, canTable, cardBadges,
-  catalogMeta, catalogView, countdownText, decisionsChanged, filterText, focusTarget, gridRows, menuModel, outlierNote, outlierRows, periodOptions,
-  personalFields, personalGroupLabel, slideAddGroups,
+  CAT_FILTERS, EMPTY_DASHBOARD, MOTION_TEXT, NO_FILTERS, OUTLIERS_HIDE, OUTLIERS_LABEL, OUTLIERS_SHOW, PEOPLE_NO_FILTERS, PERIOD_CAPTION,
+  PERIOD_HINT, PERSONAL_EDIT, PHONES_NOTE, SLIDE_TEXT, TITLE, TURN, addsText, artOptions, bannerNumberHint, bannerSourceOptions, canTable,
+  cardBadges, catalogMeta, catalogView, countdownText, decisionsChanged, filterText, focusTarget, gridRows, menuModel, outlierNote, outlierRows,
+  peopleIgnoredText, peopleRefs, periodOptions, personalFields, personalGroupLabel, slideAddGroups,
   slideAddedText, slideEdgeText, slideKey, slideMovedText, slidePlan, slideRemovedText, stateText, staleInstances,
   subLine, titleParts,
 } from './easybase-dashboard-core.js';
@@ -28,6 +31,12 @@ import {
   DRAG_THRESHOLD, DROP_PAUSE, EDIT_TEXT, LEAVE, RESET, dropSlot, edgeScroll, edgeText, finishEdit as finishSnapshot, handleLabel, isDirty,
   leaveText, liftText, nudgeKey, nudgePlan, persistable, placedText, positionText, resetToDefault, stayText, takeSnapshot,
 } from './easybase-edit-core.js';
+import { forgetOrphans } from './easybase-doc-core.js';
+import { columnsPanel, filesInfo, inFileForgotText, roleSaidText, sheetTable } from './easybase-files-core.js';
+import { createColumnsUi } from './easybase-columns.js';
+import { createLinksUi } from './easybase-links.js';
+import { LINKS_TEXT } from './easybase-links-core.js';
+import { COLUMNS_TEXT } from './easybase-columns-core.js';
 
 const quote = text => `«${text}»`;
 const CAT_TITLE_ID = 'eb-cat-title';
@@ -72,9 +81,10 @@ function field(label, control, col = false) {
  * `folderId`, `folderLabel`; `emblem` / `emblemImage` — сховища знака теки (tables.js); `focus` —
  * показник з плитки «Мого дашборда»; `view` — 'stats' | 'people'; `onView(вкладка)` — перейти на
  * вкладку ('dashboard' | 'people' | 'files'); `selfUpdates()` — позначки EasyFLY; `onOpenRecord(запис)`.
- * → { refresh, setView, checkStale, dispose, leave, isDirty, editing }: `leave()` виходить із конструктора
+ * → { refresh, setView, checkStale, dispose, leave, isDirty, editing, files }: `leave()` виходить із конструктора
  * (зі змінами — через «Прийняти зміни?»; проміс true — вийшли, false — «Редагувати далі»), `isDirty()` —
- * у конструкторі є неприйняті зміни, `editing()` — конструктор відкритий.
+ * у конструкторі є неприйняті зміни, `editing()` — конструктор відкритий; `files` — те, що вкладка «Файли»
+ * бере з ядра теки (плитки, панель «Стовпці», рішення про ролі — у документі теки, не у файлі).
  */
 export function mountEasybaseDashboard(root, {
   api, profile, folderId, folderLabel = '', emblem: emblemStore = null, emblemImage: imageStore = null, focus = '', view = 'stats',
@@ -83,6 +93,8 @@ export function mountEasybaseDashboard(root, {
   const ui = {
     view: view === 'people' ? 'people' : 'stats', loading: false, error: '', note: '', today: localToday(), motion: 'auto',
     catalog: false, catFilter: 'all', catQuery: '', slide: {}, left: {}, slideTables: {}, stale: new Set(), connected: false,
+    catView: 'modules',     // каталог: 'modules' | 'columns' («За стовпцями»)
+    catTable: null,         // «За стовпцями»: обрана таблиця
     edit: null,             // конструктор: { snap } — знімок стану на вході (easybase-edit-core.js)
     outliers: false,        // перелік дат, не врахованих у «Весь доступний період», розгорнуто
   };
@@ -109,7 +121,7 @@ export function mountEasybaseDashboard(root, {
   const store = createEasybaseStore({ profile, folderId, today: ui.today, onNote: text => { ui.note = text; render(); } });
   const emblem = createEmblem({ emblemStore, imageStore, render: focusKey => render(focusKey), onError: text => toast(text, true) });
   const people = createPeople({ emblem, folderLabel, refresh, loading: () => ui.loading, rerender: () => render(), onOpenRecord,
-    counts: () => (core && state ? core.head(state).counts : null) });
+    counts: () => (core && state ? core.head(state).counts : null), filters: () => peopleFilters() });
 
   const host = el('div', { class: 'eb-dash' });
   const viewNode = el('div', { class: 'eb-stack eb-view' });
@@ -188,8 +200,66 @@ export function mountEasybaseDashboard(root, {
     if (!quiet) render(focusKey);
     if (note?.text) toast(note.text, note.tone === 'warn');
     else if (sayText) toast(sayText);
+    notify();
     return !(note && note.tone === 'warn');
   }
+
+  /* ------------------------------------------------------------------ вкладка «Файли» (tables.js) */
+
+  // Слухачі змін ядра теки: вкладка «Файли» перемальовує плитки й панель «Стовпці» після читання й рішень.
+  const listeners = new Set();
+  function notify() {
+    for (const fn of listeners) {
+      try { fn(); } catch { /* слухач вкладки не зупиняє дашборд */ }
+    }
+  }
+  /**
+   * Рішення з вкладки «Файли» — через той самий apply (документ теки, перебудова набору даних, перемальовування
+   * дашборда, що зараз прихований). Тости дашборда тоді не видно: що сказати, повертається вкладці. Документ
+   * теки записується одразу (`now`): рішення вкладки — окремі натискання, а не потік змін, і відкладений запис
+   * міг не встигнути до закриття вкладки чи перечитування теки. → { ok, text }.
+   */
+  function decide(next, said) {
+    if (!core || !next) return { ok: false, text: '' };
+    const note = next.notice?.text ?? '';
+    const ok = apply(next, { now: true });
+    return { ok, text: note || said };
+  }
+  const files = Object.freeze({
+    /** → { loading, error }: ядро ще читає теку або не прочитало її. */
+    status: () => ({ loading: ui.loading, error: ui.error }),
+    /** Відомості для плиток (filesInfo) або null, поки теку не прочитано. */
+    info: () => (core && state ? filesInfo(core, state) : null),
+    /** Модель панелі «Стовпці» аркуша або null (теку не прочитано чи аркуш не форма). */
+    columns: (fileName, sheet) => {
+      if (!core || !state) return null;
+      const info = filesInfo(core, state);
+      return columnsPanel(core.columnsReport(state, sheetTable(fileName, sheet)), { orphans: info.orphans });
+    },
+    /** «Підтвердити» / «Це не вона»: рішення про роль графи — у decisions.roles документа теки. */
+    setRole: (column, decision) => (core && state ? decide(core.setRoleState(state, column.id, decision), roleSaidText(column, decision)) : { ok: false, text: '' }),
+    /** «Повернути» приховану графу файла. */
+    restore: item => (core && state ? decide(core.restoreColumn(state, item.id), `Стовпець ${quote(item.label)} повернуто.`) : { ok: false, text: '' }),
+    /** «Забути» рішення для таблиць, яких немає в теці. */
+    forget: () => (core && state ? decide(forgetOrphans(state, dataset), 'Рішення для таблиць, яких немає в теці, забуто.') : { ok: false, text: '' }),
+    /** «Забути» додані в easyBASE стовпці, які вже є у файлі (`ids` — з рядка панелі «Стовпці»). */
+    forgetAdded: ids => (core && state ? decide(core.forgetAdded(state, ids), inFileForgotText(ids.length)) : { ok: false, text: '' }),
+    /**
+     * «Видалити стовпець…» у панелі «Стовпці»: те саме попередження, що в «За стовпцями», у вузлі `mount` вкладки
+     * (пастка Tab, Escape, фокус назад на кнопку при «Скасувати»). «Видалити стовпець» виконує `run(act, restorable)`
+     * вкладки: вона ставить фокус після оновлення панелі, а `act()` записує рішення (→ { ok, text }).
+     */
+    askDelete: (column, { mount = null, run = act => act() } = {}) => {
+      if (!core || !state) return false;
+      columns.askDelete(column, {
+        mount,
+        hide: model => run(() => decide(core.hideColumn(state, column.id), model.said), model.restorable),
+      });
+      return true;
+    },
+    /** Підписатися на зміни ядра теки; → функція відписки. */
+    subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn); },
+  });
 
   /* ------------------------------------------------------------------ фокус після перемальовування */
 
@@ -273,11 +343,18 @@ export function mountEasybaseDashboard(root, {
       if (top) focusFirst(top.el);
     }
   }
-  /** Діалог: { title, text, actions: [{ label, cls, fk, run, focus, keepFocus }], cancel }. */
+  /**
+   * Діалог: { title, text, alert, back, mount, build(box, done), actions: [{ label, cls, fk, run, focus, keepFocus }], cancel }.
+   * `mount` — вузол поза дашбордом (вкладка «Файли»): дашборд тоді прихований, а клавіші діалогу працюють і так.
+   * `back` — ключ data-fk, куди повернути фокус після закриття (інакше — те, що мало фокус до відкриття).
+   * `alert` — попередження (role=alertdialog); `build` додає вміст між текстом і кнопками, а `done(fn, keepFocus)`
+   * закриває діалог з вмісту (вибір у «Додати стовпці…»). Фокус при відкритті — на дії з `focus`, інакше на вмісті
+   * з `data-autofocus`, інакше на першому елементі.
+   */
   function dialog(options) {
     hideToast();
     const id = `eb-dlg-${++dialogSeq}`;
-    const box = el('div', { class: 'eb-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': id });
+    const box = el('div', { class: 'eb-dialog', role: options.alert ? 'alertdialog' : 'dialog', 'aria-modal': 'true', 'aria-labelledby': id });
     box.append(el('h2', { class: 'eb-dialog-title', id, text: options.title }));
     if (options.text) {
       box.setAttribute('aria-describedby', `${id}-t`);
@@ -285,8 +362,16 @@ export function mountEasybaseDashboard(root, {
     }
     const back = el('div', { class: 'eb-dialog-scrim' }, box);
     const layer = { el: box, root: back, kind: 'dialog' };
+    if (options.back) layer.back = options.back;
     const done = (fn, keepFocus) => { dropLayer(layer, keepFocus); fn?.(); };
     layer.close = () => done(options.cancel);
+    options.build?.(box, done);
+    // Попередження без окремого тексту описує його смужка з `data-describes` (читач екрана чує її з заголовком).
+    const described = options.text ? null : box.querySelector('[data-describes]');
+    if (described) {
+      described.id = `${id}-t`;
+      box.setAttribute('aria-describedby', described.id);
+    }
     const row = el('div', { class: 'eb-dialog-actions' });
     let first = null;
     for (const action of options.actions ?? []) {
@@ -297,11 +382,35 @@ export function mountEasybaseDashboard(root, {
     if (row.childNodes.length) box.append(row);
     back.addEventListener('pointerdown', event => { if (event.target === back) layer.close(); });
     pushLayer(layer);
-    layerNode.append(back);
+    (options.mount ?? layerNode).append(back);
+    first ??= box.querySelector('[data-autofocus]');
     if (first) first.focus(); else focusFirst(box);
     return layer;
   }
   const note = (title, text) => dialog({ title, text, actions: [{ label: 'Зрозуміло', cls: 'eb-btn--primary', focus: true }] });
+
+  // «За стовпцями», «Видалити стовпець…», «Додати стовпці…» і «Відкрити в EasyGreen» (easybase-columns.js).
+  const columns = createColumnsUi({
+    get: () => ({ core, state, dataset, ui }),
+    apply: (next, options) => apply(next, options),
+    dialog: options => dialog(options),
+    field,
+    say: text => say(text),
+    toast: (text, bad) => toast(text, bad),
+    render: focusKey => render(focusKey),
+    openInEditor: fileName => (api?.openInEditor ? api.openInEditor(folderId, fileName) : Promise.reject(new Error('Редактор «Офісу» недоступний.'))),
+  });
+  // Смуга «Зв’язати» на картках пального, діалог номерів частин і шторка «Зв’язки таблиць» (easybase-links.js).
+  const links = createLinksUi({
+    get: () => ({ core, state, dataset, ui }),
+    apply: (next, options) => apply(next, options),
+    dialog: options => dialog(options),
+    layers: { push: layer => pushLayer(layer), drop: (layer, keepFocus) => dropLayer(layer, keepFocus), node: layerNode },
+    focus: box => focusFirst(box),
+    toast: (text, bad) => toast(text, bad),
+    people: () => people.state,
+    onOpenRecord,
+  });
 
   function trapTab(event, box) {
     const list = focusables(box);
@@ -316,7 +425,8 @@ export function mountEasybaseDashboard(root, {
   /** Escape, який забирає собі поле, список чи меню знака, конструктор не закриває. */
   const ownsEscape = target => Boolean(target?.closest?.('input, select, textarea, [role="menu"], [contenteditable="true"]'));
   function onKeyDown(event) {
-    if (!host.isConnected) return;
+    // Дашборд прихований (вкладка «Файли»), а діалог відкрито у вузлі вкладки — Tab і Escape однаково його.
+    if (!host.isConnected && !layers.some(layer => layer.root?.isConnected)) return;
     if (drag && event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
@@ -429,6 +539,7 @@ export function mountEasybaseDashboard(root, {
     if (Math.abs(scroller.scrollTop - y) > 1) scroller.scrollTop = y;
     ui.connected = host.isConnected;
     syncMenu(menuTop);
+    links.sync();
     syncScrim();
     syncMode();
     if (!refocus(keep) && keep) {
@@ -534,23 +645,37 @@ export function mountEasybaseDashboard(root, {
         el('span', { class: 'eb-outliers-why', text: row.reasonText }))));
     return el('div', { class: 'eb-outliers' }, el('p', { class: 'eb-outliers-note' }, el('span', { text: outlierNote(rows.length) }), toggle), list);
   }
-  function buildChips() {
+  /**
+   * Смужка фільтрів за значенням. `prefix` 'p' — «Льотний склад»: фільтри тут лише видно й прибирають (додають
+   * їх на дашборді), а фокус після прибирання переходить у пошук осіб.
+   */
+  function buildChips(prefix = '') {
     const filters = state.layout.filters ?? [];
+    const fallback = () => (prefix === 'p' ? 'people-search' : periodKey());
     const row = el('div', { class: 'eb-fchips', role: 'group', 'aria-label': 'Фільтри за значенням' });
-    row.append(el('span', { class: 'eb-fchips-caption', text: filters.length ? 'Фільтри:' : NO_FILTERS }));
+    row.append(el('span', { class: 'eb-fchips-caption', text: filters.length ? 'Фільтри:' : prefix === 'p' ? PEOPLE_NO_FILTERS : NO_FILTERS }));
     filters.forEach((filter, i) => {
       const text = core.chipText(filter);
       row.append(el('span', { class: 'eb-fchip' },
         el('span', { class: 'eb-fchip-role', text: `${LABELS.filterRoles[filter.role] ?? filter.role}:` }), el('span', { text: filter.label }),
-        button('eb-fchip-x', '✕', `chip:${filter.role}`, () => {
+        button('eb-fchip-x', '✕', `${prefix}chip:${filter.role}`, () => {
           const near = filters[i + 1]?.role ?? filters[i - 1]?.role ?? null;
-          apply(core.removeFilter(state, filter.role), { focus: near ? `chip:${near}` : periodKey(), say: `Фільтр ${quote(text)} прибрано.` });
+          apply(core.removeFilter(state, filter.role), { focus: near ? `${prefix}chip:${near}` : fallback(), say: `Фільтр ${quote(text)} прибрано.` });
         }, { 'aria-label': `Прибрати фільтр ${quote(text)}` })));
     });
     if (filters.length >= 2) {
-      row.append(button('eb-btn eb-btn--sm', 'Скинути всі', 'chips-clear', () => apply(core.clearFilters(state), { focus: periodKey(), say: 'Усі фільтри скинуто.' })));
+      row.append(button('eb-btn eb-btn--sm', 'Скинути всі', `${prefix}chips-clear`, () => apply(core.clearFilters(state), { focus: fallback(), say: 'Усі фільтри скинуто.' })));
     }
     return row;
+  }
+  /**
+   * Фільтри дашборда для карток «Льотного складу»: смужка (prefix 'p'), записи таблиць, що лишилися після фільтрів
+   * (`peopleList` ядра — ті самі таблиці, що й у kpi-people), і примітка про фільтри, яких таблиці осіб не мають.
+   */
+  function peopleFilters() {
+    if (!core || !state) return null;
+    const list = core.peopleList(state, '');
+    return { chips: buildChips('p'), only: peopleRefs(list), note: peopleIgnoredText(list, state.layout.filters) };
   }
   function addPick(pick) {
     if (!pick?.role) return;
@@ -653,10 +778,14 @@ export function mountEasybaseDashboard(root, {
     const h3 = el('h3', { class: 'eb-mod-title' });
     // У конструкторі назва й картка KPI нікуди не ведуть: клік — це перетягування чи меню.
     const canOpen = Boolean(meta.opensTab) && !edit;
-    if (canOpen) {
+    // Картка без вкладки, що відкриває шторку («Зв’язки» → «Зв’язки таблиць»).
+    const canPanel = !canOpen && meta.opensPanel === 'links' && !edit;
+    if (canOpen || canPanel) {
       const parts = titleParts(title);
       // Останнє слово й стрілка разом: стрілка ніколи не переноситься на окремий рядок.
-      h3.append(button('eb-mod-open', null, `open:${id}`, () => gotoTab(meta.opensTab), { 'aria-label': `${title}. Відкрити вкладку ${quote(LABELS.tabs[meta.opensTab])}` },),);
+      h3.append(canOpen
+        ? button('eb-mod-open', null, `open:${id}`, () => gotoTab(meta.opensTab), { 'aria-label': `${title}. Відкрити вкладку ${quote(LABELS.tabs[meta.opensTab])}` })
+        : button('eb-mod-open', null, `open:${id}`, () => openLinks(`open:${id}`), { 'aria-label': `${title}. ${LINKS_TEXT.open}`, 'aria-haspopup': 'dialog' }));
       const open = h3.lastChild;
       if (parts.head) open.append(parts.head);
       open.append(el('span', { class: 'eb-mod-tail' }, parts.tail, el('span', { class: 'eb-mod-arrow', text: '›' })));
@@ -751,43 +880,19 @@ export function mountEasybaseDashboard(root, {
       } else strip.append(el('span', { text: meta.gap.text }));
       card.append(strip);
     }
-    if (meta.linkSuggestion) card.append(linkStrip(inst, meta.linkSuggestion));
+    if (meta.linkSuggestion) card.append(links.strip(inst, meta.linkSuggestion));
     if ((meta.appliedFilters ?? []).length) {
       card.append(el('footer', { class: 'eb-mod-foot', text: `Діє фільтр: ${meta.appliedFilters.map(filterText).join('; ')}` }));
     }
-    if (canOpen && kind === 'kpi') {
+    if ((canOpen || canPanel) && kind === 'kpi') {
       card.classList.add('eb-mod--link');
       card.addEventListener('click', event => {
         if (event.target.closest('button, a, input, select, textarea, label, [data-ebc-pick]')) return;
-        gotoTab(meta.opensTab);
+        if (canOpen) gotoTab(meta.opensTab);
+        else openLinks(`open:${id}`);
       });
     }
     return card;
-  }
-
-  /** Пропозиція зв'язати таблиці: нічого не зв'язується мовчки. */
-  function linkStrip(inst, link) {
-    const id = inst.id;
-    const yes = () => apply(core.acceptLink(state, link.id), { focus: `menu:${id}`, say: 'Зв’язано. Фільтр за підрозділом тепер діє й на таблицю ПММ.' });
-    const no = () => apply(core.declineLink(state, link.id), { focus: `menu:${id}`, say: 'Не зв’язано. Таблиця ПММ на цей фільтр не реагує.' });
-    const strip = el('div', { class: 'eb-mod-strip' });
-    if (inst.w <= 2) {
-      // На малій картці питання не вміщується: одна тиха кнопка відкриває його, і до відповіді нічого не змінюється.
-      strip.append(button('eb-btn eb-btn--sm', 'Зв’язати таблиці?', `link-ask:${id}`, () => dialog({
-        title: 'Зв’язати таблиці?',
-        text: link.text,
-        actions: [
-          { label: 'Пізніше', fk: `link-later:${id}` },
-          { label: 'Не зв’язувати', fk: `link-no:${id}`, keepFocus: true, run: no },
-          { label: 'Зв’язати', cls: 'eb-btn--primary', fk: `link-yes:${id}`, focus: true, keepFocus: true, run: yes },
-        ],
-      }), { 'aria-haspopup': 'dialog', title: link.text }));
-    } else {
-      strip.append(el('p', { text: link.text }),
-        button('eb-btn eb-btn--sm eb-btn--primary', 'Зв’язати', `link-yes:${id}`, yes),
-        button('eb-btn eb-btn--sm', 'Не зв’язувати', `link-no:${id}`, no));
-    }
-    return strip;
   }
 
   function drawChart(chart, inst, res, asTable) {
@@ -800,6 +905,7 @@ export function mountEasybaseDashboard(root, {
       return;
     }
     charts.renderState(chart, res.status, { title: meta.statusText || stateText(res.status), text: meta.hint || '' });
+    if (res.status === 'empty' && inst?.moduleId) columns.decorateState(chart, inst.moduleId, res, `editor:${inst.id}`);
   }
 
   /* ------------------------------------------------------------------ персоналізація на картці (конструктор) */
@@ -1070,7 +1176,10 @@ export function mountEasybaseDashboard(root, {
     const p = `m:${id}:`;
     for (const part of menuModel(m, { edit: editing(), style: inst.style })) {
       if (part.type === 'open') {
-        box.append(button('eb-menu-item', part.label, `${p}open`, () => { closeMenu(true); gotoTab(part.tab); }, {}));
+        box.append(button('eb-menu-item', part.label, part.panel ? `${p}panel` : `${p}open`, () => {
+          closeMenu(true);
+          if (part.panel) openLinks(`menu:${id}`); else gotoTab(part.tab);
+        }, part.panel ? { 'aria-haspopup': 'dialog' } : {}));
         box.lastChild.append(el('small', { text: '›' }));
       } else if (part.type === 'note') box.append(el('p', { class: 'eb-menu-note', text: part.text }));
       else if (part.type === 'options') {
@@ -1195,6 +1304,13 @@ export function mountEasybaseDashboard(root, {
 
   /* ------------------------------------------------------------------ вкладки й каталог */
 
+  /** Шторка «Зв’язки таблиць» (картка «Зв’язки»); `back` — куди повернути фокус після закриття. */
+  function openLinks(back) {
+    closeMenu(true);
+    if (!core || ui.edit) return;
+    links.open(back);
+  }
+
   function gotoTab(tab) {
     closeMenu(true);
     if (tab === 'dashboard') return;
@@ -1225,11 +1341,23 @@ export function mountEasybaseDashboard(root, {
     const head = el('div', { class: 'eb-drawer-head' }, el('h2', { class: 'eb-drawer-title', id: CAT_TITLE_ID, text: 'Каталог модулів' }),
       button('eb-iconbtn', '✕', 'cat-close', () => setCatalog(false), { 'aria-label': 'Закрити каталог', title: 'Закрити каталог' }));
     const cat = el('div', { class: 'eb-cat' });
-    cat.append(el('div', { class: 'eb-seg', role: 'group', 'aria-label': 'Вигляд каталогу' },
-      button('eb-seg-btn', 'Модулі', 'cat-view:modules', null, { 'aria-pressed': 'true' }),
-      button('eb-seg-btn', 'За стовпцями', 'cat-view:columns', () => toast(`«За стовпцями»: ${CONSTRUCTOR_SOON.toLocaleLowerCase('uk')}.`),
-        { 'aria-pressed': 'false', 'aria-disabled': 'true', title: CONSTRUCTOR_SOON })));
+    const byColumns = ui.catView === 'columns';
+    const pick = view => () => {
+      if (ui.catView === view) return;
+      ui.catView = view;
+      render(`cat-view:${view}`);
+      say(view === 'columns' ? `Каталог: ${COLUMNS_TEXT.view}.` : `Каталог: ${COLUMNS_TEXT.modules}.`);
+    };
+    cat.append(el('div', { class: 'eb-seg', role: 'group', 'aria-label': COLUMNS_TEXT.viewGroup },
+      button('eb-seg-btn', COLUMNS_TEXT.modules, 'cat-view:modules', pick('modules'), { 'aria-pressed': String(!byColumns) }),
+      button('eb-seg-btn', COLUMNS_TEXT.view, 'cat-view:columns', pick('columns'), { 'aria-pressed': String(byColumns) })));
     const list = el('div', { class: 'eb-cat' });
+    if (byColumns) {
+      columns.fill(list);
+      cat.append(list);
+      dock.append(head, el('div', { class: 'eb-drawer-body' }, cat));
+      return;
+    }
     const search = el('input', { class: 'eb-input eb-input--search', type: 'search', placeholder: 'Назва модуля або стовпця…', 'aria-label': 'Пошук у каталозі', 'data-fk': 'cat-search', value: ui.catQuery });
     const pills = el('div', { class: 'eb-pills', role: 'group', 'aria-label': 'Які модулі показати' });
     search.addEventListener('input', () => { ui.catQuery = search.value; fillCatList(list, pills); });
@@ -1272,6 +1400,10 @@ export function mountEasybaseDashboard(root, {
       const adds = addsText(entry);
       if (adds) main.append(el('p', { class: 'eb-cat-adds', text: adds }));
     } else if (entry.dataNote) main.append(el('p', { class: 'eb-cat-adds', text: `Поставити можна, але модуль буде порожній: ${entry.dataNote}.` }));
+    // Стовпці додано в easyBASE, а у файлі їх ще немає: підказка §1.9 і «Відкрити в EasyGreen».
+    const fill = columns.catalogNotes(entry);
+    const editorButton = fill.find(node => node.tagName === 'BUTTON') ?? null;
+    main.append(...fill.filter(node => node !== editorButton));
     const actions = el('div', { class: 'eb-cat-actions' });
     // У конструкторі модуль з каталогу можна перетягнути на сітку: за «⠿» (і пальцем) або мишею за саму картку.
     // З клавіатури те саме робить «Поставити» (у кінець дашборда), тож «⠿» каталогу — лише для вказівника.
@@ -1280,7 +1412,8 @@ export function mountEasybaseDashboard(root, {
     if (entry.available) {
       actions.append(button('eb-btn eb-btn--sm eb-btn--primary', 'Поставити', `cat-place:${entry.id}`, () => placeModule(entry.id),
         { 'aria-label': `Поставити модуль ${quote(entry.title)}` }));
-    }
+    } else if (entry.canAddColumns) actions.append(columns.addButton(entry));
+    if (editorButton) actions.append(editorButton);
     if (drags) {
       const grip = button('eb-iconbtn eb-mod-handle', '⠿', `cat-drag:${entry.id}`, null,
         { title: EDIT_TEXT.catalogDrag, tabindex: '-1', 'aria-hidden': 'true' });
@@ -1617,6 +1750,7 @@ export function mountEasybaseDashboard(root, {
     } finally {
       ui.loading = false;
       render();
+      notify();
     }
     if (!done) { toast(ui.error, true); return; }
     if (!first) toast(`Дані оновлено: ${core.head(state).todayText}.`);
@@ -1694,6 +1828,7 @@ export function mountEasybaseDashboard(root, {
   function dispose() {
     if (disposed) return Promise.resolve();
     disposed = true;
+    listeners.clear();
     clearDrag();
     // Неприйняте з конструктора не записується: у документі вже те, що дало б «Не приймати».
     if (ui.edit) {
@@ -1716,5 +1851,5 @@ export function mountEasybaseDashboard(root, {
 
   emblem.load();
   render();
-  return { refresh, setView, checkStale, dispose, leave, isDirty: dirty, editing };
+  return { refresh, setView, checkStale, dispose, leave, isDirty: dirty, editing, files };
 }

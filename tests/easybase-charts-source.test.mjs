@@ -120,7 +120,7 @@ test('easybase-modules.css: дизайн-система — нулі в пере
 test('розкладка за прототипом: відступи, значки, таблиця-модуль, телефон, «Ще стовпці праворуч →»', () => {
   const css = stripComments(CSS);
   // скидання відступів h1–h4/p дашборда з нульовою специфічністю (прототип: .eb-page h1…p{margin:0})
-  assert.ok(css.includes(':where(.ws-easybase .eb-dash) :where(h1,h2,h3,h4,p){margin:0}'));
+  assert.ok(css.includes(':where(.ws-easybase .eb-dash,.ws-easybase .ws-tables-files,.ws-easybase .ws-tables-columns) :where(h1,h2,h3,h4,p){margin:0}'), 'скидання відступів: дашборд, плитки «Файлів» і панель «Стовпці»');
   assert.match(css, /\.ws-easybase \.eb-badge\{white-space:nowrap\}/);
   assert.match(css, /\.ws-easybase \.eb-badge-text\{min-width:0;overflow:hidden;text-overflow:ellipsis\}/);
   assert.ok(css.includes('.ws-easybase .eb-mod[data-kind="table"] .eb-table th,.ws-easybase .eb-mod[data-kind="table"] .eb-table td{padding-left:6px;padding-right:6px}'));

@@ -282,7 +282,9 @@ export function applySettings(moduleId, settings, patch, { units = null } = {}) 
 
 /**
  * Карта зв'язку «підрозділ → номери військових частин» без сміття: до 200 підрозділів (ключ — id або
- * назва, до 200 символів), до 20 номерів кожному (до 40 символів, без повторів). Порожня — null.
+ * назва, до 200 символів), до 20 номерів кожному (до 40 символів, без повторів). Порожній список `[]` —
+ * рішення «номера немає» (користувач зняв виведений номер): він лишається, щоб виведений номер не
+ * повертався сам. Без жодного запису — null.
  */
 export function cleanLinkMap(raw) {
   if (!isObject(raw)) return null;
@@ -291,14 +293,28 @@ export function cleanLinkMap(raw) {
   for (const [key, value] of Object.entries(raw)) {
     if (size >= MAP_LIMITS.keys) break;
     if (!key.trim() || key.length > MAP_LIMITS.keyLength || key === '__proto__') continue;
+    const none = Array.isArray(value) && value.length === 0;
     const codes = unique((Array.isArray(value) ? value : [value])
       .filter(code => typeof code === 'string').map(code => code.trim())
       .filter(code => code && code.length <= MAP_LIMITS.codeLength)).slice(0, MAP_LIMITS.codes);
-    if (!codes.length) continue;
+    if (!codes.length && !none) continue;
     out[key] = codes;
     size += 1;
   }
   return size ? out : null;
+}
+
+/**
+ * Рішення карти зв'язку для підрозділу: номери за назвою чи id. → список номерів (порожній — «номера немає»)
+ * або null, коли рішення про підрозділ немає (тоді діє виведений номер). Запис із номерами важить більше за порожній.
+ */
+export function mapCodesOf(map, keys) {
+  if (!isObject(map)) return null;
+  const lists = arr(keys).filter(key => typeof key === 'string' && Object.hasOwn(map, key))
+    .map(key => unique((Array.isArray(map[key]) ? map[key] : [map[key]])
+      .filter(code => typeof code === 'string' && code.trim()).map(code => code.trim())));
+  if (!lists.length) return null;
+  return lists.find(list => list.length) ?? [];
 }
 
 const linkStatus = (state, id) => {
@@ -558,6 +574,12 @@ export function createStateCore(dataset, { today = dataset?.today } = {}) {
       next.decisions.hiddenColumns = [...next.decisions.hiddenColumns, key];
     });
   }
+  /** «Забути» додані в easyBASE стовпці, що вже є у файлі: їхні записи зникають з документа теки. */
+  const forgetAdded = (state, keys) => update(state, next => {
+    const ids = new Set(arr(keys).filter(key => typeof key === 'string' && addSpecOf(key)));
+    next.decisions.addedColumns = next.decisions.addedColumns.filter(column => !(isObject(column) && ids.has(column.id)));
+    next.decisions.hiddenColumns = next.decisions.hiddenColumns.filter(key => !ids.has(key));
+  });
   /** «Повернути»: прихована графа файла знову діє. */
   const restoreColumn = (state, key) => update(state, next => {
     next.decisions.hiddenColumns = next.decisions.hiddenColumns.filter(item => item !== key);
@@ -600,10 +622,12 @@ export function createStateCore(dataset, { today = dataset?.today } = {}) {
       .map(inst => ({ id: inst.id, moduleId: inst.moduleId, title: moduleById(inst.moduleId)?.title ?? inst.moduleId }));
     const links = LINKS.filter(link => table?.kind === link.kind && lost.includes(link.role))
       .map(link => ({ id: link.id, title: link.title, accepted: ctx.accepted.has(link.id) }));
-    const lostFilters = links.some(link => link.accepted) ? [...lost, 'unit'] : lost;
+    // Прийнятий зв'язок «Підрозділ ↔ Військова частина» без графи ПММ: фільтр за підрозділом перестає діяти лише в
+    // модулях пального (`scope: 'fuel'`); графа «Підрозділ» бойового розрахунку лишається, і решта модулів фільтрує далі.
+    const viaLink = links.some(link => link.accepted);
     const filters = arr(state?.layout?.filters)
-      .filter(filter => isObject(filter) && lostFilters.includes(filter.role) && own(LABELS.filterRoles, filter.role))
-      .map(filter => ({ role: filter.role, label: chipText(filter) }));
+      .filter(filter => isObject(filter) && (lost.includes(filter.role) || (viaLink && filter.role === 'unit')) && own(LABELS.filterRoles, filter.role))
+      .map(filter => (lost.includes(filter.role) ? { role: filter.role, label: chipText(filter) } : { role: filter.role, label: chipText(filter), scope: 'fuel' }));
     const placed = new Set([...instances.map(inst => inst.moduleId), ...placedInstances.map(bannerSource).filter(Boolean)]);
     for (const item of affected) item.onDashboard = placed.has(item.id);
     // Назви модулів — лише в списку під попередженням; тут тільки скільки їх.
@@ -677,7 +701,7 @@ export function createStateCore(dataset, { today = dataset?.today } = {}) {
     togglePart, setSettings, setTableView, resetLayout,
     setPeriod, addFilter, removeFilter, clearFilters, chipText,
     acceptLink, declineLink, breakLink, setLinkMap, linksReport,
-    setRoleState, addColumns, hideColumn, restoreColumn, restoreColumns, dependents,
+    setRoleState, addColumns, hideColumn, forgetAdded, restoreColumn, restoreColumns, dependents,
     addSlide, removeSlide, moveSlide, setCarouselAuto, slidesOf,
     refuse, clearNotice,
   });

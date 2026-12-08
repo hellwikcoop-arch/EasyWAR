@@ -93,6 +93,24 @@ test('save: кілька змін поспіль — один запис піс�
   assert.equal(writes(profile).length, 2, 'без відкладеного flush нічого не пише');
 });
 
+test('saveNow (рішення вкладки «Файли»): записує без паузи й знімає відкладений таймер — запис не чекає на нього', async () => {
+  const profile = fakeProfile();
+  const timers = fakeTimers();
+  const store = createEasybaseStore({ profile, folderId: FOLDER, today: TODAY, timers, memory: createMemory() });
+  const { state } = await store.load();
+  store.save(withHeading(state, 1));
+  assert.equal(timers.pending.size, 1);
+  const decided = { ...state, decisions: { ...state.decisions, roles: { 'навчальний розрахунок.xlsx|бр|звання': 'confirmed' } } };
+  const done = store.saveNow(decided);
+  assert.equal(timers.pending.size, 0, 'відкладений запис не лишився чекати');
+  await done;
+  assert.deepEqual(writes(profile), [['write', KEY]], 'один запис, без таймера');
+  assert.deepEqual(JSON.parse(profile.store.get(KEY)).decisions.roles, { 'навчальний розрахунок.xlsx|бр|звання': 'confirmed' });
+  timers.run();
+  await store.flush();
+  assert.equal(writes(profile).length, 1, 'нічого не дописано пізніше');
+});
+
 test('dispose: відкладене записується одразу, таймер знято', async () => {
   const profile = fakeProfile();
   const timers = fakeTimers();

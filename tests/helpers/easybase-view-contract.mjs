@@ -342,7 +342,7 @@ const VIEW = {
   },
 };
 const META_REQUIRED = ['title', 'sub', 'level', 'periodBound', 'periodText', 'ownPeriod', 'appliedFilters', 'ignoredFilters', 'opensTab', 'copiesUsed', 'table'];
-const META_EXTRA = ['linkSuggestion', 'partial', 'instanceId', 'moduleId', 'kind', 'group', 'levelLabel', 'statusText', 'hint', 'variant', 'views', 'typeBadges', 'ignoredTexts', 'gap'];
+const META_EXTRA = ['opensPanel', 'linkSuggestion', 'partial', 'instanceId', 'moduleId', 'kind', 'group', 'levelLabel', 'statusText', 'hint', 'variant', 'views', 'typeBadges', 'ignoredTexts', 'gap'];
 function checkResult(result, where) {
   shape(result, ['status', 'view', 'meta'], [], where);
   assert.ok(['ok', 'empty', 'loading', 'error', 'stale'].includes(result.status), `${where}: стан ${result.status}`);
@@ -354,6 +354,8 @@ function checkResult(result, where) {
   assert.ok(['simple', 'composite', 'complex'].includes(meta.level), `${where}.meta.level`);
   assert.equal(typeof meta.periodBound, 'boolean'); assert.equal(typeof meta.ownPeriod, 'boolean');
   assert.ok([null, 'people', 'files'].includes(meta.opensTab), `${where}.meta.opensTab`);
+  // Шторку відкриває лише картка без вкладки: «Зв’язки» → «Зв’язки таблиць».
+  if ('opensPanel' in meta) assert.ok(meta.opensPanel === null || (meta.opensPanel === 'links' && meta.opensTab === null), `${where}.meta.opensPanel`);
   assert.ok(Number.isInteger(meta.copiesUsed) && meta.copiesUsed >= 0 && meta.copiesUsed <= 4, `${where}.meta.copiesUsed`);
   meta.appliedFilters.forEach((item, i) => {
     shape(item, ['role', 'label', 'value'], ['via'], `${where}.meta.appliedFilters[${i}]`);

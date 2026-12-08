@@ -153,6 +153,8 @@ export const TABLES = Object.freeze(['таблиця', 'таблиці', 'таб
 export const more = n => 'І ще ' + num(n) + '.';
 /** Текст у лапках-ялинках. */
 export const quote = text => '«' + text + '»';
+/** Речення з крапкою в кінці; текст, що вже закінчується розділовим знаком («міс.»), — без другої крапки. */
+export const withDot = text => (/[.!?…]$/u.test(String(text)) ? String(text) : String(text) + '.');
 /** Перелік через кому з «і» перед останнім: «А», «А і Б», «А, Б і В». */
 export function joinAnd(items) {
   const list = Array.from(items ?? []);

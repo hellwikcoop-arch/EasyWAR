@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { medicalExam } from '../src/workspace/tables-dashboard-core.js';
-import { filterPeople, letterOf, medicalState, personTitle, rankFull, peopleModel, peopleSections, roleColumns, splitName, unitOfText, personSubunit, entryModules, personModules, dayNightPivots, pivotHeader, personTabs, PERSON_TABS } from '../src/workspace/tables-people-core.js';
+import { entryRef, filterPeople, letterOf, medicalState, personTitle, rankFull, peopleModel, peopleSections, roleColumns, splitName, unitOfText, personSubunit, entryModules, personModules, dayNightPivots, pivotHeader, personTabs, PERSON_TABS } from '../src/workspace/tables-people-core.js';
 
 const forms = [
   { id: 'a.xlsx|БР', label: 'a.xlsx · БР', columns: [
@@ -86,6 +86,25 @@ test('filterPeople і розділи', () => {
   assert.equal(letterOf(people[0]), 'А');
 });
 
+test('filterPeople: повне слово звання знаходить скорочене; `only` — записи, що лишилися після фільтрів дашборда', () => {
+  const card = (name, rank, entries) => ({ name, rank, position: 'льотчик', klass: '', sections: ['1 ланка'], forms: entries.length, medical: null, entries });
+  const people = [
+    card('Пробний Петро Іванович', 'кап.', [{ fileName: 'Розрахунок.xlsx', sheet: 'БР', row: 6 }]),
+    card('Тестенко Іван Петрович', 'м-р', [{ fileName: 'Розрахунок.xlsx', sheet: 'БР', row: 5 }, { fileName: 'Ф-21.xlsx', sheet: 'Рівень', row: 9 }]),
+    card('Зразковий Олег Петрович', 'ст. л-т', [{ fileName: 'Розрахунок.xlsx', sheet: 'БР', row: 7 }]),
+  ];
+  const names = list => list.map(person => person.name.split(' ')[0]);
+  assert.deepEqual(names(filterPeople(people, { query: 'капітан' })), ['Пробний'], '«капітан» знаходить «кап.»');
+  assert.deepEqual(names(filterPeople(people, { query: 'майор' })), ['Тестенко'], '«майор» знаходить «м-р»');
+  assert.deepEqual(names(filterPeople(people, { query: 'старший лейтенант' })), ['Зразковий']);
+  assert.deepEqual(names(filterPeople(people, { query: 'м-р' })), ['Тестенко'], 'скорочення теж шукається');
+  assert.equal(entryRef({ fileName: 'Розрахунок.xlsx', sheet: 'БР', row: 5 }), 'розрахунок.xlsx|бр|r5', 'як id посад і записів Ф-21 easyBASE');
+  assert.deepEqual(names(filterPeople(people, { only: new Set(['ф-21.xlsx|рівень|r9']) })), ['Тестенко'], 'картка проходить за будь-яким своїм записом');
+  assert.deepEqual(filterPeople(people, { only: new Set() }), [], 'порожній набір — фільтр нікого не лишив');
+  assert.equal(filterPeople(people, { only: null }).length, 3, 'null — без фільтрів дашборда');
+  assert.deepEqual(names(filterPeople(people, { query: 'капітан', only: new Set(['розрахунок.xlsx|бр|r5']) })), [], 'пошук і фільтри діють разом');
+});
+
 test('вигляд «Особи»: DOM без innerHTML і сховищ, перемикач у вкладці', () => {
   const view = readFileSync(new URL('../src/workspace/tables-people.js', import.meta.url), 'utf8');
   for (const bad of ['innerHTML', 'localStorage', 'sessionStorage', 'fetch(']) assert.ok(!view.includes(bad), bad);
@@ -93,7 +112,7 @@ test('вигляд «Особи»: DOM без innerHTML і сховищ, пер�
   assert.ok(tab.includes("['people', 'Льотний склад']"));
   // «Льотний склад» — вигляд дашборда easyBASE: той самий peopleView (easybase-hero.js).
   const dash = readFileSync(new URL('../src/workspace/easybase/easybase-dashboard.js', import.meta.url), 'utf8');
-  assert.ok(dash.includes('return { refresh, setView, checkStale, dispose, leave, isDirty: dirty, editing };'));
+  assert.ok(dash.includes('return { refresh, setView, checkStale, dispose, leave, isDirty: dirty, editing, files };'));
   const hero = readFileSync(new URL('../src/workspace/easybase/easybase-hero.js', import.meta.url), 'utf8');
   assert.ok(hero.includes('peopleView('));
   assert.ok(hero.includes('peopleModel(model.records, model.forms, { identity: identityId })'));
