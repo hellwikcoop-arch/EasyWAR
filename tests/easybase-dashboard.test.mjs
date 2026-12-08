@@ -683,6 +683,39 @@ test('дашборд easyBASE: конструктор — режим, «⠿» «
   }
 });
 
+test('дотик (pointer:coarse): кожна ціль easyBASE — щонайменше 44 px; кнопки вузької картки переносяться', () => {
+  const css = read('src/workspace/easybase/easybase-modules.css');
+  // Усі блоки @media (pointer:coarse){…} з урахуванням вкладених дужок.
+  const blocks = [];
+  for (let at = css.indexOf('@media (pointer:coarse){'); at >= 0; at = css.indexOf('@media (pointer:coarse){', at + 1)) {
+    let depth = 0;
+    let end = at;
+    for (let i = css.indexOf('{', at); i < css.length; i += 1) {
+      if (css[i] === '{') depth += 1;
+      else if (css[i] === '}' && (depth -= 1) === 0) { end = i; break; }
+    }
+    blocks.push(css.slice(at, end + 1));
+  }
+  assert.ok(blocks.length >= 6, 'блоки дотику');
+  for (const block of blocks) {
+    for (const [, prop, px] of block.matchAll(/(min-height|height|width):(\d+)px/gu)) assert.ok(Number(px) >= 44, `дотик: ${prop}:${px}px менше за 44 у ${block.slice(0, 80)}`);
+  }
+  const all = blocks.join('\n');
+  for (const rule of ['.ws-easybase .eb-iconbtn{width:44px;height:44px}', '.ws-easybase .eb-btn,.ws-easybase .eb-btn--sm,.ws-easybase .eb-btn--sm.eb-btn--primary{min-height:44px}',
+    '.ws-easybase .eb-seg-btn,.ws-easybase .eb-seg--sm .eb-seg-btn{min-height:44px}', '.ws-easybase .eb-menu-item{min-height:44px}', '.ws-easybase .eb-swatch{width:44px;height:44px}',
+    '.ws-easybase .eb-input,.ws-easybase .eb-menu .eb-input{min-height:44px}', '.ws-easybase .eb-head-actions .eb-btn,.ws-easybase .eb-head-actions .eb-btn--primary{min-height:44px}',
+    '.ws-easybase .eb-tab{min-height:44px}', '.ws-easybase .eb-carousel-dot{width:44px;height:44px}',
+    '.ws-easybase .eb-mod-tools{flex:0 1 auto;flex-wrap:wrap;justify-content:flex-end;min-width:0;max-width:calc(100% + 7px)}']) {
+    assert.ok(all.includes(rule), `дотик: немає ${rule}`);
+  }
+  // Останній блок дотику — після вужчих правил (поля, шапка й вкладки на телефоні), тож переважає їх.
+  const last = css.lastIndexOf('@media (pointer:coarse){');
+  for (const rule of ['.ws-easybase .eb-input{min-height:34px;', '.eb-head-actions .eb-btn--primary{min-height:34px;', '.ws-easybase .eb-tab{min-height:38px}']) {
+    assert.ok(css.indexOf(rule) >= 0 && css.indexOf(rule) < last, `дотик: блок не після ${rule}`);
+  }
+  assert.ok(read('src/workspace/easybase/easybase.css').includes('@media (pointer:coarse){.eb-bar .ws-btn,.eb-bar .ws-input{min-height:44px}}'));
+});
+
 test('дашборд easyBASE: вікно перетнуло 1180 px посеред перетягування — шторка й затемнення за шириною вікна', () => {
   const slice = (from, to) => dash.slice(dash.indexOf(from), dash.indexOf(to));
   const layers = slice('  function dragLayers() {', '  function moveGhost() {');

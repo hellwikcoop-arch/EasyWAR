@@ -33,6 +33,8 @@
   .eb-mark{width:32px;height:32px}
   .eb-name{font-size:21px}
 }
+/* Дотик (pointer:coarse): кнопки й вибір теки в шапці — щонайменше 44 px заввишки. */
+@media (pointer:coarse){.eb-bar .ws-btn,.eb-bar .ws-input{min-height:44px}}
 /* вузький телефон: поля 12 px, як у прототипі, — модулям лишається більше ширини */
 @media(max-width:520px){
   .ws-easybase.ws-home-main{margin-inline:12px}

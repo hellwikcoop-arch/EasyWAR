@@ -1898,6 +1898,65 @@ async function shortWalk(t) {
     await privacy(t, 'дашборд після перезавантаження');
     eq((await mockInfo(t)).unknown, [], 'команди, яких макет не знає');
   });
+  if (phone(t) || t.vp.width <= 1024) await touchTargets(t);
+}
+
+/**
+ * Дотик (pointer:coarse, окремий контекст із hasTouch): у конструкторі, шторці каталогу, меню «⋯», «Прийняти зміни?»
+ * і шапці немає цілей, менших за 44×44 px; кнопки вузької картки («⠿» «←» «→» «⋯») не вилазять за її край.
+ */
+async function touchTargets(t) {
+  await step(t, 'дотик (pointer:coarse): цілі конструктора, каталогу, меню, діалогу й шапки — щонайменше 44×44 px', async () => {
+    const context = await t.page.context().browser().newContext({
+      viewport: t.vp, deviceScaleFactor: 1, locale: 'uk-UA', timezoneId: 'Europe/Kyiv', hasTouch: true, isMobile: true,
+    });
+    await context.addInitScript({ path: MOCK });
+    await context.clock.install({ time: NOW });
+    const page = await context.newPage();
+    page.on('console', m => { if (m.type() === 'error' && !isFavicon(m.location()?.url)) t.problems.push(`помилка консолі (дотик): ${m.text()}`); });
+    page.on('pageerror', e => t.problems.push(`помилка сторінки (дотик): ${e.message}`));
+    const tt = { ...t, page };
+    const small = () => page.evaluate(() => {
+      const sel = ['.eb-bar button', '.eb-bar select', '.eb-head-actions button', '.eb-tab', '.eb-period-select', '.eb-edit-bar button',
+        '.eb-mod-tools button', '.eb-personal button', '.eb-personal input', '.eb-personal select', '.eb-personal textarea', '.eb-slide-tools button',
+        '.eb-slides-add button', '.eb-slides-add select', '.eb-dialog button', '.eb-menu button', '.eb-dock button', '.eb-dock input'].join(', ');
+      return [...document.querySelectorAll(sel)].filter(n => n.offsetWidth || n.offsetHeight).map(n => ({ n, r: n.getBoundingClientRect() }))
+        .filter(({ r }) => Math.round(r.width) < 44 || Math.round(r.height) < 44)
+        .map(({ n, r }) => `${n.getAttribute('data-fk') ?? n.textContent.trim().slice(0, 16)} ${Math.round(r.width)}×${Math.round(r.height)}`);
+    });
+    try {
+      await open(tt);
+      await ready(tt);
+      eq(await page.evaluate(() => matchMedia('(pointer:coarse)').matches), true, 'сторінка бачить дотик (pointer:coarse)');
+      await hitFk(tt, 'edit-toggle');
+      await until(tt, () => Boolean(document.querySelector('.ws-easybase[data-mode="edit"]')), null, 'конструктор на дотиковому екрані');
+      eq(await small(), [], 'конструктор: цілі не менші за 44 px');
+      const outside = await page.evaluate(() => [...document.querySelectorAll('#eb-grid > .eb-mod')].filter(c => {
+        const r = c.getBoundingClientRect();
+        return [...c.querySelectorAll('.eb-mod-tools button')].some(b => { const q = b.getBoundingClientRect(); return q.left < r.left - 1 || q.right > r.right + 1; });
+      }).map(c => c.dataset.id));
+      eq(outside, [], 'кнопки кожної картки — в межах картки');
+      await hitFk(tt, 'edit-catalog');
+      await until(tt, () => Boolean(document.querySelector('.eb-layout[data-dock="open"] .eb-cat-card')), null, 'шторка каталогу');
+      eq(await small(), [], 'шторка каталогу: цілі не менші за 44 px');
+      await page.keyboard.press('Escape');
+      const first = (await order(tt))[0];
+      await menuOpen(tt, first);
+      eq(await small(), [], 'меню «⋯»: цілі не менші за 44 px');
+      await closeMenu(tt);
+      const image = await placeFromCatalog(tt, 'p-image');
+      await placeFromCatalog(tt, 'p-carousel');
+      eq(await small(), [], 'поля персоналізації й редактор каруселі: цілі не менші за 44 px');
+      await scrollToIn(tt, card(tt, image));
+      await shot(tt, 'touch-targets');
+      await hitFk(tt, 'edit-done');
+      await until(tt, () => Boolean(document.querySelector('.eb-dialog')), null, '«Прийняти зміни?» на дотиковому екрані');
+      eq(await small(), [], '«Прийняти зміни?»: цілі не менші за 44 px');
+      await hitFk(tt, 'leave-discard');
+    } finally {
+      await context.close();
+    }
+  });
 }
 
 /* ------------------------------------------------------------------ «зменшити рух» */

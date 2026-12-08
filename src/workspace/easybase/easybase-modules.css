@@ -79,9 +79,10 @@
 .ws-easybase .eb-iconbtn[aria-expanded="true"],.ws-easybase .eb-iconbtn[aria-pressed="true"]{border-color:color-mix(in srgb,var(--accent) 55%,transparent);color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)}
 .ws-easybase .eb-iconbtn:disabled{opacity:.35;cursor:not-allowed}
 .ws-easybase .eb-iconbtn svg{width:16px;height:16px}
+/* Дотик (pointer:coarse): кожна ціль — щонайменше 44×44 px (кнопки картки «⠿» «←» «→» «⋯», смуга конструктора, діалоги). */
 @media (pointer:coarse){
-  .ws-easybase .eb-iconbtn{width:36px;height:36px}
-  .ws-easybase .eb-btn--sm{min-height:36px}
+  .ws-easybase .eb-iconbtn{width:44px;height:44px}
+  .ws-easybase .eb-btn,.ws-easybase .eb-btn--sm,.ws-easybase .eb-btn--sm.eb-btn--primary{min-height:44px}
 }
 /* ---------- inputs ---------- */
 .ws-easybase .eb-input{min-height:34px;max-width:100%;padding:6px 10px;border:1px solid var(--line-2);border-radius:8px;background:var(--bg);color:var(--text);font:400 14px/1.4 var(--sans)}
@@ -109,7 +110,7 @@
 .ws-easybase .eb-pill{min-height:28px;padding:2px 11px;border:1px solid var(--line-2);border-radius:999px;background:transparent;color:var(--weak);font:600 14px/1.4 var(--sans);cursor:pointer;white-space:nowrap;transition:background var(--duration-fast),border-color var(--duration-fast),color var(--duration-fast)}
 .ws-easybase .eb-pill:hover{border-color:var(--interactive-line);color:var(--text)}
 .ws-easybase .eb-pill[aria-pressed="true"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent)}
-@media (pointer:coarse){.ws-easybase .eb-pill{min-height:34px}}
+@media (pointer:coarse){.ws-easybase .eb-pill{min-height:44px}}
 /* segmented choice (periods, view switch) */
 .ws-easybase .eb-seg{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
 .ws-easybase .eb-seg-btn{min-height:34px;padding:5px 13px;border:1px solid var(--line-2);border-radius:8px;background:var(--raised);color:var(--weak);font:600 14px/20px var(--sans);cursor:pointer;white-space:nowrap;transition:background var(--duration-fast),border-color var(--duration-fast),color var(--duration-fast)}
@@ -117,7 +118,7 @@
 .ws-easybase .eb-seg-btn[aria-pressed="true"],.ws-easybase .eb-seg-btn[aria-checked="true"],.ws-easybase .eb-seg-btn[aria-selected="true"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent)}
 .ws-easybase .eb-seg--sm{gap:4px}
 .ws-easybase .eb-seg--sm .eb-seg-btn{min-height:26px;padding:1px 9px;border-radius:7px;font-size:14px;line-height:18px}
-@media (pointer:coarse){.ws-easybase .eb-seg--sm .eb-seg-btn{min-height:32px}}
+@media (pointer:coarse){.ws-easybase .eb-seg-btn,.ws-easybase .eb-seg--sm .eb-seg-btn{min-height:44px}}
 /* ---------- chips, badges, strips ---------- */
 .ws-easybase .eb-chip{/* ds:caption */display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border:1px solid var(--line-2);border-radius:999px;color:var(--weak);font-size:12px;font-weight:600;line-height:1.5;white-space:nowrap}
 .ws-easybase .eb-chip svg{flex:none;width:12px;height:12px}
@@ -211,8 +212,8 @@
 .ws-easybase .eb-fchip-x{/* ds:caption */flex:none;width:24px;height:24px;display:inline-grid;place-items:center;padding:0;border:0;border-radius:50%;background:transparent;color:var(--weak);font:600 12px/1 var(--sans);cursor:pointer}
 .ws-easybase .eb-fchip-x:hover{background:color-mix(in srgb,var(--accent) 22%,transparent);color:var(--text)}
 @media (pointer:coarse){
-  .ws-easybase .eb-fchip{min-height:36px}
-  .ws-easybase .eb-fchip-x{width:30px;height:30px}
+  .ws-easybase .eb-fchip{min-height:44px}
+  .ws-easybase .eb-fchip-x{width:44px;height:44px;margin-block:-6px}
 }
 /* ---------- 12-column module grid ---------- */
 .ws-easybase .eb-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}
@@ -365,9 +366,9 @@
 .ws-easybase .eb-swatch[aria-checked="true"]{border-color:var(--eb-accent)}
 .ws-easybase .eb-swatch-name{/* ds:caption */font-size:12px;color:var(--weak)}
 @media (pointer:coarse){
-  .ws-easybase .eb-menu-opt{min-height:36px}
-  .ws-easybase .eb-menu-item{min-height:40px}
-  .ws-easybase .eb-swatch{width:36px;height:36px}
+  .ws-easybase .eb-menu-opt{min-height:44px}
+  .ws-easybase .eb-menu-item{min-height:44px}
+  .ws-easybase .eb-swatch{width:44px;height:44px}
 }
 /* ---------- drawer, dialog, toast ---------- */
 .ws-easybase .eb-scrim{position:fixed;inset:0;z-index:45;background:rgba(4,6,8,.85)}
@@ -523,7 +524,7 @@
 .ws-easybase .eb-slide-tools{flex:none;display:inline-flex;align-items:center;gap:2px}
 .ws-easybase .eb-slides-add{display:flex;flex-wrap:wrap;align-items:end;gap:8px}
 .ws-easybase .eb-slides-add > .eb-field{flex:1 1 200px}
-@media (pointer:coarse){.ws-easybase .eb-carousel-dot{width:30px;height:30px}}
+@media (pointer:coarse){.ws-easybase .eb-carousel-dot{width:44px;height:44px}}
 /* ---------- states ---------- */
 .ws-easybase .eb-state{min-height:118px;display:grid;justify-items:center;align-content:center;gap:5px;padding:14px 10px;text-align:center;color:var(--muted)}
 .ws-easybase .eb-state > svg{width:28px;height:28px;color:var(--muted)}
@@ -993,4 +994,14 @@ body > .ebc-tip{position:fixed;left:0;top:0;z-index:120;max-width:min(300px,calc
 @media (max-width:700px){
   .ws-easybase .eb-head .ws-dash-badge-wrap{display:none}
   .ws-easybase .eb-head-actions{flex-wrap:wrap}
+}
+/* Дотик (pointer:coarse), рев'ю P5: цілі easyBASE — щонайменше 44 px. Блок у кінці файлу, щоб переважити
+   вужчі правила вище (шапка й вкладки на телефоні, поля, перемикач каруселі). */
+@media (pointer:coarse){
+  .ws-easybase .eb-input,.ws-easybase .eb-menu .eb-input{min-height:44px}
+  .ws-easybase .eb-head-actions .eb-btn,.ws-easybase .eb-head-actions .eb-btn--primary{min-height:44px}
+  .ws-easybase .eb-tab{min-height:44px}
+  .ws-easybase .eb-switch{min-height:44px}
+  /* Вузька картка на телефоні: чотири кнопки по 44 px («⠿» «←» «→» «⋯») не вміщаються в рядок — переносяться, а не вилазять за край. */
+  .ws-easybase .eb-mod-tools{flex:0 1 auto;flex-wrap:wrap;justify-content:flex-end;min-width:0;max-width:calc(100% + 7px)}
 }
