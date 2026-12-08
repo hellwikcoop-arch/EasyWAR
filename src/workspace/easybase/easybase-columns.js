@@ -4,6 +4,7 @@
 // (aria-live) дає дашборд теки через `ctx`. Рішення лише в документі теки: файл користувача тут не змінюється,
 // «Відкрити в EasyGreen» відкриває його наявним маршрутом редактора й нічого не пише.
 // DOM лише через createElement і textContent. Перевірка — tests/easybase-columns.test.mjs.
+import { MSG } from './easybase-catalog-core.js';
 import { icon } from './easybase-charts.js';
 import { el } from './easybase-emblem.js';
 import { stateChip } from './easybase-files.js';
@@ -189,26 +190,31 @@ export function createColumnsUi(ctx) {
   /**
    * Під станом «Немає даних» модуля з доданими, але ще не заповненими стовпцями: кнопка «Відкрити в EasyGreen»
    * (основна таблиця) або примітка про окрему таблицю. `chart` — уже намальований стан (charts.renderState).
+   * Примітка окремої таблиці стає замість підказки §1.9: та згадує кнопку, якої тут немає.
    */
   function decorateState(chart, moduleId, res, fk) {
     const { core, state } = ctx.get();
     const model = fillAction(core, state, moduleId, res);
     if (!model) return;
     const box = chart.querySelector('.eb-state') ?? chart;
-    if (model.note) box.append(el('p', { class: 'eb-state-text eb-state-note', text: model.note }));
+    const hint = box.querySelector('.eb-state-text');
+    if (model.note && hint?.textContent === MSG.unfilled) {
+      hint.textContent = model.note;
+      hint.className = 'eb-state-text eb-state-note';
+    } else if (model.note) box.append(el('p', { class: 'eb-state-text eb-state-note', text: model.note }));
     if (model.open) box.append(action('eb-btn eb-btn--sm', model.open.label, fk, () => openFile(model.open), { 'aria-label': model.open.aria }));
   }
 
-  /** Те саме на картці каталогу: підказка §1.9 і кнопка (або примітка), коли модуль уже можна поставити. */
+  /** Те саме на картці каталогу: підказка §1.9 і кнопка, а для окремої таблиці — лише примітка, коли модуль уже можна поставити. */
   function catalogNotes(entry) {
     if (!entry.columnsAdded || !entry.available) return [];
     const { core, state } = ctx.get();
     const model = fillAction(core, state, entry.id);
     if (!model) return [];
     const res = core.viewFor(entry.id, state);
+    if (model.note) return [el('p', { class: 'eb-cat-adds', text: model.note })];
     return [
       el('p', { class: 'eb-cat-adds', text: res.meta.hint }),
-      model.note ? el('p', { class: 'eb-cat-adds', text: model.note }) : null,
       model.open ? action('eb-btn eb-btn--sm', model.open.label, `cat-editor:${entry.id}`, () => openFile(model.open), { 'aria-label': model.open.aria }) : null,
     ].filter(Boolean);
   }

@@ -199,9 +199,26 @@ test('незаповнений модуль: «Відкрити в EasyGreen» �
   h.columns.addButton(entry('hours-monthly')).click();
   byFk(h.calls.dialogs[1].box, 'cols-own').click();
   const own = h.columns.catalogNotes(entry('hours-monthly'));
-  assert.equal(own.length, 2);
+  assert.equal(own.length, 1, 'для окремої таблиці — лише примітка, без підказки про кнопку');
   assert.equal(own.some(node => node.tagName === 'BUTTON'), false, 'для окремої таблиці кнопки редактора немає');
-  assert.match(own[1].textContent, /^Окремої таблиці «Журнал польотів» у теці ще немає/u);
+  assert.match(own[0].textContent, /^Окремої таблиці «Журнал польотів» у теці ще немає/u);
+  assert.equal(own[0].textContent.includes('EasyGreen'), false);
+
+  // На картці примітка окремої таблиці стає замість підказки §1.9, що згадує кнопку «Відкрити в EasyGreen».
+  const ownRes = h.f.core.viewFor('hours-monthly', h.state());
+  assert.equal(ownRes.meta.hint, MSG.unfilled);
+  const ownChart = new Node('div');
+  const ownBox = new Node('div');
+  ownBox.className = 'eb-state';
+  const hint = new Node('p');
+  hint.className = 'eb-state-text';
+  hint.textContent = MSG.unfilled;
+  ownBox.append(hint);
+  ownChart.append(ownBox);
+  h.columns.decorateState(ownChart, 'hours-monthly', ownRes, 'editor:i2');
+  assert.equal(byFk(ownChart, 'editor:i2'), null, 'окрема таблиця — без «Відкрити в EasyGreen»');
+  assert.deepEqual(ownBox.nodes.map(node => node.textContent), [ownNoteText('Журнал польотів')]);
+  assert.equal(ownBox.textContent.includes('EasyGreen'), false);
   assert.deepEqual(h.columns.catalogNotes(entry('fuel-norm')), [], 'модулю без доданих стовпців нічого');
 });
 
