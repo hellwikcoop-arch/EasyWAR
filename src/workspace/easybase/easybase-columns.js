@@ -7,8 +7,8 @@
 import { MSG } from './easybase-catalog-core.js';
 import { icon } from './easybase-charts.js';
 import { el } from './easybase-emblem.js';
-import { stateChip } from './easybase-files.js';
-import { FILES_TEXT, roleSaidText } from './easybase-files-core.js';
+import { canLine, inFileNote, stateChip } from './easybase-files.js';
+import { FILES_TEXT, inFileForgotText, roleSaidText } from './easybase-files-core.js';
 import {
   COLUMNS_TEXT, addDialog, addLabel, columnsView, deleteDialog, fillAction, pickTable, restoredText, tableOptions,
 } from './easybase-columns-core.js';
@@ -61,6 +61,8 @@ export function createColumnsUi(ctx) {
     if (view.caption) cap.append(el('small', { text: view.caption }));
     box.append(cap);
     if (view.hint) box.append(el('p', { class: 'eb-note eb-note--sm', text: view.hint }));
+    const inFile = inFileNote(view.inFile, 'cc-forget-added', forgetAdded);
+    if (inFile) box.append(inFile);
     if (view.empty) box.append(el('p', { class: 'eb-note eb-note--sm', text: view.empty }));
     box.append(el('div', { class: 'eb-cols' }, view.columns.map(column => columnRow(column))));
     for (const text of [view.structure, view.almost, view.lacking]) if (text) box.append(el('p', { class: 'eb-note eb-note--sm', text }));
@@ -89,7 +91,7 @@ export function createColumnsUi(ctx) {
       stateChip(column.chip.tone, column.chip.text),
       el('div', { class: 'eb-col-role', text: column.role }),
       el('div', { class: 'eb-col-actions' }, buttons),
-      column.can ? el('p', { class: 'eb-col-can', text: column.can }) : null,
+      canLine(column),
       column.blocked ? el('p', { class: 'eb-col-almost', text: column.blocked }) : null,
       column.almost ? el('p', { class: 'eb-col-almost', text: column.almost }) : null,
       column.personalNote ? el('p', { class: 'eb-col-personal', text: column.personalNote }) : null);
@@ -103,14 +105,24 @@ export function createColumnsUi(ctx) {
     const { core, state } = ctx.get();
     ctx.apply(core.restoreColumn(state, item.id), { focus: `cc-del:${item.id}`, say: restoredText(item.label) });
   }
+  /** «Забути» додані в easyBASE стовпці, які вже є у файлі: модулі й далі беруть дані з файла. */
+  function forgetAdded(ids) {
+    const { core, state } = ctx.get();
+    ctx.apply(core.forgetAdded(state, ids), { focus: 'cat-table', say: inFileForgotText(ids.length) });
+  }
 
-  /** Попередження «Видалити стовпець «…»?»: що втратить дані, чесне останнє речення; не забороняє ніколи. */
-  function askDelete(column) {
+  /**
+   * Попередження «Видалити стовпець «…»?»: що втратить дані, чесне останнє речення; не забороняє ніколи.
+   * `mount` — вузол для діалогу поза дашбордом (панель «Стовпці» вкладки «Файли»); `hide(model)` — тоді рішення
+   * виконує вкладка (документ теки й фокус після оновлення її панелі), інакше — каталог «За стовпцями».
+   */
+  function askDelete(column, { mount = null, hide = null } = {}) {
     const { core, state } = ctx.get();
     const model = deleteDialog(core, state, column.id);
     if (!model) return;
     ctx.dialog({
       alert: true,
+      mount,
       title: model.title,
       build: box => {
         box.append(el('div', { class: 'eb-strip', role: 'note', 'data-describes': '' }, icon('warn'), el('span', { text: model.text })));
@@ -125,6 +137,7 @@ export function createColumnsUi(ctx) {
         {
           label: model.confirm, cls: 'eb-btn--danger', fk: 'del-ok', keepFocus: true,
           run: () => {
+            if (hide) { hide(model); return; }
             const fresh = ctx.get();
             ctx.apply(fresh.core.hideColumn(fresh.state, column.id), { focus: model.restorable ? `cc-back:${column.id}` : 'cat-table', say: model.said });
           },

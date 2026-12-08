@@ -31,7 +31,7 @@ import {
   leaveText, liftText, nudgeKey, nudgePlan, persistable, placedText, positionText, resetToDefault, stayText, takeSnapshot,
 } from './easybase-edit-core.js';
 import { forgetOrphans } from './easybase-doc-core.js';
-import { columnsPanel, filesInfo, roleSaidText, sheetTable } from './easybase-files-core.js';
+import { columnsPanel, filesInfo, inFileForgotText, roleSaidText, sheetTable } from './easybase-files-core.js';
 import { createColumnsUi } from './easybase-columns.js';
 import { createLinksUi } from './easybase-links.js';
 import { LINKS_TEXT } from './easybase-links-core.js';
@@ -238,6 +238,21 @@ export function mountEasybaseDashboard(root, {
     restore: item => (core && state ? decide(core.restoreColumn(state, item.id), `Стовпець ${quote(item.label)} повернуто.`) : { ok: false, text: '' }),
     /** «Забути» рішення для таблиць, яких немає в теці. */
     forget: () => (core && state ? decide(forgetOrphans(state, dataset), 'Рішення для таблиць, яких немає в теці, забуто.') : { ok: false, text: '' }),
+    /** «Забути» додані в easyBASE стовпці, які вже є у файлі (`ids` — з рядка панелі «Стовпці»). */
+    forgetAdded: ids => (core && state ? decide(core.forgetAdded(state, ids), inFileForgotText(ids.length)) : { ok: false, text: '' }),
+    /**
+     * «Видалити стовпець…» у панелі «Стовпці»: те саме попередження, що в «За стовпцями», у вузлі `mount` вкладки
+     * (пастка Tab, Escape, фокус назад на кнопку при «Скасувати»). «Видалити стовпець» виконує `run(act, restorable)`
+     * вкладки: вона ставить фокус після оновлення панелі, а `act()` записує рішення (→ { ok, text }).
+     */
+    askDelete: (column, { mount = null, run = act => act() } = {}) => {
+      if (!core || !state) return false;
+      columns.askDelete(column, {
+        mount,
+        hide: model => run(() => decide(core.hideColumn(state, column.id), model.said), model.restorable),
+      });
+      return true;
+    },
     /** Підписатися на зміни ядра теки; → функція відписки. */
     subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn); },
   });
@@ -325,7 +340,8 @@ export function mountEasybaseDashboard(root, {
     }
   }
   /**
-   * Діалог: { title, text, alert, back, build(box, done), actions: [{ label, cls, fk, run, focus, keepFocus }], cancel }.
+   * Діалог: { title, text, alert, back, mount, build(box, done), actions: [{ label, cls, fk, run, focus, keepFocus }], cancel }.
+   * `mount` — вузол поза дашбордом (вкладка «Файли»): дашборд тоді прихований, а клавіші діалогу працюють і так.
    * `back` — ключ data-fk, куди повернути фокус після закриття (інакше — те, що мало фокус до відкриття).
    * `alert` — попередження (role=alertdialog); `build` додає вміст між текстом і кнопками, а `done(fn, keepFocus)`
    * закриває діалог з вмісту (вибір у «Додати стовпці…»). Фокус при відкритті — на дії з `focus`, інакше на вмісті
@@ -362,7 +378,7 @@ export function mountEasybaseDashboard(root, {
     if (row.childNodes.length) box.append(row);
     back.addEventListener('pointerdown', event => { if (event.target === back) layer.close(); });
     pushLayer(layer);
-    layerNode.append(back);
+    (options.mount ?? layerNode).append(back);
     first ??= box.querySelector('[data-autofocus]');
     if (first) first.focus(); else focusFirst(box);
     return layer;
@@ -405,7 +421,8 @@ export function mountEasybaseDashboard(root, {
   /** Escape, який забирає собі поле, список чи меню знака, конструктор не закриває. */
   const ownsEscape = target => Boolean(target?.closest?.('input, select, textarea, [role="menu"], [contenteditable="true"]'));
   function onKeyDown(event) {
-    if (!host.isConnected) return;
+    // Дашборд прихований (вкладка «Файли»), а діалог відкрито у вузлі вкладки — Tab і Escape однаково його.
+    if (!host.isConnected && !layers.some(layer => layer.root?.isConnected)) return;
     if (drag && event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();

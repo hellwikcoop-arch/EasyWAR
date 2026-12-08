@@ -505,7 +505,8 @@ test('dependents: що втратить дані, і чесне останнє �
   linked = fuel.addFilter(linked, { role: 'unit', value: 'Перша ланка Тестенка' });
   const unitCode = fuel.dependents(linked, fuelSet.columns[0].id);
   assert.deepEqual(unitCode.links, [{ id: LINK_UNIT, title: 'Підрозділ ↔ Військова частина', accepted: true }]);
-  assert.deepEqual(unitCode.filters, [{ role: 'unit', label: 'Підрозділ: Перша ланка Тестенка' }]);
+  // Фільтр за підрозділом ця графа не дає: він перестане діяти лише в модулях пального (через зв’язок).
+  assert.deepEqual(unitCode.filters, [{ role: 'unit', label: 'Підрозділ: Перша ланка Тестенка', scope: 'fuel' }]);
   assert.deepEqual(unitCode.modules.map(item => item.id), ['fuel-left']);
   assert.match(unitCode.text, /Перестане діяти зв’язок: «Підрозділ ↔ Військова частина»\. У файлі «Додаток ПММ Модельного\.xlsx»/u);
   assert.deepEqual(fuel.dependents(fuel.declineLink(linked, LINK_UNIT), fuelSet.columns[0].id).filters, []);

@@ -574,6 +574,12 @@ export function createStateCore(dataset, { today = dataset?.today } = {}) {
       next.decisions.hiddenColumns = [...next.decisions.hiddenColumns, key];
     });
   }
+  /** «Забути» додані в easyBASE стовпці, що вже є у файлі: їхні записи зникають з документа теки. */
+  const forgetAdded = (state, keys) => update(state, next => {
+    const ids = new Set(arr(keys).filter(key => typeof key === 'string' && addSpecOf(key)));
+    next.decisions.addedColumns = next.decisions.addedColumns.filter(column => !(isObject(column) && ids.has(column.id)));
+    next.decisions.hiddenColumns = next.decisions.hiddenColumns.filter(key => !ids.has(key));
+  });
   /** «Повернути»: прихована графа файла знову діє. */
   const restoreColumn = (state, key) => update(state, next => {
     next.decisions.hiddenColumns = next.decisions.hiddenColumns.filter(item => item !== key);
@@ -616,10 +622,12 @@ export function createStateCore(dataset, { today = dataset?.today } = {}) {
       .map(inst => ({ id: inst.id, moduleId: inst.moduleId, title: moduleById(inst.moduleId)?.title ?? inst.moduleId }));
     const links = LINKS.filter(link => table?.kind === link.kind && lost.includes(link.role))
       .map(link => ({ id: link.id, title: link.title, accepted: ctx.accepted.has(link.id) }));
-    const lostFilters = links.some(link => link.accepted) ? [...lost, 'unit'] : lost;
+    // Прийнятий зв'язок «Підрозділ ↔ Військова частина» без графи ПММ: фільтр за підрозділом перестає діяти лише в
+    // модулях пального (`scope: 'fuel'`); графа «Підрозділ» бойового розрахунку лишається, і решта модулів фільтрує далі.
+    const viaLink = links.some(link => link.accepted);
     const filters = arr(state?.layout?.filters)
-      .filter(filter => isObject(filter) && lostFilters.includes(filter.role) && own(LABELS.filterRoles, filter.role))
-      .map(filter => ({ role: filter.role, label: chipText(filter) }));
+      .filter(filter => isObject(filter) && (lost.includes(filter.role) || (viaLink && filter.role === 'unit')) && own(LABELS.filterRoles, filter.role))
+      .map(filter => (lost.includes(filter.role) ? { role: filter.role, label: chipText(filter) } : { role: filter.role, label: chipText(filter), scope: 'fuel' }));
     const placed = new Set([...instances.map(inst => inst.moduleId), ...placedInstances.map(bannerSource).filter(Boolean)]);
     for (const item of affected) item.onDashboard = placed.has(item.id);
     // Назви модулів — лише в списку під попередженням; тут тільки скільки їх.
@@ -693,7 +701,7 @@ export function createStateCore(dataset, { today = dataset?.today } = {}) {
     togglePart, setSettings, setTableView, resetLayout,
     setPeriod, addFilter, removeFilter, clearFilters, chipText,
     acceptLink, declineLink, breakLink, setLinkMap, linksReport,
-    setRoleState, addColumns, hideColumn, restoreColumn, restoreColumns, dependents,
+    setRoleState, addColumns, hideColumn, forgetAdded, restoreColumn, restoreColumns, dependents,
     addSlide, removeSlide, moveSlide, setCarouselAuto, slidesOf,
     refuse, clearNotice,
   });

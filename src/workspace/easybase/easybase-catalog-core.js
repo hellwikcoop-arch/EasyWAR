@@ -434,8 +434,23 @@ function stateOf(column, roles) {
   return column.roleState;
 }
 
-/** Додані в easyBASE стовпці, що діють: відомі каталогу; «основна таблиця» — лише наявна в теці. */
-function addedOf(dataset, list) {
+/**
+ * Графа файла, що вже несе роль доданого стовпця: у тій самій таблиці (основна таблиця) чи в будь-якій
+ * таблиці теки (окрема таблиця модуля, бо модуль бере кожен аркуш із графами своїх ролей). Не особиста, не
+ * виключена, роль не знята рішенням «Це не вона». Прихованість не важить: прихована графа файла лишається
+ * у файлі, тож доданий стовпець не оживає замість неї.
+ */
+function fileColumnFor(dataset, roles, role, tableKey) {
+  return arr(dataset?.columns).find(col => isObject(col) && (tableKey == null || col.table === tableKey) && !col.personal && !col.excluded
+    && (col.role === role || arr(col.provides).includes(role)) && roles?.[col.id] !== 'rejected') ?? null;
+}
+
+/**
+ * Додані в easyBASE стовпці з документа теки: відомі каталогу; «основна таблиця» — лише наявна в теці.
+ * `inFile` — у файлі вже є графа з цією роллю (`fileColumn` — її id і таблиця): такий стовпець більше не
+ * діє, бо дані беруться з файла; запис у документі лишається, доки користувач не натисне «Забути».
+ */
+function addedOf(dataset, list, roles = null) {
   const tableIds = new Set(arr(dataset?.tables).map(table => table.id));
   const seen = new Set();
   const out = [];
@@ -448,21 +463,28 @@ function addedOf(dataset, list) {
     // Осиротілий запис (таблиці вже немає в теці) лишається в документі теки, але не діє.
     if (place === 'main' && !tableIds.has(tableKey)) continue;
     seen.add(raw.id);
-    out.push({ id: raw.id, tableKey, label: spec.add.label, role: spec.add.role, type: spec.add.type, addedBy: spec.module.id, place });
+    const file = fileColumnFor(dataset, roles, spec.add.role, place === 'main' ? tableKey : null);
+    out.push({
+      id: raw.id, tableKey, label: spec.add.label, role: spec.add.role, type: spec.add.type, addedBy: spec.module.id, place,
+      inFile: Boolean(file), fileColumn: file ? { id: file.id, table: file.table, label: file.label } : null,
+    });
   }
   return out;
 }
 
 /**
  * Що читається за поточного стану теки: таблиці (разом з окремими таблицями модулів), графи з
- * урахуванням рішень і прихованих граф, ролі кожної таблиці, прийняті зв'язки.
- * → { dataset, tables, tableById, columns, added, has(tableId, role), rolesOf(tableId), accepted, declined, instances }.
+ * урахуванням рішень і прихованих граф, ролі кожної таблиці, прийняті зв'язки. `added` — додані в easyBASE
+ * стовпці, що діють; `inFile` — додані, які вже є у файлі (не діють, їх можна забути).
+ * → { dataset, tables, tableById, columns, added, inFile, has(tableId, role), rolesOf(tableId), accepted, declined, instances }.
  */
 export function contextOf(dataset, state) {
   const decisions = decisionsOf(state);
   const hidden = new Set(arr(decisions.hiddenColumns).filter(id => typeof id === 'string'));
   const roles = isObject(decisions.roles) ? normalizeRoleDecisions(decisions.roles) : null;
-  const added = addedOf(dataset, decisions.addedColumns).filter(column => !hidden.has(column.id));
+  const overlay = addedOf(dataset, decisions.addedColumns, roles).filter(column => !hidden.has(column.id));
+  const added = overlay.filter(column => !column.inFile);
+  const inFile = overlay.filter(column => column.inFile);
   const tables = arr(dataset?.tables).map(table => ({ ...table, own: false }));
   for (const moduleId of unique(added.filter(column => column.place === 'own').map(column => column.addedBy))) {
     const module = BASE.get(moduleId);
@@ -510,7 +532,7 @@ export function contextOf(dataset, state) {
   }
   const has = (tableId, role) => Boolean(carried.get(tableId)?.has(role));
   const rolesOf = tableId => [...(carried.get(tableId) ?? [])];
-  return { dataset, tables, tableById, columns, added, has, rolesOf, accepted, declined, instances: instancesOf(state) };
+  return { dataset, tables, tableById, columns, added, inFile, has, rolesOf, accepted, declined, instances: instancesOf(state) };
 }
 
 /** Ролі, з якими модуль упізнає свою таблицю поза видом форми (ГКП, додані стовпці). */

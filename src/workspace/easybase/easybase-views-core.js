@@ -1312,6 +1312,7 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
     const c = ctxFor(state);
     const addedNotes = tableIds => c.columns.filter(col => col.added && tableIds.includes(col.table))
       .map(col => ({ id: col.id, label: col.label, note: `додано, бо потрібен модулю ${quote(MODULE.get(col.addedBy)?.title ?? col.addedBy)}` }));
+    const inFileNotes = tableIds => inFileOf(c, col => tableIds.includes(col.fileColumn.table));
     const gkpGap = GAPS.find(gap => gap.id === 'gkp');
     const rows = FILES.map(file => {
       const tables = arr(file.tables).filter(id => c.tableById.has(id));
@@ -1331,6 +1332,7 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
         id: file.id, tables, name: file.name, format: file.format, state: FILE_STATE_KEYS[stateKey].label, stateKey,
         tone: FILE_STATE_KEYS[stateKey].tone, hint, tile: file.tile ?? null, form: file.form ?? null, sheets, records,
         vacant: n0(file.vacant), summary, readable: tables.length > 0, own: false, error: file.error ?? null, addedColumns: addedNotes(tables),
+        inFileColumns: inFileNotes(tables),
       };
     });
     for (const table of c.tables.filter(item => item.own)) {
@@ -1339,17 +1341,23 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
         id: table.id, tables: [table.id], name: `${table.label}.xlsx`, format: 'Excel', state: FILE_STATE_KEYS.write.label, stateKey: 'write',
         tone: 'good', hint: null, tile: null, form: table.label, sheets: [{ name: table.label, records: 0, vacant: 0 }], records: 0, vacant: 0,
         summary: `Нова таблиця для модуля ${quote(module?.title ?? table.ownerModule)}${DOT}записів 0`, readable: true, own: true, error: null,
-        addedColumns: addedNotes([table.id]),
+        addedColumns: addedNotes([table.id]), inFileColumns: [],
       });
     }
     return rows;
+  }
+  // Додані в easyBASE стовпці, що вже є у файлі: { id, label, fileLabel, by } — графа файла, з якої тепер беруться дані.
+  function inFileOf(c, pick) {
+    return arr(c.inFile).filter(pick).map(col => ({
+      id: col.id, label: col.label, fileLabel: col.fileColumn.label, by: MODULE.get(col.addedBy)?.title ?? col.addedBy,
+    }));
   }
 
   /** Вкладка «Файли» → «За стовпцями»: графи таблиці, їхні ролі, що з них можна побудувати й чого бракує. */
   function columnsReport(state, tableId) {
     const c = ctxFor(state);
     const table = c.tableById.get(tableId);
-    if (!table) return { table: null, columns: [], structure: [], removed: [], almost: [], lacking: [] };
+    if (!table) return { table: null, columns: [], structure: [], removed: [], almost: [], lacking: [], inFile: [] };
     const file = filesReport(state).find(item => item.tables.includes(tableId));
     const info = modules.filter(module => module.group === 'data')
       .map(module => ({ module, available: availability(c, module).available, added: addedStateOf(c, module), filled: filledOf(c, module), tables: sourceTables(c, module) }));
@@ -1386,6 +1394,7 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
       columns,
       structure: arr(table.structure).map(item => ({ role: item.role, roleLabel: roleLabelOf(years, item.role), label: item.label })),
       removed: arr(dataset?.columns).filter(col => col.table === tableId && hidden.has(col.id)).map(col => ({ id: col.id, label: col.label })),
+      inFile: inFileOf(c, col => col.fileColumn.table === tableId),
       // «бракує одного-двох стовпців» — лише модулі, чиї 1–2 стовпці лягли б саме в цю таблицю;
       // решта (більше стовпців або окрема таблиця) названа окремо, разом із місцем.
       almost: pending.filter(item => mainOf(item) === tableId && item.module.place === 'main' && item.module.adds.length <= 2).map(brief),

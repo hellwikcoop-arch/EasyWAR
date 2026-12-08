@@ -11,7 +11,7 @@ import { FUEL, ROSTER, columnsFolder as folder } from './helpers/easybase-column
 import { MSG, catalogFor, contextOf } from '../src/workspace/easybase/easybase-catalog-core.js';
 import { STATE_MSG, fileKeptText } from '../src/workspace/easybase/easybase-state-core.js';
 import { discard, finishEdit, isDirty, persistable, takeSnapshot } from '../src/workspace/easybase/easybase-edit-core.js';
-import { FILES_TEXT } from '../src/workspace/easybase/easybase-files-core.js';
+import { FILES_TEXT, columnsPanel, filesInfo, fileTile, inFileForgotText } from '../src/workspace/easybase/easybase-files-core.js';
 import {
   COLUMNS_TEXT, addDialog, addLabel, columnsView, deleteDialog, deleteLabel, deletedText, fillAction, lackText, ownNoteText,
   pickTable, restoreLabel, restoredText, tableOptions,
@@ -171,6 +171,20 @@ test('«Видалити стовпець…» графи файла: залеж
   assert.equal(restoredText('Військове звання'), 'Стовпець «Військове звання» повернуто.');
 });
 
+test('«Видалити стовпець…» «Військової частини» ПММ: фільтр «Підрозділ» перестане діяти лише в модулях пального', () => {
+  const f = folder();
+  const unitCode = f.dataset.columns.find(column => column.table === f.tableOf(FUEL) && column.role === 'unitCode');
+  let state = f.core.acceptLink(f.state, 'unit-unitCode');
+  state = f.core.addFilter(state, { role: 'unit', value: 'Навчальна ланка' });
+  const dialog = deleteDialog(f.core, state, unitCode.id);
+  assert.equal(dialog.filters, 'Фільтр «Підрозділ: Навчальна ланка» перестане діяти в модулях пального (через зв’язок); решта модулів фільтрує далі.');
+  assert.equal(dialog.filters.includes('Фільтри, що перестануть діяти'), false, 'не «увесь фільтр»: розрахунок фільтрує далі');
+  assert.match(dialog.text, /Перестане діяти зв’язок: «Підрозділ ↔ Військова частина»\./u);
+  // Без прийнятого зв’язку графа ПММ на фільтр «Підрозділ» не впливає.
+  const open = f.core.addFilter(f.state, { role: 'unit', value: 'Навчальна ланка' });
+  assert.equal(deleteDialog(f.core, open, unitCode.id).filters, null);
+});
+
 test('«Видалити стовпець…» доданого стовпця: зникає з документа теки, повертається через «Додати стовпці…»', () => {
   const f = folder();
   const added = f.core.addColumns(f.state, 'checks', 'main');
@@ -185,6 +199,52 @@ test('«Видалити стовпець…» доданого стовпця: 
   assert.equal(entries(f, gone).checks.canAddColumns, true, '«Додати стовпці…» знову на картці');
   assert.equal(deleteDialog(f.core, f.state, 'немає такої'), null);
   assert.equal(deletedText({ column: null }), '');
+});
+
+test('додані стовпці, які потім з’явилися у файлі: без дублів, залежність від графи файла, «Забути»', () => {
+  const before = folder();
+  const added = before.core.place(before.core.addColumns(before.state, 'checks', 'main'), 'checks');
+  assert.equal(before.core.viewFor('checks', added).status, 'empty', 'стовпці додано, у файлі їх ще немає');
+  // Користувач дописав «Дата перевірки» й «Строк дії, міс.» у файл; документ теки той самий.
+  const f = folder({ checks: true, decisions: added.decisions });
+  const roster = f.tableOf(ROSTER);
+  const report = f.core.columnsReport(added, roster);
+  assert.deepEqual(report.columns.filter(col => /перевірки|Строк дії/u.test(col.label)).map(col => [col.label, Boolean(col.added)]),
+    [['Дата перевірки', false], ['Строк дії, міс.', false]], 'кожна графа один раз — з файла, без «новий стовпець»');
+  assert.deepEqual(report.inFile.map(item => [item.id, item.fileLabel]), [['add.checks.date', 'Дата перевірки'], ['add.checks.term', 'Строк дії, міс.']]);
+  assert.equal(f.core.viewFor('checks', added).status, 'ok', 'модуль бере дані з файла');
+  // «Видалити стовпець…» графи файла чесно каже, що модуль утратить дані.
+  const date = f.columnOf(ROSTER, 'Дата перевірки');
+  const dep = f.core.dependents(added, date.id);
+  assert.deepEqual(dep.modules.map(item => item.id), ['checks']);
+  assert.match(dep.text, /Без даних залишиться 1 модуль/u);
+  assert.equal(deleteDialog(f.core, added, date.id).modules[0].id, 'checks');
+  // Приховати графу файла — модуль «Бракує стовпців», а не «стовпці додано, заповніть у файлі».
+  const hidden = f.core.hideColumn(added, date.id);
+  const view = f.core.viewFor('checks', hidden);
+  assert.equal(view.status, 'empty');
+  assert.match(view.meta.hint, /^Бракує стовпців: «Дата перевірки»/u);
+  assert.notEqual(view.meta.hint, MSG.unfilled);
+  // Панель «Стовпці», «За стовпцями» і плитка кажуть, що запис у easyBASE уже не потрібен.
+  const strip = columnsPanel(report).inFile;
+  assert.deepEqual(strip.ids, ['add.checks.date', 'add.checks.term']);
+  assert.equal(strip.text, 'Додані в easyBASE стовпці вже є у файлі: «Дата перевірки», «Строк дії, міс.» — модулі беруть дані з файла, запис у easyBASE більше не потрібен.');
+  assert.equal(strip.forget, 'Забути');
+  assert.equal(columnsView(f.core, added, roster).inFile.text, strip.text);
+  const tile = fileTile({ name: ROSTER, format: 'xlsx', writable: true }, filesInfo(f.core, added).files.get(ROSTER.toLocaleLowerCase('uk')));
+  assert.equal(tile.inFile, 'Додані в easyBASE стовпці вже є у файлі: Дата перевірки, Строк дії, міс.', 'одна крапка після «міс.»');
+  assert.equal(tile.added, null, 'у рядку «Додані стовпці» їх уже немає');
+  // «Забути»: записи про додані стовпці зникають, модуль і далі з даними; приховування доданого теж забуто.
+  const forgot = f.core.forgetAdded(f.core.hideColumn(added, 'add.checks.term'), strip.ids);
+  assert.deepEqual([forgot.decisions.addedColumns, forgot.decisions.hiddenColumns], [[], []]);
+  assert.equal(f.core.viewFor('checks', forgot).status, 'ok');
+  assert.equal(f.core.columnsReport(forgot, roster).inFile.length, 0);
+  assert.deepEqual(f.core.forgetAdded(added, ['не-доданий', 7]).decisions.addedColumns.length, 2, 'невідомі ключі нічого не забувають');
+  assert.equal(inFileForgotText(2), 'Записи про додані стовпці забуто: дані беруться з файла.');
+  assert.equal(inFileForgotText(1), 'Запис про доданий стовпець забуто: дані беруться з файла.');
+  // Графу файла, роль якої користувач відкинув, доданий стовпець не замінює мовчки — він діє далі.
+  const rejected = f.core.setRoleState(added, date.id, 'rejected');
+  assert.deepEqual(f.core.columnsReport(rejected, roster).inFile.map(item => item.id), ['add.checks.term']);
 });
 
 test('«Підтвердити» / «Це не вона» в «За стовпцями»: рішення в документі теки, графу видно одразу', () => {

@@ -85,9 +85,11 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
     message.dataset.tone = tone;
   };
   const body = el('div', { class: 'ws-tables-body' });
+  // Діалоги дашборда теки, відкриті з панелі «Стовпці» («Видалити стовпець…»): вузол переживає оновлення панелі.
+  const dialogHost = el('div', { class: 'ws-tables-dialogs' });
   // Рядок стану оновлень EasyFLY (2б): переживає перемальовування вкладки.
   const easyflyLine = el('p', { class: 'ws-tables-easyfly', role: 'status', hidden: true });
-  root.replaceChildren(el('div', { class: 'ws-lib ws-tables' }, message, easyflyLine, body));
+  root.replaceChildren(el('div', { class: 'ws-lib ws-tables' }, message, easyflyLine, body, dialogHost));
 
   async function run(action) {
     if (busy) {
@@ -420,8 +422,14 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
         try { refill(columnsSlot, columnsNode); } finally { nextFk = null; }
       },
       onRole: (column, decision) => decideFiles(files => files.setRole(column, decision), decision === 'confirmed' ? `cols-no:${column.id}` : `cols-ok:${column.id}`),
+      // «Видалити стовпець…»: попередження дашборда; після «Видалити» фокус — на «Повернути» цієї графи.
+      onDelete: column => view?.files?.askDelete(column, {
+        mount: dialogHost,
+        run: (act, restorable) => decideFiles(() => act(), restorable ? `cols-restore:${column.id}` : 'cols-toggle'),
+      }),
       onRestore: item => decideFiles(files => files.restore(item), 'cols-toggle'),
       onForget: () => decideFiles(files => files.forget(), 'cols-toggle'),
+      onForgetAdded: ids => decideFiles(files => files.forgetAdded(ids), 'cols-toggle'),
     });
   }
 

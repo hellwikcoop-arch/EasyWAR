@@ -13,7 +13,7 @@ import { LABELS, MSG, contextOf, instancesOf, sourceTables } from './easybase-ca
 import { FILE_STATES, FILE_TILES, FORMAT_LABELS, XLS_HINT } from './easybase-data-core.js';
 import { PHONES_NOTE } from './easybase-dashboard-core.js';
 import { DOC_MSG, orphansOf } from './easybase-doc-core.js';
-import { count } from './easybase-format-core.js';
+import { count, withDot } from './easybase-format-core.js';
 
 export { PHONES_NOTE };
 
@@ -30,6 +30,13 @@ export const FILES_TEXT = Object.freeze({
   usedBy: 'Використовують модулі',
   usedNone: 'немає',
   added: 'Додані стовпці',
+  /** Додані в easyBASE стовпці, які тепер є у файлі: дані беруться з файла, запис у easyBASE можна забути. */
+  inFile: 'Додані в easyBASE стовпці вже є у файлі',
+  inFileNote: 'модулі беруть дані з файла, запис у easyBASE більше не потрібен',
+  forgetAdded: 'Забути',
+  canBuild: 'Можна побудувати зараз',
+  /** «Видалити стовпець…» у панелі «Стовпці» — те саме попередження, що в каталозі «За стовпцями». */
+  delete: 'Видалити стовпець…',
   columns: 'Стовпці',
   hidden: 'приховано',
   confirm: LABELS.roleActions.confirm,
@@ -46,6 +53,9 @@ export const FILES_TEXT = Object.freeze({
   ownHint: 'У теці цього файла ще немає: стовпці модуля збережено лише в easyBASE.',
   readError: LABELS.statuses.error,
 });
+
+/** Підпис кнопки й читача екрана: «Видалити стовпець «Посада»». */
+export const deleteLabel = label => `Видалити стовпець ${quote(label)}`;
 
 /** «додано, бо потрібен модулю «…»» — позначка прототипу. */
 export const neededText = title => `додано, бо потрібен модулю ${quote(title)}`;
@@ -93,7 +103,8 @@ export const fileIcon = name => (/\.([a-z0-9]+)$/iu.exec(String(name ?? ''))?.[1
  * таблиці модулів], orphans: { count, text } | null }.
  *   usedBy — назви модулів на дашборді (у порядку дашборда), що беруть дані з таблиць файла;
  *   needed — назви модулів, що взяли файл у джерела не за видом форми (графи ГКП, додані стовпці);
- *   added — стовпці, додані в easyBASE до таблиць файла: [{ id, label, note }].
+ *   added — стовпці, додані в easyBASE до таблиць файла: [{ id, label, note }];
+ *   inFile — додані в easyBASE стовпці, які вже є у файлі: [{ id, label, fileLabel, by }].
  */
 export function filesInfo(core, state) {
   const dataset = core?.dataset ?? null;
@@ -132,6 +143,7 @@ export function filesInfo(core, state) {
     files.set(lower(row.name), {
       summary: row.summary, hint: row.stateKey === 'doc97' ? row.hint : null, error: row.error ?? null,
       usedBy: titlesOf(used, row.tables), needed: titlesOf(pulled, row.tables), added, tables: [...row.tables],
+      inFile: arr(row.inFileColumns).map(column => ({ ...column })),
     });
   }
   const orphans = orphansOf(state, dataset);
@@ -140,7 +152,7 @@ export function filesInfo(core, state) {
 
 /**
  * Плитка файла: стан за сканом + відомості ядра (`info` з filesInfo або null, поки ядро читає теку).
- * → { name, icon, state, tone, line, hint, used, needed, added, error }.
+ * → { name, icon, state, tone, line, hint, used, needed, added, inFile, error }.
  */
 export function fileTile(file, info = null) {
   const status = fileState(file, { gkpHint: info?.hint ?? null });
@@ -152,7 +164,8 @@ export function fileTile(file, info = null) {
     hint: status.hint,
     used: info ? usedByText(info.usedBy) : null,
     needed: arr(info?.needed).map(neededText),
-    added: arr(info?.added).length ? `${FILES_TEXT.added}: ${info.added.map(column => column.label).join(', ')}.` : null,
+    added: arr(info?.added).length ? withDot(`${FILES_TEXT.added}: ${info.added.map(column => column.label).join(', ')}`) : null,
+    inFile: arr(info?.inFile).length ? withDot(`${FILES_TEXT.inFile}: ${info.inFile.map(column => column.label).join(', ')}`) : null,
     error: info?.error ? `${FILES_TEXT.readError}: ${info.error}` : null,
   };
 }
@@ -187,8 +200,11 @@ export function columnsPanel(report, { orphans = null } = {}) {
       canConfirm: Boolean(col.canConfirm), canReject: Boolean(col.canReject),
       confirmLabel: `${FILES_TEXT.confirm}: ${col.label} — ${col.roleLabel}`,
       rejectLabel: `${FILES_TEXT.reject}: ${col.label} — ${col.roleLabel}`,
-      can: arr(col.canBuild).length ? `Можна побудувати зараз: ${col.canBuild.map(item => item.title).join(', ')}.` : null,
-      blocked: arr(col.blocked).length ? `Стовпці є, але даних у них не досить: ${col.blocked.map(item => `${item.title} — ${item.reason}`).join('; ')}.` : null,
+      deleteLabel: deleteLabel(col.label),
+      can: arr(col.canBuild).length ? withDot(`${FILES_TEXT.canBuild}: ${col.canBuild.map(item => item.title).join(', ')}`) : null,
+      // Те саме частинами: назви модулів показуються жирним, як у прототипі.
+      canParts: arr(col.canBuild).length ? { lead: `${FILES_TEXT.canBuild}: `, titles: col.canBuild.map(item => item.title).join(', ') } : null,
+      blocked: arr(col.blocked).length ? withDot(`Стовпці є, але даних у них не досить: ${col.blocked.map(item => `${item.title} — ${item.reason}`).join('; ')}`) : null,
       almost: almost.length ? `Бракує одного-двох стовпців: ${almost.map(item => `${item.title} (додасть: ${item.adds.join(', ')}${item.where ? `; ${item.where}` : ''})`).join('; ')}.` : null,
     };
   });
@@ -212,12 +228,33 @@ export function columnsPanel(report, { orphans = null } = {}) {
     almost: arr(report.almost).length ? `Цій таблиці бракує одного-двох стовпців для модулів: ${report.almost.map(item => `${item.title} (додасть: ${item.adds.join(', ')})`).join('; ')}.` : null,
     lacking: arr(report.lacking).length ? `Модулі, яким бракує стовпців: ${report.lacking.map(item => `${item.title} (додасть: ${item.adds.join(', ')}${item.where ? `; ${item.where}` : ''})`).join('; ')}.` : null,
     removed: arr(report.removed).map(item => ({ id: item.id, label: item.label, restoreLabel: `${FILES_TEXT.restore} стовпець ${quote(item.label)}` })),
+    inFile: inFileStrip(report.inFile),
     empty: columns.length ? null : FILES_TEXT.empty,
     phones: PHONES_NOTE,
     orphans: orphans?.count ? { count: orphans.count, text: `${orphans.text}.`, forget: FILES_TEXT.forget } : null,
     summary,
   };
 }
+
+/**
+ * Рядок «Додані в easyBASE стовпці вже є у файлі: «…»» з «Забути» для панелі «Стовпці» й «За стовпцями».
+ * → { ids, text, forget, label } або null.
+ */
+export function inFileStrip(list) {
+  const items = arr(list);
+  if (!items.length) return null;
+  const names = items.map(item => (lower(item.fileLabel) === lower(item.label) ? quote(item.label) : `${quote(item.label)} (у файлі — ${quote(item.fileLabel)})`));
+  return {
+    ids: items.map(item => item.id),
+    text: `${FILES_TEXT.inFile}: ${names.join(', ')} — ${FILES_TEXT.inFileNote}.`,
+    forget: FILES_TEXT.forgetAdded,
+    label: `${FILES_TEXT.forgetAdded} додані в easyBASE стовпці: ${items.map(item => item.label).join(', ')}`,
+  };
+}
+
+/** Що сказати після «Забути» доданих стовпців, що вже є у файлі. */
+export const inFileForgotText = n => (n === 1 ? 'Запис про доданий стовпець забуто: дані беруться з файла.'
+  : 'Записи про додані стовпці забуто: дані беруться з файла.');
 
 /** Таблиця відкритого аркуша файла: ключ, як у наборі даних (`tableKey` з tables-label-core.js). */
 export const sheetTable = (fileName, sheet) => tableKey(fileName, sheet);

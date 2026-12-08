@@ -7,7 +7,7 @@ import test from 'node:test';
 import { MODULE_SHEET_FILES, moduleSheetViews } from './helpers/easybase-module-sheets.mjs';
 import { XLS_HINT, buildDataset } from '../src/workspace/easybase/easybase-data-core.js';
 import { createEasybaseCore } from '../src/workspace/easybase/easybase-views-core.js';
-import { PHONES_NOTE, columnsPanel, filesInfo } from '../src/workspace/easybase/easybase-files-core.js';
+import { FILES_TEXT, PHONES_NOTE, columnsPanel, filesInfo, inFileStrip } from '../src/workspace/easybase/easybase-files-core.js';
 
 /* ------------------------------------------------------------ підставний DOM (лише те, що треба el() і icon()) */
 
@@ -162,6 +162,45 @@ test('панель «Стовпці»: згорнута — лише кнопк�
   assert.ok(!text.includes(PHONE));
   assert.ok(!/телефон/iu.test(text.replace(PHONES_NOTE, '')), 'графи телефону в панелі немає');
   assert.ok(!/службового користування/iu.test(text));
+});
+
+test('панель «Стовпці»: «Видалити стовпець…» у кожної графи, назви модулів жирним, додані стовпці у файлі — з «Забути»', () => {
+  const { core, state, rosterTable } = folder();
+  const panel = columnsPanel(core.columnsReport(state, rosterTable));
+  const calls = [];
+  const open = wrap(columnsBlock({
+    panel: { ...panel, inFile: inFileStrip([{ id: 'add.checks.date', label: 'Дата перевірки', fileLabel: 'Дата перевірки' }]) },
+    open: true, sheet: 'БР', onToggle() {}, onRole() {}, onRestore() {}, onForget() {},
+    onDelete: column => calls.push(['delete', column.label]), onForgetAdded: ids => calls.push(['forget-added', ids]),
+  }));
+  const cols = open.all(hasClass('eb-col'));
+  const col = label => cols.find(node => node.all(hasClass('eb-col-name'))[0]?.textContent.startsWith(label));
+  const pib = col('П.І.Б.');
+  const del = byFk(pib, `cols-del:${pib.getAttribute('data-col')}`);
+  assert.equal(del.textContent, FILES_TEXT.delete);
+  assert.equal(del.textContent, 'Видалити стовпець…');
+  assert.deepEqual([del.getAttribute('aria-label'), del.getAttribute('aria-haspopup')], ['Видалити стовпець «П.І.Б.»', 'dialog']);
+  assert.ok(del.className.includes('eb-btn--ghost'));
+  del.click();
+  assert.deepEqual(calls, [['delete', 'П.І.Б.']]);
+  // Особисту графу не підтверджують — лише «Видалити стовпець…», як у «За стовпцями».
+  assert.deepEqual(col('Сімейний стан').all(node => node.tagName === 'BUTTON').map(node => node.textContent), ['Видалити стовпець…']);
+  // «Можна побудувати зараз: …» — підпис звичайним, назви модулів у <b>.
+  const can = pib.all(hasClass('eb-col-can'))[0];
+  const bold = can.all(node => node.tagName === 'B')[0];
+  assert.ok(bold && bold.textContent.length > 0, 'назви модулів жирним');
+  assert.equal(can.textContent, panel.columns.find(item => item.label === 'П.І.Б.').can, 'той самий текст, що й рядок can');
+  assert.ok(can.textContent.startsWith(`${FILES_TEXT.canBuild}: `) && !can.textContent.endsWith('..'));
+  // Рядок «вже є у файлі» з «Забути».
+  const note = open.all(hasClass('eb-strip--info'))[0];
+  assert.match(note.textContent, /^Додані в easyBASE стовпці вже є у файлі: «Дата перевірки» — модулі беруть дані з файла/u);
+  const forget = byFk(open, 'cols-forget-added');
+  assert.equal(forget.getAttribute('aria-label'), 'Забути додані в easyBASE стовпці: Дата перевірки');
+  forget.click();
+  assert.deepEqual(calls.at(-1), ['forget-added', ['add.checks.date']]);
+  // Без дій вкладки кнопок «Видалити» й «Забути» немає (старі виклики панелі).
+  const bare = wrap(columnsBlock({ panel, open: true, sheet: 'БР', onToggle() {}, onRole() {}, onRestore() {}, onForget() {} }));
+  assert.equal(bare.all(node => String(node.getAttribute('data-fk') ?? '').startsWith('cols-del:')).length, 0);
 });
 
 test('панель «Стовпці» без форми й під час читання', () => {

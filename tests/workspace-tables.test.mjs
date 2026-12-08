@@ -433,6 +433,11 @@ test('«Файли»: плитки easyBASE і панель «Стовпці» �
   assert.match(panel, /files\.setRole\(column, decision\), decision === 'confirmed' \? `cols-no:\$\{column\.id\}` : `cols-ok:\$\{column\.id\}`/);
   assert.match(panel, /files\.restore\(item\)/);
   assert.match(panel, /files\.forget\(\)/);
+  // «Видалити стовпець…» — попередження дашборда у вузлі вкладки; рішення й «Забути» доданих — теж через view.files.
+  assert.match(panel, /view\?\.files\?\.askDelete\(column, \{\s+mount: dialogHost,/);
+  assert.match(panel, /decideFiles\(\(\) => act\(\), restorable \? `cols-restore:\$\{column\.id\}` : 'cols-toggle'\)/);
+  assert.match(panel, /files\.forgetAdded\(ids\)/);
+  assert.match(tables, /root\.replaceChildren\(el\('div', \{ class: 'ws-lib ws-tables' \}, message, easyflyLine, body, dialogHost\)\);/);
   assert.doesNotMatch(panel, /api\.|invoke/);
   // Ядро змінилося — оновлюються лише вузли «Файлів», фокус повертається на ту саму кнопку.
   assert.match(tables, /view\.files\?\.subscribe\(\(\) => \{ if \(dashboard === entry\) dashboardChanged\(\); \}\);/);

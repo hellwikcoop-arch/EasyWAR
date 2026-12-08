@@ -8,8 +8,9 @@
 // Без DOM, без «зараз», без мережі. Перевірка — tests/easybase-columns-core.test.mjs.
 import { openedInEditorText } from '../tables-core.js';
 import { LABELS, MSG, mainTableOf, moduleOf } from './easybase-catalog-core.js';
-import { FILES_TEXT, columnsPanel } from './easybase-files-core.js';
+import { FILES_TEXT, columnsPanel, deleteLabel } from './easybase-files-core.js';
 import { fileKeptText } from './easybase-state-core.js';
+import { withDot } from './easybase-format-core.js';
 
 const quote = text => `«${text}»`;
 const arr = value => (Array.isArray(value) ? value : []);
@@ -26,7 +27,7 @@ export const COLUMNS_TEXT = Object.freeze({
   noTables: 'У теці немає таблиць, які easyBASE читає як форми: показати стовпці нема чого.',
   unread: 'Не читаються як форми',
   ownTable: 'окрема таблиця easyBASE',
-  delete: 'Видалити стовпець…',
+  delete: FILES_TEXT.delete,
   deleteConfirm: 'Видалити стовпець',
   cancel: 'Скасувати',
   restore: FILES_TEXT.restore,
@@ -51,8 +52,8 @@ export function lackText(n) {
   return `${LACK_WORDS[n] || String(n)} ${n === 1 ? 'стовпця' : 'стовпців'}`;
 }
 
-/** Підпис кнопки й читача екрана: «Видалити стовпець «Посада»». */
-export const deleteLabel = label => `Видалити стовпець ${quote(label)}`;
+/** Підпис кнопки й читача екрана: «Видалити стовпець «Посада»» (той самий, що в панелі «Стовпці» вкладки «Файли»). */
+export { deleteLabel };
 /** «Повернути стовпець «Посада»». */
 export const restoreLabel = label => `${COLUMNS_TEXT.restore} стовпець ${quote(label)}`;
 /** «Додати стовпці для модуля «…»». */
@@ -113,7 +114,6 @@ export function columnsView(core, state, tableId) {
     heading: `${FILES_TEXT.columns} · ${panel.count}`,
     caption: own ? `${report.table.label} · ${COLUMNS_TEXT.ownTable}` : panel.caption,
     hint: own ? FILES_TEXT.ownHint : report.table.hint ?? null,
-    columns: panel.columns.map(col => ({ ...col, deleteLabel: deleteLabel(col.label) })),
     removedHeading: panel.removed.length ? `${COLUMNS_TEXT.removed} · ${panel.removed.length}` : null,
     removedNote: panel.removed.length ? COLUMNS_TEXT.removedNote : null,
   };
@@ -139,6 +139,13 @@ export function deleteDialog(core, state, columnId) {
   if (!dep?.column) return null;
   const column = dep.column;
   const banners = arr(dep.instances).filter(inst => inst.moduleId === 'p-banner').length;
+  const everywhere = arr(dep.filters).filter(filter => !filter.scope);
+  const fuel = arr(dep.filters).filter(filter => filter.scope === 'fuel');
+  const filters = [
+    everywhere.length ? withDot(`Фільтри, що перестануть діяти: ${everywhere.map(filter => filter.label).join('; ')}`) : null,
+    fuel.length ? `${fuel.length === 1 ? 'Фільтр' : 'Фільтри'} ${fuel.map(filter => quote(filter.label)).join(', ')} `
+      + `${fuel.length === 1 ? 'перестане' : 'перестануть'} діяти в модулях пального (через зв’язок); решта модулів фільтрує далі.` : null,
+  ].filter(Boolean).join(' ');
   return {
     column,
     title: `Видалити стовпець ${quote(column.label)}?`,
@@ -147,7 +154,7 @@ export function deleteDialog(core, state, columnId) {
       id: item.id, title: item.title, full: Boolean(item.full),
       effect: item.onDashboard ? `${item.effect} · ${COLUMNS_TEXT.onDashboard}` : item.effect,
     })),
-    filters: arr(dep.filters).length ? `Фільтри, що перестануть діяти: ${dep.filters.map(filter => filter.label).join('; ')}.` : null,
+    filters: filters || null,
     banners: banners ? `Банерів, що беруть число з цих модулів: ${banners}.` : null,
     after: column.added ? COLUMNS_TEXT.afterAdded : COLUMNS_TEXT.afterFile,
     confirm: COLUMNS_TEXT.deleteConfirm,

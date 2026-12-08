@@ -132,6 +132,38 @@ test('«Видалити стовпець…»: попередження з че
   assert.equal(h.f.core.viewFor('ranks', h.state()).status, 'ok', 'залежний модуль знову з даними');
 });
 
+test('«Видалити стовпець…» з панелі «Стовпці» вкладки «Файли»: той самий діалог у вузлі вкладки, рішення — через вкладку', () => {
+  const h = harness();
+  const rank = h.f.columnOf(ROSTER, 'Військове звання');
+  const mount = new Node('div');
+  const hidden = [];
+  h.columns.askDelete(rank, { mount, hide: model => hidden.push([model.title, model.restorable, model.said]) });
+  const [dialog] = h.calls.dialogs;
+  assert.equal(dialog.opts.mount, mount, 'діалог у вузлі вкладки');
+  assert.equal(dialog.opts.alert, true);
+  dialog.opts.actions[1].run();
+  assert.deepEqual(hidden, [['Видалити стовпець «Військове звання»?', true, `Стовпець «Військове звання» приховано в easyBASE. ${fileKeptText(ROSTER)}`]]);
+  assert.equal(h.calls.apply.length, 0, 'каталог «За стовпцями» не чіпає стан сам');
+});
+
+test('«За стовпцями»: додані стовпці, що вже є у файлі, — рядок із «Забути»; назви модулів жирним', () => {
+  const before = columnsFolder();
+  const added = before.core.place(before.core.addColumns(before.state, 'checks', 'main'), 'checks');
+  const h = harness({ checks: true, decisions: added.decisions });
+  let state = added;
+  const ctx = { ...h.ctx, apply: (next, opts) => { h.calls.apply.push(opts); state = next; return true; }, get: () => ({ core: h.f.core, state, dataset: h.f.dataset, ui: h.ui }) };
+  const columns = createColumnsUi(ctx);
+  const list = new Node('div');
+  columns.fill(list);
+  const strip = list.all(hasClass('eb-strip--info'))[0];
+  assert.match(strip.textContent, /Додані в easyBASE стовпці вже є у файлі: «Дата перевірки», «Строк дії, міс\.»/u);
+  const can = list.all(hasClass('eb-col-can'))[0];
+  assert.ok(can.all(node => node.tagName === 'B').length === 1, 'назви модулів у <b>');
+  byFk(list, 'cc-forget-added').click();
+  assert.deepEqual(state.decisions.addedColumns, []);
+  assert.deepEqual(h.calls.apply.at(-1), { focus: 'cat-table', say: 'Записи про додані стовпці забуто: дані беруться з файла.' });
+});
+
 test('«Підтвердити» в «За стовпцями»: рішення про роль, фокус на «Видалити стовпець…»', () => {
   const h = harness();
   const lang = h.f.columnOf(ROSTER, 'Знання іноземної мови');
