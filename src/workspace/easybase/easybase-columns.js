@@ -164,7 +164,7 @@ export function createColumnsUi(ctx) {
             if (choice.blocked) { ctx.say(`${COLUMNS_TEXT.blocked}: ${choice.text}`); return; }
             done(() => {
               const fresh = ctx.get();
-              ctx.apply(fresh.core.addColumns(fresh.state, model.moduleId, choice.place), { focus: `cat-place:${model.moduleId}`, say: model.said });
+              ctx.apply(fresh.core.addColumns(fresh.state, model.moduleId, choice.place), { focus: `cat-place:${model.moduleId}`, say: choice.said ?? model.said });
             }, true);
           });
           return node;

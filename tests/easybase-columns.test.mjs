@@ -8,6 +8,7 @@ import test from 'node:test';
 import { PHONE, ROSTER, columnsFolder } from './helpers/easybase-columns-folder.mjs';
 import { MSG, catalogFor } from '../src/workspace/easybase/easybase-catalog-core.js';
 import { fileKeptText } from '../src/workspace/easybase/easybase-state-core.js';
+import { ownNoteText } from '../src/workspace/easybase/easybase-columns-core.js';
 
 /* ------------------------------------------------------------ підставний DOM (лише те, що треба el() і icon()) */
 
@@ -167,7 +168,8 @@ test('«Додати стовпці…» для техніки: книга ПМ�
   own.click();
   assert.equal(dialog.closed, true);
   assert.ok(h.state().decisions.addedColumns.length === 4 && h.state().decisions.addedColumns.every(item => item.tableKey === 'own.fleet'));
-  assert.deepEqual(h.calls.apply.at(-1), { focus: 'cat-place:fleet', say: MSG.unfilled });
+  // Окрема таблиця — ще не файл: повідомлення не обіцяє «Відкрити в EasyGreen».
+  assert.deepEqual(h.calls.apply.at(-1), { focus: 'cat-place:fleet', say: ownNoteText('Техніка') });
 });
 
 test('незаповнений модуль: «Відкрити в EasyGreen» кличе маршрут редактора; окрема таблиця — лише примітка', async () => {

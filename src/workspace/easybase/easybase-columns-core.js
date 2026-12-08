@@ -172,11 +172,12 @@ export function addDialog(dataset, entry) {
   if (!module || !module.adds.length) return null;
   const mainFile = fileOfTable(dataset, mainTableOf(dataset, module));
   const blocked = entry.mainBlocked ?? null;
-  const choice = (place, text, isBlocked) => {
+  // `said` — що сказати після вибору: окрема таблиця ще не файл, тож «Відкрити в EasyGreen» їй не обіцяємо.
+  const choice = (place, text, isBlocked, said) => {
     const advised = !isBlocked && entry.suggestedPlace === place;
     return {
       place, fk: `cols-${place}`, label: LABELS.places[place], advised, blocked: Boolean(isBlocked),
-      title: advised ? `${LABELS.places[place]} · ${COLUMNS_TEXT.advised}` : LABELS.places[place], text,
+      title: advised ? `${LABELS.places[place]} · ${COLUMNS_TEXT.advised}` : LABELS.places[place], text, said,
     };
   };
   const mainText = mainFile
@@ -188,8 +189,9 @@ export function addDialog(dataset, entry) {
     text: `Модулю бракує ${lackText(module.adds.length)}. Оберіть, куди їх додати. ${COLUMNS_TEXT.addNote}`,
     columns: module.adds.map(add => ({ label: add.label, note: COLUMNS_TEXT.newColumn })),
     choices: [
-      choice('main', blocked ?? mainText, Boolean(blocked)),
-      choice('own', `Окрема таблиця ${quote(module.ownTable ?? module.title)} лише з цими стовпцями — поки тільки в easyBASE: файла в теці не з’явиться.`, false),
+      choice('main', blocked ?? mainText, Boolean(blocked), MSG.unfilled),
+      choice('own', `Окрема таблиця ${quote(module.ownTable ?? module.title)} лише з цими стовпцями — поки тільки в easyBASE: файла в теці не з’явиться.`, false,
+        ownNoteText(module.ownTable ?? module.title)),
     ],
     cancel: COLUMNS_TEXT.cancel,
     said: MSG.unfilled,

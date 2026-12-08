@@ -66,6 +66,9 @@ test('«Додати стовпці…» до основної таблиці: �
     ['main', 'Додати до основної таблиці · радимо', false], ['own', 'Створити окрему таблицю для цього модуля', false]]);
   assert.match(dialog.choices[0].text, new RegExp(`«${ROSTER.replace('.', '\\.')}»\\. Сам файл не зміниться`, 'u'));
   assert.equal(dialog.said, MSG.unfilled);
+  // Окрема таблиця ще не файл: після вибору не обіцяємо «Відкрити в EasyGreen», а кажемо, що файла немає.
+  assert.deepEqual(dialog.choices.map(item => item.said), [MSG.unfilled, ownNoteText('Перевірки техніки пілотування')]);
+  assert.equal(dialog.choices[1].said.includes('EasyGreen'), false);
 
   const next = f.core.addColumns(f.state, 'checks', 'main');
   assert.equal(next.notice, null);
