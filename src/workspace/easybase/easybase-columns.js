@@ -141,8 +141,9 @@ export function createColumnsUi(ctx) {
   }
 
   /**
-   * Діалог «Додати стовпці для модуля «…»?»: стовпці модуля й два варіанти. Закритий варіант лишається видимим
-   * і доступним з клавіатури (aria-disabled), а натискання на нього каже причину, нічого не змінюючи.
+   * Діалог «Додати стовпці для модуля «…»?»: стовпці модуля й два варіанти; фокус — на радженому (`data-autofocus`).
+   * Закритий варіант лишається видимим і доступним з клавіатури (aria-disabled), а натискання на нього каже причину,
+   * нічого не змінюючи.
    */
   function askAdd(entry) {
     const { dataset } = ctx.get();
@@ -157,7 +158,7 @@ export function createColumnsUi(ctx) {
         box.append(el('div', { class: 'eb-choices', role: 'group', 'aria-label': 'Куди додати стовпці' }, model.choices.map(choice => {
           const node = el('button', {
             type: 'button', class: 'eb-choice', 'data-fk': choice.fk, 'aria-disabled': choice.blocked ? 'true' : null,
-            'data-place': choice.place,
+            'data-place': choice.place, 'data-autofocus': choice.advised ? '' : null,
           }, el('b', { text: choice.title }), el('small', { text: choice.text }));
           node.addEventListener('click', () => {
             if (choice.blocked) { ctx.say(`${COLUMNS_TEXT.blocked}: ${choice.text}`); return; }

@@ -156,6 +156,8 @@ test('«Додати стовпці…» для техніки: книга ПМ�
   assert.equal(main.getAttribute('aria-disabled'), 'true');
   assert.equal(own.getAttribute('aria-disabled'), null);
   assert.ok(own.textContent.includes('· радимо'));
+  // Фокус при відкритті — на радженому варіанті, не на закритому.
+  assert.deepEqual([main.getAttribute('data-autofocus'), own.getAttribute('data-autofocus')], [null, '']);
   main.click();
   assert.equal(dialog.closed, false, 'закритий варіант діалог не закриває');
   assert.deepEqual(h.state().decisions.addedColumns, []);

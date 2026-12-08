@@ -323,7 +323,8 @@ export function mountEasybaseDashboard(root, {
   /**
    * Діалог: { title, text, alert, build(box, done), actions: [{ label, cls, fk, run, focus, keepFocus }], cancel }.
    * `alert` — попередження (role=alertdialog); `build` додає вміст між текстом і кнопками, а `done(fn, keepFocus)`
-   * закриває діалог з вмісту (вибір у «Додати стовпці…»).
+   * закриває діалог з вмісту (вибір у «Додати стовпці…»). Фокус при відкритті — на дії з `focus`, інакше на вмісті
+   * з `data-autofocus`, інакше на першому елементі.
    */
   function dialog(options) {
     hideToast();
@@ -356,6 +357,7 @@ export function mountEasybaseDashboard(root, {
     back.addEventListener('pointerdown', event => { if (event.target === back) layer.close(); });
     pushLayer(layer);
     layerNode.append(back);
+    first ??= box.querySelector('[data-autofocus]');
     if (first) first.focus(); else focusFirst(box);
     return layer;
   }
