@@ -146,3 +146,82 @@ test('тезки: шапка «Льотного складу», список і 
   assert.equal(heroLine({ folderLabel: 'Навчальна', people: 3 }), 'Тека «Навчальна» · осіб 3', 'без ядра — картки осіб');
   assert.equal(heroLine({ folderLabel: 'Навчальна' }), 'Тека «Навчальна»');
 });
+
+// Фільтри дашборда (клацання по значенню) діють і на «Льотний склад»: картки відбираються за записами,
+// що лишилися в peopleList ядра (peopleRefs), — тож число карток і kpi-people однакові з фільтрами й без.
+const { peopleRefs } = await import('../src/workspace/easybase/easybase-dashboard-core.js');
+const { filterPeople } = await import('../src/workspace/tables-people-core.js');
+
+function filteredCount(core, state, people) {
+  const kpi = core.viewFor(state.layout.instances.find(inst => inst.moduleId === 'kpi-people').id, state);
+  const cards = filterPeople(people, { only: peopleRefs(core.peopleList(state, '')) });
+  return { kpi: Number(kpi.view.valueText.replace(/\s/gu, '')), cards: cards.length, names: cards.map(person => person.name) };
+}
+
+test('фільтри дашборда на «Льотному складі»: число карток = kpi-people (тезки, без cargo)', async () => {
+  const { peopleData } = await import('../src/workspace/easybase/easybase-hero.js');
+  const field = (id, label, extra = {}) => ({ id, column: 1, columnLetter: id, rowOffset: 0, label, kind: 'text', key: false, editable: true, ...extra });
+  const row = (n, key, section, values) => ({ row: n, rows: 1, key, section: [section], vacant: false, values: { D: key, ...values } });
+  const view = { fileName: 'Розрахунок.xlsx', digest: 'синтетичний', writable: true, readOnlyReason: null, layout: {
+    sheet: 'БР', kind: 'roster', kindLabel: 'Бойовий розрахунок', headerFirstRow: 2, headerLastRow: 3, notes: [],
+    fields: [field('A', '№ з/п', { kind: 'number' }), field('B', 'Посада'), field('C', 'Військове звання'), field('D', 'П.І.Б.', { key: true }),
+      field('E', 'Дата народження', { kind: 'date' }), field('F', 'Клас')],
+    records: [
+      row(5, 'Тестенко Петро Іванович', '1 ланка', { A: '1', B: 'Командир ланки', C: 'м-р', E: '01.02.1990', F: '1 клас' }),
+      row(6, 'Тестенко Павло Ігорович', '1 ланка', { A: '2', B: 'Льотчик', C: 'к-н', E: '03.04.1992', F: '2 клас' }),
+      row(7, 'Пробний Олег Петрович', '2 ланка', { A: '3', B: 'Льотчик', C: 'к-н', E: '05.06.1991', F: '2 клас' }),
+      row(8, 'Зразковий Іван Олегович', '2 ланка', { A: '4', B: 'Штурман', C: 'ст. л-т', E: '07.08.1994', F: '3 клас' }),
+    ] } };
+  const file = { name: view.fileName, path: view.fileName, kind: 'xlsx', size: 1, modified: 1 };
+  const raw = { files: [file], books: [{ fileName: file.name, sheets: [] }], views: [view], extras: [], errors: [] };
+  const core = createEasybaseCore(buildDataset(raw, { today: SYNTHETIC_TODAY }), { today: SYNTHETIC_TODAY });
+  const { people } = peopleData([{ file, summary: raw.books[0], views: [view], error: null }], {});
+  let state = core.defaultState();
+  assert.deepEqual(filteredCount(core, state, people), { kpi: 4, cards: 4, names: people.map(person => person.name) }, 'без фільтрів — усі');
+  assert.equal(peopleRefs(core.peopleList(state, '')), null, 'без фільтрів картки не відбираються');
+
+  const captain = core.dataset.people.find(person => person.name.startsWith('Тестенко Павло')).rank;
+  state = core.addFilter(state, { role: 'rank', value: captain });
+  const rank = filteredCount(core, state, people);
+  assert.equal(rank.kpi, 2);
+  assert.equal(rank.cards, rank.kpi, 'звання: картки = kpi-people');
+  assert.ok(rank.names.some(name => /Павло/u.test(name)) && !rank.names.some(name => /Петро Іванович/u.test(name)), 'тезки розрізняються й за фільтром');
+
+  const unit = core.dataset.people.find(person => person.name.startsWith('Пробний')).subunit;
+  state = core.addFilter(state, { role: 'unit', value: unit });
+  const both = filteredCount(core, state, people);
+  assert.deepEqual([both.kpi, both.cards], [1, 1], 'два фільтри разом');
+
+  state = core.clearFilters(core.addFilter(core.defaultState(), { role: 'klass', value: core.dataset.people.find(person => person.name.startsWith('Зразковий')).klass }));
+  assert.deepEqual(filteredCount(core, state, people).cards, 4, '«Скинути всі» повертає всіх');
+  const vacant = filteredCount(core, core.addFilter(core.defaultState(), { role: 'vacant', value: 'vacant' }), people);
+  assert.deepEqual([vacant.kpi, vacant.cards], [0, 0], 'фільтр «вакантні»: осіб немає ні в kpi, ні в списку');
+});
+
+test('синтетична тека: з фільтрами дашборда «Льотний склад» = kpi-people', async t => {
+  if (!cargoAvailable()) {
+    t.skip('cargo toolchain not installed in this environment');
+    return;
+  }
+  const { peopleData } = await import('../src/workspace/easybase/easybase-hero.js');
+  const output = readBooks(await syntheticWorkbooks());
+  const dataset = buildDataset({ ...output, journal: syntheticJournal() }, { today: SYNTHETIC_TODAY });
+  const core = createEasybaseCore(dataset, { today: SYNTHETIC_TODAY });
+  const books = output.files.map(file => ({
+    file, summary: output.books.find(book => book.fileName === file.name), views: output.views.filter(view => view.fileName === file.name), error: null,
+  }));
+  const { people } = peopleData(books, {});
+  const pick = role => dataset.people.map(person => person[role === 'unit' ? 'subunit' : role]).find(Boolean);
+  const cases = [
+    [], [{ role: 'unit', value: pick('unit') }], [{ role: 'rank', value: pick('rank') }], [{ role: 'klass', value: pick('klass') }],
+    [{ role: 'unit', value: pick('unit') }, { role: 'rank', value: pick('rank') }],
+    [{ role: 'acType', value: dataset.people.flatMap(person => person.hoursByType ?? []).map(item => item.type).find(Boolean) }],
+    [{ role: 'medicalStatus', value: 'expired' }], [{ role: 'medicalStatus', value: 'ok' }], [{ role: 'crewRole', value: pick('crewRole') }],
+    [{ role: 'vacant', value: 'occupied' }],
+  ];
+  for (const filters of cases) {
+    const state = filters.reduce((acc, filter) => core.addFilter(acc, filter), core.defaultState());
+    const { kpi, cards } = filteredCount(core, state, people);
+    assert.equal(cards, kpi, `фільтри ${JSON.stringify(filters)}: картки ${cards} ≠ kpi-people ${kpi}`);
+  }
+});

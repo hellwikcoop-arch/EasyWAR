@@ -8,7 +8,7 @@
 import { medicalExam, parseQuantity } from './tables-dashboard-core.js';
 import { personIdentity, personKeyOf, sameIdentity, sameName } from './person-identity-core.js';
 import { fieldBlocks } from './tables-core.js';
-import { cleanLabel } from './tables-label-core.js';
+import { cleanLabel, tableKey } from './tables-label-core.js';
 
 const collator = new Intl.Collator('uk', { sensitivity: 'base', numeric: true });
 const lower = text => String(text ?? '').replace(/\s+/g, ' ').trim().toLocaleLowerCase('uk');
@@ -476,17 +476,26 @@ export function peopleSections(people = []) {
 }
 
 /**
- * Фільтр карток: пошук за прізвищем, ім'ям, званням, посадою; розділ; лише з ЛЛК, що потребує
- * уваги; лише ті, хто є в кількох таблицях.
+ * Запис картки як посилання на рядок таблиці: `<tableKey файла й аркуша>|r<рядок>` — так само, як id посад
+ * і записів Ф-21 у наборі даних easyBASE (`refs` рядків peopleList), тож фільтри дашборда відбирають картки.
  */
-export function filterPeople(people = [], { query = '', section = '', attention = false, linked = false } = {}) {
+export const entryRef = entry => `${tableKey(entry?.fileName, entry?.sheet)}|r${entry?.row}`;
+
+/**
+ * Фільтр карток: пошук за прізвищем, ім'ям, званням (і повним словом: «капітан» знаходить «к-н» і «кап.»),
+ * посадою; розділ; лише з ЛЛК, що потребує уваги; лише ті, хто є в кількох таблицях; `only` — Set
+ * посилань на записи (entryRef), що лишилися після фільтрів дашборда (null — без них).
+ */
+export function filterPeople(people = [], { query = '', section = '', attention = false, linked = false, only = null } = {}) {
   const needle = lower(query);
   return people.filter(person => {
     if (section && !person.sections.includes(section)) return false;
     if (attention && !(person.medical && person.medical.tone !== 'good')) return false;
     if (linked && person.forms < 2) return false;
+    if (only && !(person.entries ?? []).some(entry => only.has(entryRef(entry)))) return false;
     if (!needle) return true;
-    return lower([person.name, person.rank, person.position, person.klass, ...person.sections].join(' ')).includes(needle);
+    const rank = rankFull(person.rank);
+    return lower([person.name, person.rank, rank === person.rank ? '' : rank, person.position, person.klass, ...person.sections].join(' ')).includes(needle);
   });
 }
 

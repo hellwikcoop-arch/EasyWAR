@@ -1479,18 +1479,25 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
     };
   }
 
-  /** Вкладка «Льотний склад»: ті самі фільтри за значенням, що й на дашборді; пошук — і за повним званням. */
+  /**
+   * Вкладка «Льотний склад»: ті самі фільтри за значенням, що й на дашборді; пошук — і за повним званням.
+   * `refs` рядка — записи таблиць, з яких він складений (`<таблиця>|r<рядок>`: посади Д-02 і записи Ф-21),
+   * щоб картки осіб «Льотного складу» відбиралися тими самими фільтрами.
+   */
   function peopleList(state, query) {
     const c = ctxFor(state);
     const filters = filtersOf(state);
-    const applied = filters.filter(filter => c.rosterTables.some(table => c.has(table, filter.role)));
+    // Фільтр діє тут тоді ж, коли й на картці kpi-people (ті самі таблиці — розрахунки й Ф-21): число осіб однакове.
+    const people = MODULE.get('kpi-people');
+    const tables = people ? sourceTables(c, people) : c.rosterTables;
+    const applied = filters.filter(filter => tables.some(table => c.has(table, filter.role)));
     const ignored = filters.filter(filter => !applied.includes(filter));
     const vacancies = applied.some(filter => filter.role === 'vacant' && filter.value === 'vacant');
     let rows;
     if (vacancies) {
       rows = POSITIONS.filter(pos => !pos.personId && c.has(pos.table, 'vacant') && applied.every(filter => matchPosition(c, pos, filter))).map(pos => ({
         id: pos.id, vacant: true, name: 'Вакантна посада', short: 'ВАКАНТ', rank: '—', position: textOr(pos.title), unit: textOr(pos.subunit),
-        klass: '—', hoursText: '—', status: { text: 'вакант', tone: 'warn' },
+        klass: '—', hoursText: '—', status: { text: 'вакант', tone: 'warn' }, refs: [pos.id],
       }));
     } else {
       rows = c.people.filter(p => applied.every(filter => matchPerson(c, p, filter))).map(p => {
@@ -1499,7 +1506,7 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
         return {
           id: p.id, vacant: false, name: textOr(p.name), short: textOr(p.short, p.name), rank: shown('rank', String), position: textOr(p.title),
           unit: textOr(p.subunit), klass: shown('klass', String), hoursText: shown('hoursTotal', hours),
-          status: med ? { ...med.chip } : { text: 'ЛЛК не вказано', tone: 'neutral' },
+          status: med ? { ...med.chip } : { text: 'ЛЛК не вказано', tone: 'neutral' }, refs: [...arr(p.positionIds), ...arr(p.f21Ids)],
         };
       });
       // Записи Ф-21 без пари в Д-02 теж особи льотного складу: посади й ЛЛК для них у таблицях немає.
@@ -1507,7 +1514,7 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
         rows.push({
           id: `f21:${record.id}`, vacant: false, name: textOr(record.name), short: textOr(record.name), rank: textOr(record.rank),
           position: '—', unit: textOr(record.subunit, record.sheet), klass: textOr(record.klass),
-          hoursText: isNum(record.hoursTotal) ? hours(record.hoursTotal) : '—', status: { text: 'лише у Ф-21', tone: 'neutral' },
+          hoursText: isNum(record.hoursTotal) ? hours(record.hoursTotal) : '—', status: { text: 'лише у Ф-21', tone: 'neutral' }, refs: [record.id],
         });
       }
     }
