@@ -122,6 +122,8 @@ export const LABELS = Object.freeze({
   columnTypes: Object.freeze({ text: 'текст', number: 'число', date: 'дата', mark: 'позначка' }),
   places: Object.freeze({ main: 'Додати до основної таблиці', own: 'Створити окрему таблицю для цього модуля' }),
   tabs: Object.freeze({ dashboard: 'Дашборд', people: 'Льотний склад', files: 'Файли' }),
+  /** Шторки, які відкриває картка модуля без вкладки (`opensPanel`). */
+  panels: Object.freeze({ links: 'Зв’язки таблиць' }),
   modes: Object.freeze({ view: 'Перегляд', edit: 'Конструктор' }),
   medicalStatuses: Object.freeze({ expired: 'прострочено', soon: 'спливає за 30 днів', pmo: 'ПМО скоро', ok: 'дійсна' }),
   vacancy: Object.freeze({ vacant: 'вакантні', occupied: 'зайняті' }),
@@ -144,7 +146,7 @@ const deepFreeze = value => {
 function mod(id, title, spec) {
   const record = Object.assign({
     id, title, group: 'data', level: 'simple', kind: 'kpi', views: null, size: { w: 4, minW: 4 }, kinds: [], gkp: false,
-    needs: [], dateRole: null, pickRoles: [], opensTab: null, parts: [], about: '', adds: [], place: null, mainKind: null,
+    needs: [], dateRole: null, pickRoles: [], opensTab: null, opensPanel: null, parts: [], about: '', adds: [], place: null, mainKind: null,
     ownTable: null, placeLabel: null, noFilters: false, several: false, setting: null, typeBadges: [],
   }, spec);
   if (!record.views) record.views = [record.kind];
@@ -176,7 +178,7 @@ export const CATALOG = deepFreeze([
     parts: ['number', 'bars'], about: 'Залишок пального за останнім записом ПММ у вибраному періоді.' }),
   mod('kpi-medical', 'ЛЛК', { level: 'composite', size: KPI, kinds: D02, needs: ['person', 'medicalDate'], pickRoles: ['medicalStatus'],
     opensTab: 'people', parts: ['number'], about: 'Скільки осіб мають прострочену ЛЛК і в кого вона спливає за 30 днів.' }),
-  mod('kpi-links', 'Зв’язки', { level: 'complex', size: KPI, kinds: PEOPLE, needs: ['person'], several: true, parts: ['number'],
+  mod('kpi-links', 'Зв’язки', { level: 'complex', size: KPI, kinds: PEOPLE, needs: ['person'], several: true, parts: ['number'], opensPanel: 'links',
     about: 'Скільки осіб є одразу в кількох таблицях і чи збігаються їхні дані.' }),
   mod('ac-types', 'Типи повітряних суден', { level: 'composite', kind: 'tiles', size: { w: 12, minW: 6 }, kinds: D02, needs: ['person', 'acType'],
     pickRoles: ['acType'], opensTab: 'people', about: 'Типи повітряних суден: скільки осіб мають наліт на кожному і який він.' }),
@@ -697,6 +699,7 @@ export function catalogFor(dataset, state) {
       id: module.id, title: module.title, group: module.group, level: module.level, kind: module.kind,
       views: module.views.slice(), size: { ...module.size }, kinds: module.kinds.slice(), gkp: module.gkp,
       needs: module.needs.slice(), dateRole: module.dateRole, pickRoles: module.pickRoles.slice(), opensTab: module.opensTab,
+      opensPanel: module.opensPanel,
       parts: module.parts.slice(), about: module.about, adds: module.adds.map(add => add.label), place: module.place,
       placeLabel: module.placeLabel, ownTable: module.ownTable, mainKind: module.mainKind, noFilters: module.noFilters,
       several: module.several, setting: module.setting, typeBadges: module.typeBadges.slice(),

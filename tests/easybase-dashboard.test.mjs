@@ -24,6 +24,7 @@ import {
 } from '../src/workspace/easybase/easybase-edit-core.js';
 import { DOC_MSG } from '../src/workspace/easybase/easybase-doc-core.js';
 import { defaultLayout } from '../src/workspace/easybase/easybase-state-core.js';
+import { linksFolder } from './helpers/easybase-links-folder.mjs';
 
 const TODAY = '2026-12-07';
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -119,6 +120,15 @@ test('меню «⋯»: усі пункти по порядку; у констр
   assert.equal(menuModel(core.menuFor(plain, id), { edit: true })[0].type, 'options');
   // Без вкладки (позначки) — примітка замість переходу.
   assert.equal(menuModel(core.menuFor(plain, idOf(plain, 'kpi-marks')))[0].type, 'note');
+  // «Зв’язки» вкладки не мають, але відкривають шторку «Зв’язки таблиць»; у конструкторі — ні переходу, ні примітки.
+  const two = linksFolder();
+  const linked = two.core.place(two.state, 'kpi-links');
+  assert.ok(linked.lastId, 'дві таблиці з П.І.Б. — «Зв’язки» ставляться');
+  const links = menuModel(two.core.menuFor(linked, linked.lastId));
+  assert.deepEqual(links[0], { type: 'open', label: 'Відкрити «Зв’язки таблиць»', panel: 'links' });
+  assert.equal(menuModel(two.core.menuFor(linked, linked.lastId), { edit: true })[0].type, 'options');
+  assert.equal(two.core.viewFor(linked.lastId, linked).meta.opensPanel, 'links');
+  assert.equal(core.viewFor(id, plain).meta.opensPanel, null);
   const carousel = menuModel(core.menuFor(plain, idOf(plain, 'p-carousel')));
   assert.ok(carousel.some(part => part.type === 'carousel'));
   assert.ok(!carousel.some(part => part.type === 'carousel-add' || part.type === 'carousel-none'));
@@ -664,10 +674,19 @@ test('дашборд easyBASE: конструктор — режим, «⠿» «
   // інакше нерухомий вказівник над цією порожнечею перекидав її між двома місцями (рев'ю P5).
   assert.ok(read('src/workspace/easybase/easybase-modules.css').includes('.ws-easybase .eb-grid > .eb-drop{align-self:stretch}'));
   // Картка в конструкторі: «⠿» (перетягування й стрілки), «←» і «→» з назвами для читача екрана; назва не веде на вкладку.
-  const card = slice('function buildCard(inst, jobs)', 'function linkStrip(');
+  const card = slice('function buildCard(inst, jobs)', 'function drawChart(');
   for (const text of ["'⠿', `drag:${id}`", 'handleLabel(title)', "'←', `left:${id}`", "'→', `right:${id}`", '`${EDIT_TEXT.left}: ${title}`',
     '`${EDIT_TEXT.right}: ${title}`', 'const dir = nudgeKey(event.key);', "handle.addEventListener('pointerdown', event => startDrag(event,",
     'const canOpen = Boolean(meta.opensTab) && !edit;']) assert.ok(card.includes(text), `картка: немає ${text}`);
+  // «Зв’язки» відкривають шторку «Зв’язки таблиць» (назва, клік по картці KPI, пункт меню), у конструкторі — ні;
+  // смуга «Зв’язати» на картках пального — з easybase-links.js, шторка перемальовується разом із дашбордом.
+  for (const text of ["const canPanel = !canOpen && meta.opensPanel === 'links' && !edit;", 'openLinks(`open:${id}`)', 'links.strip(inst, meta.linkSuggestion)']) {
+    assert.ok(card.includes(text), `картка: немає ${text}`);
+  }
+  assert.ok(!dash.includes('function linkStrip('), 'смуга зв’язку — лише в easybase-links.js');
+  assert.ok(dash.includes('if (part.panel) openLinks(`menu:${id}`); else gotoTab(part.tab);'));
+  assert.ok(dash.includes('    syncMenu(menuTop);\n    links.sync();'), 'шторка зв’язків — з нового стану після перемальовування');
+  assert.ok(dash.includes('if (options.back) layer.back = options.back;'), 'діалог повертає фокус туди, куди сказано');
   assert.ok(dash.includes('menuModel(m, { edit: editing(), style: inst.style })'), 'у конструкторі меню без «Відкрити вкладку»');
   // Смуга конструктора: текст прототипу, «Каталог модулів» (коли закритий), «Повернути типовий дашборд», «Завершити».
   const bar = slice('function buildEditBar()', 'function evenKpi(');
@@ -779,7 +798,7 @@ test('дашборд easyBASE: оновлення у фоні не забира�
 
 test('дашборд easyBASE: персоналізація й карусель на картці в конструкторі — поля, число лише для читання, «↑» «↓» «✕», «Додати»', () => {
   const slice = (from, to) => dash.slice(dash.indexOf(from), dash.indexOf(to));
-  const card = slice('function buildCard(inst, jobs)', 'function linkStrip(');
+  const card = slice('function buildCard(inst, jobs)', 'function drawChart(');
   // Поля на картці — незалежно від стану виду: банер без показника на цих таблицях усе одно редагується.
   assert.ok(card.includes('if (edit && PERSONAL_EDIT.includes(inst.moduleId)) card.append(personalForm(inst, res, chart));'));
   assert.ok(!card.includes('edit && ok && PERSONAL_EDIT'));

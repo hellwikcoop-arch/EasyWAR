@@ -1155,7 +1155,7 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
     return {
       status: 'error', view: null, meta: {
         title: MSG.unknownModule, sub: '', level: 'simple', periodBound: false, periodText: asOfText, ownPeriod: false,
-        appliedFilters: [], ignoredFilters: [], opensTab: null, copiesUsed: 0, table: '', instanceId: typeof ref === 'string' ? ref : null,
+        appliedFilters: [], ignoredFilters: [], opensTab: null, opensPanel: null, copiesUsed: 0, table: '', instanceId: typeof ref === 'string' ? ref : null,
         moduleId: null, kind: null, group: null, levelLabel: LABELS.levels.simple, statusText: LABELS.statuses.error,
         hint: MSG.unknownModule, variant: null, views: [], typeBadges: [], ignoredTexts: [],
       },
@@ -1274,7 +1274,7 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
       ignoredFilters: env.ignored.map(filter => ({ role: filter.role, label: LABELS.filterColumns[filter.role] })),
       // Звідки дані — як у прототипі: модулі персоналізації, крім «розумного», — «Персоналізація»; тексти
       // «не потрібна» й «та, з якої обрано показник» — лише для карток каталогу (`catalogFor`).
-      opensTab: module.opensTab, copiesUsed: copiesOf(state, module.id),
+      opensTab: module.opensTab, opensPanel: module.opensPanel, copiesUsed: copiesOf(state, module.id),
       table: env.source.group === 'personal' && env.source.id !== 'p-smart' ? LABELS.groups.personal : tableLabelOf(c, env.source),
       // Слайд каруселі й прев'ю каталогу (модуль за id) мають сталий ключ `slide:<модуль>`, як у прототипі.
       instanceId: inst.id, moduleId: module.id, kind: module.kind, group: module.group,
@@ -1589,7 +1589,9 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
       carousels: module.id === 'p-carousel' ? [] : instancesOf(state).filter(item => item.moduleId === 'p-carousel')
         .map((item, i) => ({ id: item.id, title: `Карусель ${i + 1}`, has: arr(carousel[item.id]?.slides).includes(inst.id) })),
       opensTab: module.opensTab, opensTabLabel: module.opensTab ? LABELS.tabs[module.opensTab] : null,
-      noTabText: module.opensTab ? null : module.group === 'personal' ? MSG.noTabPersonal : MSG.noTab,
+      // Картка без вкладки, що відкриває шторку («Зв’язки» → «Зв’язки таблиць»), теж кудись веде.
+      opensPanel: module.opensPanel, opensPanelLabel: module.opensPanel ? LABELS.panels[module.opensPanel] : null,
+      noTabText: module.opensTab || module.opensPanel ? null : module.group === 'personal' ? MSG.noTabPersonal : MSG.noTab,
       removeNote: module.group === 'personal' ? MSG.removeNotePersonal : MSG.removeNote,
     };
   }

@@ -2,6 +2,8 @@
 // робочого середовища: шапка «Основні показники» зі знаком бригади, «Спільний період», фільтри
 // кліком, сітка карток на 12 колонок із меню «⋯», стани карток, карусель, каталог «Модулі» і «За стовпцями»
 // (easybase-columns.js: «Видалити стовпець…», «Повернути», «Додати стовпці…» — рішення лише в документі теки),
+// зв'язки таблиць (easybase-links.js: смуга «Зв’язати» на картках пального, діалог номерів частин і шторка
+// «Зв’язки таблиць» з картки «Зв’язки» — рішення лише в `decisions.links` документа теки),
 // конструктор (перетягування мишею й пальцем, «←» «→», стрілки, «Прийняти зміни?», поля персоналізації
 // й слайди каруселі просто на картці) і «Льотний склад» (easybase-hero.js). Дані: loadFolder (спільне читання теки) → buildDataset → createEasybaseCore;
 // розклад і рішення теки — easybase-store.js у даних профілю. Чиста логіка — easybase-dashboard-core.js
@@ -31,6 +33,8 @@ import {
 import { forgetOrphans } from './easybase-doc-core.js';
 import { columnsPanel, filesInfo, roleSaidText, sheetTable } from './easybase-files-core.js';
 import { createColumnsUi } from './easybase-columns.js';
+import { createLinksUi } from './easybase-links.js';
+import { LINKS_TEXT } from './easybase-links-core.js';
 import { COLUMNS_TEXT } from './easybase-columns-core.js';
 
 const quote = text => `«${text}»`;
@@ -321,7 +325,8 @@ export function mountEasybaseDashboard(root, {
     }
   }
   /**
-   * Діалог: { title, text, alert, build(box, done), actions: [{ label, cls, fk, run, focus, keepFocus }], cancel }.
+   * Діалог: { title, text, alert, back, build(box, done), actions: [{ label, cls, fk, run, focus, keepFocus }], cancel }.
+   * `back` — ключ data-fk, куди повернути фокус після закриття (інакше — те, що мало фокус до відкриття).
    * `alert` — попередження (role=alertdialog); `build` додає вміст між текстом і кнопками, а `done(fn, keepFocus)`
    * закриває діалог з вмісту (вибір у «Додати стовпці…»). Фокус при відкритті — на дії з `focus`, інакше на вмісті
    * з `data-autofocus`, інакше на першому елементі.
@@ -337,6 +342,7 @@ export function mountEasybaseDashboard(root, {
     }
     const back = el('div', { class: 'eb-dialog-scrim' }, box);
     const layer = { el: box, root: back, kind: 'dialog' };
+    if (options.back) layer.back = options.back;
     const done = (fn, keepFocus) => { dropLayer(layer, keepFocus); fn?.(); };
     layer.close = () => done(options.cancel);
     options.build?.(box, done);
@@ -373,6 +379,17 @@ export function mountEasybaseDashboard(root, {
     toast: (text, bad) => toast(text, bad),
     render: focusKey => render(focusKey),
     openInEditor: fileName => (api?.openInEditor ? api.openInEditor(folderId, fileName) : Promise.reject(new Error('Редактор «Офісу» недоступний.'))),
+  });
+  // Смуга «Зв’язати» на картках пального, діалог номерів частин і шторка «Зв’язки таблиць» (easybase-links.js).
+  const links = createLinksUi({
+    get: () => ({ core, state, dataset, ui }),
+    apply: (next, options) => apply(next, options),
+    dialog: options => dialog(options),
+    layers: { push: layer => pushLayer(layer), drop: (layer, keepFocus) => dropLayer(layer, keepFocus), node: layerNode },
+    focus: box => focusFirst(box),
+    toast: (text, bad) => toast(text, bad),
+    people: () => people.state,
+    onOpenRecord,
   });
 
   function trapTab(event, box) {
@@ -501,6 +518,7 @@ export function mountEasybaseDashboard(root, {
     if (Math.abs(scroller.scrollTop - y) > 1) scroller.scrollTop = y;
     ui.connected = host.isConnected;
     syncMenu(menuTop);
+    links.sync();
     syncScrim();
     syncMode();
     if (!refocus(keep) && keep) {
@@ -719,10 +737,14 @@ export function mountEasybaseDashboard(root, {
     const h3 = el('h3', { class: 'eb-mod-title' });
     // У конструкторі назва й картка KPI нікуди не ведуть: клік — це перетягування чи меню.
     const canOpen = Boolean(meta.opensTab) && !edit;
-    if (canOpen) {
+    // Картка без вкладки, що відкриває шторку («Зв’язки» → «Зв’язки таблиць»).
+    const canPanel = !canOpen && meta.opensPanel === 'links' && !edit;
+    if (canOpen || canPanel) {
       const parts = titleParts(title);
       // Останнє слово й стрілка разом: стрілка ніколи не переноситься на окремий рядок.
-      h3.append(button('eb-mod-open', null, `open:${id}`, () => gotoTab(meta.opensTab), { 'aria-label': `${title}. Відкрити вкладку ${quote(LABELS.tabs[meta.opensTab])}` },),);
+      h3.append(canOpen
+        ? button('eb-mod-open', null, `open:${id}`, () => gotoTab(meta.opensTab), { 'aria-label': `${title}. Відкрити вкладку ${quote(LABELS.tabs[meta.opensTab])}` })
+        : button('eb-mod-open', null, `open:${id}`, () => openLinks(`open:${id}`), { 'aria-label': `${title}. ${LINKS_TEXT.open}`, 'aria-haspopup': 'dialog' }));
       const open = h3.lastChild;
       if (parts.head) open.append(parts.head);
       open.append(el('span', { class: 'eb-mod-tail' }, parts.tail, el('span', { class: 'eb-mod-arrow', text: '›' })));
@@ -817,43 +839,19 @@ export function mountEasybaseDashboard(root, {
       } else strip.append(el('span', { text: meta.gap.text }));
       card.append(strip);
     }
-    if (meta.linkSuggestion) card.append(linkStrip(inst, meta.linkSuggestion));
+    if (meta.linkSuggestion) card.append(links.strip(inst, meta.linkSuggestion));
     if ((meta.appliedFilters ?? []).length) {
       card.append(el('footer', { class: 'eb-mod-foot', text: `Діє фільтр: ${meta.appliedFilters.map(filterText).join('; ')}` }));
     }
-    if (canOpen && kind === 'kpi') {
+    if ((canOpen || canPanel) && kind === 'kpi') {
       card.classList.add('eb-mod--link');
       card.addEventListener('click', event => {
         if (event.target.closest('button, a, input, select, textarea, label, [data-ebc-pick]')) return;
-        gotoTab(meta.opensTab);
+        if (canOpen) gotoTab(meta.opensTab);
+        else openLinks(`open:${id}`);
       });
     }
     return card;
-  }
-
-  /** Пропозиція зв'язати таблиці: нічого не зв'язується мовчки. */
-  function linkStrip(inst, link) {
-    const id = inst.id;
-    const yes = () => apply(core.acceptLink(state, link.id), { focus: `menu:${id}`, say: 'Зв’язано. Фільтр за підрозділом тепер діє й на таблицю ПММ.' });
-    const no = () => apply(core.declineLink(state, link.id), { focus: `menu:${id}`, say: 'Не зв’язано. Таблиця ПММ на цей фільтр не реагує.' });
-    const strip = el('div', { class: 'eb-mod-strip' });
-    if (inst.w <= 2) {
-      // На малій картці питання не вміщується: одна тиха кнопка відкриває його, і до відповіді нічого не змінюється.
-      strip.append(button('eb-btn eb-btn--sm', 'Зв’язати таблиці?', `link-ask:${id}`, () => dialog({
-        title: 'Зв’язати таблиці?',
-        text: link.text,
-        actions: [
-          { label: 'Пізніше', fk: `link-later:${id}` },
-          { label: 'Не зв’язувати', fk: `link-no:${id}`, keepFocus: true, run: no },
-          { label: 'Зв’язати', cls: 'eb-btn--primary', fk: `link-yes:${id}`, focus: true, keepFocus: true, run: yes },
-        ],
-      }), { 'aria-haspopup': 'dialog', title: link.text }));
-    } else {
-      strip.append(el('p', { text: link.text }),
-        button('eb-btn eb-btn--sm eb-btn--primary', 'Зв’язати', `link-yes:${id}`, yes),
-        button('eb-btn eb-btn--sm', 'Не зв’язувати', `link-no:${id}`, no));
-    }
-    return strip;
   }
 
   function drawChart(chart, inst, res, asTable) {
@@ -1137,7 +1135,10 @@ export function mountEasybaseDashboard(root, {
     const p = `m:${id}:`;
     for (const part of menuModel(m, { edit: editing(), style: inst.style })) {
       if (part.type === 'open') {
-        box.append(button('eb-menu-item', part.label, `${p}open`, () => { closeMenu(true); gotoTab(part.tab); }, {}));
+        box.append(button('eb-menu-item', part.label, `${p}open`, () => {
+          closeMenu(true);
+          if (part.panel) openLinks(`menu:${id}`); else gotoTab(part.tab);
+        }, part.panel ? { 'aria-haspopup': 'dialog' } : {}));
         box.lastChild.append(el('small', { text: '›' }));
       } else if (part.type === 'note') box.append(el('p', { class: 'eb-menu-note', text: part.text }));
       else if (part.type === 'options') {
@@ -1261,6 +1262,13 @@ export function mountEasybaseDashboard(root, {
   }
 
   /* ------------------------------------------------------------------ вкладки й каталог */
+
+  /** Шторка «Зв’язки таблиць» (картка «Зв’язки»); `back` — куди повернути фокус після закриття. */
+  function openLinks(back) {
+    closeMenu(true);
+    if (!core || ui.edit) return;
+    links.open(back);
+  }
 
   function gotoTab(tab) {
     closeMenu(true);
