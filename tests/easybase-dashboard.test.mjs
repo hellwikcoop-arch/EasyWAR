@@ -607,6 +607,9 @@ test('дашборд easyBASE: конструктор — режим, «⠿» «
   assert.ok(!head.includes('CONSTRUCTOR_SOON') && !dash.includes("'eb-edit-soon'"));
   assert.ok(dash.includes("node.setAttribute('data-mode', 'edit')") && dash.includes("node.removeAttribute('data-mode')"));
   assert.match(read('src/workspace/easybase/easybase-modules.css'), /\.ws-easybase\[data-mode="edit"\] \.eb-mod\{border-style:dashed/);
+  // Заглушка «Модуль стане тут» — на всю висоту рядка сітки (align-items:start лишав би порожнечу під нею):
+  // інакше нерухомий вказівник над цією порожнечею перекидав її між двома місцями (рев'ю P5).
+  assert.ok(read('src/workspace/easybase/easybase-modules.css').includes('.ws-easybase .eb-grid > .eb-drop{align-self:stretch}'));
   // Картка в конструкторі: «⠿» (перетягування й стрілки), «←» і «→» з назвами для читача екрана; назва не веде на вкладку.
   const card = slice('function buildCard(inst, jobs)', 'function linkStrip(');
   for (const text of ["'⠿', `drag:${id}`", 'handleLabel(title)', "'←', `left:${id}`", "'→', `right:${id}`", '`${EDIT_TEXT.left}: ${title}`',

@@ -220,6 +220,8 @@
    KPI cards stretch to their row so a row of KPI keeps one height and one value line */
 .ws-easybase .eb-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px;align-items:start;min-width:0}
 .ws-easybase .eb-grid > .eb-mod[data-kind="kpi"]{align-self:stretch}
+/* Заглушка «Модуль стане тут» — на всю висоту свого рядка: вказівник над нею не падає в порожнечу під нею (інакше вона стрибає між місцями). */
+.ws-easybase .eb-grid > .eb-drop{align-self:stretch}
 .ws-easybase .eb-mod,.ws-easybase .eb-drop{grid-column:span 4}
 .ws-easybase .eb-mod[data-w="2"],.ws-easybase .eb-drop[data-w="2"]{grid-column:span 2}
 .ws-easybase .eb-mod[data-w="4"],.ws-easybase .eb-drop[data-w="4"]{grid-column:span 4}

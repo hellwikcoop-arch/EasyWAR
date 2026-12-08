@@ -679,6 +679,26 @@ const dragFacts = t => t.page.evaluate(() => ({
   drop: [...document.querySelectorAll('#eb-grid > .eb-drop')].map(n => `${n.getAttribute('data-w')}:${n.textContent}`),
   dragging: [...document.querySelectorAll('#eb-grid > .eb-mod[data-dragging]')].map(n => n.dataset.id),
 }));
+/**
+ * Вказівник стоїть над сіткою ~1 с: заглушка «Модуль стане тут» не стрибає між місцями (рев'ю P5 — над порожнечею
+ * під низькою заглушкою вона мінялася кожні 160 мс). → її місце серед карток (без тієї, яку несуть).
+ */
+async function dropHolds(t, what) {
+  const seen = [];
+  for (let i = 0; i < 10; i += 1) {
+    seen.push(await t.page.evaluate(() => {
+      const grid = document.getElementById('eb-grid');
+      const drop = grid?.querySelector(':scope > .eb-drop');
+      if (!drop) return -1;
+      const list = [...grid.children];
+      return list.slice(0, list.indexOf(drop)).filter(n => n.classList.contains('eb-mod') && !n.hasAttribute('data-dragging')).length;
+    }));
+    await t.page.waitForTimeout(100);
+  }
+  eq([...new Set(seen)].length, 1, `${what}: заглушка стоїть на місці, поки вказівник нерухомий (${seen.join(',')})`);
+  ok(seen[0] >= 0, `${what}: заглушки немає`);
+  return seen[0];
+}
 /** Порядок, у якому модуль `id` стоїть на місці `index` (як core.move: місце серед карток без нього). */
 const movedTo = (list, id, index) => { const rest = list.filter(x => x !== id); rest.splice(index, 0, id); return rest; };
 
@@ -837,17 +857,19 @@ async function constructorFull(t) {
     const entry = (await kpi.count()) ? kpi.first() : page.locator('.eb-dock .eb-cat-card[draggable="true"]').first();
     const moduleId = await entry.getAttribute('data-module');
     const had = await idsOf(t, moduleId);
-    await alignTo(t, card(t, start[1]), 120);
+    // Ліва чверть першої картки посередині висоти: тут низька заглушка лишала під вказівником порожнечу (рев'ю P5).
+    await alignTo(t, card(t, start[0]), 220);
     await centerInScroller(entry);
     const from = await pointIn(t, entry.locator('.eb-cat-prev'));
-    const to = await pointIn(t, card(t, start[1]), 0.15, 0.5);
+    const to = await pointIn(t, card(t, start[0]), 0.25, 0.5);
     await mouseDrag(t, from, to, async () => {
       const f = await dragFacts(t);
       eq([f.ghost, f.drop.length, f.dragging.length], [1, 1, 0], 'з каталогу: привид і заглушка, картки на сітці не ховаються');
+      eq(await dropHolds(t, 'з каталогу'), 0, 'заглушка — на першому місці');
     });
     const added = (await idsOf(t, moduleId)).filter(id => !had.includes(id));
     eq(added.length, 1, `модуль ${moduleId} поставлено`);
-    eq(await order(t), movedTo([...start, added[0]], added[0], 1), 'модуль з каталогу став на друге місце');
+    eq(await order(t), movedTo([...start, added[0]], added[0], 0), 'модуль з каталогу став на перше місце');
     eq(await focusKey(t), `drag:${added[0]}`, 'фокус на «⠿» нового модуля');
     has(await toastText(t), 'поставлено на дашборд.', 'повідомлення про поставлений модуль');
     await dropToast(t);
@@ -975,6 +997,7 @@ async function constructorShort(t) {
     const behind = await pointIn(t, card(t, now[2]), 0.3, 0.5);
     await carry(t, p, behind, async () => {
       eq(await page.evaluate(() => getComputedStyle(document.querySelector('.eb-dock')).visibility), 'hidden', 'шторка відходить, поки модуль несуть');
+      await dropHolds(t, 'з шторки каталогу');
     });
     const added = (await idsOf(t, moduleId)).filter(id => !had.includes(id));
     eq(added.length, 1, `модуль ${moduleId} поставлено з шторки`);
