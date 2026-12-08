@@ -2,10 +2,11 @@
 // Смоук дашборда easyBASE на справжній сторінці (workspace/app.html?app=easybase) у headless Chromium.
 // Дані — лише синтетична тека з макета команд (easybase-mock.mjs → /tmp/easywar-easybase-mock.js,
 // підключається addInitScript у кожен фрейм). Перенесено з прототипу (proto/test/smoke.mjs) з
-// перевірками P4 і P5 плану: розклад, періоди, свій період, фільтри, меню, «Таблицею», копії, каталог,
+// перевірками P4, P5 і P6 плану: розклад, періоди, свій період, фільтри, меню, «Таблицею», копії, каталог,
 // конструктор (режим, «⠿» «←» «→», стрілки, перетягування мишею й пальцем, з каталогу, «Прийняти зміни?»,
 // «Повернути типовий дашборд», персоналізація на картці — число банера не вписати, редактор каруселі,
-// закриття easyBASE в оболонці з неприйнятими змінами),
+// закриття easyBASE в оболонці з неприйнятими змінами), «Льотний склад» з фільтрами дашборда (осіб = kpi-people),
+// «Файли» (стани плиток, «Використовують модулі», панель «Стовпці», «Підтвердити» / «Це не вона»),
 // карусель, стани (завантаження, помилка, застарілі), вкладки, «Картка підрозділу», живий регіон,
 // перезавантаження, закритий профіль, приватність, бічна прокрутка, помилки консолі.
 //
@@ -578,6 +579,137 @@ async function tabs(t) {
   await page.keyboard.press('ArrowLeft');
   await until(t, () => document.querySelector('#ws-tables-tab-files')?.getAttribute('aria-selected') === 'true', null, 'стрілка ліворуч з першої — на останню');
   await page.keyboard.press('Home');
+  await ready(t);
+}
+
+/* ------------------------------------------------------------------ P6: «Льотний склад» і «Файли» */
+
+const PHONES_NOTE = 'Телефони й особисті графи на дашборді, у прев’ю та перевірках не показуються. У редакторі запису вони лишаються: це ваш файл.';
+const kpiPeople = async t => Number(String(await t.page.locator('#eb-grid > .eb-mod[data-module="kpi-people"] .ebc-kpi-value').first().textContent()).replace(/\D+/gu, ''));
+/** Осіб на «Льотному складі»: сума лічильників плиток ескадрилей (верхній рівень штату). */
+const peopleShown = t => t.page.$$eval('.ws-people-tiles.is-top .ws-people-tile-count', list => list.reduce((sum, n) => sum + Number(n.textContent), 0));
+const tabTo = async (t, mode) => {
+  await t.page.locator(`#ws-tables-tab-${mode}`).click();
+  await until(t, m => document.querySelector(`#ws-tables-tab-${m}`)?.getAttribute('aria-selected') === 'true', mode, `вкладка ${mode}`);
+  await t.page.waitForTimeout(150);
+};
+
+/** «Льотний склад»: фільтри дашборда смужкою з «Скинути всі», осіб стільки ж, скільки на kpi-people; пошук за повним званням. */
+async function peopleFilters(t, { shots = false } = {}) {
+  const { page } = t;
+  await setPeriod(t, 'all');
+  eq(await chipCount(t), 0, 'без фільтрів');
+  const all = await kpiPeople(t);
+  await tabTo(t, 'people');
+  await until(t, () => document.querySelectorAll('.ws-people-tiles.is-top .ws-people-tile-count').length > 0, null, 'плитки штату');
+  eq(await peopleShown(t), all, 'без фільтрів: осіб на «Льотному складі» = kpi-people');
+  has(await page.locator('.ws-easybase .eb-fchips').first().textContent(), 'Фільтрів немає', 'смужка без фільтрів пояснює, звідки вони');
+  // Пошук за повним словом звання: «майор» знаходить тих, у кого в таблиці «м-р»/«майор».
+  await page.locator('[data-fk="people-search"]').fill('майор');
+  await page.waitForTimeout(150);
+  // Картка: «звання · посада» (.ws-people-meta); у таблиці звання скорочене («м-р»).
+  const ranks = await page.$$eval('.ws-people-card .ws-people-meta', list => [...new Set(list.map(n => n.textContent.split(' · ')[0].trim()))]);
+  ok(ranks.length > 0, 'пошук «майор» знаходить осіб');
+  ok(ranks.every(rank => /^(м-р|майор)$/iu.test(rank)), `пошук «майор»: інші звання ${JSON.stringify(ranks)}`);
+  await page.locator('[data-fk="people-search"]').fill('');
+  await page.waitForTimeout(150);
+  // Два фільтри на дашборді (підрозділ і звання) — на «Льотному складі» ті самі чипи й те саме число.
+  await tabTo(t, 'dash');
+  await ready(t);
+  await hit(t, page.locator('[data-chart="i7"] [data-ebc-pick]').first());
+  await hit(t, page.locator('[data-chart="i14"] [data-ebc-pick]').first());
+  eq(await chipCount(t), 2, 'два чипи на дашборді');
+  const filtered = await kpiPeople(t);
+  ok(filtered < all, `фільтри зменшили kpi-people (${filtered} з ${all})`);
+  await dropToast(t);
+  await tabTo(t, 'people');
+  eq(await page.locator('.eb-fchip').count(), 2, '«Льотний склад»: два чипи');
+  eq(await fk(t, 'pchips-clear').count(), 1, '«Льотний склад»: «Скинути всі»');
+  eq(await peopleShown(t), filtered, 'з фільтрами: осіб на «Льотному складі» = kpi-people');
+  if (shots) await shot(t, 'people-filters');
+  await noSideScroll(t, '«Льотний склад» з фільтрами');
+  await privacy(t, '«Льотний склад» з фільтрами', { personal: false });
+  await hitFk(t, 'pchips-clear');
+  await until(t, () => document.querySelectorAll('.eb-fchip').length === 0, null, 'чипи скинуто');
+  eq(await peopleShown(t), all, 'після «Скинути всі»: усі особи');
+  eq(await focusKey(t), 'people-search', 'фокус після «Скинути всі» — у пошуку');
+  await tabTo(t, 'dash');
+  await ready(t);
+  eq(await chipCount(t), 0, 'дашборд: фільтри скинуто й тут');
+}
+
+/** «Файли»: плитки з точними станами й модулями; панель «Стовпці» відкритого аркуша; рішення про роль; телефони. */
+async function filesTab(t, { shots = false } = {}) {
+  const { page } = t;
+  await tabTo(t, 'files');
+  await until(t, () => document.querySelectorAll('.ws-tables-files .eb-file').length > 0 && document.querySelector('.eb-file-used'), null, 'плитки «Файлів» з модулями', 15000);
+  const tiles = await page.$$eval('.ws-tables-files .eb-file', list => list.map(n => ({
+    name: n.getAttribute('data-file'), chip: n.querySelector('.eb-chip')?.textContent ?? '', used: n.querySelector('.eb-file-used')?.textContent ?? '',
+    icon: n.querySelector('.eb-file-icon')?.textContent ?? '',
+  })));
+  match(await page.locator('.eb-files-head .eb-head-sub').textContent(), new RegExp(`файлів: ${tiles.length}$`, 'u'), 'шапка «Файлів» рахує плитки');
+  for (const tile of tiles) {
+    ok(['Внесення даних', 'Лише перегляд', 'Документ Word', 'Знімок за датою', 'Перегляд в EasyDoc'].includes(tile.chip), `плитка ${tile.name}: стан «${tile.chip}»`);
+    match(tile.used, /^Використовують модулі: /u, `плитка ${tile.name}: модулі`);
+    eq(tile.icon, tile.name.split('.').pop().toUpperCase(), `плитка ${tile.name}: значок формату`);
+  }
+  ok(tiles.some(tile => tile.chip === 'Внесення даних'), 'є файл для внесення даних');
+  if (shots) await shot(t, 'files');
+  await noSideScroll(t, '«Файли»');
+  await privacy(t, '«Файли»');
+  // Відкрити перший файл: над редактором запису — згорнута панель «Стовпці».
+  const name = await page.locator('[data-fk^="file-open:"]').first().getAttribute('data-fk');
+  await hitFk(t, name);
+  await until(t, () => Boolean(document.querySelector('[data-fk="cols-toggle"]')), null, 'панель «Стовпці»');
+  const toggle = fk(t, 'cols-toggle');
+  eq(await toggle.getAttribute('aria-expanded'), 'false', 'панель згорнута');
+  ok(await page.evaluate(() => {
+    const slot = document.querySelector('.ws-tables-columns-slot');
+    const editor = document.querySelector('.ws-tables-split');
+    return Boolean(slot && editor && slot.compareDocumentPosition(editor) & Node.DOCUMENT_POSITION_FOLLOWING);
+  }), 'редактор запису на місці, під панеллю «Стовпці»');
+  await hit(t, toggle);
+  await until(t, () => document.querySelector('[data-fk="cols-toggle"]')?.getAttribute('aria-expanded') === 'true', null, 'панель розгорнулась');
+  eq(await focusKey(t), 'cols-toggle', 'фокус лишився на «Стовпці»');
+  const panel = page.locator('.ws-tables-columns');
+  const chips = await panel.locator('.eb-col .eb-chip').allTextContents();
+  ok(chips.length > 0, 'у панелі є графи');
+  ok(chips.every(text => ['підтверджено', 'пропозиція', 'кілька ролей', 'не визначено', 'приховано'].includes(text)), `стани граф: ${JSON.stringify([...new Set(chips)])}`);
+  ok(chips.includes('приховано'), 'особисті графи — «приховано»');
+  eq(await panel.locator('.eb-phones-note').textContent(), PHONES_NOTE, 'примітка про телефони');
+  const text = await panel.innerText();
+  ok(!PHONE_RE.test(text) && !/телефон/iu.test(text.replace(PHONES_NOTE, '')), 'у панелі «Стовпці» телефонів немає');
+  ok(!SECRET_RE.test(text), 'у панелі «Стовпці» немає грифа');
+  // «Підтвердити» → фокус на «Це не вона» тієї ж графи, рядок стану каже; «Це не вона» → назад; знову «Підтвердити».
+  const okKey = await panel.locator('[data-fk^="cols-ok:"]').first().getAttribute('data-fk');
+  if (okKey) {
+    const id = okKey.slice('cols-ok:'.length);
+    const chipOf = () => page.evaluate(i => document.querySelector(`.ws-tables-columns .eb-col[data-col="${CSS.escape(i)}"] .eb-chip`)?.textContent ?? '', id);
+    await hitFk(t, okKey);
+    await until(t, i => document.activeElement?.getAttribute('data-fk') === `cols-no:${i}`, id, 'фокус на «Це не вона»');
+    eq(await chipOf(), 'підтверджено', 'графа підтверджена');
+    match(await page.locator('.ws-lib-message').textContent(), /підтверджено\.$/u, 'рядок стану про підтвердження');
+    await hitFk(t, `cols-no:${id}`);
+    await until(t, i => document.activeElement?.getAttribute('data-fk') === `cols-ok:${i}`, id, 'фокус на «Підтвердити»');
+    eq(await chipOf(), 'не визначено', 'графа «не та»');
+    await hitFk(t, `cols-ok:${id}`);
+    eq(await chipOf(), 'підтверджено', 'графа знову підтверджена');
+    // Документ теки записується з паузою: рішення про роль лягає в decisions.roles, не у файл.
+    await until(t, key => {
+      const dump = window.__EASYBASE_MOCK__.dump();
+      const doc = Object.entries(dump).find(([k]) => k.startsWith('tables.easybase.'))?.[1];
+      const text = typeof doc === 'string' ? doc : JSON.stringify(doc ?? '');
+      return text.includes('"roles"') && text.includes(key);
+    }, id.split('|').pop(), 'рішення записано в документ теки (decisions.roles)', 5000);
+  } else t.notes.push('панель «Стовпці»: у першому файлі немає графи з «Підтвердити»');
+  if (shots) await shot(t, 'columns');
+  // Сама панель не ширша за вікно (бічну прокрутку редактора запису на 390 px P6 не чіпає: він лишається як був).
+  const box = await panel.evaluate(n => ({ right: Math.round(n.getBoundingClientRect().right), sw: n.scrollWidth, cw: n.clientWidth }));
+  ok(box.right <= t.vp.width + 1 && box.sw <= box.cw + 1, `панель «Стовпці» ширша за вікно: ${JSON.stringify(box)}`);
+  if (!phone(t)) await noSideScroll(t, 'відкритий файл з панеллю «Стовпці»');
+  await page.getByRole('button', { name: '← До тек' }).click();
+  await until(t, () => document.querySelectorAll('.ws-tables-files .eb-file').length > 0, null, 'назад до плиток');
+  await tabTo(t, 'dash');
   await ready(t);
 }
 
@@ -1847,6 +1979,10 @@ async function fullWalk(t) {
     await page.evaluate(() => document.querySelectorAll('[data-harness]').forEach(n => n.remove()));
   });
 
+  await step(t, '«Льотний склад»: фільтри дашборда смужкою, «Скинути всі», осіб = kpi-people; пошук «майор»', () => peopleFilters(t, { shots: true }));
+
+  await step(t, '«Файли»: плитки E1/E2 і модулі; «Стовпці»: стани, «приховано», «Підтвердити» / «Це не вона», примітка про телефони', () => filesTab(t, { shots: true }));
+
   await step(t, 'посилання: tab=tables без mode → «Льотний склад»; focus=fuel → картка «Пальне»', async () => {
     const folder = (await mockInfo(t)).folder.id;
     await open(t, '&tab=tables');
@@ -1892,6 +2028,8 @@ async function shortWalk(t) {
   await step(t, 'каталог висувною панеллю: пастка фокусу, фільтри, поставити, Escape', () => catalog(t, { shots: true }));
   await step(t, 'знак бригади: меню з клавіатури, Escape', () => emblemKeys(t));
   await step(t, 'вкладки теки вміщаються: стрілки, Home, End', () => tabs(t));
+  await step(t, '«Льотний склад»: фільтри дашборда, осіб = kpi-people', () => peopleFilters(t, { shots: phone(t) }));
+  await step(t, '«Файли» і «Стовпці» вміщаються; рішення про роль', () => filesTab(t, { shots: phone(t) }));
   await constructorShort(t);
   await step(t, 'перезавантаження відновлює розклад', async () => {
     await reloadKeeps(t);
