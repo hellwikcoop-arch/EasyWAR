@@ -139,11 +139,26 @@ export const DATA_APPS = Object.freeze([
   }),
 ]);
 
+/**
+ * Застосунки розділу «Зовнішні системи»: «Браузер для Delta» — окреме ізольоване вікно браузера
+ * (docs/DELTA_BROWSER.md). Картка в головному вікні лише налаштовує й відкриває його; типово вимкнено.
+ */
+export const EXTERNAL_APPS = Object.freeze([
+  app({
+    id: 'delta',
+    title: 'Браузер для Delta',
+    kind: 'Зовнішня система',
+    hint: 'Окреме захищене вікно для Delta: одноразова сесія, лише дозволені домени, без доступу до даних EasyWAR',
+    extensions: [],
+    formats: 'HTTPS',
+  }),
+]);
+
 /** Усі застосунки модуля в порядку розділів. */
-export const WORKSPACE_APPS = Object.freeze([...OFFICE_APPS, ...DATA_APPS, ...SITUATION_APPS, ...COLLECTIVE_APPS, ...PERSONAL_APPS, ...AVIATION_APPS]);
+export const WORKSPACE_APPS = Object.freeze([...OFFICE_APPS, ...DATA_APPS, ...SITUATION_APPS, ...COLLECTIVE_APPS, ...PERSONAL_APPS, ...AVIATION_APPS, ...EXTERNAL_APPS]);
 
 
-/** Розділи модуля: «Офіс», «Дані», «Обстановка», «Колективи», «Особисте» і «Авіація». */
+/** Розділи модуля: «Офіс», «Дані», «Обстановка», «Колективи», «Особисте», «Авіація» і «Зовнішні системи». */
 export const WORKSPACE_SECTIONS = Object.freeze([
   Object.freeze({ id: 'office', title: 'Офіс', eyebrow: 'ЛОКАЛЬНІ ЗАСТОСУНКИ', subtitle: 'Оберіть застосунок для роботи з файлами на цьому комп’ютері.', apps: Object.freeze(OFFICE_APPS.map(entry => entry.id)) }),
   Object.freeze({ id: 'data', title: 'Дані', eyebrow: 'ТАБЛИЦІ Й ДАШБОРДИ', subtitle: 'Теки з таблицями на цьому комп’ютері: записи, особовий склад і дашборд теки.', apps: Object.freeze(DATA_APPS.map(entry => entry.id)) }),
@@ -151,6 +166,7 @@ export const WORKSPACE_SECTIONS = Object.freeze([
   Object.freeze({ id: 'collectives', title: 'Колективи', eyebrow: 'КОЛЕКТИВИ', subtitle: 'Склад, спільні таблиці й обмін між учасниками: лише локальною мережею (LAN) або ще й через сервер EasyWAR (WAN).', apps: Object.freeze(COLLECTIVE_APPS.map(entry => entry.id)) }),
   Object.freeze({ id: 'personal', title: 'Особисте', eyebrow: 'ПЕРСОНАЛЬНІ ІНСТРУМЕНТИ', subtitle: 'Розрахунки й журнали лише для вас, у локальному файлі на цьому комп’ютері.', apps: Object.freeze(PERSONAL_APPS.map(entry => entry.id)) }),
   Object.freeze({ id: 'aviation', title: 'Авіація', eyebrow: 'ЛЬОТНА РОБОТА', subtitle: 'Льотні перевірки, допуски й штурманські документи у вашому локальному файлі.', apps: Object.freeze(AVIATION_APPS.map(entry => entry.id)) }),
+  Object.freeze({ id: 'external', title: 'Зовнішні системи', eyebrow: 'ЗОВНІШНІ СИСТЕМИ', subtitle: 'Окремі ізольовані вікна для зовнішніх систем. Вимкнено, доки ви їх не налаштуєте.', apps: Object.freeze(EXTERNAL_APPS.map(entry => entry.id)) }),
 ]);
 
 export function appById(id) {
@@ -168,7 +184,7 @@ export function sectionOfApp(id) {
  */
 // Застосунки без файлів і без чужого WASM лишаються в iframe головного вікна: «Погода» («Обстановка»).
 // Решта, зокрема обидві картки «Колективів» з файлами .ewcoll, — у вікні редактора.
-const MAIN_WINDOW_APPS = new Set([...DATA_APPS, ...SITUATION_APPS, ...COLLECTIVE_APPS.filter(entry => entry.extensions.length === 0)].map(entry => entry.id));
+const MAIN_WINDOW_APPS = new Set([...DATA_APPS, ...SITUATION_APPS, ...EXTERNAL_APPS, ...COLLECTIVE_APPS.filter(entry => entry.extensions.length === 0)].map(entry => entry.id));
 
 export function opensInEditorWindow(id) {
   return Boolean(appById(id)) && !MAIN_WINDOW_APPS.has(id);

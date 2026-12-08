@@ -38,6 +38,7 @@
 .ws-card[data-app="easyfly"] { --app: #f28a1a; }    /* помаранчеве світіння плитки EasyFLY */
 .ws-card[data-app="weather"] { --app: var(--dp-glow); }
 .ws-card[data-app="sun"] { --app: var(--dp-damaged); }
+.ws-card[data-app="delta"] { --app: var(--accent); }
 .ws-card[data-app="easypay"] { --app: #1fc58a; }    /* зелене світіння плитки easyPay */
 .ws-card[data-app="easybase"] { --app: #b9c13a; }   /* оливкове світіння плитки easyBASE (банер власника) */
 .ws-card[data-app="collectives"] { --app: var(--dp-ps); }
