@@ -94,3 +94,19 @@ test('межі easyBASE: вигаданих прізвищ тестових на
     assert.doesNotMatch(read(path), person, name(path));
   }
 });
+
+test('межі easyBASE: макет команд для браузера (.claude/skills/run-easywar) не потрапляє в src/', () => {
+  // Макет живе лише в скілі run-easywar і в /tmp; застосунок про нього не знає й не вмикає його сам.
+  const MOCK = [/easybase-mock/u, /easybase-smoke/u, /__EASYBASE_MOCK__/u, /easywar-easybase-mock/u, /\bebmock\b/u, /run-easywar/u];
+  const sources = walk(join(ROOT, 'src')).filter(item => /\.(?:js|mjs|html|css|json)$/u.test(item));
+  assert.ok(sources.length > 100, `файлів у src/: ${sources.length}`);
+  for (const path of sources) {
+    const source = read(path);
+    for (const pattern of MOCK) assert.doesNotMatch(source, pattern, `${name(path)}: ${pattern}`);
+  }
+  // А сам макет справді є там, де його описує SKILL.md, і ставить те, що шукає застосунок.
+  const mock = read(join(ROOT, '.claude', 'skills', 'run-easywar', 'easybase-mock.mjs'));
+  assert.match(mock, /window\.__TAURI_INTERNALS__ = \{ invoke \}/u);
+  assert.match(mock, /window\.__EASYBASE_MOCK__ = /u);
+  assert.match(read(join(ROOT, '.claude', 'skills', 'run-easywar', 'SKILL.md')), /easybase-smoke\.mjs/u);
+});

@@ -1,0 +1,1013 @@
+#!/usr/bin/env node
+// Смоук дашборда easyBASE на справжній сторінці (workspace/app.html?app=easybase) у headless Chromium.
+// Дані — лише синтетична тека з макета команд (easybase-mock.mjs → /tmp/easywar-easybase-mock.js,
+// підключається addInitScript у кожен фрейм). Перенесено з прототипу (proto/test/smoke.mjs) з
+// перевірками P4 плану: розклад, періоди, свій період, фільтри, меню, «Таблицею», копії, каталог,
+// карусель, стани (завантаження, помилка, застарілі), вкладки, «Картка підрозділу», живий регіон,
+// перезавантаження, закритий профіль, приватність, бічна прокрутка, помилки консолі.
+//
+//   CARGO_TARGET_DIR=… node .claude/skills/run-easywar/easybase-mock.mjs        # один раз
+//   node .claude/skills/run-easywar/easybase-smoke.mjs [--url http://localhost:4173/]
+//        [--mock /tmp/easywar-easybase-mock.js] [--shots /tmp/easywar-shots/easybase]
+//        [--only wide,phone] [--width 1180 --height 800] [--reduced-motion]
+//
+// Без --only і --width проходить усі екрани: wide 1440×900 (повний обхід), laptop 1180×800,
+// small 1024×700, phone 390×844, reduced (1440, «зменшити рух»), clock (1440, годинник сторінки
+// на паузі: карусель). --width/--height — один довільний екран; --reduced-motion — «зменшити рух»
+// для всіх обраних екранів. Код виходу: 0 — усе пройшло, 1 — є збої, 2 — немає макета.
+import { createRequire } from 'node:module';
+import { execSync } from 'node:child_process';
+import { existsSync, mkdirSync } from 'node:fs';
+import path from 'node:path';
+
+const require = createRequire(import.meta.url);
+function playwright() {
+  try { return require('playwright'); } catch { /* немає в проєкті — беремо глобальний */ }
+  return require(path.join(execSync('npm root -g').toString().trim(), 'playwright'));
+}
+const { PERSONAL_VALUES, SYNTHETIC_FOLDER } = await import(new URL('../../../tests/fixtures/easybase-synthetic.mjs', import.meta.url).href);
+
+const args = process.argv.slice(2);
+const opt = (name, fallback) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : fallback; };
+const BASE = opt('--url', process.env.EASYWAR_URL || 'http://localhost:4173/');
+const MOCK = opt('--mock', '/tmp/easywar-easybase-mock.js');
+const SHOTS = opt('--shots', '/tmp/easywar-shots/easybase');
+const ONLY = (opt('--only', '') || '').split(',').filter(Boolean);
+const REDUCED = args.includes('--reduced-motion');
+const PAGE = new URL('workspace/app.html?app=easybase', BASE).href;
+
+// Синтетичне «сьогодні» набору даних; сторінка живе за київським часом.
+const NOW = new Date('2026-12-07T09:00:00+02:00');
+const RANGES = { week: '01.12.2026–07.12.2026', month: '08.11.2026–07.12.2026', all: '04.05.2025–23.11.2027', chosen: '01.10.2026–31.10.2026' };
+const DEFAULT_ORDER = Array.from({ length: 20 }, (_, i) => `i${i + 1}`);
+const DEFAULT_MODULES = ['kpi-people', 'kpi-staffing', 'kpi-marks', 'kpi-hours', 'kpi-fuel', 'kpi-medical', 'sections', 'staffing',
+  'medical-timeline', 'attention', 'fuel-dynamics', 'fuel-left', 'klass', 'ranks', 'meteo', 'leave-calendar', 'plan-fact', 'p-carousel',
+  'crew-ready', 'records'];
+const FUEL_MODULES = ['kpi-fuel', 'fuel-dynamics', 'fuel-left'];
+const MINE_TO_MODULE = { records: 'kpi-people', vacant: 'kpi-staffing', medical: 'kpi-medical', flight: 'kpi-hours', fuel: 'kpi-fuel', marks: 'kpi-marks' };
+const COPY_LIMIT_TEXT = 'Один модуль на одній таблиці можна поставити не більш як 4 рази.';
+const DOC_LOCKED = 'Розклад дашборда не збережеться: дані профілю закриті. Увійдіть у профіль із паролем.';
+const STRIP_LOCKED = 'Рішення easyBASE недоступні: дані профілю закриті.';
+const MOTION = { on: 'Анімація: увімк.', off: 'Анімація: вимк.', system: 'Анімація: вимк. (налаштування системи)' };
+const PHONE_RE = /0000-000-\d+|\+?380\d{9}|\b0\d{2}[ -]?\d{3}[ -]?\d{2}[ -]?\d{2}\b/u;
+const SECRET_RE = /службового користування|ДСК/u;
+
+let ASSERTS = 0;
+function ok(cond, message) { ASSERTS += 1; if (!cond) throw new Error(message); }
+function eq(actual, expected, what) {
+  ok(JSON.stringify(actual) === JSON.stringify(expected), `${what}: очікувалось ${JSON.stringify(expected)}, є ${JSON.stringify(actual)}`);
+}
+function has(text, part, what) {
+  ok(String(text ?? '').includes(part), `${what}: очікувалось «${part}» у ${JSON.stringify(String(text ?? '').slice(0, 240))}`);
+}
+function match(text, re, what) { ok(re.test(String(text ?? '')), `${what}: ${JSON.stringify(String(text ?? '').slice(0, 200))} не відповідає ${re}`); }
+
+/* ------------------------------------------------------------------ дрібні помічники */
+
+const fk = (t, key) => t.page.locator(`[data-fk="${key}"]`);
+const card = (t, id) => t.page.locator(`#eb-grid > .eb-mod[data-id="${id}"]`);
+const order = t => t.page.$$eval('#eb-grid > .eb-mod', list => list.map(n => n.getAttribute('data-id')));
+const modules = t => t.page.$$eval('#eb-grid > .eb-mod', list => list.map(n => n.getAttribute('data-module')));
+const idsOf = (t, moduleId) => t.page.$$eval(`#eb-grid > .eb-mod[data-module="${moduleId}"]`, list => list.map(n => n.getAttribute('data-id')));
+const statusIds = (t, status) => t.page.$$eval(`#eb-grid > .eb-mod[data-status="${status}"]`, list => list.map(n => n.getAttribute('data-module')));
+const focusKey = t => t.page.evaluate(() => document.activeElement?.getAttribute?.('data-fk') ?? null);
+const toastText = t => t.page.evaluate(() => document.querySelector('.eb-toast')?.textContent ?? '');
+const toastBad = t => t.page.evaluate(() => Boolean(document.querySelector('.eb-toast.eb-toast--error')));
+const chipCount = t => t.page.locator('.eb-fchip').count();
+const body = (t, id) => t.page.locator(`[data-chart="${id}"]`).innerHTML();
+const layoutSig = t => t.page.$$eval('#eb-grid > .eb-mod', list => list.map(n => ['data-id', 'data-module', 'data-w', 'data-style', 'data-accent', 'data-bg']
+  .map(a => n.getAttribute(a)).join('|')));
+const mock = (t, patch) => t.page.evaluate(p => window.__EASYBASE_MOCK__.set(p), patch);
+const mockInfo = t => t.page.evaluate(() => {
+  const m = window.__EASYBASE_MOCK__;
+  return { unknown: [...m.unknown], folder: m.folder, keys: Object.keys(m.dump()), sets: m.calls.filter(c => c.cmd === 'profile_data_set').length };
+});
+const phone = t => t.vp.width <= 700;
+const narrow = t => t.vp.width <= 1180;
+const periodFocus = (t, m) => (phone(t) ? 'period-select' : `period:${m}`);
+
+/** Чекати умову в сторінці (власне опитування: працює й тоді, коли годинник сторінки на паузі). */
+async function until(t, fn, arg, what, timeout = 10000) {
+  const end = Date.now() + timeout;
+  for (;;) {
+    const value = await t.page.evaluate(fn, arg);
+    if (value) return value;
+    if (Date.now() > end) throw new Error(`не дочекався: ${what}`);
+    await t.page.waitForTimeout(60);
+  }
+}
+async function ready(t, count = null) {
+  await until(t, n => {
+    const cards = document.querySelectorAll('#eb-grid > .eb-mod');
+    return cards.length > 0 && (n == null || cards.length === n) && !document.querySelector('.eb-mod[data-status="loading"]')
+      && !document.querySelector('[data-fk="refresh"][aria-disabled="true"]');
+  }, count, 'дашборд прочитав теку', 30000);
+}
+async function open(t, query = '') {
+  await t.page.goto(PAGE + query);
+}
+async function hit(t, locator) {
+  await locator.scrollIntoViewIfNeeded();
+  // aria-disabled кнопки easyBASE клік приймають: вони пояснюють, чому дія недоступна.
+  await locator.click({ force: (await locator.getAttribute('aria-disabled')) === 'true' });
+}
+const hitFk = (t, key) => hit(t, fk(t, key));
+async function liveText(t) { await t.page.waitForTimeout(120); return t.page.evaluate(() => document.querySelector('.eb-dash > .eb-sr[aria-live="polite"]')?.textContent ?? ''); }
+async function dropToast(t) { await t.page.evaluate(() => document.querySelector('.eb-toast')?.click()); }
+async function setPeriod(t, m) {
+  if (phone(t)) {
+    eq(await fk(t, `period:${m}`).isVisible(), false, 'на телефоні кнопок періоду не видно');
+    await fk(t, 'period-select').selectOption(m);
+    await t.page.waitForTimeout(80);
+    eq(await fk(t, 'period-select').inputValue(), m, 'значення списку періодів');
+  } else await hitFk(t, `period:${m}`);
+}
+async function noSideScroll(t, where) {
+  const m = await t.page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+  ok(m.sw <= m.cw + 1, `${where}: сторінка гортається вбік (${m.sw} > ${m.cw})`);
+}
+async function noSideScrollDown(t, where) {
+  const height = await t.page.evaluate(() => document.documentElement.scrollHeight);
+  for (let y = 0; y < height; y += Math.max(300, t.vp.height - 100)) {
+    await t.page.evaluate(top => window.scrollTo(0, top), y);
+    await t.page.waitForTimeout(40);
+    await noSideScroll(t, `${where}, y=${y}`);
+  }
+  await t.page.evaluate(() => window.scrollTo(0, 0));
+}
+async function inViewport(t, locator, what) {
+  const b = await locator.boundingBox();
+  ok(b, `${what}: немає на сторінці`);
+  const vp = t.page.viewportSize();
+  ok(b.x >= -1 && b.y >= -1 && b.x + b.width <= vp.width + 1 && b.y + b.height <= vp.height + 1,
+    `${what} виходить за екран: ${JSON.stringify(b)} у ${JSON.stringify(vp)}`);
+}
+async function trapped(t, selector, presses = 10) {
+  for (let i = 0; i < presses; i += 1) {
+    await t.page.keyboard.press(i % 4 === 3 ? 'Shift+Tab' : 'Tab');
+    const inside = await t.page.evaluate(sel => { const b = document.querySelector(sel); return Boolean(b && b.contains(document.activeElement)); }, selector);
+    ok(inside, `фокус вийшов з ${selector} на натисканні Tab ${i + 1}`);
+  }
+}
+async function rest(t) {
+  let last = -1;
+  let same = 0;
+  for (let i = 0; i < 60 && same < 3; i += 1) {
+    const y = await t.page.evaluate(() => Math.round(window.scrollY));
+    same = y === last ? same + 1 : 0;
+    last = y;
+    await t.page.waitForTimeout(50);
+  }
+}
+async function shot(t, name) {
+  const file = path.join(SHOTS, `${t.name}-${name}.png`);
+  if (!t.clock) await rest(t);
+  await t.page.screenshot({ path: file });
+  t.shots.push(file);
+}
+async function scrollToCard(t, id) {
+  await t.page.evaluate(i => document.querySelector(`#eb-grid > .eb-mod[data-id="${i}"]`)?.scrollIntoView({ block: 'center' }), id);
+  await rest(t);
+}
+async function privacy(t, where, { personal = true } = {}) {
+  const text = await t.page.evaluate(() => document.body.innerText);
+  ok(!SECRET_RE.test(text), `${where}: на сторінці гриф «${text.match(SECRET_RE)?.[0]}»`);
+  const phoneHit = text.match(PHONE_RE);
+  ok(!phoneHit, `${where}: на сторінці значення, схоже на телефон: «${phoneHit?.[0]}»`);
+  if (personal) {
+    const words = PERSONAL_VALUES.filter(value => new RegExp(`(^|[^а-яіїєґ])${value}`, 'iu').test(text));
+    eq(words, [], `${where}: особисті графи на дашборді`);
+  }
+}
+async function step(t, name, fn) {
+  const from = ASSERTS;
+  try {
+    await fn();
+  } catch (error) {
+    try { await t.page.screenshot({ path: path.join(SHOTS, `fail-${t.name}.png`) }); } catch { /* сторінки вже немає */ }
+    error.message = `[${t.name}] ${name}: ${error.message}`;
+    throw error;
+  }
+  if (t.problems.length) throw new Error(`[${t.name}] ${name}: ${t.problems.join(' | ')}`);
+  t.steps.push(`${name} (${ASSERTS - from})`);
+}
+async function menuOpen(t, id) {
+  const open = await t.page.evaluate(i => {
+    const b = document.querySelector(`[data-fk="menu:${i}"]`);
+    return Boolean(document.querySelector('.eb-menu--fixed')) && b?.getAttribute('aria-expanded') === 'true';
+  }, id);
+  if (!open) {
+    if (await t.page.locator('.eb-menu--fixed').count()) await t.page.keyboard.press('Escape');
+    await hitFk(t, `menu:${id}`);
+  }
+  await until(t, () => Boolean(document.querySelector('.eb-menu--fixed')), null, 'меню відкрилося');
+}
+async function menuPick(t, id, key) { await menuOpen(t, id); await fk(t, `m:${id}:${key}`).click(); await t.page.waitForTimeout(60); }
+async function closeMenu(t) {
+  if (await t.page.locator('.eb-menu--fixed').count()) await t.page.keyboard.press('Escape');
+  eq(await t.page.locator('.eb-menu--fixed').count(), 0, 'меню закрите');
+}
+/** Ключ першої кнопки меню з префіксом, яка ще не вибрана. */
+async function menuOther(t, prefix) {
+  return t.page.evaluate(p => [...document.querySelectorAll(`.eb-menu [data-fk^="${p}"]`)]
+    .find(n => n.getAttribute('aria-pressed') !== 'true' && n.getAttribute('aria-checked') !== 'true')?.getAttribute('data-fk') ?? null, prefix);
+}
+
+/* ------------------------------------------------------------------ спільні частини обходів */
+
+async function start(t) {
+  const { page } = t;
+  await open(t);
+  await ready(t, 20);
+  eq(await order(t), DEFAULT_ORDER, 'типовий розклад: порядок');
+  eq(await modules(t), DEFAULT_MODULES, 'типовий розклад: модулі');
+  const facts = await page.evaluate(() => {
+    const cards = [...document.querySelectorAll('#eb-grid > .eb-mod')];
+    return {
+      lang: document.documentElement.lang,
+      bad: cards.filter(c => c.hasAttribute('data-status')).map(c => `${c.dataset.id}:${c.getAttribute('data-status')}`),
+      emptyCharts: [...document.querySelectorAll('[data-chart]')].filter(n => !n.firstChild).map(n => n.getAttribute('data-chart')),
+      title: document.querySelector('.eb-head-title')?.textContent,
+      sub: document.querySelector('.eb-head-sub')?.textContent ?? '',
+      folder: document.querySelector('.eb-toolbar select')?.selectedOptions?.[0]?.textContent ?? '',
+      tabs: [...document.querySelectorAll('.eb-tabs [role="tab"]')].map(n => `${n.textContent}:${n.getAttribute('aria-selected')}:${n.tabIndex}`),
+      period: document.querySelector('.eb-period-text')?.textContent,
+      foot: document.querySelector('.eb-foot')?.textContent ?? '',
+      live: document.querySelectorAll('.eb-dash > .eb-sr[aria-live="polite"]').length,
+      noPeriod: document.querySelectorAll('#eb-grid .eb-badge--noperiod').length,
+      ownPeriod: [...document.querySelectorAll('#eb-grid .eb-badge--ownperiod')].map(n => n.closest('.eb-mod').dataset.id),
+      bars: document.querySelectorAll('.eb-bar').length,
+      edit: document.querySelector('[data-fk="edit-toggle"]')?.getAttribute('aria-disabled'),
+      focus: !document.activeElement || document.activeElement === document.body ? 'body' : document.activeElement.getAttribute('data-fk') || document.activeElement.id || document.activeElement.tagName,
+    };
+  });
+  // Чорна шапка: вибір теки й кнопки не налазять одне на одне, на «← Розділи» чи Easy/BASE.
+  const bar = await page.evaluate(() => {
+    const rect = n => n.getBoundingClientRect();
+    const cross = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+    const items = [...document.querySelectorAll('.eb-toolbar .ws-lib-toolbar > *')].filter(n => n.getClientRects().length);
+    const fixed = [document.querySelector('.eb-back'), document.querySelector('.eb-brand')];
+    const all = [...fixed, ...items];
+    const overlaps = [];
+    all.forEach((a, i) => all.slice(i + 1).forEach(b => { if (cross(rect(a), rect(b))) overlaps.push(`${a.textContent.trim() || a.tagName} × ${b.textContent.trim() || b.tagName}`); }));
+    return { overlaps, select: Math.round(rect(document.querySelector('.eb-toolbar select')).width),
+      outside: all.filter(n => rect(n).right > document.documentElement.clientWidth + 1 || rect(n).left < -1).length };
+  });
+  eq(bar.overlaps, [], 'шапка easyBASE: елементи налазять одне на одне');
+  ok(bar.select >= 160, `вибір теки в шапці завузький: ${bar.select}px`);
+  eq(bar.outside, 0, 'елементи шапки за краєм екрана');
+  eq(facts.lang, 'uk', 'мова сторінки');
+  eq(facts.bad, ['i16:empty'], 'модулі не в стані «Дані є» на старті (календар відпусток чесно порожній: у формі немає тривалостей)');
+  eq(facts.emptyCharts, [], 'модулі з порожнім тілом');
+  eq(facts.title, 'Основні показники', 'заголовок дашборда');
+  has(facts.sub, 'станом на 07.12.2026', 'рядок шапки каже дату даних');
+  eq(facts.folder, SYNTHETIC_FOLDER, 'тека в шапці easyBASE');
+  eq(facts.tabs, ['Дашборд:true:0', 'Льотний склад:false:-1', 'Файли:false:-1'], 'вкладки теки: порядок і вибір');
+  eq(facts.period, RANGES.all, 'типовий період — весь доступний');
+  has(facts.foot, 'Телефони й особисті графи', 'примітка про телефони внизу дашборда');
+  eq(facts.live, 1, 'один живий регіон дашборда');
+  eq(facts.bars, 1, 'одна шапка easyBASE (шапка оболонки не дублюється)');
+  eq(facts.edit, 'true', '«Конструктор» позначено недоступним');
+  eq(facts.focus, 'body', 'перше читання не забирає фокус');
+  ok(facts.noPeriod > 0, 'жоден модуль не позначено «Не залежить від періоду»');
+  eq(facts.ownPeriod, ['i9'], 'типово свій період має лише «Строки ЛЛК/ВЛК»');
+  eq((await mockInfo(t)).unknown, [], 'команди, яких макет не знає');
+  await privacy(t, 'дашборд');
+  await noSideScroll(t, 'дашборд');
+}
+
+async function periods(t, { shots = false } = {}) {
+  const { page } = t;
+  const text = () => page.locator('.eb-period-text').textContent();
+  const seen = {};
+  const fuel = {};
+  const staff = {};
+  for (const m of ['week', 'month', 'range', 'all']) {
+    await setPeriod(t, m);
+    if (!phone(t)) {
+      for (const other of ['week', 'month', 'all', 'range']) {
+        eq(await fk(t, `period:${other}`).getAttribute('aria-pressed'), other === m ? 'true' : 'false', `кнопка ${other}, коли вибрано ${m}`);
+      }
+    }
+    seen[m] = await text();
+    match(seen[m], /^\d\d\.\d\d\.\d{4}–\d\d\.\d\d\.\d{4}$/u, `текст періоду ${m}`);
+    eq(await fk(t, 'period-from').count(), m === 'range' ? 1 : 0, `поля дат лише для «Обраного періоду» (${m})`);
+    fuel[m] = await body(t, 'i11');
+    staff[m] = await body(t, 'i8');
+    eq(await focusKey(t), periodFocus(t, m), 'фокус лишається на перемикачі періоду');
+    if (shots) { await page.evaluate(() => window.scrollTo(0, 0)); await shot(t, `period-${m}`); }
+  }
+  eq(seen.week, RANGES.week, 'тиждень');
+  eq(seen.month, RANGES.month, 'місяць');
+  eq(seen.all, RANGES.all, 'весь доступний період');
+  ok(fuel.week !== fuel.all, '«Динаміка ПММ» не відреагувала на період');
+  ok(staff.week === staff.all, 'модуль «Не залежить від періоду» змінився з періодом');
+  eq(await page.locator('.eb-period [data-fk^="period:"]').count(), 4, 'рівно чотири спільні періоди');
+  await setPeriod(t, 'range');
+  await fk(t, 'period-from').fill('2026-10-01');
+  await fk(t, 'period-to').fill('2026-10-31');
+  eq(await text(), RANGES.chosen, 'обраний період');
+  if (shots) { await page.evaluate(() => window.scrollTo(0, 0)); await shot(t, 'period-range-chosen'); }
+  await setPeriod(t, 'all');
+  eq(await text(), seen.all, 'знову весь період');
+}
+
+async function twoChips(t, { shots = false } = {}) {
+  const { page } = t;
+  eq(await chipCount(t), 0, 'на старті чипів немає');
+  const first = page.locator('[data-chart="i7"] [data-ebc-pick]').first();
+  await hit(t, first);
+  eq(await chipCount(t), 1, 'один чип після кліку на значення');
+  const added = await toastText(t);
+  has(added, 'Додано фільтр', 'повідомлення про фільтр');
+  eq(await liveText(t), added, 'повідомлення дійшло до живого регіону');
+  eq(await fk(t, 'chips-clear').count(), 0, '«Скинути всі» з одним чипом не показано');
+  ok(await page.locator('#eb-grid .eb-mod-foot').count() > 0, 'жоден модуль не каже, що на нього діє фільтр');
+  const second = page.locator('[data-chart="i14"] [data-ebc-pick]').first();
+  await hit(t, second);
+  eq(await chipCount(t), 2, 'два чипи різних ролей');
+  eq(await fk(t, 'chips-clear').count(), 1, '«Скинути всі» з двома чипами');
+  if (shots) {
+    await page.evaluate(() => { const n = document.querySelector('.eb-fchips'); window.scrollTo(0, n.getBoundingClientRect().top + window.scrollY - 260); });
+    await shot(t, 'filters');
+  }
+  await noSideScroll(t, 'два чипи');
+  // Один чип прибрати хрестиком, повернути, потім скинути всі.
+  const role = await page.locator('.eb-fchip [data-fk^="chip:"]').last().getAttribute('data-fk');
+  await hitFk(t, role);
+  eq(await chipCount(t), 1, 'чип прибрано хрестиком');
+  has(await toastText(t), 'прибрано.', 'повідомлення про прибраний чип');
+  await hit(t, second);
+  eq(await chipCount(t), 2, 'другий чип знову');
+  await hitFk(t, 'chips-clear');
+  eq(await chipCount(t), 0, 'усі чипи скинуто');
+  eq(await toastText(t), 'Усі фільтри скинуто.', 'повідомлення «Скинути всі»');
+  eq(await focusKey(t), periodFocus(t, 'all'), 'фокус після «Скинути всі» — на періоді');
+  await dropToast(t);
+}
+
+async function menuKeys(t, id, { shots = false } = {}) {
+  const { page } = t;
+  const anchor = fk(t, `menu:${id}`);
+  await anchor.scrollIntoViewIfNeeded();
+  await anchor.focus();
+  await page.keyboard.press('Enter');
+  await until(t, () => Boolean(document.querySelector('.eb-menu--fixed')), null, 'меню з клавіатури');
+  eq(await anchor.getAttribute('aria-expanded'), 'true', 'кнопка меню каже, що меню відкрите');
+  ok(await page.evaluate(() => document.querySelector('.eb-menu--fixed').contains(document.activeElement)), 'фокус у меню після відкриття');
+  const k1 = await focusKey(t);
+  await page.keyboard.press('ArrowDown');
+  const k2 = await focusKey(t);
+  ok(k2 && k2 !== k1, `стрілка вниз пересуває фокус у меню (${k1} → ${k2})`);
+  await page.keyboard.press('ArrowUp');
+  eq(await focusKey(t), k1, 'стрілка вгору повертає фокус');
+  await trapped(t, '.eb-menu--fixed', 8);
+  await inViewport(t, page.locator('.eb-menu--fixed'), 'меню');
+  if (shots) await shot(t, 'menu');
+  await page.keyboard.press('Escape');
+  eq(await page.locator('.eb-menu--fixed').count(), 0, 'Escape закриває меню');
+  eq(await focusKey(t), `menu:${id}`, 'фокус повертається на кнопку меню');
+}
+
+async function catalog(t, { shots = false } = {}) {
+  const { page } = t;
+  await hitFk(t, 'catalog-toggle');
+  await until(t, () => document.querySelectorAll('.eb-layout[data-dock="open"] .eb-cat-card').length > 0, null, 'каталог відкрився');
+  eq(await fk(t, 'catalog-toggle').getAttribute('aria-expanded'), 'true', 'кнопка каталогу каже, що він відкритий');
+  if (narrow(t)) {
+    eq(await page.locator('.eb-scrim').count(), 1, 'вузький екран: каталог висувною панеллю з тінню');
+    eq(await focusKey(t), 'cat-close', 'фокус на «Закрити каталог»');
+    await trapped(t, '.eb-dock', 8);
+    await inViewport(t, page.locator('.eb-dock'), 'каталог');
+  }
+  const countOf = async filter => {
+    const label = await fk(t, `cat-f:${filter}`).getAttribute('aria-label');
+    return Number(String(label).split(': ').pop());
+  };
+  const shown = () => page.locator('.eb-dock .eb-cat-card').count();
+  const status = () => page.locator('.eb-dock [role="status"]').first().textContent();
+  const all = await countOf('all');
+  ok(all > 20, `у каталозі замало модулів: ${all}`);
+  for (const filter of ['all', 'available', 'unavailable', 'simple', 'composite', 'complex', 'personal']) {
+    await hitFk(t, `cat-f:${filter}`);
+    const n = await countOf(filter);
+    eq(await shown(), n, `фільтр каталогу ${filter}: картки = лічильник`);
+    eq(await fk(t, `cat-f:${filter}`).getAttribute('aria-pressed'), 'true', `фільтр ${filter} вибрано`);
+    eq(await status(), `Показано модулів: ${n} з ${all}.`, `рядок стану каталогу (${filter})`);
+    if (filter === 'unavailable' && n) {
+      eq(await page.locator('.eb-dock .eb-cat-card[data-available="true"]').count(), 0, 'серед недоступних немає доступних');
+      eq(await page.locator('.eb-dock .eb-cat-reason').count(), n, 'кожен недоступний каже причину');
+    }
+  }
+  eq((await countOf('available')) + (await countOf('unavailable')), all, 'доступні + недоступні = усі');
+  await hitFk(t, 'cat-f:all');
+  await fk(t, 'cat-search').fill('пальне');
+  const fuel = await shown();
+  ok(fuel > 0 && fuel < all, `пошук «пальне»: ${fuel} з ${all}`);
+  const texts = await page.$$eval('.eb-dock .eb-cat-card', list => list.map(n => n.textContent.toLocaleLowerCase('uk')));
+  ok(texts.every(text => text.includes('пальн') || text.includes('пмм')), 'пошук «пальне» показав модуль без пального');
+  eq(await countOf('all'), fuel, 'лічильник «Усі» рахує знайдене');
+  await fk(t, 'cat-search').fill('жжжжж');
+  eq(await shown(), 0, 'дивний запит нічого не знаходить');
+  has(await page.locator('.eb-dock').textContent(), 'За цим запитом модулів немає.', 'порожній пошук каже про це');
+  await hitFk(t, 'cat-all');
+  eq(await shown(), all, '«Показати всі» повертає весь каталог');
+  eq(await fk(t, 'cat-search').inputValue(), '', 'поле пошуку очищено');
+  eq(await fk(t, 'cat-view:columns').getAttribute('aria-disabled'), 'true', '«За стовпцями» позначено недоступним');
+  await hitFk(t, 'cat-view:columns');
+  has(await toastText(t), 'з’явиться в наступному кроці', '«За стовпцями» пояснює');
+  await dropToast(t);
+  if (shots) await shot(t, 'catalog');
+  const target = (await fk(t, 'cat-place:unit-card').count()) ? 'unit-card'
+    : (await page.locator('.eb-dock [data-fk^="cat-place:"]').first().getAttribute('data-fk')).slice('cat-place:'.length);
+  const before = (await order(t)).length;
+  await hitFk(t, `cat-place:${target}`);
+  eq((await order(t)).length, before + 1, 'модуль поставлено з каталогу');
+  has(await toastText(t), 'поставлено на дашборд.', 'повідомлення про поставлений модуль');
+  eq(await liveText(t), await toastText(t), 'повідомлення про модуль дійшло до живого регіону');
+  if (narrow(t)) {
+    await page.keyboard.press('Escape');
+    eq(await page.locator('.eb-layout[data-dock="open"]').count(), 0, 'Escape закриває каталог');
+    eq(await focusKey(t), 'catalog-toggle', 'фокус повертається на кнопку каталогу');
+    eq(await page.locator('.eb-scrim').count(), 0, 'тінь під каталогом зникла');
+  } else {
+    await hitFk(t, 'cat-close');
+    eq(await page.locator('.eb-layout[data-dock="open"]').count(), 0, 'каталог закрито');
+  }
+  const placed = (await idsOf(t, target)).pop();
+  ok(placed, `поставленого модуля ${target} немає в сітці`);
+  await noSideScroll(t, 'після каталогу');
+  if (shots) { await scrollToCard(t, placed); await shot(t, 'placed'); }
+  return { moduleId: target, id: placed };
+}
+
+async function tabs(t) {
+  const { page } = t;
+  const tab = m => page.locator(`#ws-tables-tab-${m}`);
+  const before = await layoutSig(t);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await tab('dash').focus();
+  await page.keyboard.press('ArrowRight');
+  await until(t, () => document.querySelector('#ws-tables-tab-people')?.getAttribute('aria-selected') === 'true', null, 'вкладка «Льотний склад»');
+  eq(await page.evaluate(() => document.activeElement?.id), 'ws-tables-tab-people', 'стрілка праворуч переводить фокус на «Льотний склад»');
+  eq(await tab('people').getAttribute('tabindex'), '0', 'вибрана вкладка в порядку Tab');
+  eq(await tab('dash').getAttribute('tabindex'), '-1', 'невибрана вкладка поза порядком Tab');
+  await page.waitForTimeout(200);
+  eq(await page.locator('#eb-grid').count(), 0, '«Льотний склад» без сітки модулів');
+  await privacy(t, '«Льотний склад»', { personal: false });
+  await noSideScroll(t, '«Льотний склад»');
+  await page.keyboard.press('End');
+  await until(t, () => document.querySelector('#ws-tables-tab-files')?.getAttribute('aria-selected') === 'true', null, 'вкладка «Файли»');
+  eq(await page.evaluate(() => document.activeElement?.id), 'ws-tables-tab-files', 'End — остання вкладка');
+  await noSideScroll(t, '«Файли»');
+  await page.keyboard.press('Home');
+  await until(t, () => document.querySelector('#ws-tables-tab-dash')?.getAttribute('aria-selected') === 'true', null, 'вкладка «Дашборд»');
+  eq(await page.evaluate(() => document.activeElement?.id), 'ws-tables-tab-dash', 'Home — перша вкладка');
+  await ready(t);
+  eq(await layoutSig(t), before, 'дашборд після вкладок той самий');
+  await page.keyboard.press('ArrowLeft');
+  await until(t, () => document.querySelector('#ws-tables-tab-files')?.getAttribute('aria-selected') === 'true', null, 'стрілка ліворуч з першої — на останню');
+  await page.keyboard.press('Home');
+  await ready(t);
+}
+
+async function reloadKeeps(t) {
+  await t.page.waitForTimeout(700); // розклад записується з паузою 400 мс
+  const sig = await layoutSig(t);
+  const info = await mockInfo(t);
+  ok(info.keys.includes(`tables.easybase.${info.folder.id}`), `документ теки не записано в дані профілю: ${info.keys.join(', ')}`);
+  await t.page.reload();
+  await ready(t, sig.length);
+  eq(await layoutSig(t), sig, 'розклад після перезавантаження');
+  return sig;
+}
+
+/* ------------------------------------------------------------------ повний обхід (широкий екран) */
+
+async function fullWalk(t) {
+  const { page } = t;
+
+  await step(t, 'старт: 20 модулів, вкладки, шапка, примітка, без бічної прокрутки', async () => {
+    await start(t);
+    await shot(t, '01-dashboard');
+    for (const [i, y] of [[2, 860], [3, 1720], [4, 2580]].entries()) {
+      await page.evaluate(top => window.scrollTo(0, top), y[1]);
+      await shot(t, `0${i + 2}-dashboard-lower`);
+    }
+    await page.evaluate(() => window.scrollTo(0, 0));
+  });
+
+  await step(t, 'спільний період: чотири періоди й обраний діапазон', () => periods(t, { shots: true }));
+
+  await step(t, 'свій період модуля в меню «⋯»', async () => {
+    eq(await card(t, 'i11').locator('.eb-badge--ownperiod').count(), 0, 'на старті «Динаміка ПММ» без свого періоду');
+    await menuPick(t, 'i11', 'per:own');
+    await until(t, () => Boolean(document.querySelector('[data-fk="m:i11:pmode:week"]')), null, 'режими свого періоду');
+    await fk(t, 'm:i11:pmode:week').click();
+    eq(await fk(t, 'm:i11:pmode:week').getAttribute('aria-pressed'), 'true', 'свій період — тиждень');
+    await shot(t, 'own-period-menu');
+    await closeMenu(t);
+    eq(await card(t, 'i11').locator('.eb-badge--ownperiod').count(), 1, 'картка каже «Свій період»');
+    const own = await body(t, 'i11');
+    await setPeriod(t, 'month');
+    eq(await body(t, 'i11'), own, 'спільний період не змінює модуль зі своїм періодом');
+    await scrollToCard(t, 'i11');
+    await shot(t, 'own-period');
+    await menuPick(t, 'i11', 'per:shared');
+    await closeMenu(t);
+    eq(await card(t, 'i11').locator('.eb-badge--ownperiod').count(), 0, 'знову спільний період');
+    await setPeriod(t, 'all');
+  });
+
+  await step(t, 'фільтри кліком: два чипи, хрестик, «Скинути всі», живий регіон', () => twoChips(t, { shots: true }));
+
+  await step(t, 'меню «⋯»: клавіші, пастка Tab, Escape; розмір, вид, стиль, колір, фон', async () => {
+    await menuKeys(t, 'i8', { shots: true });
+    await menuOpen(t, 'i8');
+    const size = await menuOther(t, 'm:i8:size:');
+    ok(size, 'немає іншого розміру');
+    await fk(t, size).click();
+    eq(await card(t, 'i8').getAttribute('data-w'), size.split(':').pop(), 'розмір картки');
+    const style = await menuOther(t, 'm:i8:style:');
+    await fk(t, style).click();
+    eq(await card(t, 'i8').getAttribute('data-style'), style.split(':').pop(), 'стиль картки');
+    const accent = await menuOther(t, 'm:i8:accent:');
+    await fk(t, accent).click();
+    eq(await card(t, 'i8').getAttribute('data-accent'), accent.split(':').pop(), 'колір картки');
+    const bg = await menuOther(t, 'm:i8:bg:');
+    await fk(t, bg).click();
+    eq(await card(t, 'i8').getAttribute('data-bg'), bg.split(':').pop(), 'фон картки');
+    await closeMenu(t);
+    // Перший модуль із кількома видами (кнопки виду на картці).
+    const vid = await page.evaluate(() => [...document.querySelectorAll('#eb-grid > .eb-mod')]
+      .find(n => n.querySelectorAll('[data-fk^="view:"]').length > 1)?.getAttribute('data-id') ?? null);
+    ok(vid, 'на дашборді немає модуля з кількома видами');
+    const before = await body(t, vid);
+    await menuOpen(t, vid);
+    const view = await menuOther(t, `m:${vid}:view:`);
+    ok(view, `у меню модуля ${vid} немає іншого виду`);
+    await fk(t, view).click();
+    await closeMenu(t);
+    ok((await body(t, vid)) !== before, 'вид модуля змінився');
+    eq(await fk(t, `view:${vid}:${view.split(':').pop()}`).getAttribute('aria-pressed'), 'true', 'кнопка виду на картці');
+    await noSideScroll(t, 'після меню');
+  });
+
+  await step(t, '«Таблицею»: двійник графіка й назад', async () => {
+    const id = (await fk(t, 'table:i11').count()) ? 'i11'
+      : (await page.locator('#eb-grid [data-fk^="table:"]').first().getAttribute('data-fk')).slice('table:'.length);
+    eq(await page.locator(`[data-chart="${id}"] table`).count(), 0, 'на старті графік, не таблиця');
+    await hitFk(t, `table:${id}`);
+    ok(await page.locator(`[data-chart="${id}"] table`).count() > 0, 'таблиця замість графіка');
+    eq(await fk(t, `table:${id}`).getAttribute('aria-pressed'), 'true', '«Таблицею» натиснуто');
+    await scrollToCard(t, id);
+    await shot(t, 'table-twin');
+    await privacy(t, '«Таблицею»');
+    await hitFk(t, `table:${id}`);
+    eq(await page.locator(`[data-chart="${id}"] table`).count(), 0, 'знову графік');
+  });
+
+  await step(t, 'копії модуля до межі; п’ята — відмова з точним текстом; копії прибрано', async () => {
+    eq((await idsOf(t, 'staffing')).length, 1, 'одна «Укомплектованість» на старті');
+    for (let n = 2; n <= 4; n += 1) {
+      await menuPick(t, 'i8', 'copy');
+      eq((await idsOf(t, 'staffing')).length, n, `копія ${n}`);
+      has(await toastText(t), 'поставлено поруч.', 'повідомлення про копію');
+    }
+    await menuPick(t, 'i8', 'copy');
+    eq((await idsOf(t, 'staffing')).length, 4, 'п’ята копія не поставилась');
+    eq(await toastText(t), COPY_LIMIT_TEXT, 'текст межі копій');
+    eq(await toastBad(t), true, 'межа копій — повідомлення-попередження');
+    eq(await liveText(t), COPY_LIMIT_TEXT, 'межа копій дійшла до живого регіону');
+    has(await card(t, 'i8').locator('.eb-badge--copies').textContent(), '4 з 4', 'картка каже «копій 4 з 4»');
+    await shot(t, 'copy-limit');
+    await closeMenu(t);
+    for (const id of (await idsOf(t, 'staffing')).filter(id => id !== 'i8')) {
+      await menuPick(t, id, 'remove');
+      has(await toastText(t), 'прибрано з дашборда.', 'повідомлення про прибраний модуль');
+    }
+    eq((await idsOf(t, 'staffing')).length, 1, 'копії прибрано');
+    await dropToast(t);
+  });
+
+  let unit = null;
+  await step(t, 'каталог: фільтри з лічильниками, пошук, порожній пошук, поставити модуль', async () => {
+    unit = await catalog(t, { shots: true });
+  });
+
+  await step(t, '«Картка підрозділу»: список підрозділів', async () => {
+    ok(unit?.moduleId === 'unit-card', `«Картки підрозділу» немає серед доступних у каталозі (${unit?.moduleId})`);
+    const select = fk(t, `unit:${unit.id}`);
+    const values = await select.locator('option').evaluateAll(list => list.map(n => n.value));
+    ok(values.length >= 2, `у списку підрозділів замало значень: ${values.length}`);
+    const before = await body(t, unit.id);
+    const now = await select.inputValue();
+    const next = values.find(value => value !== now);
+    await select.selectOption(next);
+    await t.page.waitForTimeout(80);
+    eq(await fk(t, `unit:${unit.id}`).inputValue(), next, 'вибраний підрозділ');
+    ok((await body(t, unit.id)) !== before, 'картка підрозділу не змінилася');
+    eq(await focusKey(t), `unit:${unit.id}`, 'фокус лишається на списку');
+  });
+
+  await step(t, 'карусель: кнопки, крапки, клавіші, перемикач, відлік', async () => {
+    const cur = () => page.locator('#eb-grid [data-fk^="cdot:i18:"][aria-current="true"]').getAttribute('data-fk');
+    const count = () => card(t, 'i18').locator('.eb-carousel-count').textContent();
+    await fk(t, 'cnext:i18').scrollIntoViewIfNeeded();
+    eq(await cur(), 'cdot:i18:0', 'перший слайд');
+    match(await count(), /^наступний через \d:\d\d$/u, 'відлік');
+    await hitFk(t, 'cnext:i18');
+    eq(await cur(), 'cdot:i18:1', '▶ — другий слайд');
+    await hitFk(t, 'cprev:i18');
+    eq(await cur(), 'cdot:i18:0', '◀ — перший слайд');
+    await hitFk(t, 'cdot:i18:2');
+    eq(await cur(), 'cdot:i18:2', 'крапка — третій слайд');
+    await fk(t, 'track:i18').focus();
+    await page.keyboard.press('Home');
+    eq(await cur(), 'cdot:i18:0', 'Home — перший слайд');
+    await page.keyboard.press('End');
+    eq(await cur(), 'cdot:i18:2', 'End — останній слайд');
+    await page.keyboard.press('ArrowLeft');
+    eq(await cur(), 'cdot:i18:1', 'стрілка ліворуч');
+    const inert = await page.$$eval('[data-fk="track:i18"] .eb-carousel-slide', list => list.map(n => n.inert));
+    eq(inert, [true, false, true], 'неактивні слайди недоступні для фокусу');
+    await hitFk(t, 'cauto:i18');
+    eq(await fk(t, 'cauto:i18').getAttribute('aria-checked'), 'false', 'перемикач вимкнено');
+    eq(await count(), 'гортання вимкнено', 'відлік каже, що гортання вимкнено');
+    await hitFk(t, 'cauto:i18');
+    eq(await fk(t, 'cauto:i18').getAttribute('aria-checked'), 'true', 'перемикач знову ввімкнено');
+    match(await count(), /^наступний через \d:\d\d$/u, 'відлік знову');
+    await scrollToCard(t, 'i18');
+    await shot(t, 'carousel');
+  });
+
+  await step(t, 'вкладки теки: стрілки, Home, End; дашборд той самий', () => tabs(t));
+
+  await step(t, '«Конструктор» і анімація', async () => {
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await hitFk(t, 'edit-toggle');
+    has(await toastText(t), 'Конструктор: з’явиться в наступному кроці.', '«Конструктор» пояснює');
+    await dropToast(t);
+    if (t.reduced) {
+      eq(await fk(t, 'motion').textContent(), MOTION.system, 'перемикач анімації під «зменшити рух»');
+      return;
+    }
+    eq(await fk(t, 'motion').textContent(), MOTION.on, 'анімація на старті');
+    await hitFk(t, 'motion');
+    eq(await page.locator('.ws-easybase[data-motion="off"]').count(), 1, 'анімацію вимкнено');
+    eq(await fk(t, 'motion').getAttribute('aria-pressed'), 'false', 'стан перемикача');
+    eq(await liveText(t), 'Анімацію вимкнено.', 'живий регіон про анімацію');
+  });
+
+  let saved = null;
+  await step(t, 'перезавантаження відновлює розклад і анімацію з даних профілю', async () => {
+    saved = await reloadKeeps(t);
+    if (!t.reduced) {
+      eq(await page.locator('.ws-easybase[data-motion="off"]').count(), 1, 'анімація вимкнена й після перезавантаження');
+      ok((await mockInfo(t)).keys.includes('tables.easybase-ui'), 'запис інтерфейсу easyBASE не збережено');
+      await hitFk(t, 'motion');
+      eq(await page.locator('.ws-easybase[data-motion="off"]').count(), 0, 'анімацію знову ввімкнено');
+    }
+  });
+
+  await step(t, 'стан «Дані завантажуються…» під час «Оновити»', async () => {
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await mock(t, { delay: 1500 });
+    await hitFk(t, 'refresh');
+    await until(t, () => {
+      const cards = [...document.querySelectorAll('#eb-grid > .eb-mod')];
+      return cards.length && cards.every(n => n.getAttribute('data-status') === 'loading');
+    }, null, 'усі модулі завантажуються');
+    eq(await fk(t, 'refresh').getAttribute('aria-disabled'), 'true', '«Оновити» недоступне під час читання');
+    eq(await fk(t, 'refresh').textContent(), 'Читаю таблиці…', 'текст кнопки під час читання');
+    const waits = await page.$$eval('#eb-grid .eb-mod-wait', list => [...new Set(list.map(n => n.textContent))]);
+    eq(waits, ['Дані завантажуються…'], 'текст стану завантаження');
+    await shot(t, 'loading');
+    await mock(t, { delay: 0 });
+    await ready(t);
+    has(await toastText(t), 'Дані оновлено:', 'повідомлення після «Оновити»');
+    eq(await layoutSig(t), saved, 'розклад після «Оновити»');
+  });
+
+  await step(t, 'стан «Дані застаріли…»: файл змінено після читання', async () => {
+    await mock(t, { stale: true });
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await until(t, () => document.querySelectorAll('#eb-grid > .eb-mod[data-status="stale"]').length > 0, null, 'застарілі модулі');
+    const stale = await statusIds(t, 'stale');
+    ok(FUEL_MODULES.every(m => stale.includes(m)), `застарілими мали стати модулі ПММ: ${stale.join(', ')}`);
+    ok(stale.every(m => FUEL_MODULES.includes(m)), `застарілими стали модулі без книги ПММ: ${stale.join(', ')}`);
+    has(await card(t, 'i11').textContent(), 'Дані застаріли: таблицю змінено після читання', 'текст застарілих даних');
+    has(await liveText(t), 'Дані застаріли', 'живий регіон про застарілі дані');
+    await scrollToCard(t, 'i11');
+    await shot(t, 'stale');
+    await hitFk(t, 'stale:i11');
+    await ready(t);
+    eq((await statusIds(t, 'stale')).length, 0, 'після «Оновити» застарілих немає');
+    has(await toastText(t), 'Дані оновлено:', 'повідомлення після оновлення застарілих');
+  });
+
+  await step(t, 'стан «Не вдалося прочитати таблицю»: книга ПММ не читається', async () => {
+    await mock(t, { readError: true });
+    await page.reload();
+    await ready(t);
+    const bad = await statusIds(t, 'error');
+    ok(FUEL_MODULES.every(m => bad.includes(m)), `помилку мали показати модулі ПММ: ${bad.join(', ')}`);
+    ok(bad.every(m => FUEL_MODULES.includes(m)), `помилку показали модулі без книги ПММ: ${bad.join(', ')}`);
+    has(await card(t, 'i11').textContent(), 'Не вдалося прочитати таблицю', 'текст помилки на картці');
+    const sub = await card(t, 'i11').locator('.eb-mod-sub').textContent();
+    has(sub, 'Додаток по ПММ (не прочитано)', 'джерело модуля каже, що файл не прочитано');
+    ok(!sub.includes('у теці немає'), `джерело модуля каже «у теці немає», хоча файл у теці є: ${sub}`);
+    eq(await card(t, 'i8').getAttribute('data-status'), null, 'інші модулі працюють');
+    await scrollToCard(t, 'i11');
+    await shot(t, 'read-error');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await shot(t, 'read-error-top');
+    await mock(t, { readError: null });
+    await page.reload();
+    await ready(t);
+    eq((await statusIds(t, 'error')).length, 0, 'помилка зникла, коли книга читається');
+  });
+
+  await step(t, 'закритий профіль: примітка, розклад не записується, після входу — збережений', async () => {
+    await mock(t, { locked: true });
+    await page.reload();
+    await ready(t, 20);
+    eq(await page.locator('.eb-view > .eb-strip[role="note"]').first().textContent(), DOC_LOCKED, 'примітка про закриті дані профілю');
+    eq(await order(t), DEFAULT_ORDER, 'без даних профілю — типовий розклад');
+    const sets = (await mockInfo(t)).sets;
+    await menuPick(t, 'i8', `size:${(await card(t, 'i8').getAttribute('data-w')) === '4' ? '6' : '4'}`);
+    await closeMenu(t);
+    await page.waitForTimeout(700);
+    eq((await mockInfo(t)).sets, sets, 'із закритим профілем нічого не записується');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await shot(t, 'locked');
+    await mock(t, { locked: false });
+    await page.reload();
+    await ready(t, saved.length);
+    eq(await layoutSig(t), saved, 'після входу — збережений розклад');
+    eq(await page.locator('.eb-view > .eb-strip[role="note"]').count(), 0, 'примітки вже немає');
+  });
+
+  await step(t, 'смуга «Мого дашборда»: шість плиток = числа KPI-карток (весь період, без фільтрів)', async () => {
+    const probe = await fetch(new URL('workspace/tables-mine.js', BASE)).then(r => (r.ok ? r.headers.get('content-type') ?? '' : ''), () => '');
+    if (!probe.includes('javascript')) {
+      t.notes.push('смугу «Мого дашборда» не перевірено: модуль tables-mine.js доступний лише на сервері розробки (vite), не в зібраному dist');
+      return;
+    }
+    await setPeriod(t, 'all');
+    eq(await chipCount(t), 0, 'без фільтрів');
+    const result = await page.evaluate(async () => {
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = '/dashboard-module-catalog.css';
+      link.dataset.harness = '';
+      document.head.append(link);
+      const host = document.createElement('section');
+      host.className = 'ewmc-tables';
+      host.dataset.harness = '';
+      host.style.cssText = 'margin:12px auto;max-width:1216px;padding:12px;background:#111;border-radius:12px';
+      document.querySelector('.ws-easybase').prepend(host);
+      const mod = await import('/workspace/tables-mine.js');
+      mod.resetTablesStripCache();
+      mod.mountTablesStrip(host, { invoke: window.__TAURI_INTERNALS__.invoke, target: null });
+      return true;
+    });
+    ok(result, 'смугу не змонтовано');
+    await until(t, () => document.querySelectorAll('.ewmc-tables [data-tile]').length === 6, null, 'шість плиток смуги', 15000);
+    const tiles = await page.$$eval('.ewmc-tables [data-tile]', list => list.map(n => [n.getAttribute('data-tile'), n.querySelector('.ewmc-tables-value').textContent]));
+    const cards = await page.$$eval('#eb-grid > .eb-mod[data-kind="kpi"]', list => Object.fromEntries(list.map(n => [n.dataset.module, n.querySelector('.ebc-kpi-value')?.textContent ?? ''])));
+    const norm = text => String(text).replace(/\s+/gu, '');
+    for (const [tile, value] of tiles) {
+      eq(norm(value), norm(cards[MINE_TO_MODULE[tile]]), `плитка «${tile}» = картка ${MINE_TO_MODULE[tile]}`);
+    }
+    has(await page.locator('.ewmc-tables').textContent(), 'станом на 07.12.2026', 'смуга каже «станом на»');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await rest(t);
+    // Смуга згори й ряд KPI-карток під нею — на одному знімку.
+    const bottom = await page.evaluate(() => Math.ceil(document.querySelector('#eb-grid > .eb-mod[data-id="i1"]').getBoundingClientRect().bottom + window.scrollY + 12));
+    const stripShot = path.join(SHOTS, `${t.name}-mine-strip.png`);
+    await page.screenshot({ path: stripShot, fullPage: true, clip: { x: 0, y: 0, width: t.vp.width, height: bottom } });
+    t.shots.push(stripShot);
+    // Закритий профіль: смуга рахує без рішень і каже про це.
+    await mock(t, { locked: true });
+    await page.evaluate(async () => {
+      const mod = await import('/workspace/tables-mine.js');
+      mod.resetTablesStripCache();
+      mod.mountTablesStrip(document.querySelector('.ewmc-tables[data-harness]'), { invoke: window.__TAURI_INTERNALS__.invoke, target: null });
+    });
+    await until(t, text => (document.querySelector('.ewmc-tables')?.textContent ?? '').includes(text), STRIP_LOCKED, 'смуга про закриті дані профілю', 15000);
+    await mock(t, { locked: false });
+    await page.evaluate(() => document.querySelectorAll('[data-harness]').forEach(n => n.remove()));
+  });
+
+  await step(t, 'посилання: tab=tables без mode → «Льотний склад»; focus=fuel → картка «Пальне»', async () => {
+    const folder = (await mockInfo(t)).folder.id;
+    await open(t, '&tab=tables');
+    await until(t, () => document.querySelector('#ws-tables-tab-people')?.getAttribute('aria-selected') === 'true', null, '«Льотний склад» з посилання');
+    await privacy(t, '«Льотний склад» з посилання', { personal: false });
+    await open(t, `&tab=tables&mode=dash&folder=${folder}&focus=fuel`);
+    await ready(t);
+    await until(t, () => document.querySelector('#eb-grid > .eb-mod[data-focus]')?.getAttribute('data-module') === 'kpi-fuel', null, 'підсвічена картка «Пальне»', 5000);
+    eq(await page.evaluate(() => document.activeElement?.closest('.eb-mod')?.getAttribute('data-module')), 'kpi-fuel', 'фокус на картці «Пальне»');
+  });
+
+  await step(t, 'кінець: приватність, бічна прокрутка, невідомі команди', async () => {
+    await privacy(t, 'дашборд наприкінці');
+    await noSideScrollDown(t, 'дашборд наприкінці');
+    eq((await mockInfo(t)).unknown, [], 'команди, яких макет не знає');
+  });
+}
+
+/* ------------------------------------------------------------------ короткий обхід (вужчі екрани) */
+
+async function shortWalk(t) {
+  const { page } = t;
+  await step(t, 'старт: 20 модулів, без бічної прокрутки згори донизу', async () => {
+    await start(t);
+    await shot(t, '01-dashboard');
+    await noSideScrollDown(t, 'дашборд');
+    if (phone(t)) {
+      eq(await fk(t, 'period-select').isVisible(), true, 'на телефоні період — списком');
+      await page.evaluate(() => window.scrollTo(0, 900));
+      await shot(t, '02-dashboard-lower');
+      await page.evaluate(() => window.scrollTo(0, 0));
+    }
+  });
+  await step(t, 'спільний період: чотири періоди', () => periods(t));
+  await step(t, 'фільтри кліком: два чипи, «Скинути всі»', () => twoChips(t, { shots: phone(t) }));
+  await step(t, 'меню «⋯» вміщається на екрані: клавіші, Escape', async () => {
+    await menuKeys(t, 'i8', { shots: true });
+    await menuPick(t, 'i8', `size:${(await card(t, 'i8').getAttribute('data-w')) === '4' ? '6' : '4'}`);
+    await inViewport(t, page.locator('.eb-menu--fixed'), 'меню після зміни розміру');
+    await closeMenu(t);
+    await noSideScroll(t, 'після меню');
+  });
+  await step(t, 'каталог висувною панеллю: пастка фокусу, фільтри, поставити, Escape', () => catalog(t, { shots: true }));
+  await step(t, 'вкладки теки вміщаються: стрілки, Home, End', () => tabs(t));
+  await step(t, 'перезавантаження відновлює розклад', async () => {
+    await reloadKeeps(t);
+    await privacy(t, 'дашборд після перезавантаження');
+    eq((await mockInfo(t)).unknown, [], 'команди, яких макет не знає');
+  });
+}
+
+/* ------------------------------------------------------------------ «зменшити рух» */
+
+async function reducedWalk(t) {
+  const { page } = t;
+  await step(t, 'старт під «зменшити рух»', () => start(t));
+  await step(t, 'перемикач анімації каже про налаштування системи й пояснює', async () => {
+    eq(await fk(t, 'motion').textContent(), MOTION.system, 'текст перемикача');
+    eq(await fk(t, 'motion').getAttribute('aria-pressed'), 'false', 'перемикач не натиснутий');
+    eq(await fk(t, 'motion').getAttribute('aria-disabled'), 'true', 'перемикач позначено недоступним');
+    await hitFk(t, 'motion');
+    has(await toastText(t), 'налаштуваннях системи', 'перемикач пояснює, де вмикається рух');
+    await dropToast(t);
+  });
+  await step(t, 'без анімацій: карусель перескакує, анімацій CSS немає', async () => {
+    await fk(t, 'cnext:i18').scrollIntoViewIfNeeded();
+    await rest(t);
+    const running = await page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running').map(a => a.animationName || a.constructor.name));
+    eq(running, [], 'анімації, що грають під «зменшити рух»');
+    eq(await page.evaluate(() => getComputedStyle(document.querySelector('[data-fk="track:i18"]')).scrollBehavior), 'auto', 'стрічка каруселі без плавного гортання');
+    await fk(t, 'cnext:i18').click();
+    const jump = await page.evaluate(() => { const n = document.querySelector('[data-fk="track:i18"]'); return [Math.round(n.scrollLeft), n.clientWidth]; });
+    ok(Math.abs(jump[0] - jump[1]) <= 1, `карусель не перескочила одразу: ${jump.join(' / ')}`);
+    await scrollToCard(t, 'i18');
+    await shot(t, 'carousel');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await shot(t, 'dashboard');
+    await noSideScroll(t, 'дашборд під «зменшити рух»');
+  });
+}
+
+/* ------------------------------------------------------------------ годинник: карусель гортає сама */
+
+async function clockWalk(t) {
+  const { page } = t;
+  await step(t, 'карусель гортає сама раз на хвилину і стоїть, коли вимкнено', async () => {
+    await open(t);
+    await ready(t, 20);
+    await page.clock.pauseAt(new Date(NOW.getTime() + 2000));
+    await fk(t, 'cnext:i18').scrollIntoViewIfNeeded();
+    const cur = () => page.locator('#eb-grid [data-fk^="cdot:i18:"][aria-current="true"]').getAttribute('data-fk');
+    const count = () => card(t, 'i18').locator('.eb-carousel-count').textContent();
+    const secondsLeft = async () => {
+      const m = (await count()).match(/^наступний через (\d):(\d\d)$/u);
+      ok(m, `відлік: ${await count()}`);
+      return Number(m[1]) * 60 + Number(m[2]);
+    };
+    const settle = () => page.waitForTimeout(800);
+    eq(await cur(), 'cdot:i18:0', 'перший слайд');
+    const left = await secondsLeft();
+    ok(left > 5, `замало часу до гортання: ${left}`);
+    await page.clock.runFor(5000);
+    eq(await secondsLeft(), left - 5, 'відлік через 5 с');
+    eq(await cur(), 'cdot:i18:0', 'слайд через 5 с');
+    await page.clock.runFor((left - 5) * 1000);
+    eq(await cur(), 'cdot:i18:1', 'слайд через хвилину');
+    await scrollToCard(t, 'i18');
+    await shot(t, 'carousel-turning');
+    await settle();
+    eq(await count(), 'наступний через 1:00', 'відлік почався знову');
+    await shot(t, 'carousel-turned');
+    await hitFk(t, 'cauto:i18');
+    eq(await count(), 'гортання вимкнено', 'вимкнено');
+    await page.clock.runFor(150000);
+    eq(await cur(), 'cdot:i18:1', 'вимкнена карусель стоїть');
+    await hitFk(t, 'cauto:i18');
+    eq(await count(), 'наступний через 1:00', 'увімкнено: повна хвилина');
+    await page.clock.runFor(60000);
+    eq(await cur(), 'cdot:i18:2', 'слайд через хвилину після ввімкнення');
+    await settle();
+    await page.clock.runFor(60000);
+    eq(await cur(), 'cdot:i18:0', 'після останнього — перший');
+    await settle();
+    await hitFk(t, 'cnext:i18');
+    await settle();
+    await page.clock.runFor(30000);
+    eq(await cur(), 'cdot:i18:1', 'ручне гортання починає хвилину знову');
+    eq(await count(), 'наступний через 0:30', 'відлік після ручного гортання');
+  });
+}
+
+/* ------------------------------------------------------------------ запуск */
+
+const RUNS = [
+  { name: 'wide', vp: { width: 1440, height: 900 }, walk: fullWalk },
+  { name: 'laptop', vp: { width: 1180, height: 800 }, walk: shortWalk },
+  { name: 'small', vp: { width: 1024, height: 700 }, walk: shortWalk },
+  { name: 'phone', vp: { width: 390, height: 844 }, walk: shortWalk },
+  { name: 'reduced', vp: { width: 1440, height: 900 }, reduced: true, walk: reducedWalk },
+  { name: 'clock', vp: { width: 1440, height: 900 }, clock: true, walk: clockWalk },
+];
+
+function chosenRuns() {
+  const width = Number(opt('--width', 0));
+  if (width) {
+    const height = Number(opt('--height', 900));
+    return [{ name: `custom-${width}x${height}${REDUCED ? '-reduced' : ''}`, vp: { width, height }, reduced: REDUCED, walk: width >= 1300 ? fullWalk : shortWalk }];
+  }
+  return RUNS.filter(run => !ONLY.length || ONLY.some(part => run.name.includes(part)))
+    .map(run => (REDUCED ? { ...run, name: `${run.name}-reduced`, reduced: true } : run));
+}
+
+const isFavicon = url => /\/favicon\.ico(\?|$)/u.test(String(url || ''));
+
+async function main() {
+  if (!existsSync(MOCK)) {
+    console.error(`Немає макета команд ${MOCK}. Спершу: CARGO_TARGET_DIR=… node .claude/skills/run-easywar/easybase-mock.mjs`);
+    process.exit(2);
+  }
+  mkdirSync(SHOTS, { recursive: true });
+  const { chromium } = playwright();
+  const executablePath = process.env.CHROMIUM_PATH || (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
+  const browser = await chromium.launch({ executablePath });
+  const results = [];
+  try {
+    for (const run of chosenRuns()) {
+      const context = await browser.newContext({
+        viewport: run.vp, deviceScaleFactor: 1, locale: 'uk-UA', timezoneId: 'Europe/Kyiv',
+        reducedMotion: run.reduced ? 'reduce' : 'no-preference',
+      });
+      await context.addInitScript({ path: MOCK });
+      await context.clock.install({ time: NOW });
+      const page = await context.newPage();
+      const t = { name: run.name, vp: run.vp, reduced: Boolean(run.reduced), clock: Boolean(run.clock), page, problems: [], steps: [], shots: [], notes: [] };
+      page.on('console', m => { if (m.type() === 'error' && !isFavicon(m.location()?.url)) t.problems.push(`помилка консолі: ${m.text()}`); });
+      page.on('pageerror', e => t.problems.push(`помилка сторінки: ${e.message}`));
+      page.on('response', r => { if (r.status() >= 400 && !isFavicon(r.url())) t.problems.push(`HTTP ${r.status()}: ${r.url()}`); });
+      page.on('dialog', d => { t.problems.push(`системний діалог: ${d.type()}`); d.dismiss().catch(() => {}); });
+      page.on('popup', () => t.problems.push('відкрилося нове вікно'));
+      const from = ASSERTS;
+      let error = null;
+      try {
+        await run.walk(t);
+        if (t.problems.length) throw new Error(`[${run.name}] ${t.problems.join(' | ')}`);
+      } catch (e) {
+        error = e;
+      }
+      results.push({ run, t, asserts: ASSERTS - from, error });
+      const size = `${run.vp.width}×${run.vp.height}${run.reduced ? ', зменшити рух' : ''}${run.clock ? ', годинник' : ''}`;
+      console.log(`${error ? 'FAIL' : 'ok  '} ${run.name} (${size}): кроків ${t.steps.length}, перевірок ${ASSERTS - from}${error ? `\n     ${error.message.split('\n').slice(0, process.env.SMOKE_VERBOSE ? 30 : 1).join('\n     ')}` : ''}`);
+      for (const note of t.notes) console.log(`     примітка: ${note}`);
+      await context.close();
+    }
+  } finally {
+    await browser.close();
+  }
+  const failed = results.filter(r => r.error);
+  console.log('');
+  for (const r of results) for (const line of r.t.steps) console.log(`  + ${r.run.name} · ${line}`);
+  const shots = results.flatMap(r => r.t.shots);
+  console.log(`\nзнімки (${shots.length}) у ${SHOTS}:`);
+  for (const file of shots) console.log(`  ${path.basename(file)}`);
+  const summary = `екранів ${results.length}, пройшло ${results.length - failed.length}, збоїв ${failed.length}, перевірок ${ASSERTS}`;
+  if (failed.length) {
+    console.error(`\nSMOKE FAILED: ${summary}`);
+    process.exit(1);
+  }
+  console.log(`\nSMOKE PASSED: ${summary}; помилок консолі немає (крім favicon 404)`);
+}
+
+main().catch(error => { console.error(`SMOKE FAILED: ${error?.stack ?? error}`); process.exit(1); });
