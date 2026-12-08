@@ -177,6 +177,23 @@ test('таблиці — окремий застосунок easyBASE, вкла�
   assert.ok(!/innerHTML/.test(ui), 'DOM лише через createElement і textContent');
 });
 
+test('easyBASE: конструктор дашборда питає «Прийняти зміни?» до зміни вкладки й теки, «← Розділи» і закриття оболонкою', async () => {
+  const app = await read('src/workspace/easybase/app.js');
+  const tables = await read('src/workspace/tables.js');
+  // mount повертає isDirty: оболонка (requestCloseApp) питає перед закриттям, поки є неприйняті зміни (Q8).
+  assert.match(app, /return \{ unmount: \(\) => container\.replaceChildren\(\), isDirty: \(\) => mounted\.isDirty\(\) \};/);
+  // «← Розділи» спершу виходить із конструктора (діалог у сторінці), і лише тоді просить оболонку закрити.
+  assert.match(app, /if \(!\(await beforeClose\(\)\)\) return;\n\s*window\.parent\?\.EW_WORKSPACE\?\.requestClose\?\.\(\);/);
+  assert.match(app, /brandBar\(\(\) => \(mounted \? mounted\.leave\(\) : Promise\.resolve\(true\)\)\)/);
+  // tables.js: інша вкладка, інша тека й «Додати теку…» — через afterDashboard; назовні — leave і isDirty.
+  assert.match(tables, /if \(mode === state\.mode\) go\(\);\n\s*else afterDashboard\(go\);/);
+  assert.match(tables, /afterDashboard\(\(\) => \{ pick\.value = folderId; go\(\); \}\);/);
+  assert.match(tables, /button\('Додати теку…', \(\) => afterDashboard\(\(\) => run\(async \(\) => \{/);
+  assert.match(tables, /leave: leaveDashboard,\n\s*isDirty: dashboardDirty,/);
+  assert.match(tables, /const dashboardDirty = \(\) => Boolean\(dashboard\?\.current\?\.isDirty\?\.\(\)\);/);
+  assert.match(tables, /entry\.current = view;/);
+});
+
 test('вакантна посада: ПІБ нової особи стає зміною, порожнє поле — ні', () => {
   const vacant = { row: 12, rows: 2, key: 'вакант', section: [], vacant: true, values: { 'G+1': '' } };
   assert.deepEqual(buildChanges(layout, vacant, { C: '  Новенко Олег Олегович ', 'G+1': '05.12.2026' }), [
