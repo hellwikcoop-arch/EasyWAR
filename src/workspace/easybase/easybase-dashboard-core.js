@@ -1,5 +1,5 @@
 // easyBASE: чиста логіка дашборда з модулів (easybase-dashboard.js — лише DOM). Тут: тексти шапки,
-// періоду, станів і приміток; карта показників «Мого дашборда» на модулі (MINE_TO_MODULE) і куди
+// періоду (і перелік дат, не врахованих у «Весь доступний період»), станів і приміток; карта показників «Мого дашборда» на модулі (MINE_TO_MODULE) і куди
 // веде посилання `focus`; рядки сітки на 12 колонок; значки картки; модель меню «⋯» (усі пункти по
 // порядку); пошук у каталозі «Модулі» за основами слів (апостроф будь-якого написання — один) і
 // лічильники фільтрів; відлік каруселі; які модулі застаріли після зміни файлів теки; поля персоналізації
@@ -8,6 +8,7 @@
 import { MINE_TO_MODULE } from '../tables-mine-core.js';
 import { ART_KINDS, COPY_LIMIT, LABELS, MSG, PERIOD_MODES, contextOf, instancesOf, moduleOf, sourceTables } from './easybase-catalog-core.js';
 import { TEXT_LIMITS } from './easybase-state-core.js';
+import { count as countWords, date as dayText, isIso } from './easybase-format-core.js';
 
 export { MINE_TO_MODULE };
 
@@ -40,6 +41,58 @@ const quote = text => `«${text}»`;
 /** Чотири кнопки «Спільного періоду» з точними назвами. */
 export function periodOptions(current) {
   return PERIOD_MODES.map(mode => ({ id: mode, label: LABELS.periodModes[mode], current: mode === current }));
+}
+
+/* --- «Весь доступний період»: не враховані дати (рішення власника «Обріж», range.outliers) --- */
+
+export const OUTLIERS_SHOW = 'Показати';
+export const OUTLIERS_HIDE = 'Сховати';
+export const OUTLIERS_LABEL = 'Не враховані дати';
+/** Що це за дата: поле дати особи або джерело (журнал, ПММ, журнал польотів, перевірки). */
+export const OUTLIER_WHAT = Object.freeze({
+  leave: 'Початок відпустки', leaveEnd: 'Кінець відпустки', parachute: 'Останній стрибок',
+  fuel: 'Дата звіту ПММ', journal: 'Журнал змін', flights: 'Дата польоту', checks: 'Дата перевірки',
+});
+/** Чому дату не враховано. */
+export const OUTLIER_REASONS = Object.freeze({ isolated: 'далеко від решти дат', window: 'поза межами −15 років … +3 роки' });
+
+/**
+ * Примітка під «Весь доступний період»: «Не враховано 1 дату — вона далеко від решти даних.», «… 2 дати — вони …»,
+ * «… 21 дату — вони …» (займенник відсилає до всіх дат, тож «вона» — лише для однієї).
+ */
+export const outlierNote = n => `Не враховано ${countWords(n, ['дату', 'дати', 'дат'])} — ${n === 1 ? 'вона' : 'вони'} далеко від решти даних.`;
+
+/**
+ * Рядки переліку не врахованих дат з `dataset.range.outliers` (у тому самому порядку): дата «дд.мм.рррр»,
+ * що це за дата, де вона (скорочене ім'я особи; для решти — таблиця й рядок) і чому її не враховано.
+ * → [{ key, date, dateText, what, where, reason, reasonText }].
+ */
+export function outlierRows(dataset) {
+  const people = new Map(arr(dataset?.people).map(person => [person.id, person]));
+  const tables = new Map(arr(dataset?.tables).map(table => [table.id, table]));
+  const sources = {
+    fuel: arr(dataset?.fuel), journal: arr(dataset?.journal),
+    flights: arr(dataset?.moduleRows?.flights), checks: arr(dataset?.moduleRows?.checks),
+  };
+  const whereOf = stamp => {
+    if (stamp.source === 'person') {
+      const person = people.get(stamp.id);
+      return person ? person.short || person.name || '' : '';
+    }
+    const row = arr(sources[stamp.source]).find(item => item.id === stamp.id);
+    if (!row) return '';
+    const file = String(row.fileName ?? '').replace(/\.[^.]+$/u, '');
+    const label = tables.get(row.table)?.label ?? [file, row.sheet].filter(Boolean).join(DOT);
+    return Number.isInteger(row.row) ? `${label}, рядок ${row.row}` : label;
+  };
+  return arr(dataset?.range?.outliers).filter(stamp => isIso(stamp?.date)).map(stamp => {
+    const reason = stamp.reason === 'window' ? 'window' : 'isolated';
+    return {
+      key: `${stamp.source}:${stamp.id}:${stamp.field}`, date: stamp.date, dateText: dayText(stamp.date),
+      what: OUTLIER_WHAT[stamp.source === 'person' ? stamp.field : stamp.source] ?? 'Дата',
+      where: whereOf(stamp), reason, reasonText: OUTLIER_REASONS[reason],
+    };
+  });
 }
 
 /** Текст стану картки: 'empty' | 'loading' | 'error' | 'stale' (невідомий — «Немає даних»). */

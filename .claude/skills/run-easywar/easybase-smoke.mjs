@@ -11,7 +11,8 @@
 // шторка «Зв’язки таблиць», «Розірвати»), картки KPI мишею й з клавіатури, «Склад модуля», підказки позначок,
 // «Розумний модуль», пошкоджений запис теки,
 // карусель, стани (завантаження, помилка, застарілі), вкладки, «Картка підрозділу», живий регіон,
-// перезавантаження, закритий профіль, приватність, бічна прокрутка, помилки консолі.
+// перезавантаження, закритий профіль, приватність, бічна прокрутка, помилки консолі, «Весь доступний період» без
+// строків і з переліком не врахованих дат (перемикач макета stray).
 //
 //   CARGO_TARGET_DIR=… node .claude/skills/run-easywar/easybase-mock.mjs        # один раз
 //   node .claude/skills/run-easywar/easybase-smoke.mjs [--url http://localhost:4173/]
@@ -45,7 +46,13 @@ const PAGE = new URL('workspace/app.html?app=easybase', BASE).href;
 
 // Синтетичне «сьогодні» набору даних; сторінка живе за київським часом.
 const NOW = new Date('2026-12-07T09:00:00+02:00');
-const RANGES = { week: '01.12.2026–07.12.2026', month: '08.11.2026–07.12.2026', all: '04.05.2025–23.11.2027', chosen: '01.10.2026–31.10.2026' };
+// «Весь доступний період» — лише дати подій, без строків ЛЛК/ПМО і перевірок («Обріж»): до останньої відпустки.
+const RANGES = { week: '01.12.2026–07.12.2026', month: '08.11.2026–07.12.2026', all: '04.05.2025–25.01.2027', chosen: '01.10.2026–31.10.2026' };
+// Перелік не врахованих дат під «Весь доступний період» (перемикач макета stray: одна відпустка 2016 року).
+const OUTLIERS = {
+  note: 'Не враховано 1 дату — вона далеко від решти даних.', show: 'Показати', hide: 'Сховати', list: 'eb-outliers-list',
+  date: '09.02.2016', what: 'Початок відпустки', why: 'далеко від решти дат',
+};
 const DEFAULT_ORDER = Array.from({ length: 20 }, (_, i) => `i${i + 1}`);
 const DEFAULT_MODULES = ['kpi-people', 'kpi-staffing', 'kpi-marks', 'kpi-hours', 'kpi-fuel', 'kpi-medical', 'sections', 'staffing',
   'medical-timeline', 'attention', 'fuel-dynamics', 'fuel-left', 'klass', 'ranks', 'meteo', 'leave-calendar', 'plan-fact', 'p-carousel',
@@ -367,6 +374,7 @@ async function periods(t, { shots = false } = {}) {
     seen[m] = await text();
     match(seen[m], /^\d\d\.\d\d\.\d{4}–\d\d\.\d\d\.\d{4}$/u, `текст періоду ${m}`);
     eq(await fk(t, 'period-from').count(), m === 'range' ? 1 : 0, `поля дат лише для «Обраного періоду» (${m})`);
+    eq(await page.locator('.eb-outliers').count(), 0, `синтетичні дати всі враховано — примітки «Не враховано» немає (${m})`);
     fuel[m] = await body(t, 'i11');
     staff[m] = await body(t, 'i8');
     eq(await focusKey(t), periodFocus(t, m), 'фокус лишається на перемикачі періоду');
@@ -385,6 +393,60 @@ async function periods(t, { shots = false } = {}) {
   if (shots) { await page.evaluate(() => (document.getElementById('ws-container') ?? document.scrollingElement).scrollTo(0, 0)); await shot(t, 'period-range-chosen'); }
   await setPeriod(t, 'all');
   eq(await text(), seen.all, 'знову весь період');
+}
+
+/** «Обріж»: одна відпустка 2016 року (перемикач макета stray) — межі ті самі, примітка й перелік «Показати». */
+async function outliers(t, { shots = false } = {}) {
+  const { page } = t;
+  const stray = await page.evaluate(() => window.__EASYBASE_MOCK__.stray);
+  ok(stray?.expect?.where, 'макет знає, яку дату відпустки підмінює (перемикач stray)');
+  eq(stray.note, OUTLIERS.note, 'текст примітки в ядрі easyBASE');
+  await mock(t, { stray: true });
+  await page.reload();
+  await ready(t);
+  await setPeriod(t, 'all');
+  eq(await page.locator('.eb-period-text').textContent(), RANGES.all, 'межі «Весь доступний період» не зсунулися через дату 2016 року');
+  const note = page.locator('.eb-outliers-note > span');
+  const toggle = fk(t, 'outliers-toggle');
+  const list = page.locator(`#${OUTLIERS.list}`);
+  eq(await note.textContent(), OUTLIERS.note, 'примітка під межами');
+  eq(await toggle.textContent(), OUTLIERS.show, 'кнопка «Показати»');
+  eq(await toggle.evaluate(n => n.tagName), 'BUTTON', 'розкривачка — кнопка');
+  eq(await toggle.getAttribute('aria-expanded'), 'false', 'перелік згорнуто (aria-expanded)');
+  eq(await toggle.getAttribute('aria-controls'), OUTLIERS.list, 'кнопка керує переліком (aria-controls)');
+  eq(await list.isVisible(), false, 'перелік сховано до натискання');
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(80);
+  eq(await fk(t, 'outliers-toggle').textContent(), OUTLIERS.hide, 'після Enter — «Сховати»');
+  eq(await fk(t, 'outliers-toggle').getAttribute('aria-expanded'), 'true', 'перелік розгорнуто (aria-expanded)');
+  eq(await focusKey(t), 'outliers-toggle', 'фокус лишився на кнопці');
+  eq(await list.isVisible(), true, 'перелік видно');
+  eq(await list.getAttribute('aria-label'), 'Не враховані дати', 'назва переліку');
+  const rows = await page.$$eval('.eb-outliers-row', list => list.map(n => ({
+    reason: n.getAttribute('data-reason'),
+    parts: [...n.children].map(c => `${c.className}=${c.textContent}`),
+  })));
+  eq(rows, [{ reason: 'isolated', parts: [`eb-outliers-date=${OUTLIERS.date}`, `eb-outliers-what=${OUTLIERS.what}`,
+    `eb-outliers-where=${stray.expect.where}`, `eb-outliers-why=${OUTLIERS.why}`] }], 'рядок переліку: дата, графа, де, причина');
+  await noSideScroll(t, 'перелік не врахованих дат');
+  await privacy(t, 'перелік не врахованих дат');
+  if (shots) { await page.evaluate(() => (document.getElementById('ws-container') ?? document.scrollingElement).scrollTo(0, 0)); await shot(t, 'period-outliers'); }
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(80);
+  eq(await fk(t, 'outliers-toggle').getAttribute('aria-expanded'), 'false', 'пробіл згортає перелік');
+  eq(await list.isVisible(), false, 'перелік знову сховано');
+  eq(await focusKey(t), 'outliers-toggle', 'фокус лишився на кнопці після пробілу');
+  for (const m of ['week', 'month', 'range']) {
+    await setPeriod(t, m);
+    eq(await page.locator('.eb-outliers').count(), 0, `примітки немає в періоді ${m}`);
+  }
+  await setPeriod(t, 'all');
+  eq(await note.textContent(), OUTLIERS.note, 'примітка повернулася з «Весь доступний період»');
+  await mock(t, { stray: false });
+  await page.reload();
+  await ready(t);
+  eq(await page.locator('.eb-outliers').count(), 0, 'без перемикача stray примітки знову немає');
 }
 
 async function twoChips(t, { shots = false } = {}) {
@@ -2340,6 +2402,7 @@ async function fullWalk(t) {
   });
 
   await step(t, 'спільний період: чотири періоди й обраний діапазон', () => periods(t, { shots: true }));
+  await step(t, '«Весь доступний період»: дата 2016 року не врахована — примітка, «Показати» з клавіатури, перелік', () => outliers(t, { shots: true }));
 
   await step(t, 'свій період модуля в меню «⋯»', async () => {
     eq(await card(t, 'i11').locator('.eb-badge--ownperiod').count(), 0, 'на старті «Динаміка ПММ» без свого періоду');
@@ -2817,6 +2880,7 @@ async function shortWalk(t) {
     }
   });
   await step(t, 'спільний період: чотири періоди', () => periods(t));
+  await step(t, '«Весь доступний період»: дата 2016 року не врахована — примітка, «Показати» з клавіатури, перелік', () => outliers(t, { shots: phone(t) }));
   await step(t, 'фільтри кліком: два чипи, «Скинути всі»', () => twoChips(t, { shots: phone(t) }));
   await step(t, 'меню «⋯» вміщається на екрані: клавіші, Escape', async () => {
     await menuKeys(t, 'i8', { shots: true });

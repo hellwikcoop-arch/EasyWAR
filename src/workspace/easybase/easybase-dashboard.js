@@ -20,9 +20,10 @@ import { createEasybaseCore } from './easybase-views-core.js';
 import { createEmblem, el } from './easybase-emblem.js';
 import { createPeople, peopleData } from './easybase-hero.js';
 import {
-  CAT_FILTERS, EMPTY_DASHBOARD, MOTION_TEXT, NO_FILTERS, PEOPLE_NO_FILTERS, PERIOD_CAPTION, PERIOD_HINT, PERSONAL_EDIT, PHONES_NOTE,
-  SLIDE_TEXT, TITLE, TURN, addsText, artOptions, bannerNumberHint, bannerSourceOptions, canTable, cardBadges, catalogMeta, catalogView, countdownText,
-  decisionsChanged, filterText, focusTarget, gridRows, menuModel, peopleIgnoredText, peopleRefs, periodOptions, personalFields, personalGroupLabel, slideAddGroups,
+  CAT_FILTERS, EMPTY_DASHBOARD, MOTION_TEXT, NO_FILTERS, OUTLIERS_HIDE, OUTLIERS_LABEL, OUTLIERS_SHOW, PEOPLE_NO_FILTERS, PERIOD_CAPTION,
+  PERIOD_HINT, PERSONAL_EDIT, PHONES_NOTE, SLIDE_TEXT, TITLE, TURN, addsText, artOptions, bannerNumberHint, bannerSourceOptions, canTable,
+  cardBadges, catalogMeta, catalogView, countdownText, decisionsChanged, filterText, focusTarget, gridRows, menuModel, outlierNote, outlierRows,
+  peopleIgnoredText, peopleRefs, periodOptions, personalFields, personalGroupLabel, slideAddGroups,
   slideAddedText, slideEdgeText, slideKey, slideMovedText, slidePlan, slideRemovedText, stateText, staleInstances,
   subLine, titleParts,
 } from './easybase-dashboard-core.js';
@@ -39,6 +40,7 @@ import { COLUMNS_TEXT } from './easybase-columns-core.js';
 
 const quote = text => `«${text}»`;
 const CAT_TITLE_ID = 'eb-cat-title';
+const OUTLIERS_ID = 'eb-outliers-list';
 /** Відступ від краю видимої смуги, коли картку з фокусом підтягує в поле зору після кроку з клавіатури (px). */
 const REVEAL_GAP = 12;
 const message = error => String(error?.message ?? error ?? 'Не вдалося прочитати теку.');
@@ -94,6 +96,7 @@ export function mountEasybaseDashboard(root, {
     catView: 'modules',     // каталог: 'modules' | 'columns' («За стовпцями»)
     catTable: null,         // «За стовпцями»: обрана таблиця
     edit: null,             // конструктор: { snap } — знімок стану на вході (easybase-edit-core.js)
+    outliers: false,        // перелік дат, не врахованих у «Весь доступний період», розгорнуто
   };
   let raw = null;
   let dataset = null;
@@ -619,8 +622,28 @@ export function mountEasybaseDashboard(root, {
       box.append(el('div', { class: 'eb-period-range' }, field('з', from), field('по', to)));
     }
     box.append(el('span', { class: 'eb-period-text', text: range.text }));
+    const outliers = mode === 'all' ? buildOutliers() : null;
+    if (outliers) box.append(outliers);
     box.append(el('p', { class: 'eb-period-hint', text: PERIOD_HINT }));
     return box;
+  }
+  /**
+   * Під «Весь доступний період»: скільки дат не враховано і кнопка «Показати» — розкривний перелік
+   * (дата, що це, де, чому). Дати не зникають мовчки (рішення власника «Обріж»). Немає таких дат — нічого.
+   */
+  function buildOutliers() {
+    const rows = outlierRows(dataset);
+    if (!rows.length) return null;
+    const open = ui.outliers;
+    const toggle = button('eb-btn eb-btn--sm eb-outliers-toggle', open ? OUTLIERS_HIDE : OUTLIERS_SHOW, 'outliers-toggle',
+      () => { ui.outliers = !ui.outliers; render('outliers-toggle'); }, { 'aria-expanded': String(open), 'aria-controls': OUTLIERS_ID });
+    const list = el('ul', { class: 'eb-outliers-list', id: OUTLIERS_ID, 'aria-label': OUTLIERS_LABEL, hidden: !open },
+      rows.map(row => el('li', { class: 'eb-outliers-row', 'data-reason': row.reason },
+        el('span', { class: 'eb-outliers-date', text: row.dateText }),
+        el('span', { class: 'eb-outliers-what', text: row.what }),
+        row.where ? el('span', { class: 'eb-outliers-where', text: row.where }) : null,
+        el('span', { class: 'eb-outliers-why', text: row.reasonText }))));
+    return el('div', { class: 'eb-outliers' }, el('p', { class: 'eb-outliers-note' }, el('span', { text: outlierNote(rows.length) }), toggle), list);
   }
   /**
    * Смужка фільтрів за значенням. `prefix` 'p' — «Льотний склад»: фільтри тут лише видно й прибирають (додають

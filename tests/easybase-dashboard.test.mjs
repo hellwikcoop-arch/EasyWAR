@@ -12,9 +12,11 @@ import { COPY_LIMIT, LABELS, MSG, catalogFor } from '../src/workspace/easybase/e
 import { createEasybaseCore } from '../src/workspace/easybase/easybase-views-core.js';
 import { MINE_TO_MODULE as MINE } from '../src/workspace/tables-mine-core.js';
 import {
-  CAT_FILTERS, CONSTRUCTOR_SOON, MINE_TO_MODULE, PEOPLE_NO_FILTERS, PERIOD_CAPTION, PERSONAL_EDIT, PERSONAL_TEXT, PHONES_NOTE, SLIDE_TEXT, TITLE, TURN,
-  addsText, artOptions, bannerNumberHint, bannerSourceOptions, canTable, cardBadges, catMatch, catPass, catalogMeta, catalogView, countdownText, decisionsChanged,
-  filterText, focusTarget, gridRows, menuModel, normWord, peopleIgnoredText, peopleRefs, periodOptions, personalFields, personalGroupLabel, slideAddGroups, slideAddedText,
+  CAT_FILTERS, CONSTRUCTOR_SOON, MINE_TO_MODULE, OUTLIERS_HIDE, OUTLIERS_LABEL, OUTLIERS_SHOW, OUTLIER_REASONS, OUTLIER_WHAT, PEOPLE_NO_FILTERS,
+  PERIOD_CAPTION, PERSONAL_EDIT, PERSONAL_TEXT, PHONES_NOTE, SLIDE_TEXT, TITLE, TURN, addsText, artOptions, bannerNumberHint, bannerSourceOptions,
+  canTable, cardBadges, catMatch, catPass, catalogMeta, catalogView, countdownText, decisionsChanged, filterText, focusTarget, gridRows, menuModel,
+  normWord, outlierNote, outlierRows, peopleIgnoredText, peopleRefs, periodOptions, personalFields, personalGroupLabel, slideAddGroups,
+  slideAddedText,
   slideEdgeText, slideKey, slideMovedText, slidePlan, slideRemovedText, stateText, staleInstances, stemOf, subLine, titleParts,
 } from '../src/workspace/easybase/easybase-dashboard-core.js';
 import {
@@ -49,6 +51,77 @@ test('тексти дашборда: період, стани, ліміт коп
   assert.equal(CONSTRUCTOR_SOON, 'З’явиться в наступному кроці');
   assert.equal(TURN, 60);
   assert.deepEqual(CAT_FILTERS.map(([, label]) => label), ['Усі', 'Доступні', 'Недоступні', 'Прості', 'Складніші', 'Складні', 'Персоналізація']);
+});
+
+test('«Весь доступний період»: примітка «Не враховано …» з правильною формою, тексти переліку (рішення власника «Обріж»)', () => {
+  assert.deepEqual([1, 2, 4, 5, 11, 21, 22, 25].map(outlierNote), [
+    'Не враховано 1 дату — вона далеко від решти даних.',
+    'Не враховано 2 дати — вони далеко від решти даних.',
+    'Не враховано 4 дати — вони далеко від решти даних.',
+    'Не враховано 5 дат — вони далеко від решти даних.',
+    'Не враховано 11 дат — вони далеко від решти даних.',
+    // 21 дата — «дату», але займенник відсилає до всіх 21 дат: «вони» (правка рецензії).
+    'Не враховано 21 дату — вони далеко від решти даних.',
+    'Не враховано 22 дати — вони далеко від решти даних.',
+    'Не враховано 25 дат — вони далеко від решти даних.',
+  ]);
+  assert.deepEqual([OUTLIERS_SHOW, OUTLIERS_HIDE, OUTLIERS_LABEL], ['Показати', 'Сховати', 'Не враховані дати']);
+  assert.deepEqual(OUTLIER_WHAT, {
+    leave: 'Початок відпустки', leaveEnd: 'Кінець відпустки', parachute: 'Останній стрибок',
+    fuel: 'Дата звіту ПММ', journal: 'Журнал змін', flights: 'Дата польоту', checks: 'Дата перевірки',
+  });
+  assert.deepEqual(OUTLIER_REASONS, { isolated: 'далеко від решти дат', window: 'поза межами −15 років … +3 роки' });
+  assert.ok(Object.isFrozen(OUTLIER_WHAT) && Object.isFrozen(OUTLIER_REASONS));
+});
+
+test('«Весь доступний період»: рядки переліку — дата, що це, де (особа; таблиця й рядок), чому', () => {
+  // Справжній набір даних: давній політ — «далеко від решти дат»; записи журналу змін 16 років тому й через 4 роки — поза
+  // вікном (записи журналу «далеко від решти дат» не бувають: це час запису EasyWAR, а не набрана вручну дата).
+  const journal = [
+    { id: 1, fileName: MODULE_SHEET_FILES.roster, sheet: 'БР', recordKey: 'Тестенко Іван Петрович', cells: '["E5"]', writtenAt: '2010-05-01T08:00:00Z' },
+    { id: 2, fileName: MODULE_SHEET_FILES.roster, sheet: 'БР', recordKey: 'Тестенко Іван Петрович', cells: '["E5"]', writtenAt: '2026-12-01T08:00:00Z' },
+    { id: 3, fileName: 'Інша книга.xlsx', sheet: 'Аркуш', recordKey: 'Тестенко Іван Петрович', cells: '["A1"]', writtenAt: '2031-02-01T08:00:00Z' },
+  ];
+  const views = moduleSheetViews();
+  views.find(item => item.fileName === MODULE_SHEET_FILES.flights).layout.records.push({
+    row: 6, rows: 1, key: 'Тестенко Іван Петрович', section: [], vacant: false, values: { A: '3', B: 'Тестенко Іван Петрович', C: '01.05.2012', D: '1' },
+  });
+  const withJournal = buildDataset({ files: [], books: [], views, extras: [], errors: [], journal }, { today: TODAY });
+  assert.deepEqual(outlierRows(withJournal), [
+    { key: 'journal:w1:time', date: '2010-05-01', dateText: '01.05.2010', what: 'Журнал змін', where: 'Навчальний розрахунок',
+      reason: 'window', reasonText: 'поза межами −15 років … +3 роки' },
+    { key: 'flights:журнал польотів.xlsx|журнал|r6:date', date: '2012-05-01', dateText: '01.05.2012', what: 'Дата польоту',
+      where: 'Журнал польотів, рядок 6', reason: 'isolated', reasonText: 'далеко від решти дат' },
+    { key: 'journal:w3:time', date: '2031-02-01', dateText: '01.02.2031', what: 'Журнал змін', where: 'Інша книга · Аркуш',
+      reason: 'window', reasonText: 'поза межами −15 років … +3 роки' },
+  ]);
+  assert.deepEqual(outlierRows(dataset), [], 'без не врахованих дат — порожньо');
+  assert.deepEqual(outlierRows(null), []);
+  // Решта джерел — на записі у формі набору даних: особа — скорочене ім'я; ПММ і журнал польотів — таблиця й рядок.
+  const shaped = {
+    people: [{ id: 'p1', short: 'ТЕСТЕНКО І.П.', name: 'Тестенко Іван Петрович' }],
+    tables: [{ id: 'pmm|листопад', label: 'ПММ навчальна · Листопад' }],
+    fuel: [{ id: 'pmm|листопад|r7', table: 'pmm|листопад', fileName: 'ПММ навчальна.xlsx', sheet: 'Листопад', row: 7 }],
+    journal: [],
+    moduleRows: { flights: [{ id: 'жп|журнал|r4', table: 'жп|журнал', fileName: 'Журнал польотів.xlsx', sheet: 'Журнал', row: 4 }], checks: [] },
+    range: { outliers: [
+      { date: '2001-10-10', source: 'person', id: 'p1', field: 'parachute', reason: 'window' },
+      { date: '2016-02-09', source: 'person', id: 'p1', field: 'leave', reason: 'isolated' },
+      { date: '2016-02-29', source: 'person', id: 'p1', field: 'leaveEnd', reason: 'isolated' },
+      { date: '2016-05-31', source: 'fuel', id: 'pmm|листопад|r7', field: 'date', reason: 'isolated' },
+      { date: '2030-03-01', source: 'flights', id: 'жп|журнал|r4', field: 'date', reason: 'window' },
+      { date: '2030-04-01', source: 'checks', id: 'немає', field: 'date', reason: 'window' },
+      { date: 'не дата', source: 'person', id: 'p1', field: 'leave', reason: 'isolated' },
+    ] },
+  };
+  assert.deepEqual(outlierRows(shaped).map(row => [row.dateText, row.what, row.where, row.reasonText]), [
+    ['10.10.2001', 'Останній стрибок', 'ТЕСТЕНКО І.П.', 'поза межами −15 років … +3 роки'],
+    ['09.02.2016', 'Початок відпустки', 'ТЕСТЕНКО І.П.', 'далеко від решти дат'],
+    ['29.02.2016', 'Кінець відпустки', 'ТЕСТЕНКО І.П.', 'далеко від решти дат'],
+    ['31.05.2016', 'Дата звіту ПММ', 'ПММ навчальна · Листопад, рядок 7', 'далеко від решти дат'],
+    ['01.03.2030', 'Дата польоту', 'Журнал польотів · Журнал, рядок 4', 'поза межами −15 років … +3 роки'],
+    ['01.04.2030', 'Дата перевірки', '', 'поза межами −15 років … +3 роки'],
+  ], 'зіпсований запис пропущено; таблиці немає — назва книги й аркуша; рядка немає — «де» порожнє');
 });
 
 test('посилання з «Мого дашборда»: перший екземпляр модуля, інакше його вкладка, інакше назва', () => {
@@ -689,6 +762,23 @@ test('«Льотний склад»: фільтри дашборда — сму�
     assert.ok(view.includes(text), `peopleView: немає ${text}`);
   }
   assert.match(view, /Показано \$\{filtered\.length\} з \$\{people\.length\}/u, 'лік карток — після фільтрів дашборда');
+});
+
+test('дашборд easyBASE: «Весь доступний період» — примітка «Не враховано …», «Показати» і розкривний перелік', () => {
+  const period = dash.slice(dash.indexOf('function buildPeriod()'), dash.indexOf('function buildChips('));
+  assert.ok(period.includes("const outliers = mode === 'all' ? buildOutliers() : null;"), 'лише у «Весь доступний період»');
+  for (const text of ['const rows = outlierRows(dataset);', 'if (!rows.length) return null;', 'outlierNote(rows.length)',
+    "open ? OUTLIERS_HIDE : OUTLIERS_SHOW, 'outliers-toggle'", "ui.outliers = !ui.outliers; render('outliers-toggle');",
+    "'aria-expanded': String(open), 'aria-controls': OUTLIERS_ID", "id: OUTLIERS_ID, 'aria-label': OUTLIERS_LABEL, hidden: !open",
+    'row.dateText', 'row.what', 'row.where', 'row.reasonText']) {
+    assert.ok(period.includes(text), `перелік: немає ${text}`);
+  }
+  assert.ok(dash.includes("const OUTLIERS_ID = 'eb-outliers-list';") && dash.includes('outliers: false,'));
+  const css = read('src/workspace/easybase/easybase-modules.css');
+  assert.ok(css.includes('.ws-easybase .eb-outliers-list[hidden]{display:none}'));
+  assert.ok(css.includes('.ws-easybase .eb-outliers{flex:1 1 100%;min-width:0}'));
+  const phone = css.slice(css.indexOf('@media (max-width:700px){'), css.indexOf('}', css.indexOf('.ws-easybase .eb-period-hint{display:none}')) + 1);
+  assert.doesNotMatch(phone, /eb-outliers/u, 'на телефоні примітку не сховано');
 });
 
 test('дашборд easyBASE: картки, стани, меню з клавіатури, карусель', () => {

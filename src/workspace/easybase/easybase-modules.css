@@ -193,6 +193,15 @@
 .ws-easybase .eb-period-text{/* ds:caption */color:var(--weak);font-size:13px;font-variant-numeric:tabular-nums}
 .ws-easybase .eb-period-hint{/* ds:caption */flex:1 1 100%;color:var(--muted);font-size:12px;line-height:1.4}
 .ws-easybase .eb-period-select{display:none;flex:1 1 160px;min-width:0;max-width:260px}
+/* «Весь доступний період»: дати, які не враховано, — примітка, «Показати» і розкривний перелік (видно й на телефоні) */
+.ws-easybase .eb-outliers{flex:1 1 100%;min-width:0}
+.ws-easybase .eb-outliers-note{/* ds:caption */display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:0;color:var(--weak);font-size:13px;line-height:1.4}
+.ws-easybase .eb-outliers-list{display:grid;gap:4px;margin:6px 0 0;padding:0;list-style:none}
+.ws-easybase .eb-outliers-list[hidden]{display:none}
+.ws-easybase .eb-outliers-row{/* ds:caption */display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;padding:5px 9px;border:1px solid var(--line-2);border-radius:8px;color:var(--text);font-size:13px;line-height:1.4}
+.ws-easybase .eb-outliers-date{font-weight:700;font-variant-numeric:tabular-nums}
+.ws-easybase .eb-outliers-where{color:var(--weak);overflow-wrap:anywhere}
+.ws-easybase .eb-outliers-why{color:var(--muted)}
 /* phone: the top of the page is compacted so the first module starts on the first screen */
 @media (max-width:700px){
   .ws-easybase .eb-period{gap:6px 10px;padding:8px 10px}
