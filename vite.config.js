@@ -2,15 +2,16 @@ import { cpSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileS
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
+import { PACKAGE_GLB } from "./src/easywiki-core.js";
 
 const host = process.env.TAURI_DEV_HOST;
 
 // Офлайн-кеш для мобільного перегляду (viewer.html): після збірки записує dist/sw.js
 // зі списком усіх файлів. Версія кешу береться з package.json, тож нова збірка
 // замінює старий кеш. 3D-моделі (.glb), переглядач літаків (aircraft-viewer.html, aircraft-3d/),
-// відео заставки (.mp4), ресурси 3D-карти (map-assets, >100 МБ), ангар і гараж (hangar/, ~330 МБ),
+// відео (.mp4), ресурси 3D-карти (map-assets, >100 МБ), ангар і гараж (hangar/, ~330 МБ),
 // 3D-довідники (сторінки й скрипти guides*, їхні шрифти .woff2) і «Робоче середовище» (workspace*, .wasm) у кеш не входять: у вікнах командування вони не потрібні,
-// моделі важать десятки мегабайтів, а заставка є лише в застосунку.
+// моделі важать десятки мегабайтів.
 // Сервіс-воркер реєструє лише viewer.html; у застосунку Tauri його немає.
 function viewerServiceWorker() {
   return {
@@ -55,10 +56,15 @@ self.addEventListener("fetch", (event) => {
 const HANGAR_DIR = fileURLToPath(new URL("./hangar", import.meta.url));
 const AIRCRAFT_3D_DIR = fileURLToPath(new URL("./src/public/aircraft-3d", import.meta.url));
 // GLB-моделі, які ангар читає з hangar/aircraft-3d/ (не вбудовані в сторінку base64).
-const HANGAR_GLB = ["ka52.glb"];
+const HANGAR_GLB = PACKAGE_GLB;
 
-// Ангар не проходить через бандлер: сторінка, ліниві models/g_*.js (~330 МБ) і контури cards/*.webp копіюються в dist/hangar
-// і в режимі розробки віддаються як є. У вікні Tauri це ті самі файли фронтенду, без другої копії в resources.
+// Ангар не проходить через бандлер і в інсталятор не входить: сторінка, ліниві models/g_*.js (~330 МБ), контури cards/*.webp і aircraft-3d/ka52.glb
+// постачаються окремим пакетом easyWIKI (script/build_easywiki.mjs), який користувач встановлює сам
+// (src-tauri/src/easywiki.rs). У режимі розробки файли hangar/ віддаються як є. Для браузерної
+// перевірки збірки (vite preview, скіл run-easywar) EASYWAR_EMBED_EASYWIKI=1 копіює їх у dist/hangar,
+// як було до 2.3.2.
+const EMBED_EASYWIKI = process.env.EASYWAR_EMBED_EASYWIKI === "1";
+
 function hangarStatic() {
   const send = (req, res, next) => {
     const pathOnly = decodeURIComponent((req.url || "").split("?")[0]);
@@ -74,6 +80,7 @@ function hangarStatic() {
     name: "easywar-hangar-static",
     configureServer(server) { server.middlewares.use(send); },
     closeBundle() {
+      if (!EMBED_EASYWIKI) return;
       const dest = fileURLToPath(new URL("./dist/hangar", import.meta.url));
       mkdirSync(join(dest, "models"), { recursive: true });
       cpSync(join(HANGAR_DIR, "EasyWAR_hangar.html"), join(dest, "EasyWAR_hangar.html"));

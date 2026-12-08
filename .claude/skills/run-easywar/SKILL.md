@@ -29,7 +29,7 @@ python3 .claude/skills/run-easywar/fixtures.py
 ## Build
 
 ```bash
-npm run build
+EASYWAR_EMBED_EASYWIKI=1 npm run build   # the flag copies hangar/ (ангар і гараж, ≈330 MB) into dist/hangar; the installer ships it as a separate package instead
 ```
 
 This writes the frontend to `dist/`. For the desktop path, also build the debug binary (about 1 min with a warm cargo cache):
@@ -113,6 +113,7 @@ Driver options:
 - `--width 1600` and `--height 1000`;
 - `--scale 1`;
 - `--shots /tmp/easywar-shots`;
+- `--init <file>`: a script that runs in every frame before the page's own code (`context.addInitScript`), e.g. the easyBASE command mock below;
 - `CHROMIUM_PATH` env var to use another Chromium.
 
 The driver echoes every line as `> cmd`. A failing command prints `error: …` and the run continues.
@@ -130,6 +131,41 @@ The driver echoes every line as `> cmd`. A failing command prints `error: …` a
 | `ss [name]` / `ss-el <sel> [name]` | screenshot of the viewport / of one element → `/tmp/easywar-shots/<name>.png` |
 | `errors` | page errors, console errors and HTTP ≥ 400 responses collected so far |
 | `quit` | close the browser (also happens at end of stdin) |
+
+## easyBASE in the browser: command mock and smoke
+
+easyBASE (`workspace/app.html?app=easybase`) reads table folders only through Tauri commands, so in a plain browser it shows a note and nothing else. `easybase-mock.mjs` builds the synthetic folder (`tests/fixtures/easybase-synthetic.mjs`), reads it with the real Rust reader (`cargo run --example excel_form_contract_runner`, through `tests/helpers/easybase-reader.mjs`) and writes `/tmp/easywar-easybase-mock.js`. That script sets `window.__TAURI_INTERNALS__ = { invoke }` and answers what the page asks: `table_repo_list_folders`, `table_repo_scan`, `excel_form_inspect`, `excel_form_read`, `excel_form_check_extras`, `excel_form_folder_journal`, `excel_form_history` (empty), `table_repo_open_in_editor` (does nothing), `collective_share_inbox` (`{code:'none'}`, for the EasyFLY poller) and `profile_data_get/set/remove/list` (in memory). Any other command fails with «Макет easyBASE: команда … недоступна» and is listed in `__EASYBASE_MOCK__.unknown`. Synthetic data only; the generated file stays in `/tmp` and is never committed, and nothing under `src/` refers to it (`tests/easybase-boundaries.test.mjs`).
+
+```bash
+CARGO_TARGET_DIR=src-tauri/target node .claude/skills/run-easywar/easybase-mock.mjs   # ~1 s warm, minutes on a cold cargo
+npm run build && nohup npx vite preview --port 4173 --strictPort >/tmp/easywar-preview.log 2>&1 &
+node .claude/skills/run-easywar/driver.mjs --init /tmp/easywar-easybase-mock.js --width 1440 --height 900 <<'EOF'
+open workspace/app.html?app=easybase
+wait-for #eb-grid .eb-mod
+wait 1500
+ss easybase-dashboard
+eval window.__EASYBASE_MOCK__.unknown
+EOF
+```
+
+Mock switches live in `window.__EASYBASE_MOCK__` (and in the tab's sessionStorage, so they and the in-memory profile survive a reload): `.set({ locked, readError, stale, delay, stray })`, `.reset()`, `.calls`, `.unknown`, `.dump()` (the profile records), `.stray`. The same from the address: `&ebmock=locked,error,stale,slow,stray`.
+- `locked: true` — `profile_data_*` fail like Rust before the profile is opened: the dashboard shows «Розклад дашборда не збережеться…» and keeps the layout in memory only.
+- `readError: true` (the fuel book) or a file name — `excel_form_inspect/read` fail for that file. The shared folder read caches good files, so set it **before** a reload.
+- `stale: true` or a file name — `table_repo_scan` reports a newer time and size for the file. Set it **after** the first read, then `window.dispatchEvent(new Event('focus'))`: the file's modules turn «Дані застаріли…».
+- `delay: 1500` — every command except `profile_data_*` answers late, so «Дані завантажуються…» stays on screen.
+- `stray: true` (smoke only) — `excel_form_read` returns one leave date of 09.02.2016 for one synthetic person (a record whose leave sits between the others), so «Весь доступний період» keeps its range and shows «Не враховано 1 дату — вона далеко від решти даних.» with «Показати». `.stray` says which record and what the list row must read (computed by the generator with the easyBASE core). Set it **before** a reload.
+
+`easybase-smoke.mjs` is the P4/P5 smoke of the real dashboard (ported from the prototype's `proto/test/smoke.mjs`). It walks the default layout, the four periods and a chosen range, the «Весь доступний період» note and «Показати» list of unaccounted dates (switch `stray`; Enter and Space on the disclosure, `aria-expanded`, focus kept, no note in other periods), a card's own period, two click filters and «Скинути всі», the «⋯» menu (arrow keys, Tab trap, Escape, size, view, style, colour, background), «Таблицею», copies up to the limit (the 5th is refused with the exact text), the catalog (every filter count, search, empty search, place a module), «Картка підрозділу», the carousel (buttons, dots, keys, switch, countdown `наступний через M:SS`; the `clock` run pauses the page clock and checks the one-minute turn), tabs (arrows, Home, End; `tab=tables` without `mode` opens «Льотний склад»; `focus=fuel` lights the fuel card), the constructor (`.ws-easybase[data-mode="edit"]`; «⠿», «←», «→» and arrow keys with the edge messages; a mouse drag with the ghost and the «Модуль стане тут» placeholder, Escape mid-drag, a drop outside the grid, auto-scroll of `#ws-container` near the edges; a drag from the catalog, docked on wide screens and a drawer on narrow ones; on the phone the drags are real touches sent with CDP `Input.dispatchTouchEvent` and the page must see `pointerType` `touch`; «Прийняти зміни?» with exact texts, button order, Tab trap, Escape = «Редагувати далі», «Не приймати» restoring the layout, «Прийняти» surviving a reload; unaccepted changes are not written; the folder tabs and «← Розділи» ask first; «Повернути типовий дашборд» asks and is undone by «Не приймати»; under «зменшити рух» no animation runs while dragging), the loading / read error / stale states, reload from the in-memory profile, the locked profile, toasts reaching the live region, no `службового користування` / `ДСК`, phone-shaped values or personal columns in `document.body.innerText`, no sideways scroll, no overlap in the black header, and no console errors except the favicon 404. The workspace page itself does not scroll: `#ws-container` (`position: fixed; overflow: auto`) does, so scroll it, not `window`, when a check needs another part of the dashboard. On the Vite dev server it also mounts the «Мій дашборд» strip (`/workspace/tables-mine.js`) and checks that its six tiles equal the KPI cards, and it checks that a background `view.refresh()` (what `tables.js` calls after a write on «Файли» or an EasyFLY poll) keeps focus and every typed letter in a card field, in «Прийняти зміни?» and in the «⋯» menu (a route adds one line to `/workspace/tables.js` that exposes the view); in the built preview those modules have hashed names, so these steps are skipped with a note.
+
+```bash
+node .claude/skills/run-easywar/easybase-smoke.mjs --url http://localhost:4173/ --shots /tmp/easywar-shots/easybase
+node .claude/skills/run-easywar/easybase-smoke.mjs --only wide,phone          # some runs
+node .claude/skills/run-easywar/easybase-smoke.mjs --width 1280 --height 720   # one custom screen
+node .claude/skills/run-easywar/easybase-smoke.mjs --reduced-motion            # every run with «зменшити рух»
+SMOKE_VERBOSE=1 node .claude/skills/run-easywar/easybase-smoke.mjs --only wide # full Playwright call log on failure
+```
+
+Runs: `wide` 1440×900 (full walk), `laptop` 1180×800, `small` 1024×700, `phone` 390×844, `reduced` (1440, reduced motion), `clock` (1440, paused page clock). Every run installs the page clock at 2026-12-07 09:00 Kyiv time, the synthetic «today». It prints `ok`/`FAIL` per run with step and assertion counts and the screenshot list, and exits 0 when everything passed, 1 on any failure (screenshot `fail-<run>.png`), 2 when the mock file is missing. CI does not run it: it needs Chromium, a built or served frontend and the mock.
 
 ## Run (agent path): real desktop window
 

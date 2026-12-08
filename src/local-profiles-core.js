@@ -117,6 +117,27 @@ export function recoverProfileWithCode(profileId, code, newPassword, invokeComma
   return invokeCommand('library_recover', { code, newPassword, profileId });
 }
 
+/** Стан бібліотеки профілю сесії: чи є код відновлення (екран входу пропонує його створити). */
+export function getLibraryStatus(invokeCommand = invoke) {
+  return invokeCommand('library_status');
+}
+
+/**
+ * Код відновлення для профілю сесії: без бібліотеки ('create') вона створюється з кодом,
+ * бібліотека без коду ('reissue') отримує новий код. Потрібен пароль профілю.
+ * → { recoveryCode, status? }: код показується людині один раз.
+ */
+export function createRecoveryCode(kind, password, invokeCommand = invoke) {
+  if (kind === 'create') return invokeCommand('library_create', { password, withRecovery: true });
+  if (kind === 'reissue') return invokeCommand('library_reissue_recovery', { password });
+  return Promise.reject(new Error(`невідомий вид коду відновлення: ${kind}`));
+}
+
+/** «Зберегти у файл»: вікно збереження й текстовий файл із кодом; ім'я файла або `null`, якщо вікно закрили. */
+export function saveRecoveryCodeFile(recoveryCode, invokeCommand = invoke) {
+  return invokeCommand('save_recovery_code', { recoveryCode });
+}
+
 export function getProfileSession(invokeCommand = invoke) {
   return invokeCommand('get_profile_session');
 }

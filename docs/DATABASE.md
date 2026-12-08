@@ -185,6 +185,12 @@ the three tables the same way as `0007`/`0008` and `0021` (dashboard children co
 first, ids and indexes kept); existing profiles do not get the `army` module row (it is switched on in «Профілі»). Migrations
 contain no operational fixtures and create no external integration.
 
+Migration `0029_collective_lan_cursors.sql` (owner decision 2026-12-07, collective exchange in
+the local network) adds `collective_lan_cursors`: for each profile, collective and neighbour
+node public key, the two fetch cursors (own recipient scope and the whole-collective scope) and
+the time of the last exchange. No addresses, envelopes, keys or passwords are stored; neighbour
+addresses live only in memory. Rows cascade with `collectives`.
+
 ## Provenance layers
 
 | Layer | Table | Contract |

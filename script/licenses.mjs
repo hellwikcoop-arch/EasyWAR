@@ -15,6 +15,7 @@ export const SOURCES = [
   { file: 'src/models/CREDITS.md', title: '3D-моделі довідників, переглядача літаків і цілей карти' },
   { file: 'hangar/CREDITS.md', title: 'easyWIKI: ангар і гараж' },
   { file: 'src/ref-art/CREDITS.md', title: 'Силуети й контури' },
+  { file: 'src/workspace/easyfly/art/CREDITS.md', title: 'EasyFLY: силует вертольота і шолом' },
   { file: 'src/public/aircraft-3d/LICENSES.txt', title: 'Бібліотеки переглядача літаків', pre: true },
   { file: 'src/public/workspace/easydoc/licenses/NOTICE', title: 'Офіс: EasyDoc (на основі WordCraft, MIT або Apache-2.0)', pre: true },
   { file: 'src/public/workspace/easyslide/licenses/DeckCraft-NOTICE', title: 'Офіс: EasySlide (на основі DeckCraft, MIT або Apache-2.0)', pre: true },

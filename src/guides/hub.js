@@ -1,6 +1,7 @@
 // Хаб easyWIKI: картки ангара й гаража, довідник БпАК (його в ангарі немає) і довідник бригад.
 // Сторінка працює без мережі. Старі 3D-довідники техніки звідси більше не відкриваються.
 import { HUB_LINKS, hangarHref } from '../hangar-catalog-core.js';
+import { canOpenHangar, easywikiStatus, hangarBaseFor, renderPackagePanel } from '../easywiki-runtime.js';
 import { BRIGADES } from './brigades/brigades-data.js';
 
 const el = (tag, className, text) => {
@@ -38,6 +39,7 @@ const titleIcon = name => {
 };
 
 const cards = document.getElementById('cards');
+const hangarCards = [];
 for (const link of HUB_LINKS) {
   const card = el('a', 'card');
   card.href = hangarHref(link, '../');
@@ -48,7 +50,29 @@ for (const link of HUB_LINKS) {
   if (icon) title.prepend(titleIcon(icon));
   card.append(title, el('p', 'count', link.count), el('p', 'note', link.note));
   cards.append(card);
+  hangarCards.push([card, link]);
 }
+
+// У застосунку ангар і гараж — окремий пакет: без нього картки ведуть на панель встановлення.
+const packagePanel = document.getElementById('package');
+function applyPackageStatus(status) {
+  const openable = canOpenHangar(status);
+  for (const [card, link] of hangarCards) {
+    if (openable) {
+      card.href = hangarHref(link, hangarBaseFor(status, '../'));
+      card.removeAttribute('aria-disabled');
+    } else {
+      card.href = '#package';
+      card.setAttribute('aria-disabled', 'true');
+    }
+  }
+  if (!packagePanel) return;
+  renderPackagePanel(packagePanel, status, { onChange: applyPackageStatus });
+  packagePanel.hidden = !packagePanel.firstChild;
+}
+easywikiStatus().then(applyPackageStatus).catch((error) => {
+  console.warn('easyWIKI: стан пакета недоступний', error);
+});
 
 const uav = el('a', 'card');
 uav.href = './uav/index.html';

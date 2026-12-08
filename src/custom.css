@@ -31,7 +31,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .brand-mark { flex: none; color: var(--accent); }
 .brand h1 { margin: 0; font: 700 16px/1.25 var(--display); overflow-wrap: anywhere; }
 .appbar-right { margin-left: auto; min-width: 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.appbar-right .ewmc-open { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; }
+.appbar-right .btn.ewmc-open { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; }
 
 .btn { padding: 8px 14px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface-2); color: var(--ink); cursor: pointer; transition: border-color .18s ease, background .18s ease, box-shadow .18s ease; }
 .btn:hover { border-color: var(--accent); box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 18%, transparent); }

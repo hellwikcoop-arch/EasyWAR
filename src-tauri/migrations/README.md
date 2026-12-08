@@ -222,6 +222,11 @@ EasyFLY data to that collective automatically) and `collective_share_recipients`
 members the founder marked «Отримує дані колективу», rebuilt from the founder's signed table
 «Одержувачі даних»). Both cascade with `collectives`. No password or key is stored.
 
+`0029_collective_lan_cursors.sql` (owner decision 2026-12-07, collective exchange in the local
+network) adds `collective_lan_cursors`: per profile, collective and neighbour node key, the two
+fetch cursors and the time of the last exchange. No addresses, envelopes or secrets; cascades
+with `collectives`.
+
 The `dashboard_data_<id>` tables of user-created dashboard modules are not
 migration objects: Rust creates them at runtime from a validated catalog
 template and adds columns that later appear in a template with `ALTER TABLE`,

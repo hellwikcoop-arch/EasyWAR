@@ -6,10 +6,12 @@
 import { mountChart } from '../dashboard-module-charts.js';
 import { chartModel } from '../dashboard-module-charts-core.js';
 import '../dashboard-module-catalog.css';
+import { renderKpiBullet } from '../kpi-bullet.js';
+import '../kpi-bullet.css';
 import { aircraftModel } from './tables-aircraft-core.js';
 import { filterConflicts, LINK_CONFLICT_LIMIT, linksCard, linksModel } from './tables-links-core.js';
 import { peopleView, personHeading, unitLabel } from './tables-people.js';
-import { peopleModel, personTitle } from './tables-people-core.js';
+import { attachSelfUpdates, peopleModel, personTitle } from './tables-people-core.js';
 import { aircraftFacet, aircraftSummary, chartFacet, sectionShare, dashboardModel, personKey, facetCountText, filterDashboardRecords, formCellText, formTableModel, updatedText } from './tables-dashboard-core.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -30,7 +32,7 @@ const AIRCRAFT_ART = {
 };
 const RECORD_LIMIT = 200;
 // Емблема easyBASE у рамці банера, коли знак підрозділу не вибрано.
-// Значення `tables.emblems` для власного знака (картинка — окремо, `tables.emblemImages`).
+// Значення `tables.emblems` для власного знака (картинка — окремо, `tables.emblem-images`).
 const CUSTOM_EMBLEM = 'custom';
 const EMBLEM_SIZE = 256;
 
@@ -115,27 +117,16 @@ function ring(share) {
   return el('span', { class: 'ws-dash-ring', role: 'img', 'aria-label': `${value}%` }, svg);
 }
 
-/** Кільце укомплектованості: зайняті й вакантні посади, у центрі — частка зайнятих. */
-function staffingDonut(staffing) {
-  const svg = document.createElementNS(SVG, 'svg');
-  svg.setAttribute('viewBox', '0 0 120 120');
-  svg.setAttribute('aria-hidden', 'true');
-  const length = 2 * Math.PI * 48;
-  const circle = (cls, part, offset) => {
-    const node = document.createElementNS(SVG, 'circle');
-    for (const [key, value] of Object.entries({ cx: 60, cy: 60, r: 48, class: cls, transform: 'rotate(-90 60 60)' })) node.setAttribute(key, value);
-    if (part != null) {
-      node.setAttribute('stroke-dasharray', `${(length * part) / 100} ${length}`);
-      node.setAttribute('stroke-dashoffset', String(-(length * offset) / 100));
-    }
-    return node;
-  };
-  const occupied = staffing.total ? (staffing.occupied / staffing.total) * 100 : 0;
-  svg.append(circle('ws-dash-donut-track'));
-  if (occupied > 0) svg.append(circle('ws-dash-donut-ok', occupied, 0));
-  if (staffing.vacant > 0) svg.append(circle('ws-dash-donut-vacant', 100 - occupied, occupied));
-  return el('div', { class: 'ws-dash-donut' }, svg,
-    el('div', { class: 'ws-dash-donut-center' }, el('strong', { text: String(staffing.total) }), el('small', { text: 'посад' })));
+/**
+ * Укомплектованість як bullet graph стандарту 3.0 (DS-010) замість кільця: частка зайнятих посад
+ * на шкалі 0–100 %. Цілі власник не задав, тому стан не оцінюється («ціль не задана»).
+ */
+function staffingBullet(staffing) {
+  const occupied = staffing.total ? (staffing.occupied / staffing.total) * 100 : null;
+  return el('div', { class: 'ws-dash-staffing-kpi' }, renderKpiBullet({
+    title: 'Зайняті посади', value: occupied === null ? null : Math.round(occupied), unit: '%',
+    period: `з ${staffing.total} посад у таблицях`, max: 100,
+  }));
 }
 
 /** Робить блок клікабельним: клік і Enter/пробіл; кнопки всередині кліку не передають. */
@@ -229,7 +220,7 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, emblemI
       state.people = peopleModel(state.model.records, state.model.forms);
       // «Оновлює дані сама · дата» (EasyFLY → колектив, 2б): помітки з профілю за ключем особи.
       const marks = selfUpdates ? await Promise.resolve(selfUpdates()).catch(() => ({})) : {};
-      state.people = state.people.map(person => (marks?.[person.id] ? { ...person, selfUpdate: marks[person.id] } : person));
+      state.people = attachSelfUpdates(state.people, marks).people;
       state.aircraft = aircraftModel(books, record => personKey(record.key));
       state.updated = updatedText();
     } catch (error) {
@@ -467,12 +458,12 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, emblemI
         : el('p', { class: 'ws-dash-empty', text: 'У формах немає розділів.' }));
   }
 
-  /** «Укомплектованість»: кільце й вакансії за розділами. */
+  /** «Укомплектованість»: bullet graph частки зайнятих і вакансії за розділами. */
   function staffingBlock(model) {
     const staffing = model.staffing;
     return el('section', { class: 'ws-dash-card ws-dash-panel ws-dash-staffing', id: 'ws-dash-staffing' },
       el('header', {}, el('h3', { text: 'Укомплектованість' }), el('small', { text: 'Зайняті й вакантні посади' })),
-      el('div', { class: 'ws-dash-staffing-body' }, staffingDonut(staffing),
+      el('div', { class: 'ws-dash-staffing-body' }, staffingBullet(staffing),
         el('ul', { class: 'ws-dash-legend' },
           clickable(el('li', {}, el('i', { class: 'is-ok' }), el('span', { text: 'Зайнято' }), el('b', { text: String(staffing.occupied) })),
             () => pick({ type: 'people', value: '', label: 'Зайняті посади' }), 'Показати зайняті посади'),

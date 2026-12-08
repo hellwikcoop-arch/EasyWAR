@@ -250,9 +250,8 @@ pub fn workbook(sheets: &[SynthSheet]) -> Vec<u8> {
     zip.finish().unwrap().into_inner()
 }
 
-/// Синтетичний «Бойовий розрахунок»: 5 рядків шапки, розділи, 2 рядки на особу,
-/// «вакант», примітка внизу і прихований блок формул за областю друку.
-pub fn roster_workbook() -> Vec<u8> {
+/// Шапка синтетичного «Бойового розрахунку» (рядки 1–5, рядок 5 — номери граф).
+fn roster_header() -> Vec<SynthCell> {
     let mut cells = vec![
         SynthCell::text("A1", "Бойовий розрахунок (синтетичний)"),
         SynthCell::text("A2", "№ з/п"),
@@ -283,6 +282,32 @@ pub fn roster_workbook() -> Vec<u8> {
             &(index + 1).to_string(),
         ));
     }
+    cells
+}
+
+/// Об'єднання шапки [`roster_header`].
+const ROSTER_HEADER_MERGES: [&str; 4] = ["A1:M1", "I2:L2", "I3:J3", "K3:L3"];
+
+/// Аркуш «БР» із шапкою [`roster_header`], тілом `body` і областю друку `print_area`.
+fn roster_sheet(
+    body: Vec<SynthCell>,
+    merges: &[&'static str],
+    print_area: &'static str,
+) -> SynthSheet {
+    let mut cells = roster_header();
+    cells.extend(body);
+    SynthSheet {
+        name: "БР",
+        cells,
+        merges: ROSTER_HEADER_MERGES.iter().chain(merges).copied().collect(),
+        print_area: Some(print_area),
+    }
+}
+
+/// Синтетичний «Бойовий розрахунок»: 5 рядків шапки, розділи, 2 рядки на особу,
+/// «вакант», примітка внизу і прихований блок формул за областю друку.
+pub fn roster_workbook() -> Vec<u8> {
+    let mut cells = roster_header();
     cells.extend([
         SynthCell::text("A6", "Перший підрозділ"),
         SynthCell::text("A7", "Штурмани"),
@@ -339,6 +364,73 @@ pub fn roster_workbook() -> Vec<u8> {
     ])
 }
 
+/// «Бойовий розрахунок» із номером «17/15» у графі «№» другої особи (ревізія 2 читає
+/// її окремим записом; ревізія 1 її губила).
+pub fn roster_n_m_workbook() -> Vec<u8> {
+    workbook(&[roster_sheet(
+        vec![
+            SynthCell::text("A6", "Перший підрозділ"),
+            SynthCell::text("A7", "Штурмани"),
+            SynthCell::number("A8", 1.0),
+            SynthCell::text("B8", "Штурман"),
+            SynthCell::text("D8", "м-р"),
+            SynthCell::text("E8", "Зразковий Захар Захарович"),
+            SynthCell::date("F8", 32000.0),
+            SynthCell::number("G8", 40.0).styled(2),
+            SynthCell::text("A10", "17/15"),
+            SynthCell::text("B10", "Штурман"),
+            SynthCell::text("D10", "к-н"),
+            SynthCell::text("E10", "Умовний Устим Устимович"),
+            SynthCell::date("F10", 33000.0),
+            SynthCell::number("G10", 20.0).styled(2),
+            SynthCell::number("A12", 3.0),
+            SynthCell::text("B12", "Штурман"),
+            SynthCell::text("D12", "ст. л-т"),
+            SynthCell::text("E12", "Вигаданий Віктор Вікторович"),
+            SynthCell::number("G12", 15.0).styled(2),
+            SynthCell::text("A14", "Примітка: синтетичні дані"),
+        ],
+        &[
+            "A8:A9", "E8:E9", "F8:F9", "A10:A11", "E10:E11", "F10:F11", "A12:A13", "E12:E13",
+        ],
+        "$A$1:$M$15",
+    )])
+}
+
+/// «17/15» одразу після однорядкового «вакант»: ревізія 1 приєднувала цю особу до вакансії
+/// як її «2-й рядок» (і правка вакансії писала б у чужі клітинки), ревізія 2 читає окремо.
+pub fn roster_n_m_after_vacant_workbook() -> Vec<u8> {
+    workbook(&[roster_sheet(
+        vec![
+            SynthCell::text("A6", "Другий підрозділ"),
+            SynthCell::text("A7", "Помічники"),
+            SynthCell::number("A8", 1.0),
+            SynthCell::text("B8", "Пом. ком."),
+            SynthCell::text("D8", "к-н"),
+            SynthCell::text("E8", "Зразковий Захар Захарович"),
+            SynthCell::number("G8", 30.0).styled(2),
+            SynthCell::text("H8", "Тип-1 – 4"),
+            SynthCell::text("H9", "Тип-2 – 2"),
+            SynthCell::number("A10", 2.0),
+            SynthCell::text("B10", "Пом. ком."),
+            SynthCell::text("E10", "вакант"),
+            SynthCell::text("A11", "17/15"),
+            SynthCell::text("B11", "Пом. ком."),
+            SynthCell::text("D11", "ст. л-т"),
+            SynthCell::text("E11", "Умовна Олена Олегівна"),
+            SynthCell::number("G11", 25.0).styled(2),
+            SynthCell::number("A13", 4.0),
+            SynthCell::text("B13", "Пом. ком."),
+            SynthCell::text("D13", "л-т"),
+            SynthCell::text("E13", "Вигаданий Віктор Вікторович"),
+            SynthCell::number("G13", 10.0).styled(2),
+            SynthCell::text("A15", "Примітка: синтетичні дані"),
+        ],
+        &["A8:A9", "E8:E9", "A11:A12", "E11:E12", "A13:A14", "E13:E14"],
+        "$A$1:$M$16",
+    )])
+}
+
 /// Синтетичний «Додаток по ПММ»: ключ (частина, дислокація), повтор ключа, підпис.
 pub fn fuel_workbook() -> Vec<u8> {
     workbook(&[
@@ -391,7 +483,35 @@ pub fn fuel_workbook() -> Vec<u8> {
 /// Синтетичний «Рівень підготовки»: шапка без рядка номерів граф, ПІБ у графі D,
 /// 2 рядки на особу, підсумки з формулами.
 pub fn training_workbook() -> Vec<u8> {
-    workbook(&[SynthSheet {
+    workbook(&[training_sheet()])
+}
+
+/// Перша особа «Рівня підготовки» з номером «1/2» одразу під шапкою (без рядка номерів
+/// граф): ревізія 1 зараховувала цей запис до шапки.
+pub fn training_n_m_first_workbook() -> Vec<u8> {
+    let mut sheet = training_sheet();
+    sheet.cells.retain(|cell| cell.reference != "A8");
+    sheet.cells.push(SynthCell::text("A8", "1/2"));
+    workbook(&[sheet])
+}
+
+/// «Рівень підготовки» зі старими значеннями під об'єднаннями другої особи (A11, D11, F11),
+/// як їх лишають старі `.xls`: ревізія 1 читала з них фантомний запис, ревізія 2 ховає їх.
+/// Графа F має 2-й рядок у першої особи (F9), тож F11 — прихована адреса поля «F+1».
+pub fn training_hidden_workbook() -> Vec<u8> {
+    let mut sheet = training_sheet();
+    sheet.cells.extend([
+        SynthCell::number("F9", 5.0),
+        SynthCell::number("A11", 6.0),
+        SynthCell::text("D11", "ЗАЛИШКОВИЙ З.З."),
+        SynthCell::number("F11", 7.0),
+    ]);
+    sheet.merges.push("F10:F11");
+    workbook(&[sheet])
+}
+
+fn training_sheet() -> SynthSheet {
+    SynthSheet {
         name: "ТрАЕ",
         cells: vec![
             SynthCell::text("A1", "Досягнутий рівень підготовки (синтетичний)"),
@@ -421,5 +541,5 @@ pub fn training_workbook() -> Vec<u8> {
         ],
         merges: vec!["G2:H3", "A8:A9", "D8:D9", "A10:A11", "D10:D11"],
         print_area: None,
-    }])
+    }
 }

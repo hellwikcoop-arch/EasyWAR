@@ -618,3 +618,22 @@ test('стовпчики й смуги мають заокруглений кі�
   const source = await readFile(new URL('../src/dashboard-module-charts.js', import.meta.url), 'utf8');
   assert.match(source, /order === top \|\| order === bottom \? ROUND : 0/, 'у накопиченому стовпці заокруглюється лише крайній відрізок');
 });
+
+test('a label is not cut when the room was sized for exactly that label (float rounding)', async () => {
+  const source = await read('../src/dashboard-module-charts.js');
+  const pick = (start, end) => source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)) + end.length);
+  const code = `${pick('const textWidth =', ';')}\n${pick('function truncate(', '\n}')}\nreturn { textWidth, truncate };`;
+  const { textWidth, truncate } = new Function('FONT', code)(11);
+  // Місце під підписи рядків = textWidth(найдовшого) + 10, підпис обрізається до місця − 10.
+  for (const label of ['Тестове 1', 'Тестове 10', 'Взвод забезпечення', 'А']) {
+    assert.equal(truncate(label, textWidth(label) + 10 - 10), label, label);
+  }
+  assert.equal(truncate('Дуже довгий підпис категорії', 60), 'Дуже дов…');
+});
+
+test('the custom dashboard catalog button keeps its filled accent over .btn.quiet', async () => {
+  const css = await read('../src/custom.css');
+  // `.btn.quiet { background: transparent }` іде пізніше з тією ж вагою (0,2,0) і робив кнопку прозорою:
+  // темний текст --accent-ink на темному тлі. Правило кнопки мусить бути вагомішим.
+  assert.match(css, /\.appbar-right \.btn\.ewmc-open \{ background: var\(--accent\);/u);
+});

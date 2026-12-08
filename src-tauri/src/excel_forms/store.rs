@@ -288,4 +288,112 @@ mod tests {
             .unwrap()
             .is_empty());
     }
+
+    /// Журнал усієї теки (`excel_form_folder_journal`): усі файли теки, найновіші першими,
+    /// без записів інших тек і профілів; ліміт обмежено 1..500.
+    #[tokio::test]
+    async fn folder_journal_newest_first_and_limit() {
+        let store = store().await;
+        let folder = store
+            .add_folder(PROFILE, "/synthetic/tables", "Таблиці")
+            .await
+            .unwrap();
+        let second = store
+            .add_folder(PROFILE, "/synthetic/other", "Інша тека")
+            .await
+            .unwrap();
+        let foreign = store
+            .add_folder(OTHER, "/synthetic/tables", "Чужа")
+            .await
+            .unwrap();
+        let cells = vec!["G8".to_owned()];
+        let mut expected = Vec::new();
+        for (index, file) in [
+            "БР.xlsx",
+            "ТрАЕ.xlsx",
+            "БР.xlsx",
+            "Пальне.xls",
+            "БР.xlsx",
+            "ТрАЕ.xlsx",
+            "Пальне.xls",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let key = format!("Запис {index}");
+            store
+                .record_write(
+                    PROFILE,
+                    NewWrite {
+                        folder_id: &folder.id,
+                        file_name: file,
+                        sheet: "Аркуш",
+                        record_key: &key,
+                        cells: &cells,
+                        digest_before: "a",
+                        digest_after: "b",
+                        history_copy: None,
+                    },
+                )
+                .await
+                .unwrap();
+            expected.push(key);
+            // Чужі теки й профілі між записами теки.
+            for (profile, folder_id) in [(PROFILE, &second.id), (OTHER, &foreign.id)] {
+                store
+                    .record_write(
+                        profile,
+                        NewWrite {
+                            folder_id,
+                            file_name: file,
+                            sheet: "Аркуш",
+                            record_key: "Чужий запис",
+                            cells: &cells,
+                            digest_before: "a",
+                            digest_after: "b",
+                            history_copy: None,
+                        },
+                    )
+                    .await
+                    .unwrap();
+            }
+        }
+        expected.reverse();
+        let keys = |journal: &[WriteJournalEntry]| -> Vec<String> {
+            journal
+                .iter()
+                .map(|entry| entry.record_key.clone())
+                .collect()
+        };
+        let all = store.journal(PROFILE, &folder.id, None, 500).await.unwrap();
+        assert_eq!(keys(&all), expected);
+        assert!(all.windows(2).all(|pair| pair[0].id > pair[1].id));
+        let files: std::collections::BTreeSet<_> =
+            all.iter().map(|entry| entry.file_name.as_str()).collect();
+        assert_eq!(files.len(), 3, "усі файли теки");
+        let five = store.journal(PROFILE, &folder.id, None, 5).await.unwrap();
+        assert_eq!(keys(&five), expected[..5].to_vec());
+        assert_eq!(
+            store
+                .journal(PROFILE, &folder.id, None, 0)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            store
+                .journal(PROFILE, &folder.id, None, 100_000)
+                .await
+                .unwrap()
+                .len(),
+            7
+        );
+        // Чужий профіль не бачить журналу цієї теки.
+        assert!(store
+            .journal(OTHER, &folder.id, None, 500)
+            .await
+            .unwrap()
+            .is_empty());
+    }
 }

@@ -1,24 +1,51 @@
-// Заставка easyWAR після запуску: відео (5,3 с, без звуку) → плитки родів військ →
-// смужка завантаження «канал зв'язку» → плавний перехід на стартовий екран.
-// Усе локально: жодних запитів назовні, відео лежить поруч із застосунком.
+// Заставка easyWAR після запуску: інтро збирає кадр того вигляду стартового екрана, який обрано
+// в лаунчері. «Радар»: кільця, монограма EW, напис easyWAR, модулі з емблемами по двох колонках.
+// «Колонки»: логотип по центру, потім панель і колонки родів військ зліва направо з тими самими
+// фото, номерами й скороченнями, рівно там, де їх намалює лаунчер. Далі смужка завантаження
+// «канал зв'язку» і плавний перехід на стартовий екран, що стоїть під нею в тій самій компоновці.
+// Усе локально: жодних запитів назовні, лише зображення поруч із застосунком.
 // Логіка таймінгів — у startup-splash-core.js (є тести), тут лише DOM.
 import {
   SPLASH,
+  SPLASH_COLUMNS,
+  SPLASH_COLUMN_TILES,
   SPLASH_SLOGAN,
   SPLASH_TILES,
   consumeSplashSkip,
+  introStage,
   litTicks,
   progressValue,
   shouldRunSplash,
   splashClockMs,
   splashFinished,
+  splashView,
   uplinkPercent,
   uplinkPhase,
-  videoZoom,
-  visibleTileCount,
 } from './startup-splash-core.js';
 
-const VIDEO_URL = new URL('./splash/easywar-intro.mp4', import.meta.url).href;
+// Ті самі файли, що на стартовому екрані (launcher-hud.js).
+const EW_MARK_SRC = new URL('./brand-art/easywar-ew.svg', import.meta.url).href;
+const EMBLEM_SRC = {
+  pvk: new URL('./brand-art/emblems/pvk.webp', import.meta.url).href,
+  air: new URL('./brand-art/emblems/air.webp', import.meta.url).href,
+  army: new URL('./brand-art/emblems/army.webp', import.meta.url).href,
+  artillery: new URL('./brand-art/emblems/artillery.webp', import.meta.url).href,
+  dshv: new URL('./brand-art/emblems/dshv.webp', import.meta.url).href,
+  rocket: new URL('./brand-art/emblems/rocket.webp', import.meta.url).href,
+  custom: new URL('./brand-art/emblems/custom.webp', import.meta.url).href,
+  sso: new URL('./brand-art/emblems/sso.webp', import.meta.url).href,
+};
+// Фото колонок — ті самі, що у вигляді «Колонки» (launcher-columns.js).
+const PHOTO_SRC = {
+  pvk: new URL('./brand-art/columns/pvk.webp', import.meta.url).href,
+  air: new URL('./brand-art/columns/air.webp', import.meta.url).href,
+  army: new URL('./brand-art/columns/army.webp', import.meta.url).href,
+  artillery: new URL('./brand-art/columns/artillery.webp', import.meta.url).href,
+  dshv: new URL('./brand-art/columns/dshv.webp', import.meta.url).href,
+  rocket: new URL('./brand-art/columns/rocket.webp', import.meta.url).href,
+  custom: new URL('./brand-art/columns/custom.webp', import.meta.url).href,
+  sso: new URL('./brand-art/columns/sso.webp', import.meta.url).href,
+};
 
 (function startSplash() {
   const root = document.getElementById('ew-splash');
@@ -33,8 +60,7 @@ const VIDEO_URL = new URL('./splash/easywar-intro.mp4', import.meta.url).href;
   let finished = false;
   let ready = false;
   let rafId = 0;
-  let endedAt = 0;
-  let blobUrl = '';
+  let startedAt = 0;
 
   const el = (tag, className, text) => {
     const node = document.createElement(tag);
@@ -42,32 +68,118 @@ const VIDEO_URL = new URL('./splash/easywar-intro.mp4', import.meta.url).href;
     if (text) node.textContent = text;
     return node;
   };
+  const picture = (className, src) => {
+    const img = el('img', className);
+    img.src = src;
+    img.alt = '';
+    img.decoding = 'async';
+    img.draggable = false;
+    img.setAttribute('aria-hidden', 'true');
+    return img;
+  };
+
+  const columnsView = splashView() === 'columns';
+  const plan = columnsView ? SPLASH_COLUMNS : SPLASH;
 
   root.setAttribute('role', 'dialog');
   root.setAttribute('aria-modal', 'true');
   root.setAttribute('aria-label', 'Заставка easyWAR');
 
-  const video = el('video', 'ew-splash__video');
-  video.muted = true;
-  video.defaultMuted = true;
-  video.playsInline = true;
-  video.preload = 'auto';
-  video.disablePictureInPicture = true;
-  video.tabIndex = -1;
-  video.setAttribute('aria-hidden', 'true');
+  // Центр: кільця радара (SVG, обвідка «малюється»), шкала, промінь і ядро з логотипом.
+  const radar = el('div', 'ew-intro__radar');
+  radar.setAttribute('aria-hidden', 'true');
+  radar.innerHTML = '<svg class="ew-intro__rings" viewBox="0 0 200 200">'
+    + '<circle class="ew-intro__ring ew-intro__ring--outer" cx="100" cy="100" r="97" pathLength="100"/>'
+    + '<circle class="ew-intro__ring ew-intro__ring--mid" cx="100" cy="100" r="78" pathLength="100"/>'
+    + '<circle class="ew-intro__ring ew-intro__ring--inner" cx="100" cy="100" r="56" pathLength="100"/>'
+    + '</svg><div class="ew-intro__ticks"></div><div class="ew-intro__sweep"></div><div class="ew-intro__glow"></div>';
+  const mark = picture('ew-intro__mark', EW_MARK_SRC);
+  const word = el('b', 'ew-intro__word');
+  word.append(el('span', 'ew-intro__word-easy', 'easy'), el('strong', 'ew-intro__word-war', 'WAR'));
+  const subtitle = el('span', 'ew-intro__subtitle', 'Обери свій рід військ');
+  const core = el('div', 'ew-intro__core');
+  core.append(mark, word, subtitle);
+  const center = el('div', 'ew-intro__center');
+  center.append(radar, core);
 
-  // Сцена збігається з видимою частиною відео (cover/contain) і масштабується разом із ним.
-  // Табличка накриває слоган, вшитий у відео, і несе новий текст.
-  const slogan = el('span', 'ew-splash__slogan', SPLASH_SLOGAN);
-  const plate = el('div', 'ew-splash__plate');
-  plate.append(slogan);
-  const stage = el('div', 'ew-splash__stage');
-  stage.append(plate);
+  // Колонки модулів — як на стартовому екрані: ліва й права, у тому ж порядку зверху вниз.
+  const columns = { left: el('div', 'ew-intro__col ew-intro__col--left'), right: el('div', 'ew-intro__col ew-intro__col--right') };
+  const tileEls = SPLASH_TILES.map(tile => {
+    const node = el('div', 'ew-intro__mod');
+    node.dataset.id = tile.id;
+    node.style.setProperty('--accent', tile.accent);
+    if (tile.soon) node.dataset.soon = 'true';
+    const emblem = el('span', 'ew-intro__emblem');
+    emblem.append(picture('', EMBLEM_SRC[tile.id] || ''));
+    const text = el('span', 'ew-intro__mod-text');
+    text.append(el('span', 'ew-intro__code', tile.code), el('span', 'ew-intro__label', tile.label));
+    node.append(emblem, text);
+    return node;
+  });
+  // У колонці — у порядку стартового екрана (порядок появи в SPLASH_TILES інший).
+  for (const side of ['left', 'right']) {
+    const ids = SPLASH_TILES.filter(tile => tile.side === side).map(tile => tile.id);
+    for (const id of ids) columns[side].append(tileEls[SPLASH_TILES.findIndex(tile => tile.id === id)]);
+  }
+  columns.left.setAttribute('aria-hidden', 'true');
+  columns.right.setAttribute('aria-hidden', 'true');
 
-  const tileEls = SPLASH_TILES.map(tile => el('div', 'ew-splash__tile', tile.label));
-  const tiles = el('div', 'ew-splash__tiles');
-  tiles.setAttribute('aria-hidden', 'true');
-  tiles.append(...tileEls);
+  const scene = el('div', 'ew-intro__scene');
+  const slogan = el('p', 'ew-intro__slogan', SPLASH_SLOGAN);
+  const intro = el('div', 'ew-intro');
+
+  // «Колонки»: панель і колонки — ті, що лаунчер реально показує під заставкою (вимкнені в
+  // профілі не показуються), у тому самому прямокутнику. Якщо лаунчер ще не готовий — шість
+  // постійних колонок у типовому місці.
+  const shownIds = [...document.querySelectorAll('#view-start .ew-cols .ew-col:not([hidden])')].map(col => col.dataset.col);
+  const columnTiles = shownIds.length
+    ? shownIds.map(id => SPLASH_COLUMN_TILES.find(tile => tile.id === id) || null).filter(Boolean)
+    : SPLASH_COLUMN_TILES;
+  const panel = el('div', 'ew-intro__panel');
+  panel.setAttribute('aria-hidden', 'true');
+  const colEls = columnTiles.map(tile => {
+    const col = el('div', 'ew-intro__colx');
+    col.dataset.col = tile.id;
+    col.style.setProperty('--accent', tile.accent);
+    const art = el('span', 'ew-intro__colx-art');
+    art.style.backgroundImage = `url("${PHOTO_SRC[tile.id] || ''}")`;
+    const head = el('span', 'ew-intro__colx-head');
+    head.append(
+      el('span', 'ew-intro__colx-index', tile.number),
+      el('span', 'ew-intro__colx-code', tile.code),
+      el('span', 'ew-intro__colx-name', tile.label),
+    );
+    col.append(art, head);
+    return col;
+  });
+  panel.append(...colEls);
+  const placePanel = () => {
+    const strip = document.querySelector('#view-start .ew-cols');
+    const rect = strip && !strip.hidden ? strip.getBoundingClientRect() : null;
+    if (!rect || rect.width < 200 || rect.height < 200) return;
+    Object.assign(panel.style, {
+      left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px`,
+      right: 'auto', bottom: 'auto',
+    });
+    panel.style.setProperty('--h', `${rect.height}px`);
+    // Слоган — усередині панелі над нижнім краєм, де фото розчиняються в тло: не на рамці й не на смужці.
+    Object.assign(slogan.style, { top: `${rect.bottom - 34}px`, bottom: 'auto' });
+  };
+
+  if (columnsView) {
+    intro.classList.add('ew-intro--columns');
+    root.classList.add('is-columns');
+    const brand = el('div', 'ew-intro__brand');
+    brand.append(core);
+    intro.append(el('div', 'ew-intro__grid'), panel, brand, slogan);
+    placePanel();
+    window.addEventListener('resize', placePanel);
+  } else {
+    scene.append(columns.left, center, columns.right);
+    intro.append(el('div', 'ew-intro__grid'), scene, slogan);
+  }
+  const tileNodes = columnsView ? colEls : tileEls;
+  const brandNode = core.parentElement;
 
   // Смужка завантаження у стилі «каналу зв'язку»: кутові мітки, бокові рейки, ступінчасті
   // поділки, цифрове табло, розгортка й зерно. Кроки й відсоток беруться з реальних подій.
@@ -98,17 +210,13 @@ const VIDEO_URL = new URL('./splash/easywar-intro.mp4', import.meta.url).href;
   loader.append(rail('left'), body, rail('right'), fx);
 
   const hud = el('div', 'ew-splash__hud');
-  hud.append(tiles, loader);
+  hud.append(loader);
 
   const skip = el('button', 'ew-splash__skip');
   skip.type = 'button';
   skip.append('Пропустити ', el('kbd', '', 'Esc'));
 
-  const logo = el('img', 'ew-splash__logo');
-  logo.src = new URL('./brand-art/easywar-logo.webp', import.meta.url).href;
-  logo.alt = 'easyWAR — Обери свій рід військ';
-  logo.draggable = false;
-  root.append(logo, video, stage, hud, skip);
+  root.append(intro, hud, skip);
   if (launcher) launcher.inert = true;
   skip.focus({ preventScroll: true });
 
@@ -127,17 +235,13 @@ const VIDEO_URL = new URL('./splash/easywar-intro.mp4', import.meta.url).href;
     if (finished) return;
     finished = true;
     cancelAnimationFrame(rafId);
-    clearTimeout(startTimer);
     document.removeEventListener('keydown', onKey, true);
-    try { video.pause(); } catch (e) { /* відео вже зупинене */ }
     // Поки стоїть екран входу, його власний код тримає сторінку недоступною.
     if (launcher && !document.documentElement.classList.contains('ew-locked')) launcher.inert = false;
     const done = () => {
       root.remove();
-      video.removeAttribute('src');
-      try { video.load(); } catch (e) { /* елемент уже знято */ }
-      if (blobUrl) URL.revokeObjectURL(blobUrl);
-      window.dispatchEvent(new CustomEvent('ew:splash-end'));
+      window.removeEventListener('resize', placePanel);
+    window.dispatchEvent(new CustomEvent('ew:splash-end'));
     };
     if (immediate) {
       done();
@@ -162,23 +266,28 @@ const VIDEO_URL = new URL('./splash/easywar-intro.mp4', import.meta.url).href;
   document.addEventListener('keydown', onKey, true);
   root.addEventListener('click', () => finish());
 
+  const parts = [
+    ['ring', radar], ['sweep', intro], ['mark', mark], ['word', word], ['subtitle', subtitle], ['slogan', slogan],
+    ['panel', panel],
+  ];
+  let placedAt = 0;
+
   function tick(now) {
     if (finished) return;
-    if (!endedAt && video.ended) endedAt = now;
-    const clock = splashClockMs({
-      videoTimeSec: video.currentTime,
-      videoEnded: Boolean(endedAt),
-      msSinceEnd: endedAt ? now - endedAt : 0,
-    });
-    stage.style.transform = `scale(${videoZoom(clock).toFixed(4)})`;
-    plate.classList.toggle('is-in', clock >= SPLASH.plateInMs);
-    slogan.classList.toggle('is-in', clock >= SPLASH.sloganInMs);
-    const shown = visibleTileCount(clock, tileEls.length);
-    tileEls.forEach((tile, index) => tile.classList.toggle('is-in', index < shown));
-    const loadingElapsed = clock - SPLASH.videoMs;
+    if (!startedAt) startedAt = now;
+    const clock = splashClockMs(now - startedAt);
+    const stage = introStage(clock, plan, tileNodes.length);
+    for (const [key, node] of parts) node.classList.toggle(key === 'sweep' ? 'is-sweeping' : 'is-in', stage[key]);
+    if (columnsView) {
+      brandNode.classList.toggle('is-out', stage.brandOut);
+      // Лаунчер може домалюватися пізніше за заставку: прямокутник панелі уточнюється раз на 300 мс.
+      if (now - placedAt > 300) { placedAt = now; placePanel(); }
+    }
+    tileNodes.forEach((node, index) => node.classList.toggle('is-in', index < stage.tiles));
+    const loadingElapsed = clock - plan.introMs;
     if (loadingElapsed > -400) loader.classList.add('is-in');
     // Страховка: якщо подія load чомусь не прийшла, смужка не висить вічно.
-    if (loadingElapsed > SPLASH.progressMinMs + 4000) ready = true;
+    if (loadingElapsed > plan.progressMinMs + 4000) ready = true;
     const progress = progressValue(loadingElapsed, ready);
     fill.style.transform = `scaleX(${progress})`;
     const phase = uplinkPhase({ pageLoaded, fontsReady: fontsLoaded, done: ready && progress >= 1 });
@@ -200,27 +309,6 @@ const VIDEO_URL = new URL('./splash/easywar-intro.mp4', import.meta.url).href;
     rafId = requestAnimationFrame(tick);
   }
 
-  // Якщо відео не можна показати, заставка зникає одразу й не затримує запуск.
-  const startTimer = setTimeout(() => finish(true), SPLASH.startTimeoutMs);
-  video.addEventListener('playing', () => {
-    clearTimeout(startTimer);
-    root.classList.add('is-playing');
-    rafId = requestAnimationFrame(tick);
-  }, { once: true });
-  video.addEventListener('error', () => finish(true));
-
-  // Відео береться як blob: WKWebView на macOS може не грати медіа зі схеми tauri://
-  // без підтримки Range-запитів. Файл невеликий (≈0,5 МБ), читається локально.
-  async function attachVideo() {
-    try {
-      const response = await fetch(VIDEO_URL);
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      blobUrl = URL.createObjectURL(await response.blob());
-      video.src = blobUrl;
-    } catch (e) {
-      video.src = VIDEO_URL;
-    }
-    await video.play();
-  }
-  attachVideo().catch(() => finish(true));
+  root.classList.add('is-playing');
+  rafId = requestAnimationFrame(tick);
 })();

@@ -1,0 +1,239 @@
+/*
+ * EasyWAR 3.0 «Tactical Professional»: шар стандарту (docs/design-system/DESIGN_STANDARD.md).
+ * Підключається ОСТАННІМ на робочих сторінках. Лише вигляд: розмітка, логіка, тексти ті самі.
+ * Значення кольорів збігаються з docs/design-system/DESIGN_TOKENS.json (перевіряє tests/tactical-layer.test.mjs).
+ * Робить: суцільні непрозорі поверхні (DS-001), без декоративного світіння й тіней тексту (DS-008),
+ * без фото-фонів під робочими картками, видима фокусна рамка.
+ * Не робить (наступні кроки): KPI/bullet graph, статуси форма+символ+слово, розміри тексту, світла тема.
+ * Порівняння зі старим виглядом: html[data-ds="legacy"] вимикає шар.
+ */
+:root {
+  --tp-background: #1A1C1F;
+  --tp-surface-navigation: #24272B;
+  --tp-surface-card: #2C2F34;
+  --tp-surface-input: #34383E;
+  --tp-border-control: #8A919B;
+  --tp-text-primary: #E6E8EB;
+  --tp-text-secondary: #A4ABB5;
+  --tp-status-warning: #E9B65E;
+  --tp-status-critical: #FF7474;
+  --tp-line-quiet: color-mix(in srgb, var(--tp-border-control) 38%, var(--tp-surface-card));
+  /* нейтральна тінь шару — дозволена, передає порядок шарів */
+  --tp-depth-1: 0 1px 2px rgba(0, 0, 0, .35);
+  --tp-depth-2: 0 4px 12px rgba(0, 0, 0, .4);
+}
+
+/* ---------- 0. Картки й поверхні — затверджені сірі токени; фон сторінки — картинка власника ---------- */
+:root:not([data-ds="legacy"]) {
+  --tp-card-fill: var(--tp-surface-card);
+  --tp-card-edge: var(--tp-line-quiet);
+  /* панелі-рамки дашбордів (Карта, Топ-5, Тип цілі, Ракетні удари): чорні, картки всередині сірі
+     (слово власника 07.12.2026 «фонові рамки зроби чорними»); непрозорі, тож DS-001 не порушено */
+  --tp-panel-fill: #0b0c0e;
+  --tp-panel-edge: color-mix(in srgb, var(--tp-border-control) 30%, #0b0c0e);
+}
+
+/* Фонова картинка сторінки від власника (07.12.2026): чорне тло, лінії салатові (слово власника «чорний з салатовими
+   лініями»; bg-owner-lime.webp зроблено з його чорно-білої bg-owner.webp: яскравість → чорний…#A8D85A, темне → чисто
+   чорне). Лише тло між картками; картки сірі й непрозорі (DS-001), на читання цифр не впливає.
+   Безбарвний варіант: файл design-art/bg-owner.webp. */
+:root:not([data-ds="legacy"]):not([data-theme="light"]):not(#ds) body:not(#ds) {
+  background: url("./design-art/bg-owner-lime.webp") center / cover no-repeat fixed, #000 !important;
+}
+
+/* ---------- 1. Токени модулів → токени 3.0 (акцент роду військ --accent не чіпаємо, DS-006) ---------- */
+:root:not([data-ds="legacy"]):not([data-theme="light"]) {
+  /* дашборди (air.html, rocket.html, artillery) */
+  --bg: var(--tp-background);
+  --map-bg: var(--tp-background);
+  --surface: var(--tp-surface-card);
+  --surface-2: var(--tp-surface-input);
+  --line: var(--tp-line-quiet);
+  --line-strong: var(--tp-border-control);
+  --ink: var(--tp-text-primary);
+  --muted: var(--tp-text-secondary);
+  --shadow: var(--tp-depth-1);
+  /* ui-kit */
+  --ew-card: var(--tp-surface-card);
+  --ew-card-hi: var(--tp-surface-card);
+  --ew-line: var(--tp-line-quiet);
+  --ew-line-hi: var(--tp-border-control);
+  --ew-glow: transparent;
+  --ew-shadow: var(--tp-depth-1);
+  --ew-shadow-hi: var(--tp-depth-2);
+  --th-glow: transparent;
+  /* «Глибина» (design-depth.css) */
+  --dp-bg-0: var(--tp-background);
+  --dp-bg-1: var(--tp-background);
+  --dp-surface-1: var(--tp-surface-card);
+  --dp-surface-2: var(--tp-surface-card);
+  --dp-surface-3: var(--tp-surface-input);
+  --dp-panel-top: var(--tp-surface-card);
+  --dp-panel-bottom: var(--tp-surface-card);
+  --dp-panel: var(--tp-surface-card);
+  --dp-line-quiet: var(--tp-line-quiet);
+  --dp-line: var(--tp-border-control);
+  --dp-text: var(--tp-text-primary);
+  --dp-text-2: var(--tp-text-secondary);
+  --dp-text-3: var(--tp-text-secondary);
+  --dp-glow: var(--tp-text-secondary);
+  --dp-depth-1: var(--tp-depth-1);
+  --dp-depth-2: var(--tp-depth-1);
+  --dp-depth-3: var(--tp-depth-2);
+  --dp-depth-4: var(--tp-depth-2);
+  /* «Робоче середовище» */
+  --panel: var(--tp-surface-card);
+  --raised: var(--tp-surface-card);
+  --editor: var(--tp-surface-input);
+  --line-2: var(--tp-line-quiet);
+  --text: var(--tp-text-primary);
+}
+
+/* РВ/УДШВ (rocket.html, шкіра rocket-ref24): нейтральні поверхні; золото --ref-gold — акцент роду, лишається */
+:root.rocket-ref24:not([data-ds="legacy"]):not([data-theme="light"]) {
+  --ref-bg: var(--tp-background);
+  --ref-deep: var(--tp-surface-navigation);
+  --ref-panel: var(--tp-surface-card);
+  --ref-line: var(--tp-line-quiet);
+  --ref-text: var(--tp-text-primary);
+  --ref-muted: var(--tp-text-secondary);
+  --ref-soft: var(--tp-text-secondary);
+  --ref-hero: none;
+  --ref-act: none;
+  --ref-act-wide: none;
+  --ref-types-wide: none;
+  --ref-units-wide: none;
+}
+
+/* ---------- 2. DS-001: суцільний фон, без розмиття під панелями, без фото під картками ---------- */
+:root:not([data-ds="legacy"]):not([data-theme="light"]) {
+  background: var(--tp-background) !important;
+  background-image: none !important;
+}
+/* body: суцільний колір + легка фонова картинка — правило в розділі 0 */
+:root:not([data-ds="legacy"]) *:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"]), :is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"]) *),
+:root:not([data-ds="legacy"]) *:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"]), :is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"]) *)::before,
+:root:not([data-ds="legacy"]) *:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"]), :is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"]) *)::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  text-shadow: none !important;
+}
+/* панелі, що були напівпрозорими «склом», стають суцільними; верхня панель і бічне меню — чорні, як рамки
+   дашбордів (слово власника 07.12.2026 «теж чорним зроби») */
+:root:not([data-ds="legacy"]):not([data-theme="light"]) :is(.appbar, .ws-topbar, .dmain > .toolbar, #view-dash.shell > .side, .side, .snav) {
+  background: var(--tp-panel-fill) !important;
+  border-color: var(--tp-panel-edge) !important;
+  box-shadow: none !important;
+}
+:root:not([data-ds="legacy"]):not([data-theme="light"]) .ws-screen {
+  background: transparent !important; /* видно фонову картинку сторінки (body) */
+}
+:root:not([data-ds="legacy"]):not([data-theme="light"]) :is(.ud-hero, .pvk-hero) {
+  background-image: none !important;
+  background-color: var(--tp-surface-card) !important;
+}
+:root:not([data-ds="legacy"]) .kpi[data-art]::after {
+  display: none !important;
+}
+/* декоративні фото всередині робочих карток (KPI РВ/УДШВ, типи цілей, шапка бази ПС) */
+:root:not([data-ds="legacy"]) body :is(.kc-art, img.tt-photo.tt-photo, img.kc-photo.kc-photo, img.ref-status-photo.ref-status-photo, img.dh-jet.dh-jet) {
+  display: none !important;
+}
+/* картки «Робочого середовища»: суцільна поверхня замість кольорового ореолу застосунку */
+:root:not([data-ds="legacy"]):not([data-theme="light"]) :is(.ws-card:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"])), .ws-card:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"])):hover, .ws-card:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"])):active) {
+  background: var(--tp-card-fill) !important;
+  border-color: var(--tp-card-edge) !important;
+}
+:root:not([data-ds="legacy"]):not([data-theme="light"]) .ws-card:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"])):is(:hover, :focus-visible) {
+  border-color: var(--tp-border-control) !important;
+}
+
+/* РВ/УДШВ (rocket.html, стилі вставляє rocket-refs.js): банер «Ракетні удари», картки KPI і рядки
+   «Тип цілі» — без фото й кольорових рамок/ореолів. Колір значка категорії (уражено/пошкоджено/…) лишається.
+   Подвоєні класи й body — щоб перекрити вставлені стилі з !important; rocket.html не змінюється. */
+:root:not([data-ds="legacy"]):not([data-theme="light"]) body #p-kpis .kh.kh::before,
+:root:not([data-ds="legacy"]):not([data-theme="light"]) body #p-kpis .kh.kh::after {
+  background: none !important;
+}
+:root:not([data-ds="legacy"]):not([data-theme="light"]) body :is(#p-kpis .kc.ewr-kc.ewr-kc.ewr-kc, .tt-row.ewr-tt.ewr-tt) {
+  background: var(--tp-card-fill) !important;
+  border-color: var(--tp-card-edge) !important;
+  box-shadow: none !important;
+}
+:root:not([data-ds="legacy"]):not([data-theme="light"]) body :is(#p-kpis .kc.ewr-kc.ewr-kc.ewr-kc, .tt-row.ewr-tt.ewr-tt):is(:hover, :focus-visible, .on, .sel, .active) {
+  border-color: var(--tp-border-control) !important;
+}
+:root:not([data-ds="legacy"]):not([data-theme="light"]) body #p-kpis .kc.ewr-kc.ewr-kc.ewr-kc::before {
+  background: none !important;
+}
+:root:not([data-ds="legacy"]):not([data-theme="light"]) body #p-kpis .kc.ewr-kc .kc-t.kc-t {
+  border-color: var(--tp-line-quiet) !important;
+  background: var(--tp-surface-input) !important;
+  box-shadow: none !important;
+}
+:root:not([data-ds="legacy"]):not([data-theme="light"]) body #p-kpis.kpipanel {
+  background: var(--tp-panel-fill) !important;
+  border-color: var(--tp-panel-edge) !important;
+  box-shadow: none !important;
+}
+/* панелі-рамки дашбордів — чорні; KPI-картки ПС усередині — сірі */
+:root:not([data-ds="legacy"]):not([data-theme="light"]) body :is(section.dpanel.dpanel, .rocket-ref24 .dpanel.dpanel, .rocket-ref24 .kpipanel.kpipanel) {
+  background: var(--tp-panel-fill) !important;
+  border-color: var(--tp-panel-edge) !important;
+}
+:root:not([data-ds="legacy"]):not([data-theme="light"]) body #p-kpis .kc.kc {
+  background: var(--tp-card-fill) !important;
+  border-color: var(--tp-card-edge) !important;
+}
+/* Картку-постер у низу бічного меню прибрано на всіх дашбордах: «Ракетні війська» з QR у РВ/УДШВ
+   (власник «Прибирай»), «Air Force» / «Army Aviation» у ПС і армавіації (власник «Убери»), 07.12.2026.
+   Брендинг, не робоча поверхня. Діє і у світлій темі; вимикається лише data-ds="legacy". */
+:root:not([data-ds="legacy"]) body .side .side-foot.side-foot { display: none !important; }
+/* без постера пункти меню лишаються вгорі (у ПС .side має space-between, що штовхало їх униз) */
+:root:not([data-ds="legacy"]) body .side.side { justify-content: flex-start !important; }
+
+/* ---------- 3. DS-008: без кольорового світіння ---------- */
+:root:not([data-ds="legacy"]) :is(.ws-card:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"])), .ws-card:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"])):hover, .ws-card:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"])):focus-visible, .ws-card:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"])) .ws-icon-tile, .ws-dash-strack i.is-ok) {
+  box-shadow: var(--tp-depth-1) !important;
+}
+:root:not([data-ds="legacy"]) .ws-card:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"])) .ws-card-spine {
+  box-shadow: none !important;
+}
+:root:not([data-ds="legacy"]) :is(.btn, .ws-button-primary, .snav-b.on, .rw-search) {
+  box-shadow: none !important;
+}
+
+/* ---------- 4. Видима фокусна рамка (замість світіння, яке її заміняло) ---------- */
+:root:not([data-ds="legacy"]) :focus-visible:not(:is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"]), :is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"]) *) {
+  outline: 2px solid var(--tp-text-primary) !important;
+  outline-offset: 2px;
+}
+
+/* ---------- 5. «Офіс» (EasyDoc, EasyGreen, EasySlide) шар не змінює: рішення власника 07.12.2026 ----------
+ * Картки офісу лишаються в стилі «Глибина»; редактори відкриваються у власному вікні (app.html) без цього шару. */
+:root:not([data-ds="legacy"]) :is([data-app="easydoc"], [data-app="easygreen"], [data-app="easyslide"]) {
+  --dp-bg-0: #070d18; --dp-bg-1: #0b1220;
+  --dp-surface-1: #111c2e; --dp-surface-2: #16243a; --dp-surface-3: #1d2e48;
+  --dp-panel-top: #131f33; --dp-panel-bottom: #0e1828;
+  --dp-panel: linear-gradient(180deg, var(--dp-panel-top), var(--dp-panel-bottom));
+  --dp-line-quiet: #1f3048; --dp-line: #2c4466;
+  --dp-text: #e8effa; --dp-text-2: #8a9bb4; --dp-text-3: #5b6b84; --dp-glow: #8fb4e8;
+  --dp-depth-1: 0 1px 0 rgba(255, 255, 255, .04) inset, 0 8px 24px rgba(0, 0, 0, .22);
+  --dp-depth-2: 0 1px 0 rgba(255, 255, 255, .06) inset, 0 12px 32px rgba(0, 0, 0, .28);
+  --dp-depth-3: 0 1px 0 rgba(255, 255, 255, .09) inset, 0 24px 56px rgba(0, 0, 0, .42);
+  --dp-depth-4: 0 1px 0 rgba(255, 255, 255, .1) inset, 0 32px 80px rgba(0, 0, 0, .55);
+  --panel: var(--dp-surface-1); --raised: var(--dp-surface-2); --editor: var(--dp-surface-3);
+  --line: var(--dp-line-quiet); --line-2: var(--dp-line-quiet); --text: var(--dp-text); --muted: var(--dp-text-2);
+}
+
+/* ПС/армавіація (air.html): картки «Основних показників» як у РВ — замість ламаної лінії шкала часу з
+   поділками, під нею дві плитки (рішення власника 07.12.2026 «в модулі ПС теж так зроби»; плитки дає
+   src/ps-kpi.js → toTileLayout). Числа ті самі; лінія ховається, підписи місяців лишаються. */
+:root:not(.rocket-ref24):not([data-ds="legacy"]) body #p-kpis .kc .kc-chart .kc-svg { display: none !important; }
+:root:not(.rocket-ref24):not([data-ds="legacy"]) body #p-kpis .kc .kc-chart {
+  margin: 10px 0 10px !important;
+  padding-top: 14px !important;
+  background: repeating-linear-gradient(90deg, var(--tp-text-secondary) 0 1px, transparent 1px 8%) left top / 100% 6px no-repeat !important;
+  border-top: 1px solid var(--tp-line-quiet) !important;
+}
+:root:not(.rocket-ref24):not([data-ds="legacy"]) body #p-kpis .kc .kc-tiles { margin-top: auto !important; }

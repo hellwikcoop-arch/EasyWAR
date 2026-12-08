@@ -198,7 +198,9 @@ export function createHost({
   // простір імен свого застосунку (Rust). Див. profile-store.js.
   const profile = createProfileStore({ invoke, storage: invoke ? null : profileStorage });
 
-  const collectives = invoke && appEntry.id === 'collectives'
+  // Дві картки одного екрана: «Колективи (WAN)» і «Колективи (LAN)» (лише локальна мережа).
+  const collectivesMode = appEntry.id === 'collectives-lan' ? 'lan' : appEntry.id === 'collectives' ? 'wan' : null;
+  const collectives = invoke && collectivesMode
     ? Object.freeze({
       status: () => invoke('collective_status'),
       createIdentity: password => invoke('collective_create_identity', { password: String(password ?? '') }),
@@ -262,6 +264,25 @@ export function createHost({
       }),
       relayDisable: collective => invoke('collective_relay_disable', { collective: String(collective ?? '') }),
       relayStatus: collective => invoke('collective_relay_status', { collective: String(collective ?? '') }),
+      // Обмін у локальній мережі: Rust сам знаходить учасників поруч; JS лише показує стан.
+      lanStatus: collective => invoke('collective_lan_status', { collective: String(collective ?? '') }),
+      // Вступ за 6-значним кодом (поруч, а в картці WAN — і через сервер EasyWAR): код створює
+      // й перевіряє Rust, JS його лише показує, передає введене й рішення «Впустити?».
+      pairStart: (password, collective) => invoke('collective_pair_start', {
+        password: String(password ?? ''), collective: String(collective ?? ''),
+      }),
+      pairStatus: () => invoke('collective_pair_status'),
+      pairDecide: allow => invoke('collective_pair_decide', { allow: allow === true }),
+      pairCancel: () => invoke('collective_pair_cancel'),
+      pairJoin: (password, code, memberName) => invoke('collective_pair_join', {
+        password: String(password ?? ''), code: String(code ?? ''), memberName: String(memberName ?? ''),
+      }),
+      // Адреси локальної мережі: стандартні межі й перевірку додаткових діапазонів тримає Rust.
+      lanRanges: () => invoke('collective_lan_ranges'),
+      lanRangesSave: (password, ranges) => invoke('collective_lan_ranges_save', {
+        password: String(password ?? ''),
+        ranges: (Array.isArray(ranges) ? ranges : []).map(range => String(range ?? '')).slice(0, 64),
+      }),
       relaySync: (password, collective) => invoke('collective_relay_sync', {
         password: String(password ?? ''), collective: String(collective ?? ''),
       }),
@@ -300,7 +321,7 @@ export function createHost({
 
   // Сервер файлового середовища: лише якщо користувач сам увів адресу. Жетон іде в Rust
   // заголовком, у спільний знімок колективу не потрапляє.
-  const workspaceSync = invoke && appEntry.id === 'collectives'
+  const workspaceSync = invoke && collectivesMode === 'wan'
     ? Object.freeze({
       call: (url, operation, token, body) => invoke('collective_workspace_call', {
         url: String(url ?? ''),
