@@ -16,6 +16,13 @@ import {
   addsText, canTable, cardBadges, catMatch, catPass, catalogMeta, catalogView, countdownText, decisionsChanged, filterText, focusTarget,
   gridRows, menuModel, normWord, periodOptions, stateText, staleInstances, stemOf, subLine, titleParts,
 } from '../src/workspace/easybase/easybase-dashboard-core.js';
+import {
+  DRAG_THRESHOLD, DROP_PAUSE, EDGE_SCROLL, EDIT_TEXT, GRID_MARGIN, LEAVE, RESET, TALL_SHARE,
+  discard, dropSlot, edgeScroll, edgeText, editKey, finishEdit, gridBoxes, handleLabel, isDirty, leaveText, liftText, nudgeKey, nudgePlan,
+  persistable, placedText, positionText, resetToDefault, stayText, takeSnapshot,
+} from '../src/workspace/easybase/easybase-edit-core.js';
+import { DOC_MSG } from '../src/workspace/easybase/easybase-doc-core.js';
+import { defaultLayout } from '../src/workspace/easybase/easybase-state-core.js';
 
 const TODAY = '2026-12-07';
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -188,6 +195,242 @@ test('рішення теки: набір даних будується зано
   assert.equal(decisionsChanged(plain, core.setPeriod(plain, { mode: 'week' })), false);
   assert.equal(decisionsChanged(plain, { ...plain, decisions: { ...plain.decisions, links: { x: 'accepted' } } }), true);
   assert.equal(decisionsChanged(null, null), false);
+});
+
+/* ------------------------------------------------------------------ конструктор (easybase-edit-core.js) */
+
+const MIXES = [
+  [2, 2, 2, 2, 2, 2], [4, 4, 4], [6, 6], [8, 4], [4, 8], [12], [2, 4, 6], [6, 2, 4, 12, 8, 2, 2], [12, 6, 6, 2, 2, 8], [8, 2, 2, 12, 4, 4, 4],
+];
+const cardsOf = widths => widths.map((w, i) => ({ id: `c${i + 1}`, w }));
+const idsOf = state => state.layout.instances.map(inst => inst.id);
+const withDecisions = patch => ({ ...plain, decisions: { ...plain.decisions, ...patch } });
+const withLayout = patch => ({ ...plain, layout: { ...plain.layout, ...patch } });
+
+test('конструктор: місце модуля на сітці з 12 колонок — перед і після кожної картки за будь-якої суміші ширин 2/4/6/8/12', () => {
+  for (const widths of MIXES) {
+    const { boxes, grid } = gridBoxes(cardsOf(widths));
+    assert.equal(boxes.length, widths.length);
+    boxes.forEach((box, i) => {
+      const tall = box.right - box.left > (grid.right - grid.left) * TALL_SHARE;
+      // «Висока» лише картка на всю ширину (12): 8 колонок — 66 % сітки, тож там вирішує горизонталь.
+      assert.equal(tall, widths[i] === 12, `${widths}: картка ${i}`);
+      const midX = (box.left + box.right) / 2;
+      const midY = (box.top + box.bottom) / 2;
+      const before = tall ? { x: midX, y: box.top + 8 } : { x: box.left + 8, y: midY };
+      const after = tall ? { x: midX, y: box.bottom - 8 } : { x: box.right - 8, y: midY };
+      assert.equal(dropSlot(boxes, before, grid), i, `${widths}: перед карткою ${i}`);
+      assert.equal(dropSlot(boxes, after, grid), i + 1, `${widths}: після картки ${i}`);
+    });
+  }
+  // Ряди моделі — ті самі, що рахує gridRows для вирівнювання KPI.
+  const instancesMix = cardsOf([8, 4, 12, 6, 6, 2, 2, 2, 2, 2, 2, 4]);
+  const tops = [...new Set(gridBoxes(instancesMix).boxes.map(box => box.top))];
+  assert.equal(tops.length, gridRows(instancesMix, 12).length);
+});
+
+test('конструктор: над проміжком вирішує найближча картка; поза сіткою модуль лишається на місці; порожня сітка — перше місце', () => {
+  const { boxes, grid } = gridBoxes(cardsOf([4, 4, 2]));
+  // Проміжок 16 px між першою й другою карткою: 4 px від першої — вирішує вона (точка праворуч від середини).
+  assert.equal(dropSlot(boxes, { x: boxes[0].right + 4, y: 100 }, grid), 1);
+  assert.equal(dropSlot(boxes, { x: boxes[1].left - 4, y: 100 }, grid), 1);
+  // Порожнє місце праворуч від останньої картки неповного ряду — у кінець.
+  assert.equal(dropSlot(boxes, { x: grid.right - 4, y: 100 }, grid), 3);
+  // Під сіткою ще 80 px — найближча картка ряду; далі, ліворуч чи згори поза відступами — на місці (undefined).
+  assert.equal(dropSlot(boxes, { x: boxes[1].left + 5, y: grid.bottom + GRID_MARGIN.bottom - 1 }, grid), 1);
+  assert.equal(dropSlot(boxes, { x: 100, y: grid.bottom + GRID_MARGIN.bottom + 1 }, grid), undefined);
+  assert.equal(dropSlot(boxes, { x: grid.left - GRID_MARGIN.side - 1, y: 100 }, grid), undefined);
+  assert.equal(dropSlot(boxes, { x: grid.right + GRID_MARGIN.side + 1, y: 100 }, grid), undefined);
+  assert.equal(dropSlot(boxes, { x: 100, y: grid.top - GRID_MARGIN.top - 1 }, grid), undefined);
+  assert.equal(dropSlot(boxes, { x: grid.left - GRID_MARGIN.side + 1, y: 100 }, grid), 0);
+  assert.equal(dropSlot([], { x: 10, y: 10 }, grid), 0);
+  assert.equal(dropSlot(boxes, null, grid), undefined);
+  assert.deepEqual({ ...GRID_MARGIN }, { side: 16, top: 40, bottom: 80 });
+  assert.deepEqual([DRAG_THRESHOLD, EDGE_SCROLL, DROP_PAUSE, TALL_SHARE], [6, 84, 160, 0.7]);
+  // Самопрокрутка біля країв вікна (84 px): чим ближче до краю, тим швидше; посередині — нічого.
+  assert.deepEqual([edgeScroll(10, 800), edgeScroll(83, 800), edgeScroll(84, 800), edgeScroll(400, 800), edgeScroll(716, 800), edgeScroll(790, 800)],
+    [-13, -1, 0, 0, 0, 13]);
+});
+
+test('конструктор: місце з dropSlot — це toIndex для move (карток без тієї, яку несуть)', () => {
+  const list = plain.layout.instances;
+  const source = list[0];
+  const rest = list.filter(inst => inst.id !== source.id);
+  const { boxes, grid } = gridBoxes(rest);
+  // Під нижньою половиною «Бази даних» (12 колонок) — у кінець.
+  const last = boxes[boxes.length - 1];
+  const end = dropSlot(boxes, { x: (last.left + last.right) / 2, y: last.bottom - 5 }, grid);
+  assert.equal(end, rest.length);
+  assert.deepEqual(idsOf(core.move(plain, source.id, end)), [...rest.map(inst => inst.id), source.id]);
+  // Перед третьою карткою.
+  const third = boxes[2];
+  const slot = dropSlot(boxes, { x: third.left + 4, y: (third.top + third.bottom) / 2 }, grid);
+  assert.equal(slot, 2);
+  assert.deepEqual(idsOf(core.move(plain, source.id, slot)).slice(0, 4), [rest[0].id, rest[1].id, source.id, rest[2].id]);
+  // Відпущено там, де стояв: порядок той самий.
+  assert.deepEqual(idsOf(core.move(plain, source.id, 0)), idsOf(plain));
+});
+
+test('конструктор: модуль із каталогу стає туди, куди його відпустили; п’ята копія — відмова з точним текстом', () => {
+  const id = 'kpi-files';
+  assert.equal(idOf(plain, id), undefined, 'модуля немає на типовому дашборді');
+  const n = plain.layout.instances.length;
+  for (const index of [0, 5, n]) {
+    const next = core.place(plain, id, index);
+    assert.equal(next.layout.instances.length, n + 1);
+    assert.equal(next.layout.instances[index].moduleId, id, `місце ${index}`);
+    assert.equal(next.lastId, next.layout.instances[index].id);
+    assert.deepEqual(idsOf(next).filter(item => item !== next.lastId), idsOf(plain), 'решта — у тому самому порядку');
+  }
+  assert.equal(core.place(plain, id, 999).layout.instances[n].moduleId, id, 'далі за кінець — у кінець');
+  assert.equal(core.place(plain, id).layout.instances[n].moduleId, id, 'без місця («Поставити») — у кінець');
+  let full = plain;
+  for (let i = 0; i < COPY_LIMIT; i += 1) full = core.place(full, id, 0);
+  const fifth = core.place(full, id, 3);
+  assert.equal(fifth.notice.text, MSG.copyLimit);
+  assert.deepEqual(idsOf(fifth), idsOf(full));
+  assert.equal(core.place(plain, 'немає-такого', 0).notice.text, MSG.unknownModule);
+  assert.equal(placedText('Файли теки'), 'Модуль «Файли теки» поставлено на дашборд.');
+});
+
+test('конструктор: крок стрілками — ←/↑ назад, →/↓ уперед; на краях модуль стоїть, і про це сказано', () => {
+  assert.deepEqual(['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown', 'Home', 'End', 'Enter', ' '].map(nudgeKey), [-1, -1, 1, 1, 0, 0, 0, 0]);
+  const list = plain.layout.instances;
+  const n = list.length;
+  const [first, last, mid] = [list[0].id, list[n - 1].id, list[3].id];
+  assert.deepEqual(nudgePlan(list, first, -1), { from: 0, to: 0, n, edge: 'first' });
+  assert.deepEqual(nudgePlan(list, last, 1), { from: n - 1, to: n - 1, n, edge: 'last' });
+  assert.deepEqual(nudgePlan(list, first, 1), { from: 0, to: 1, n, edge: null });
+  assert.deepEqual(nudgePlan(list, mid, -1), { from: 3, to: 2, n, edge: null });
+  assert.deepEqual(nudgePlan(list, mid, 0), { from: 3, to: 3, n, edge: null });
+  assert.equal(nudgePlan(list, 'немає', 1), null);
+  assert.deepEqual([edgeText('first'), edgeText('last'), edgeText(null)], ['Модуль уже перший.', 'Модуль уже останній.', '']);
+  // Ядро робить той самий крок, а на краю нічого не змінює.
+  for (const [id, dir] of [[first, 1], [mid, -1], [mid, 1], [last, -1]]) {
+    assert.equal(idsOf(core.nudge(plain, id, dir)).indexOf(id), nudgePlan(list, id, dir).to, `${id} ${dir}`);
+  }
+  assert.deepEqual(idsOf(core.nudge(plain, first, -1)), idsOf(plain));
+  assert.deepEqual(idsOf(core.nudge(plain, last, 1)), idsOf(plain));
+  assert.equal(positionText('Кадри', 2, 20), 'Модуль «Кадри» тепер 3-й із 20.');
+});
+
+test('конструктор: знімок — «Прийняти» лишає зміни, «Не приймати» повертає знімок дослівно, «Редагувати далі» нічого не міняє', () => {
+  const snap = takeSnapshot(plain);
+  assert.ok(Object.isFrozen(snap));
+  assert.equal(isDirty(plain, snap), false);
+  const list = plain.layout.instances;
+  let edited = core.move(plain, list[0].id, 5);
+  edited = core.resize(edited, list[1].id, 12);
+  edited = core.setStyle(edited, list[1].id, 'branch');
+  edited = core.remove(edited, list[10].id);
+  edited = core.place(edited, 'kpi-files', 2);
+  assert.equal(isDirty(edited, snap), true);
+  // «Редагувати далі»: стан і знімок ті самі, зміни все ще не прийнято.
+  assert.equal(isDirty(edited, snap), true);
+  const accepted = finishEdit(edited, snap, true);
+  assert.equal(accepted.state, edited);
+  assert.deepEqual([accepted.changed, accepted.text], [true, EDIT_TEXT.accepted]);
+  const dropped = finishEdit(edited, snap, false);
+  assert.deepEqual(dropped.state, { ...plain, notice: null, lastId: null });
+  assert.deepEqual(dropped.state, snap.state);
+  assert.deepEqual([dropped.changed, dropped.text], [true, EDIT_TEXT.discarded]);
+  dropped.state.layout.instances.pop();
+  assert.equal(snap.state.layout.instances.length, list.length, 'знімок — окрема копія');
+  // Нічого не змінено: без повідомлення.
+  assert.deepEqual(finishEdit(plain, snap, true), { state: plain, changed: false, text: null });
+  assert.equal(finishEdit(plain, snap, false).text, null);
+  // Період, фільтри й зв'язки таблиць у конструкторі записуються одразу: «Не приймати» їх не чіпає.
+  let mixed = core.setPeriod(edited, { mode: 'week' });
+  mixed = core.addFilter(mixed, { role: 'unit', value: '1 АЕ' });
+  mixed = { ...mixed, decisions: { ...mixed.decisions, links: { accepted: ['l1'], declined: [], maps: {} } } };
+  const back = discard(mixed, snap);
+  assert.deepEqual(back.layout.instances, list);
+  assert.deepEqual(back.layout.period, { mode: 'week' });
+  assert.deepEqual(back.layout.filters, mixed.layout.filters);
+  assert.deepEqual(back.decisions.links, mixed.decisions.links);
+  // Поки конструктор відкритий, документ теки отримує те, що дало б «Не приймати»; поза ним — сам стан.
+  assert.deepEqual(persistable(mixed, snap), back);
+  assert.equal(persistable(mixed, null), mixed);
+  assert.equal(discard(mixed, null), mixed);
+});
+
+test('конструктор: «змінено» — модулі, каруселі, «Таблицею» й стовпці з документа теки (Q8); не період, фільтри, зв’язки й лічильник id', () => {
+  const snap = takeSnapshot(plain);
+  const list = plain.layout.instances;
+  const carousel = idOf(plain, 'p-carousel');
+  for (const [label, state] of [
+    ['період', core.setPeriod(plain, { mode: 'week' })],
+    ['фільтр', core.addFilter(plain, { role: 'unit', value: '1 АЕ' })],
+    ['зв’язок', withDecisions({ links: { accepted: ['l1'], declined: [], maps: {} } })],
+    ['лічильник id', withLayout({ seq: 99 })],
+    ['службові поля', { ...plain, notice: { tone: 'warn', text: 'x' }, lastId: 'i3' }],
+  ]) assert.equal(isDirty(state, snap), false, label);
+  for (const [label, state] of [
+    ['схований стовпець', withDecisions({ hiddenColumns: ['таблиця.xlsx|аркуш|наліт'] })],
+    ['доданий стовпець', withDecisions({ addedColumns: [{ id: 'c1', tableKey: 'таблиця.xlsx|аркуш', label: 'Наліт', role: 'hours', addedBy: 'kpi-hours', place: 'main' }] })],
+    ['роль стовпця', withDecisions({ roles: { 'таблиця.xlsx|аркуш|наліт': 'confirmed' } })],
+    ['«Таблицею»', core.setTableView(plain, list[6].id, true)],
+    ['карусель', core.setCarouselAuto(plain, carousel, false)],
+    ['ширина', core.resize(plain, list[7].id, 8)],
+    ['порядок', core.nudge(plain, list[0].id, 1)],
+    ['новий модуль', core.place(plain, 'kpi-files', 0)],
+    ['прибраний модуль', core.remove(plain, list[4].id)],
+  ]) assert.equal(isDirty(state, snap), true, label);
+  // Повернули модуль на старе місце — знову «не змінено».
+  assert.equal(isDirty(core.nudge(core.nudge(plain, list[0].id, 1), list[0].id, -1), snap), false);
+  // Порядок полів у записах і порядок схованих стовпців значення не мають.
+  const reordered = withLayout({ instances: list.map(inst => Object.fromEntries(Object.entries(inst).reverse())) });
+  assert.equal(editKey(reordered), editKey(plain));
+  assert.equal(editKey(withDecisions({ hiddenColumns: ['б', 'а'] })), editKey(withDecisions({ hiddenColumns: ['а', 'б'] })));
+  assert.equal(isDirty(core.nudge(plain, list[0].id, 1), null), false, 'без знімка конструктор закрито');
+});
+
+test('конструктор: «Повернути типовий дашборд» — типовий розклад; період, фільтри й рішення лишаються; «Не приймати» повертає все', () => {
+  let custom = core.remove(plain, idOf(plain, 'records'));
+  custom = core.place(custom, 'kpi-files', 0);
+  custom = core.setPeriod(custom, { mode: 'month' });
+  custom = core.addFilter(custom, { role: 'unit', value: '2 АЕ' });
+  custom = { ...custom, decisions: { ...custom.decisions, hiddenColumns: ['таблиця.xlsx|аркуш|наліт'] } };
+  const before = JSON.stringify(custom);
+  const snap = takeSnapshot(custom);
+  const reset = resetToDefault(custom, TODAY);
+  const fresh = defaultLayout(TODAY);
+  assert.equal(JSON.stringify(custom), before, 'вхідний стан не змінено');
+  for (const key of ['instances', 'carousel', 'tables', 'seq']) assert.deepEqual(reset.layout[key], fresh[key], key);
+  assert.deepEqual(reset.layout.period, { mode: 'month' });
+  assert.deepEqual(reset.layout.filters, custom.layout.filters);
+  assert.deepEqual(reset.decisions, custom.decisions);
+  assert.equal(isDirty(reset, snap), true);
+  assert.deepEqual(finishEdit(reset, snap, false).state, snap.state, '«Не приймати» скасовує повернення');
+  assert.equal(isDirty(resetToDefault(plain, TODAY), takeSnapshot(plain)), false, 'типовий і так типовий');
+  assert.equal(EDIT_TEXT.reset, 'Повернути типовий дашборд');
+  assert.equal(RESET.title, 'Повернути типовий розклад?');
+  assert.equal(`${RESET.title} ${RESET.text}`.startsWith(DOC_MSG.reset), true, 'текст плану, §1.8');
+  assert.equal(RESET.text, 'Модулі й налаштування цієї теки зникнуть. Таблиці й ваші рішення про стовпці та зв’язки не зміняться. '
+    + 'До того як ви приймете зміни, «Не приймати» поверне дашборд, який був до конструктора.');
+  assert.deepEqual([RESET.cancel, RESET.confirm, RESET.done], ['Скасувати', 'Повернути', 'Повернуто типовий розклад. Зміни ще не прийнято.']);
+});
+
+test('конструктор: тексти — смуга, «Прийняти зміни?», «⠿», перетягування (дослівно з прототипу)', () => {
+  assert.deepEqual({ ...LEAVE }, { title: 'Прийняти зміни?', stay: 'Редагувати далі', discard: 'Не приймати', accept: 'Прийняти' });
+  const tail = 'Якщо не приймати, модулі, їхні налаштування й стовпці повернуться до того, що було до конструктора. Період, фільтри й зв’язки таблиць залишаться такими, як зараз.';
+  assert.equal(leaveText(), `У конструкторі ви змінили дашборд. Прийняті зміни збережуться для цієї теки. ${tail}`);
+  assert.equal(leaveText(true), `У конструкторі ви змінили дашборд. Дані профілю закриті: прийняті зміни діятимуть лише до кінця сеансу. ${tail}`);
+  assert.equal(EDIT_TEXT.lead, 'Конструктор. ');
+  assert.equal(EDIT_TEXT.bar, 'Перетягуйте модулі за «⠿» або рухайте кнопками «←» і «→». Розмір, вид і колір — у меню «⋯». Зміни ще не прийнято.');
+  assert.equal(EDIT_TEXT.done, 'Завершити');
+  assert.equal(EDIT_TEXT.catalog, 'Каталог модулів');
+  assert.equal(EDIT_TEXT.enter, 'Конструктор увімкнено. Зміни зберігаються лише після того, як ви їх приймете.');
+  assert.equal(EDIT_TEXT.accepted, 'Зміни прийнято.');
+  assert.equal(EDIT_TEXT.discarded, 'Зміни не прийнято: модулі повернуто до вигляду, який був до конструктора. Період і фільтри залишилися як зараз.');
+  assert.equal(EDIT_TEXT.cancelled, 'Перетягування скасовано.');
+  assert.equal(EDIT_TEXT.outside, 'Модуль залишився на місці: його відпущено поза сіткою.');
+  assert.equal(EDIT_TEXT.dropHere, 'Модуль стане тут');
+  assert.deepEqual([EDIT_TEXT.handle, EDIT_TEXT.left, EDIT_TEXT.right, EDIT_TEXT.catalogDrag],
+    ['Перетягнути', 'Пересунути ліворуч', 'Пересунути праворуч', 'Перетягнути на дашборд']);
+  assert.equal(handleLabel('Кадри'), 'Перетягнути модуль «Кадри». Стрілки на клавіатурі пересувають його');
+  assert.equal(liftText('Кадри'), 'Модуль «Кадри» піднято. Відпустіть його над потрібним місцем. Клавіша Esc скасовує.');
+  assert.equal(stayText('Кадри'), 'Модуль «Кадри» залишився на місці.');
 });
 
 /* ------------------------------------------------------------------ текстові контракти DOM-частини */
