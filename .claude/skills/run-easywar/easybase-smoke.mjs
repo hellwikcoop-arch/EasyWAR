@@ -6,7 +6,10 @@
 // конструктор (режим, «⠿» «←» «→», стрілки, перетягування мишею й пальцем, з каталогу, «Прийняти зміни?»,
 // «Повернути типовий дашборд», персоналізація на картці — число банера не вписати, редактор каруселі,
 // закриття easyBASE в оболонці з неприйнятими змінами), «Льотний склад» з фільтрами дашборда (осіб = kpi-people),
-// «Файли» (стани плиток, «Використовують модулі», панель «Стовпці», «Підтвердити» / «Це не вона»),
+// «Файли» (стани плиток, «Використовують модулі», панель «Стовпці», «Підтвердити» / «Це не вона»), «За стовпцями»
+// («Видалити стовпець…» / «Повернути», «Додати стовпці…»), зв’язки таблиць (смуга «Зв’язати», діалог номерів частин,
+// шторка «Зв’язки таблиць», «Розірвати»), картки KPI мишею й з клавіатури, «Склад модуля», підказки позначок,
+// «Розумний модуль», пошкоджений запис теки,
 // карусель, стани (завантаження, помилка, застарілі), вкладки, «Картка підрозділу», живий регіон,
 // перезавантаження, закритий профіль, приватність, бічна прокрутка, помилки консолі.
 //
@@ -58,7 +61,10 @@ const { RESET: RESET_TEXTS, leaveText } = await import(new URL('../../../src/wor
 // «За стовпцями» (P6): тексти з ядер, щоб смоук не розійшовся з ними в розділових знаках.
 const { MSG: CATALOG_MSG } = await import(new URL('../../../src/workspace/easybase/easybase-catalog-core.js', import.meta.url).href);
 const { fileKeptText } = await import(new URL('../../../src/workspace/easybase/easybase-state-core.js', import.meta.url).href);
-const { restoredText } = await import(new URL('../../../src/workspace/easybase/easybase-columns-core.js', import.meta.url).href);
+const { restoredText, ownNoteText } = await import(new URL('../../../src/workspace/easybase/easybase-columns-core.js', import.meta.url).href);
+// Зв’язки таблиць (P6, ч. 3) і документ теки: тексти з ядер.
+const { LINKS_TEXT, linkedText } = await import(new URL('../../../src/workspace/easybase/easybase-links-core.js', import.meta.url).href);
+const { DOC_MSG, docKey } = await import(new URL('../../../src/workspace/easybase/easybase-doc-core.js', import.meta.url).href);
 const ROSTER_FILE = SYNTHETIC_FILES.cmd;
 const LEAVE_TITLE = 'Прийняти зміни?';
 const LEAVE_BUTTONS = ['leave-stay:Редагувати далі', 'leave-discard:Не приймати', 'leave-accept:Прийняти'];
@@ -878,6 +884,45 @@ async function columnsFlow(t, { shots = false } = {}) {
   await closeCatalog(t);
 }
 
+/**
+ * «Додати стовпці…» — другий варіант: окрема таблиця easyBASE. Файла в теці не з’являється, тож модуль каже це
+ * й не пропонує «Відкрити в EasyGreen»; у файли нічого не пишеться; «Не приймати» прибирає і стовпці, і модуль.
+ */
+async function columnsOwn(t, { shots = false } = {}) {
+  const { page } = t;
+  await toTop(t);
+  await dropToast(t);
+  const from = await callCount(t);
+  await enterEdit(t);
+  if (!(await page.locator('.eb-layout[data-dock="open"]').count())) await hitFk(t, 'edit-catalog');
+  await until(t, () => Boolean(document.querySelector('.eb-layout[data-dock="open"] .eb-cat-card')), null, 'каталог у конструкторі');
+  await hitFk(t, 'cat-add:fleet');
+  await until(t, () => Boolean(document.querySelector('.eb-dialog .eb-choices')), null, 'діалог «Додати стовпці…»');
+  eq(await focusKey(t), 'cols-own', 'фокус на радженому варіанті «окрема таблиця»');
+  has(await fk(t, 'cols-own').textContent(), 'файла в теці не з’явиться', 'варіант чесно каже, що файла не буде');
+  await page.keyboard.press('Enter');
+  await noDialog(t, '«Створити окрему таблицю»');
+  const said = ownNoteText('Техніка');
+  eq(await toastText(t), said, 'повідомлення: окремої таблиці в теці ще немає (без обіцянки «Відкрити в EasyGreen»)');
+  eq(await liveText(t), said, 'повідомлення дійшло до живого регіону');
+  await until(t, () => document.activeElement?.getAttribute('data-fk') === 'cat-place:fleet', null, 'фокус на «Поставити»');
+  const catText = await page.locator('.eb-dock .eb-cat-card[data-module="fleet"]').textContent();
+  has(catText, said, 'картка каталогу каже, що окремої таблиці ще немає');
+  ok(!catText.includes(CATALOG_MSG.unfilled), 'картка каталогу без підказки про кнопку «Відкрити в EasyGreen»');
+  const placed = await placeFromCatalog(t, 'fleet');
+  eq(await card(t, placed).getAttribute('data-status'), 'empty', 'модуль техніки — без даних');
+  has(await card(t, placed).textContent(), said, 'картка каже, що окремої таблиці ще немає');
+  ok(!(await card(t, placed).textContent()).includes(CATALOG_MSG.unfilled), 'картка окремої таблиці не згадує кнопку «Відкрити в EasyGreen»');
+  eq(await fk(t, `editor:${placed}`).count(), 0, 'окрема таблиця — без «Відкрити в EasyGreen»');
+  await scrollToCard(t, placed);
+  if (shots) await shot(t, 'columns-add-own');
+  eq((await callsFrom(t, from)).filter(c => !READ_CMDS.has(c.cmd)), [], '«Окрема таблиця» нічого не пише у файли й не створює їх');
+  await leaveWith(t, () => hitFk(t, 'edit-done'), 'discard');
+  await until(t, () => !document.querySelector('.ws-easybase[data-mode="edit"]'), null, 'конструктор вимкнено');
+  eq(await idsOf(t, 'fleet'), [], '«Не приймати» прибрав модуль техніки');
+  ok(!(await folderDoc(t)).includes('add.fleet'), '«Не приймати»: доданих стовпців техніки в документі теки немає');
+}
+
 /** Короткий варіант на вужчих екранах: попередження вміщається, пастка фокусу, Escape повертає фокус. */
 async function columnsShort(t, { shots = false } = {}) {
   const { page } = t;
@@ -896,6 +941,479 @@ async function columnsShort(t, { shots = false } = {}) {
   await noDialog(t, 'Escape у попередженні');
   eq(await focusKey(t), key, 'Escape повертає фокус на «Видалити стовпець…»');
   await closeCatalog(t);
+}
+
+/* ------------------------------------------------------------------ P5 (бекфіл): картки KPI, меню, склад модуля, підказки, документ теки */
+
+/**
+ * Картка KPI веде на свою вкладку мишею (клік по картці) і з клавіатури (Enter на назві); модуль без вкладки
+ * («Готовність») нікуди не веде, і його меню так і каже.
+ */
+async function kpiOpen(t) {
+  const { page } = t;
+  await toTop(t);
+  await dropToast(t);
+  const [people] = await idsOf(t, 'kpi-people');
+  const [hours] = await idsOf(t, 'kpi-hours');
+  const [marks] = await idsOf(t, 'kpi-marks');
+  ok(people && hours && marks, 'на дашборді немає карток «Льотний склад», «Наліт» чи «Готовність»');
+  eq(await card(t, people).evaluate(n => n.classList.contains('eb-mod--link')), true, 'картка «Льотний склад» веде на вкладку');
+  eq(await fk(t, `open:${people}`).getAttribute('aria-label'), 'Льотний склад. Відкрити вкладку «Льотний склад»', 'назва картки каже, куди веде');
+  // Мишею: клік по числу картки (не по кнопці назви).
+  await hit(t, card(t, people).locator('.ebc-kpi-value'));
+  await until(t, () => document.querySelector('#ws-tables-tab-people')?.getAttribute('aria-selected') === 'true', null, 'клік по картці відкрив «Льотний склад»');
+  await tabTo(t, 'dash');
+  await ready(t);
+  // З клавіатури: Enter на назві іншої картки; поки назва у фокусі, картку обведено.
+  // Обведення — за :focus-visible, тож до назви йдемо клавішею Tab (Shift+Tab і назад).
+  await fk(t, `open:${hours}`).focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  eq(await focusKey(t), `open:${hours}`, 'Tab повертає фокус на назву картки');
+  eq(await card(t, hours).evaluate(n => n.matches(':focus-within') && getComputedStyle(n).outlineStyle !== 'none'), true, 'картка «Наліт» обведена, поки назва у фокусі');
+  await page.keyboard.press('Enter');
+  await until(t, () => document.querySelector('#ws-tables-tab-people')?.getAttribute('aria-selected') === 'true', null, 'Enter на назві картки відкрив «Льотний склад»');
+  await tabTo(t, 'dash');
+  await ready(t);
+  // «Готовність»: вкладки немає — ні кнопки назви, ні переходу з картки; меню пояснює.
+  eq(await fk(t, `open:${marks}`).count(), 0, '«Готовність»: назва — не кнопка');
+  eq(await card(t, marks).evaluate(n => n.classList.contains('eb-mod--link')), false, '«Готовність»: картка нікуди не веде');
+  await hit(t, card(t, marks).locator('.ebc-kpi-value'));
+  await page.waitForTimeout(250);
+  eq(await page.evaluate(() => document.querySelector('#ws-tables-tab-dash')?.getAttribute('aria-selected')), 'true', 'клік по «Готовності» вкладку не змінив');
+  await menuOpen(t, marks);
+  eq(await page.locator('.eb-menu--fixed > :first-child').evaluate(n => [n.className, n.textContent]), ['eb-menu-note', `${CATALOG_MSG.noTab}.`],
+    'меню «Готовності» починається поясненням, що модуль нікуди не веде');
+  eq(await fk(t, `m:${marks}:open`).count(), 0, 'у меню «Готовності» немає «Відкрити вкладку»');
+  await closeMenu(t);
+  await noSideScroll(t, 'картки KPI');
+}
+
+/** «Склад модуля» в меню «⋯»: вимкнути кільце частки з клавіатури й увімкнути знову; меню й фокус лишаються. */
+async function partsToggle(t, { shots = false } = {}) {
+  const { page } = t;
+  const [id] = await idsOf(t, 'kpi-staffing');
+  ok(id, 'на дашборді немає картки «Укомплектованість»');
+  await menuOpen(t, id);
+  const group = page.locator('.eb-menu--fixed .eb-menu-group[aria-label="Склад модуля"]');
+  eq(await group.locator('.eb-check').allTextContents(), ['число', 'кільце частки'], 'частини модуля в меню');
+  const ring = fk(t, `m:${id}:part:ring`);
+  eq(await ring.isChecked(), true, 'кільце частки увімкнене');
+  eq(await card(t, id).locator('.ebc-ring').count(), 1, 'на картці є кільце');
+  await ring.focus();
+  await page.keyboard.press('Space');
+  await until(t, i => !document.querySelector(`#eb-grid > .eb-mod[data-id="${i}"] .ebc-ring`), id, 'кільце зникло з картки');
+  eq(await fk(t, `m:${id}:part:ring`).isChecked(), false, 'перемикач вимкнено');
+  eq(await page.locator('.eb-menu--fixed').count(), 1, 'меню лишилося відкритим');
+  eq(await focusKey(t), `m:${id}:part:ring`, 'фокус лишився на перемикачі');
+  if (shots) await shot(t, 'parts');
+  await page.keyboard.press('Space');
+  await until(t, i => Boolean(document.querySelector(`#eb-grid > .eb-mod[data-id="${i}"] .ebc-ring`)), id, 'кільце повернулося');
+  eq(await fk(t, `m:${id}:part:ring`).isChecked(), true, 'перемикач знову ввімкнено');
+  await closeMenu(t);
+}
+
+/** Підказка позначки графіка: з’являється під мишею й на фокусі, ховається, коли миша чи фокус ідуть. */
+async function chartTips(t, { shots = false } = {}) {
+  const { page } = t;
+  const [id] = await idsOf(t, 'fuel-dynamics');
+  ok(id, 'на дашборді немає «Динаміки ПММ»');
+  const marks = page.locator(`[data-chart="${id}"] .ebc-mark`);
+  ok(await marks.count() > 1, 'у «Динаміці ПММ» немає позначок');
+  const first = marks.first();
+  await scrollToIn(t, first);
+  const tip = () => page.evaluate(() => {
+    const n = document.querySelector('.ebc-tip');
+    return n ? { shown: !n.hidden, role: n.getAttribute('role'), text: n.textContent } : null;
+  });
+  const label = await first.getAttribute('aria-label');
+  const head = label.split(':')[0];
+  const b = await first.boundingBox();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await until(t, () => !document.querySelector('.ebc-tip')?.hidden, null, 'підказка під мишею');
+  const hover = await tip();
+  eq(hover.role, 'tooltip', 'підказка — role="tooltip"');
+  ok(hover.text.startsWith(head), `підказка про ту саму позначку: «${hover.text}» / «${label}»`);
+  await inViewport(t, page.locator('.ebc-tip'), 'підказка');
+  if (shots) await shot(t, 'tooltip');
+  await page.mouse.move(2, 2);
+  await until(t, () => document.querySelector('.ebc-tip')?.hidden !== false, null, 'миша пішла — підказка сховалася');
+  await first.focus();
+  await until(t, () => !document.querySelector('.ebc-tip')?.hidden, null, 'підказка на фокусі');
+  ok((await tip()).text.startsWith(head), 'на фокусі — підказка тієї самої позначки');
+  await page.keyboard.press('ArrowRight');
+  const next = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '');
+  ok(next && next !== label, `стрілка праворуч пересуває фокус на наступну позначку («${next}»)`);
+  ok((await tip()).text.startsWith(next.split(':')[0]), 'підказка йде за фокусом');
+  await page.evaluate(() => document.activeElement?.blur());
+  await until(t, () => document.querySelector('.ebc-tip')?.hidden !== false, null, 'фокус пішов — підказка сховалася');
+}
+
+/** «Розумний модуль» пояснює, чому показав саме цей показник; період йому не потрібен. */
+async function smartExplains(t, { shots = false } = {}) {
+  const { page } = t;
+  await enterEdit(t);
+  const id = await placeFromCatalog(t, 'p-smart');
+  const facts = await card(t, id).evaluate(n => ({
+    status: n.getAttribute('data-status'), head: n.querySelector('.ebc-smart-head')?.textContent ?? '',
+    value: n.querySelector('.ebc-smart-value')?.textContent ?? '', reason: n.querySelector('.ebc-smart-reason')?.textContent ?? '',
+  }));
+  eq(facts.status, null, '«Розумний модуль» з даними');
+  ok(facts.head && facts.value, `«Розумний модуль» показує показник: ${JSON.stringify(facts)}`);
+  match(facts.reason, /^Обрано автоматично: це найбільша зміна серед \d+ показник/u, 'модуль пояснює, чому вибрав цей показник');
+  has(facts.reason, 'Порівнюється наліт підрозділів за 2026 рік із 2025 роком', 'пояснення каже, що з чим порівнюється');
+  await menuOpen(t, id);
+  has(await page.locator('.eb-menu--fixed').textContent(), CATALOG_MSG.periodSmart, 'меню: чому модулю не потрібен період');
+  await closeMenu(t);
+  await scrollToCard(t, id);
+  if (shots) await shot(t, 'smart');
+  await leaveWith(t, () => hitFk(t, 'edit-done'), 'discard');
+  await until(t, () => !document.querySelector('.ws-easybase[data-mode="edit"]'), null, 'конструктор вимкнено');
+  eq(await idsOf(t, 'p-smart'), [], '«Не приймати» прибрав «Розумний модуль»');
+}
+
+/** Пошкоджений запис теки в даних профілю: типовий розклад і примітка; сам запис мовчки не переписується. */
+async function corruptedDoc(t, { shots = false } = {}) {
+  const { page } = t;
+  await page.waitForTimeout(700); // відкладений запис документа (400 мс) не має переписати зламаний запис
+  const key = docKey((await mockInfo(t)).folder.id);
+  const saved = await page.evaluate(k => window.__EASYBASE_MOCK__.dump()[k] ?? null, key);
+  const broken = '{"format":"зламано';
+  await page.evaluate(([k, v]) => window.__TAURI_INTERNALS__.invoke('profile_data_set', { key: k, value: v }), [key, broken]);
+  await page.reload();
+  await ready(t, 20);
+  eq(await order(t), DEFAULT_ORDER, 'пошкоджений запис: типовий порядок');
+  eq(await modules(t), DEFAULT_MODULES, 'пошкоджений запис: типові модулі');
+  eq(await page.locator('.eb-view > .eb-strip[role="note"]').first().textContent(), DOC_MSG.corrupted, 'примітка про пошкоджений розклад');
+  await page.waitForTimeout(700);
+  eq(await page.evaluate(k => window.__EASYBASE_MOCK__.dump()[k], key), broken, 'пошкоджений запис не переписано самим читанням');
+  await toTop(t);
+  if (shots) await shot(t, 'corrupted');
+  await privacy(t, 'дашборд із пошкодженим записом');
+  // Повернути запис, як був.
+  if (saved == null) await page.evaluate(k => window.__TAURI_INTERNALS__.invoke('profile_data_remove', { key: k }), key);
+  else await page.evaluate(([k, v]) => window.__TAURI_INTERNALS__.invoke('profile_data_set', { key: k, value: v }), [key, saved]);
+  await page.reload();
+  await ready(t);
+  eq(await page.locator('.eb-view > .eb-strip[role="note"]').count(), 0, 'після відновлення запису примітки немає');
+}
+
+/* ------------------------------------------------------------------ P6: зв’язки таблиць (частина 3) */
+
+const LINK_ID = 'unit-unitCode';
+/** Рішення про зв’язки в документі теки (decisions.links) або null. */
+const readLinks = t => t.page.evaluate(() => {
+  const doc = Object.entries(window.__EASYBASE_MOCK__.dump()).find(([k]) => k.startsWith('tables.easybase.'))?.[1];
+  try {
+    return (typeof doc === 'string' ? JSON.parse(doc) : doc)?.decisions?.links ?? null;
+  } catch {
+    return null;
+  }
+});
+/** Документ теки пишеться з паузою: чекати, поки рішення про зв’язок справдить `test`. */
+async function linksDoc(t, test, what, timeout = 5000) {
+  const end = Date.now() + timeout;
+  for (;;) {
+    const links = await readLinks(t);
+    if (links && test(links)) return links;
+    if (Date.now() > end) throw new Error(`не дочекався: ${what} (${JSON.stringify(links)})`);
+    await t.page.waitForTimeout(80);
+  }
+}
+/** Смуги «Зв’язати» на картках: модуль, ключі кнопок, текст. */
+const linkStrips = t => t.page.$$eval('#eb-grid > .eb-mod', list => list.filter(c => c.querySelector(':scope > [data-link]')).map(c => ({
+  id: c.dataset.id, module: c.dataset.module, w: Number(c.dataset.w),
+  keys: [...c.querySelectorAll(':scope > [data-link] [data-fk]')].map(n => n.getAttribute('data-fk')),
+  text: c.querySelector(':scope > [data-link] p')?.textContent ?? '',
+})));
+/** Фільтр за першим підрозділом зі «Складу за підрозділами». */
+async function unitFilter(t) {
+  const [sections] = await idsOf(t, 'sections');
+  ok(sections, 'на дашборді немає модуля підрозділів');
+  await hit(t, t.page.locator(`[data-chart="${sections}"] [data-ebc-pick]`).first());
+  eq(await chipCount(t), 1, 'фільтр за підрозділом');
+  has(await t.page.locator('.eb-fchip').first().textContent(), 'Підрозділ', 'чип — за підрозділом');
+  await dropToast(t);
+}
+/** Поставити картку «Зв’язки» з каталогу й прийняти зміни. */
+async function placeLinks(t) {
+  await enterEdit(t);
+  const id = await placeFromCatalog(t, 'kpi-links');
+  await leaveWith(t, () => hitFk(t, 'edit-done'), 'accept');
+  await until(t, () => !document.querySelector('.ws-easybase[data-mode="edit"]'), null, 'конструктор вимкнено');
+  await dropToast(t);
+  return id;
+}
+const drawerFacts = t => t.page.evaluate(() => {
+  const box = document.querySelector('.eb-links');
+  if (!box) return null;
+  const part = id => box.querySelector(`.eb-links-part[aria-labelledby="${id}"]`);
+  const row = box.querySelector('.eb-links-decision');
+  return {
+    role: box.getAttribute('role'), modal: box.getAttribute('aria-modal'), title: document.getElementById(box.getAttribute('aria-labelledby'))?.textContent ?? '',
+    parts: [...box.querySelectorAll('.eb-links-part > h3')].map(n => n.textContent),
+    pairs: box.querySelectorAll('.eb-links-pairs li').length,
+    conflicts: part('eb-links-conflicts')?.querySelectorAll('.eb-links-item').length ?? 0,
+    recs: box.querySelectorAll('.eb-links-rec').length,
+    cut: box.querySelectorAll('.eb-links-cut').length,
+    inexact: part('eb-links-inexact')?.querySelectorAll('.eb-links-item').length ?? 0,
+    opens: box.querySelectorAll('[data-fk^="links-open:"]').length,
+    decision: row ? {
+      status: row.getAttribute('data-status'), chip: row.querySelector('.eb-links-head .eb-chip')?.textContent ?? '',
+      actions: [...row.querySelectorAll('.eb-links-actions button')].map(n => n.getAttribute('data-fk')),
+      codes: [...row.querySelectorAll('.eb-links-codes li')].map(n => [n.querySelector('span')?.textContent ?? '', n.querySelector('small')?.textContent ?? '']),
+    } : null,
+  };
+});
+const mapFacts = t => t.page.evaluate(() => {
+  const box = document.querySelector('.eb-dialog');
+  if (!box) return null;
+  return {
+    title: box.querySelector('.eb-dialog-title')?.textContent ?? '', text: box.querySelector('.eb-dialog-text')?.textContent ?? '',
+    rows: [...box.querySelectorAll('.eb-linkmap-row')].map(n => ({ name: n.querySelector('.eb-linkmap-name')?.textContent ?? '',
+      options: [...n.querySelectorAll('option')].map(o => o.textContent), value: n.querySelector('select')?.value ?? null })),
+    status: box.querySelector('.eb-linkmap-status')?.textContent ?? '',
+    buttons: [...box.querySelectorAll('.eb-dialog-actions button')].map(n => `${n.getAttribute('data-fk')}:${n.textContent}`),
+  };
+});
+
+/**
+ * Зв’язок «Підрозділ ↔ Військова частина»: пропозиція лише з фільтром за підрозділом і лише на модулях пального;
+ * «Не зв’язувати» → шторка «Зв’язки таблиць» з картки «Зв’язки» (мишею): розбіжності, неточні збіги, «Повернути
+ * пропозицію», Escape; «Зв’язати» → діалог номерів частин (без номера не закривається, Escape нічого не зв’язує);
+ * мала картка — «Зв’язати таблиці?» з клавіатури, «Пізніше», номер для першого підрозділу → зв’язано; шторка з меню
+ * «⋯» з клавіатури — «Розірвати» (номери лишаються); «Відкрити запис» → «Файли». Файли не змінюються.
+ */
+async function linksFlow(t, { shots = false } = {}) {
+  const { page } = t;
+  await toTop(t);
+  await dropToast(t);
+  eq(await chipCount(t), 0, 'на старті фільтрів немає');
+  const [kpi] = await idsOf(t, 'kpi-fuel');
+  const [left] = await idsOf(t, 'fuel-left');
+  ok(kpi && left && (await idsOf(t, 'fuel-dynamics')).length, 'модулі пального на дашборді');
+  eq(Number(await card(t, kpi).getAttribute('data-w')), 2, 'картка «Пальне» мала');
+  ok(Number(await card(t, left).getAttribute('data-w')) > 2, '«Залишок пального» не мала картка');
+  const before = await readLinks(t);
+  ok(!before || (!before.accepted.length && !before.declined.length), `до смоуку зв’язок не вирішено: ${JSON.stringify(before)}`);
+  const from = await callCount(t);
+  eq(await linkStrips(t), [], 'без фільтра за підрозділом пропозиції зв’язати немає');
+  await unitFilter(t);
+  const strips = await linkStrips(t);
+  eq(strips.map(s => s.module).sort(), [...FUEL_MODULES].sort(), 'пропозиція — на кожному модулі пального й лише на них');
+  for (const s of strips) {
+    if (s.w <= 2) eq(s.keys, [`link-ask:${s.id}`], `мала картка ${s.id}: одна кнопка «Зв’язати таблиці?»`);
+    else {
+      eq(s.keys, [`link-yes:${s.id}`, `link-no:${s.id}`], `картка ${s.id}: «Зв’язати» / «Не зв’язувати»`);
+      eq(s.text, CATALOG_MSG.linkUnit, `картка ${s.id}: текст пропозиції`);
+    }
+  }
+  if (shots) {
+    await scrollToCard(t, left);
+    await shot(t, 'link-strip');
+  }
+  // «Не зв’язувати»: пропозиція зникає з усіх модулів пального, рішення — у документі теки.
+  await hitFk(t, `link-no:${left}`);
+  eq(await toastText(t), LINKS_TEXT.declined, 'повідомлення «Не зв’язано»');
+  eq(await liveText(t), LINKS_TEXT.declined, 'повідомлення дійшло до живого регіону');
+  eq(await linkStrips(t), [], 'після «Не зв’язувати» пропозицій немає');
+  eq(await focusKey(t), `menu:${left}`, 'фокус — на меню модуля');
+  await linksDoc(t, l => l.declined.includes(LINK_ID) && !l.accepted.length, 'рішення «Не зв’язувати» в документі теки');
+  await dropToast(t);
+
+  // Картка «Зв’язки» (з каталогу) відкриває шторку «Зв’язки таблиць» мишею.
+  const links = await placeLinks(t);
+  eq(await fk(t, `open:${links}`).getAttribute('aria-label'), `Зв’язки. ${LINKS_TEXT.open}`, 'назва картки «Зв’язки» каже, що відкриває');
+  eq(await fk(t, `open:${links}`).getAttribute('aria-haspopup'), 'dialog', 'назва картки «Зв’язки» відкриває діалог');
+  await hit(t, card(t, links).locator('.ebc-kpi-value'));
+  await until(t, () => Boolean(document.querySelector('.eb-links')), null, 'шторка «Зв’язки таблиць»');
+  const d = await drawerFacts(t);
+  eq([d.role, d.modal, d.title], ['dialog', 'true', LINKS_TEXT.drawer], 'шторка — модальний діалог «Зв’язки таблиць»');
+  eq(d.parts, [LINKS_TEXT.conflicts, LINKS_TEXT.inexact, LINKS_TEXT.decisions], 'розділи шторки');
+  ok(d.pairs > 0, 'пари таблиць');
+  ok(d.conflicts > 0 && d.conflicts <= 300, `розбіжностей: ${d.conflicts}`);
+  ok(d.recs > 0, 'значення розбіжностей відкривають записи');
+  eq(d.cut, 0, 'розбіжностей менше 300: список не обрізано');
+  ok(d.inexact > 0 && d.opens > 0, `неточні збіги з «Відкрити запис»: ${d.inexact} / ${d.opens}`);
+  eq(d.decision, { status: 'declined', chip: 'не зв’язано', actions: [`links-restore:${LINK_ID}`], codes: [] }, 'рішення «не зв’язано» з «Повернути пропозицію»');
+  ok(await page.evaluate(() => document.querySelector('.eb-links').contains(document.activeElement)), 'фокус у шторці');
+  await trapped(t, '.eb-links', 8);
+  await inViewport(t, page.locator('.eb-links'), 'шторка «Зв’язки таблиць»');
+  const text = await page.locator('.eb-links').innerText();
+  ok(!PHONE_RE.test(text) && !SECRET_RE.test(text), 'у шторці немає телефонів і грифа');
+  const fields = await fk(t, 'links-field').locator('option').allTextContents();
+  ok(fields[0].startsWith(LINKS_TEXT.allFields), `графа розбіжностей: спершу «Усі графи» (${fields[0]})`);
+  if (fields.length > 1) {
+    await fk(t, 'links-field').selectOption({ index: 1 });
+    await until(t, () => document.activeElement?.getAttribute('data-fk') === 'links-field', null, 'фокус лишився на виборі графи');
+    const narrowed = (await drawerFacts(t)).conflicts;
+    ok(narrowed > 0 && narrowed <= d.conflicts, `одна графа звужує список: ${narrowed} з ${d.conflicts}`);
+    await fk(t, 'links-field').selectOption({ index: 0 });
+  }
+  if (shots) await shot(t, 'links-drawer');
+  await hitFk(t, `links-restore:${LINK_ID}`);
+  eq(await toastText(t), LINKS_TEXT.restored, 'повідомлення «Пропозицію зв’язку повернуто»');
+  eq(await focusKey(t), `links-row:${LINK_ID}`, 'фокус — на рядку зв’язку');
+  eq((await drawerFacts(t)).decision.status, 'open', 'зв’язок знову не вирішено');
+  await linksDoc(t, l => !l.declined.includes(LINK_ID) && !l.accepted.includes(LINK_ID), 'пропозицію повернуто і в документі теки');
+  await page.keyboard.press('Escape');
+  eq(await page.locator('.eb-links').count(), 0, 'Escape закриває шторку');
+  eq(await focusKey(t), `open:${links}`, 'фокус повернувся на картку «Зв’язки»');
+  eq((await linkStrips(t)).length, FUEL_MODULES.length, 'пропозиція знову на модулях пального');
+  await dropToast(t);
+
+  // «Зв’язати»: номерів частин із таблиць не видно — діалог відповідності; без номера він не закривається.
+  await hitFk(t, `link-yes:${left}`);
+  await until(t, () => Boolean(document.querySelector('.eb-dialog .eb-linkmap')), null, 'діалог номерів частин');
+  const m = await mapFacts(t);
+  eq([m.title, m.text], [LINKS_TEXT.mapTitle, LINKS_TEXT.mapText], 'заголовок і текст діалогу номерів частин');
+  ok(m.rows.length >= 2, `рядки підрозділів: ${m.rows.length}`);
+  for (const row of m.rows) {
+    eq([row.options[0], row.value], [LINKS_TEXT.none, '0'], `«${row.name}»: спершу «не вказано»`);
+    ok(row.options.includes('А0001'), `«${row.name}»: номери з таблиці ПММ`);
+  }
+  eq(m.buttons, ['linkmap-cancel:Скасувати', `linkmap-ok:${LINKS_TEXT.link}`], 'кнопки діалогу номерів частин');
+  eq(await focusKey(t), 'linkmap:0', 'фокус на першому підрозділі');
+  await trapped(t, '.eb-dialog', 6);
+  await inViewport(t, page.locator('.eb-dialog'), 'діалог номерів частин');
+  if (shots) await shot(t, 'link-map');
+  await hitFk(t, 'linkmap-ok');
+  eq((await mapFacts(t)).status, LINKS_TEXT.pickOne, 'без номера діалог просить вибрати');
+  eq(await focusKey(t), 'linkmap:0', 'фокус — на першому списку');
+  await page.keyboard.press('Escape');
+  await noDialog(t, 'Escape у діалозі номерів частин');
+  eq(await focusKey(t), `menu:${left}`, 'Escape повертає фокус на модуль');
+  await page.waitForTimeout(500);
+  ok(!((await readLinks(t))?.accepted ?? []).includes(LINK_ID), 'Escape нічого не зв’язав');
+
+  // Мала картка: «Зв’язати таблиці?» з клавіатури; «Пізніше» нічого не вирішує; «Зв’язати» → номер першому підрозділу.
+  await fk(t, `link-ask:${kpi}`).focus();
+  await page.keyboard.press('Enter');
+  await until(t, () => Boolean(document.querySelector('.eb-dialog')), null, '«Зв’язати таблиці?»');
+  const ask = await dlg(t);
+  eq([ask.title, ask.text], [LINKS_TEXT.ask, CATALOG_MSG.linkUnit], 'питання малої картки');
+  eq(ask.buttons, [`link-later:${kpi}:${LINKS_TEXT.later}`, `link-no:${kpi}:${LINKS_TEXT.noLink}`, `link-yes:${kpi}:${LINKS_TEXT.link}`], 'кнопки питання');
+  eq(await focusKey(t), `link-yes:${kpi}`, 'фокус на «Зв’язати»');
+  if (shots) await shot(t, 'link-ask');
+  await hitFk(t, `link-later:${kpi}`);
+  await noDialog(t, '«Пізніше»');
+  eq(await focusKey(t), `link-ask:${kpi}`, '«Пізніше» повертає фокус на кнопку картки');
+  eq((await linkStrips(t)).length, FUEL_MODULES.length, '«Пізніше» нічого не вирішує');
+  await hitFk(t, `link-ask:${kpi}`);
+  await hitFk(t, `link-yes:${kpi}`);
+  await until(t, () => document.activeElement?.getAttribute('data-fk') === 'linkmap:0', null, 'діалог номерів частин з малої картки');
+  const first = m.rows[0].name;
+  await fk(t, 'linkmap:0').selectOption({ label: 'А0001' });
+  await hitFk(t, 'linkmap-ok');
+  await noDialog(t, '«Зв’язати» з номером');
+  const said = linkedText({ chosen: 1, total: m.rows.length, missing: m.rows.slice(1).map(row => row.name) });
+  eq(await toastText(t), said, 'повідомлення: кому вказано номер, а хто лишився без нього');
+  eq(await liveText(t), said, 'повідомлення дійшло до живого регіону');
+  eq(await focusKey(t), `menu:${kpi}`, 'фокус — на меню малої картки');
+  eq(await linkStrips(t), [], 'після «Зв’язати» пропозицій немає');
+  for (const id of await page.$$eval('#eb-grid > .eb-mod', list => list.filter(c => ['kpi-fuel', 'fuel-dynamics', 'fuel-left'].includes(c.dataset.module)).map(c => c.dataset.id))) {
+    has(await card(t, id).locator('.eb-mod-foot').textContent(), `${first} → вся в/ч А0001 (через зв’язок)`, `модуль ${id}: фільтр діє через зв’язок`);
+  }
+  await linksDoc(t, l => l.accepted.includes(LINK_ID) && JSON.stringify(l.maps[LINK_ID]) === JSON.stringify({ [first]: ['А0001'] }),
+    'зв’язок і номер частини в документі теки');
+  if (shots) {
+    await scrollToCard(t, left);
+    await shot(t, 'linked');
+  }
+  await dropToast(t);
+
+  // Шторка з меню картки «Зв’язки» з клавіатури: номери частин і «Розірвати».
+  const anchor = fk(t, `menu:${links}`);
+  await anchor.scrollIntoViewIfNeeded();
+  await anchor.focus();
+  await page.keyboard.press('Enter');
+  await until(t, () => Boolean(document.querySelector('.eb-menu--fixed')), null, 'меню картки «Зв’язки»');
+  eq(await focusKey(t), `m:${links}:open`, 'перший пункт меню — «Відкрити «Зв’язки таблиць»»');
+  eq(await fk(t, `m:${links}:open`).textContent(), `Відкрити «${LINKS_TEXT.drawer}»›`, 'текст пункту меню');
+  await page.keyboard.press('Enter');
+  await until(t, () => Boolean(document.querySelector('.eb-links')), null, 'шторка з меню');
+  const accepted = (await drawerFacts(t)).decision;
+  eq([accepted.status, accepted.chip], ['accepted', 'зв’язано'], 'зв’язок прийнято');
+  eq(accepted.actions, [`links-break:${LINK_ID}`, `links-codes:${LINK_ID}`], '«Розірвати» і «Номери частин…»');
+  eq(accepted.codes[0], [first, 'А0001 · вказано вами'], 'номер першого підрозділу — вказано вами');
+  ok(accepted.codes.slice(1).every(([, small]) => small === 'номера немає'), 'решта підрозділів — без номера');
+  await hitFk(t, `links-break:${LINK_ID}`);
+  eq(await toastText(t), LINKS_TEXT.broken, 'повідомлення «Зв’язок розірвано»');
+  eq(await focusKey(t), `links-row:${LINK_ID}`, 'фокус — на рядку зв’язку');
+  await linksDoc(t, l => !l.accepted.includes(LINK_ID) && l.maps[LINK_ID]?.[first]?.[0] === 'А0001', 'зв’язок розірвано, номер частини лишився');
+  eq((await linkStrips(t)).length, FUEL_MODULES.length, 'після «Розірвати» пропозиція знову на модулях пального');
+  // «Відкрити запис» із неточних збігів: шторка закривається, запис — на «Файлах».
+  const recKey = (await fk(t, 'links-open:0').evaluate(n => n.closest('.eb-links-item')?.querySelector('.eb-links-text')?.textContent ?? '')).match(/«([^»]+)»/u)?.[1] ?? null;
+  ok(recKey, 'перший неточний збіг називає запис');
+  await hitFk(t, 'links-open:0');
+  // Відкритий файл замінює вкладки теки: редактор запису з панеллю «Стовпці», у полях — той самий запис.
+  await until(t, key => Boolean(document.querySelector('.ws-tables-split [data-fk="cols-toggle"], [data-fk="cols-toggle"]'))
+    && [...document.querySelectorAll('.ws-tables-split input')].some(n => n.value === key), recKey, '«Відкрити запис» — запис у редакторі на «Файлах»', 15000);
+  eq(await page.locator('.eb-links').count(), 0, 'шторка закрилася');
+  eq((await callsFrom(t, from)).filter(c => !READ_CMDS.has(c.cmd)), [], 'зв’язки нічого не пишуть у файли');
+  await page.getByRole('button', { name: '← До тек' }).click();
+  await until(t, () => Boolean(document.querySelector('#ws-tables-tab-dash')), null, 'назад до вкладок теки');
+  if ((await page.locator('#ws-tables-tab-dash').getAttribute('aria-selected')) !== 'true') await tabTo(t, 'dash');
+  await ready(t);
+  // Прибрати за собою: фільтр і картку «Зв’язки».
+  await hitFk(t, await page.locator('.eb-fchip [data-fk^="chip:"]').first().getAttribute('data-fk'));
+  eq(await chipCount(t), 0, 'фільтр прибрано');
+  await menuPick(t, links, 'remove');
+  eq(await idsOf(t, 'kpi-links'), [], 'картку «Зв’язки» прибрано');
+  await dropToast(t);
+  await noSideScroll(t, 'після зв’язків');
+}
+
+/** Вужчі екрани: смуга вміщається в картку, діалог номерів частин і шторка вміщаються; Tab по колу, Escape. */
+async function linksShort(t, { shots = false } = {}) {
+  const { page } = t;
+  await toTop(t);
+  await dropToast(t);
+  const start = await order(t);
+  const [left] = await idsOf(t, 'fuel-left');
+  await unitFilter(t);
+  eq((await linkStrips(t)).length, FUEL_MODULES.length, 'пропозиція на модулях пального');
+  const fits = await card(t, left).evaluate(c => {
+    const box = c.getBoundingClientRect();
+    return [...c.querySelectorAll(':scope > [data-link], :scope > [data-link] *')].every(n => {
+      const r = n.getBoundingClientRect();
+      return r.left >= box.left - 1 && r.right <= box.right + 1;
+    });
+  });
+  ok(fits, 'смуга «Зв’язати» вміщається в картку');
+  await scrollToCard(t, left);
+  if (shots) await shot(t, 'link-strip');
+  await hitFk(t, `link-yes:${left}`);
+  await until(t, () => Boolean(document.querySelector('.eb-dialog .eb-linkmap')), null, 'діалог номерів частин');
+  eq(await focusKey(t), 'linkmap:0', 'фокус на першому підрозділі');
+  await inViewport(t, page.locator('.eb-dialog'), 'діалог номерів частин');
+  await trapped(t, '.eb-dialog', 6);
+  if (shots) await shot(t, 'link-map');
+  await page.keyboard.press('Escape');
+  await noDialog(t, 'Escape у діалозі номерів частин');
+  eq(await focusKey(t), `menu:${left}`, 'Escape повертає фокус на модуль');
+  const links = await placeLinks(t);
+  await fk(t, `open:${links}`).focus();
+  await page.keyboard.press('Enter');
+  await until(t, () => Boolean(document.querySelector('.eb-links')), null, 'шторка «Зв’язки таблиць» з клавіатури');
+  ok(await page.evaluate(() => document.querySelector('.eb-links').contains(document.activeElement)), 'фокус у шторці');
+  await inViewport(t, page.locator('.eb-links'), 'шторка «Зв’язки таблиць»');
+  await trapped(t, '.eb-links', 8);
+  const width = await page.locator('.eb-links .eb-drawer-body').evaluate(n => [n.scrollWidth, n.clientWidth]);
+  ok(width[0] <= width[1] + 1, `шторка гортається вбік: ${width.join(' > ')}`);
+  if (shots) await shot(t, 'links-drawer');
+  await page.keyboard.press('Escape');
+  eq(await page.locator('.eb-links').count(), 0, 'Escape закриває шторку');
+  eq(await focusKey(t), `open:${links}`, 'фокус повернувся на картку «Зв’язки»');
+  await hitFk(t, await page.locator('.eb-fchip [data-fk^="chip:"]').first().getAttribute('data-fk'));
+  eq(await chipCount(t), 0, 'фільтр прибрано');
+  await menuPick(t, links, 'remove');
+  eq(await idsOf(t, 'kpi-links'), [], 'картку «Зв’язки» прибрано');
+  eq(await order(t), start, 'розклад той самий, що до зв’язків');
+  const after = await readLinks(t);
+  ok(!after || (!after.accepted.length && !after.declined.length), 'на вужчому екрані зв’язок не вирішено');
+  await dropToast(t);
+  await noSideScroll(t, 'після зв’язків');
 }
 
 async function reloadKeeps(t) {
@@ -1764,6 +2282,14 @@ async function fullWalk(t) {
 
   await step(t, 'фільтри кліком: два чипи, хрестик, «Скинути всі», живий регіон', () => twoChips(t, { shots: true }));
 
+  await step(t, 'картка KPI веде на вкладку мишею й з клавіатури; «Готовність» нікуди не веде, і меню каже чому', () => kpiOpen(t));
+
+  await step(t, '«Склад модуля»: вимкнути й увімкнути кільце частки з клавіатури; меню й фокус лишаються', () => partsToggle(t, { shots: true }));
+
+  await step(t, 'підказка позначки: під мишею, на фокусі, стрілкою — за фокусом; ховається', () => chartTips(t, { shots: true }));
+
+  await step(t, '«Розумний модуль» пояснює вибір показника; «Не приймати» прибирає його', () => smartExplains(t, { shots: true }));
+
   await step(t, 'меню «⋯»: клавіші, пастка Tab, Escape; розмір, вид, стиль, колір, фон', async () => {
     await menuKeys(t, 'i8', { shots: true });
     await menuOpen(t, 'i8');
@@ -2170,6 +2696,12 @@ async function fullWalk(t) {
 
   await step(t, '«За стовпцями»: «Видалити стовпець…» з чесним текстом, «Повернути»; «Додати стовпці…» у конструкторі, «Немає даних», «Відкрити в EasyGreen», «Не приймати»', () => columnsFlow(t, { shots: true }));
 
+  await step(t, '«Додати стовпці…»: окрема таблиця easyBASE — без файла й без «Відкрити в EasyGreen», у файли нічого; «Не приймати»', () => columnsOwn(t, { shots: true }));
+
+  await step(t, 'зв’язки: смуга лише з фільтром за підрозділом, «Не зв’язувати», шторка «Зв’язки таблиць», «Повернути пропозицію», діалог номерів частин, «Зв’язати», «Розірвати», «Відкрити запис»', () => linksFlow(t, { shots: true }));
+
+  await step(t, 'пошкоджений запис теки: типовий розклад і примітка, запис не переписано', () => corruptedDoc(t, { shots: true }));
+
   await step(t, 'посилання: tab=tables без mode → «Льотний склад»; focus=fuel → картка «Пальне»', async () => {
     const folder = (await mockInfo(t)).folder.id;
     await open(t, '&tab=tables');
@@ -2218,6 +2750,7 @@ async function shortWalk(t) {
   await step(t, '«Льотний склад»: фільтри дашборда, осіб = kpi-people', () => peopleFilters(t, { shots: phone(t) }));
   await step(t, '«Файли» і «Стовпці» вміщаються; рішення про роль', () => filesTab(t, { shots: phone(t) }));
   await step(t, '«За стовпцями»: попередження «Видалити стовпець…» вміщається, пастка фокусу, Escape', () => columnsShort(t, { shots: phone(t) }));
+  await step(t, 'зв’язки: смуга вміщається, діалог номерів частин і шторка «Зв’язки таблиць» вміщаються, пастка фокусу, Escape', () => linksShort(t, { shots: phone(t) }));
   await constructorShort(t);
   await step(t, 'перезавантаження відновлює розклад', async () => {
     await reloadKeeps(t);
@@ -2232,7 +2765,7 @@ async function shortWalk(t) {
  * і шапці немає цілей, менших за 44×44 px; кнопки вузької картки («⠿» «←» «→» «⋯») не вилазять за її край.
  */
 async function touchTargets(t) {
-  await step(t, 'дотик (pointer:coarse): цілі конструктора, каталогу, меню, діалогу й шапки — щонайменше 44×44 px', async () => {
+  await step(t, 'дотик (pointer:coarse): цілі конструктора, каталогу, меню, діалогів, шапки й зв’язків — щонайменше 44×44 px', async () => {
     const context = await t.page.context().browser().newContext({
       viewport: t.vp, deviceScaleFactor: 1, locale: 'uk-UA', timezoneId: 'Europe/Kyiv', hasTouch: true, isMobile: true,
     });
@@ -2245,7 +2778,8 @@ async function touchTargets(t) {
     const small = () => page.evaluate(() => {
       const sel = ['.eb-bar button', '.eb-bar select', '.eb-head-actions button', '.eb-tab', '.eb-period-select', '.eb-edit-bar button',
         '.eb-mod-tools button', '.eb-personal button', '.eb-personal input', '.eb-personal select', '.eb-personal textarea', '.eb-slide-tools button',
-        '.eb-slides-add button', '.eb-slides-add select', '.eb-dialog button', '.eb-menu button', '.eb-dock button', '.eb-dock input', '.eb-dock select'].join(', ');
+        '.eb-slides-add button', '.eb-slides-add select', '.eb-dialog button', '.eb-dialog select', '.eb-menu button', '.eb-dock button', '.eb-dock input',
+        '.eb-dock select', '.eb-mod-strip button', '.eb-links button', '.eb-links select'].join(', ');
       return [...document.querySelectorAll(sel)].filter(n => n.offsetWidth || n.offsetHeight).map(n => ({ n, r: n.getBoundingClientRect() }))
         .filter(({ r }) => Math.round(r.width) < 44 || Math.round(r.height) < 44)
         .map(({ n, r }) => `${n.getAttribute('data-fk') ?? n.textContent.trim().slice(0, 16)} ${Math.round(r.width)}×${Math.round(r.height)}`);
@@ -2288,6 +2822,20 @@ async function touchTargets(t) {
       await until(tt, () => Boolean(document.querySelector('.eb-dialog')), null, '«Прийняти зміни?» на дотиковому екрані');
       eq(await small(), [], '«Прийняти зміни?»: цілі не менші за 44 px');
       await hitFk(tt, 'leave-discard');
+      await until(tt, () => !document.querySelector('.ws-easybase[data-mode="edit"]'), null, 'конструктор вимкнено на дотиковому екрані');
+      // Зв’язки: смуга «Зв’язати», діалог номерів частин, шторка «Зв’язки таблиць».
+      await unitFilter(tt);
+      eq(await small(), [], 'смуга «Зв’язати»: кнопки не менші за 44 px');
+      const [left] = await idsOf(tt, 'fuel-left');
+      await hitFk(tt, `link-yes:${left}`);
+      await until(tt, () => Boolean(document.querySelector('.eb-dialog .eb-linkmap')), null, 'діалог номерів частин на дотиковому екрані');
+      eq(await small(), [], 'діалог номерів частин: списки й кнопки не менші за 44 px');
+      await page.keyboard.press('Escape');
+      const links = await placeLinks(tt);
+      await hit(tt, card(tt, links).locator('.ebc-kpi-value'));
+      await until(tt, () => Boolean(document.querySelector('.eb-links')), null, 'шторка «Зв’язки таблиць» на дотиковому екрані');
+      eq(await small(), [], 'шторка «Зв’язки таблиць»: цілі не менші за 44 px');
+      await page.keyboard.press('Escape');
     } finally {
       await context.close();
     }
