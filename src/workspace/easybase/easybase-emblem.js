@@ -1,6 +1,7 @@
 // easyBASE: знак бригади в кутиковій рамці перед «Основними показниками». Перенесено без змін з
 // tables-dashboard.js (unitBadge, EMBLEMS, shrinkImage): клік по знаку відкриває вибір — відомі знаки,
-// свій з файла (зменшений до 256 px, data:-рядок), без знака. Вибір на кожну теку зберігає tables.js у
+// свій з файла (зменшений до 256 px, data:-рядок), без знака. Вибір — меню з клавіатурою: стрілки, Home,
+// End, Escape і Tab закривають його й повертають фокус на знак (ключ фокуса `emblem`). Вибір на кожну теку зберігає tables.js у
 // даних профілю (`tables.emblems`, `tables.emblem-images`); тут лише DOM через createElement і textContent.
 // Перевірка — tests/easybase-dashboard.test.mjs (текстові контракти).
 
@@ -48,9 +49,23 @@ function shrinkImage(file) {
   });
 }
 
+/** Ключ фокуса знака: дашборд повертає фокус на нього після перемальовування. */
+export const EMBLEM_FOCUS = 'emblem';
+
+/** Клавіша в меню вибору знака → індекс пункту, на який перейти (-1 — клавіша не для пересування). */
+export function menuKeyTarget(key, index, length) {
+  if (!length) return -1;
+  if (key === 'ArrowDown') return index < 0 ? 0 : (index + 1) % length;
+  if (key === 'ArrowUp') return index < 0 ? length - 1 : (index - 1 + length) % length;
+  if (key === 'Home') return 0;
+  if (key === 'End') return length - 1;
+  return -1;
+}
+
 /**
  * Знак бригади однієї теки. `emblemStore`/`imageStore` — { load, save } з tables.js (або null: профіль
- * закрито, знак не вибирається); `render()` — перемалювати шапку; `onError(текст)` — картинка не прочиталася.
+ * закрито, знак не вибирається); `render(ключ фокуса?)` — перемалювати шапку; `onError(текст)` — картинка
+ * не прочиталася.
  * → { state, chosen(), unitBadge(emblem), load() }.
  */
 export function createEmblem({ emblemStore = null, imageStore = null, render = () => {}, onError = () => {} } = {}) {
@@ -60,15 +75,15 @@ export function createEmblem({ emblemStore = null, imageStore = null, render = (
   function unitBadge(emblem) {
     const custom = state.emblem === CUSTOM_EMBLEM && state.emblemImage;
     const src = emblem ? emblem.src : custom ? state.emblemImage : '';
-    const badge = el('button', { type: 'button', class: `ws-dash-frame ws-dash-badge${src ? '' : ' is-empty'}`, 'aria-haspopup': 'true', 'aria-expanded': String(state.pickingEmblem),
-      title: 'Змінити знак бригади', 'aria-label': src ? 'Знак бригади: змінити' : 'Додати знак бригади',
-      onclick: () => { state.pickingEmblem = !state.pickingEmblem; render(); } },
+    const badge = el('button', { type: 'button', class: `ws-dash-frame ws-dash-badge${src ? '' : ' is-empty'}`, 'aria-haspopup': 'menu', 'aria-expanded': String(state.pickingEmblem),
+      'data-fk': EMBLEM_FOCUS, title: 'Змінити знак бригади', 'aria-label': src ? 'Знак бригади: змінити' : 'Додати знак бригади',
+      onclick: () => { state.pickingEmblem = !state.pickingEmblem; render(EMBLEM_FOCUS); } },
     src ? el('img', { class: 'ws-dash-emblem', src, alt: emblem ? `Знак: ${emblem.label}` : 'Знак бригади' }) : el('span', { class: 'ws-dash-badge-add', text: '+ знак', 'aria-hidden': 'true' }));
     if (!state.pickingEmblem) return el('div', { class: 'ws-dash-badge-wrap' }, badge);
     const choose = id => {
       state.emblem = id;
       state.pickingEmblem = false;
-      render();
+      render(EMBLEM_FOCUS);
       Promise.resolve(emblemStore.save(id)).catch(() => {});
     };
     const file = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/svg+xml', hidden: true,
@@ -86,19 +101,41 @@ export function createEmblem({ emblemStore = null, imageStore = null, render = (
           render();
         }
       } });
-    const option = (text, img, onclick, current) => el('button', { type: 'button', class: `ws-dash-badge-option${current ? ' is-current' : ''}`, onclick },
+    // Пункти меню: вибір знака — menuitemradio з aria-checked; «Завантажити свій…» — дія (menuitem).
+    const option = (text, img, onclick, current) => el('button', { type: 'button', class: `ws-dash-badge-option${current ? ' is-current' : ''}`, onclick,
+      role: current == null ? 'menuitem' : 'menuitemradio', 'aria-checked': current == null ? null : String(current), tabindex: '-1' },
       img ? el('img', { src: img, alt: '' }) : el('span', { class: 'ws-dash-badge-none', 'aria-hidden': 'true' }), el('span', { text }));
-    const menu = el('div', { class: 'ws-dash-badge-menu', role: 'menu' },
+    const closeMenu = () => {
+      if (!state.pickingEmblem) return;
+      state.pickingEmblem = false;
+      render(EMBLEM_FOCUS);
+    };
+    const menu = el('div', { class: 'ws-dash-badge-menu', role: 'menu', 'aria-label': 'Знак бригади',
+      onkeydown: event => {
+        const items = [...menu.querySelectorAll('[role^="menuitem"]')];
+        if (event.key === 'Escape' || event.key === 'Tab') {
+          event.preventDefault();
+          event.stopPropagation();
+          closeMenu();
+          return;
+        }
+        const next = menuKeyTarget(event.key, items.indexOf(document.activeElement), items.length);
+        if (next < 0) return;
+        event.preventDefault();
+        items[next].focus();
+      } },
       EMBLEMS.map(item => option(item.label, item.src, () => choose(item.id), item.id === state.emblem)),
       state.emblemImage ? option('Свій знак', state.emblemImage, () => choose(CUSTOM_EMBLEM), state.emblem === CUSTOM_EMBLEM) : null,
-      option('Завантажити свій…', '', () => file.click(), false),
+      option('Завантажити свій…', '', () => file.click(), null),
       option('Без знака', '', () => choose(''), !state.emblem),
       file);
     // Меню поза обрізанням банера: fixed під знаком; прокрутка чи клік поза меню його закривають.
+    // Фокус — на вибраний знак (або перший пункт), щоб далі працювали стрілки.
     requestAnimationFrame(() => {
       const box = badge.getBoundingClientRect();
       menu.style.top = `${Math.round(box.bottom + 8)}px`;
       menu.style.left = `${Math.round(box.left)}px`;
+      if (menu.isConnected) (menu.querySelector('[aria-checked="true"]') ?? menu.querySelector('[role^="menuitem"]'))?.focus({ preventScroll: true });
       const close = event => {
         if (event.type === 'pointerdown' && (menu.contains(event.target) || badge.contains(event.target))) return;
         window.removeEventListener('pointerdown', close, true);

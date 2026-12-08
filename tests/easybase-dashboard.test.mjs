@@ -237,3 +237,24 @@ test('дашборд easyBASE: застарілі дані — при повер
   // Запис у «Файлах» і опитувачем: файл забуто в спільному кеші, дашборд перечитує теку.
   assert.ok((tables.match(/forgetFolderFile\(/g) ?? []).length >= 4);
 });
+
+test('доступність: каталог на вузькому екрані — модальний діалог; меню знака — меню з клавіатурою', async () => {
+  // Шторка каталогу: на вузькому екрані role=dialog, aria-modal і назва з заголовка; на широкому — бічна панель.
+  assert.match(dash, /el\('div', \{ class: 'eb-dock', role: 'complementary', 'aria-label': 'Каталог модулів' \}\)/);
+  assert.doesNotMatch(dash, /el\('aside'/);
+  const sync = dash.slice(dash.indexOf('function syncDock(modal)'), dash.indexOf('function syncScrim()'));
+  for (const text of ["dock.setAttribute('role', 'dialog')", "dock.setAttribute('aria-modal', 'true')", "dock.setAttribute('aria-labelledby', CAT_TITLE_ID)",
+    "dock.setAttribute('role', 'complementary')", "dock.removeAttribute('aria-modal')"]) assert.ok(sync.includes(text), `немає ${text}`);
+  assert.match(dash, /syncDock\(need\);/);
+  assert.match(dash, /el\('h2', \{ class: 'eb-drawer-title', id: CAT_TITLE_ID, text: 'Каталог модулів' \}\)/);
+  // Меню знака: пункти з ролями, стрілки/Home/End, Escape і Tab закривають і повертають фокус на знак.
+  const emblem = read('src/workspace/easybase/easybase-emblem.js');
+  for (const text of ["role: current == null ? 'menuitem' : 'menuitemradio'", "'aria-haspopup': 'menu'", "'data-fk': EMBLEM_FOCUS",
+    "event.key === 'Escape' || event.key === 'Tab'", 'event.stopPropagation();', 'render(EMBLEM_FOCUS);']) assert.ok(emblem.includes(text), `немає ${text}`);
+  const { EMBLEM_FOCUS, menuKeyTarget } = await import('../src/workspace/easybase/easybase-emblem.js');
+  assert.equal(EMBLEM_FOCUS, 'emblem');
+  assert.deepEqual(['ArrowDown', 'ArrowUp', 'Home', 'End', 'x'].map(key => menuKeyTarget(key, 0, 4)), [1, 3, 0, 3, -1]);
+  assert.equal(menuKeyTarget('ArrowDown', 3, 4), 0, 'з останнього — на перший');
+  assert.deepEqual([menuKeyTarget('ArrowDown', -1, 4), menuKeyTarget('ArrowUp', -1, 4)], [0, 3], 'фокус поза пунктами: перший або останній');
+  assert.equal(menuKeyTarget('ArrowDown', 0, 0), -1);
+});

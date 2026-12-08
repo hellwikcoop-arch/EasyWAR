@@ -374,6 +374,13 @@ async function catalog(t, { shots = false } = {}) {
   await hitFk(t, 'catalog-toggle');
   await until(t, () => document.querySelectorAll('.eb-layout[data-dock="open"] .eb-cat-card').length > 0, null, 'каталог відкрився');
   eq(await fk(t, 'catalog-toggle').getAttribute('aria-expanded'), 'true', 'кнопка каталогу каже, що він відкритий');
+  const dockRole = () => page.evaluate(() => {
+    const d = document.querySelector('.eb-dock');
+    const by = d?.getAttribute('aria-labelledby');
+    return [d?.getAttribute('role'), d?.getAttribute('aria-modal'), by ? document.getElementById(by)?.textContent : d?.getAttribute('aria-label')].join('|');
+  });
+  // Модальна шторка на вузькому екрані — діалог і для читача екрана; на широкому — бічна панель.
+  eq(await dockRole(), narrow(t) ? 'dialog|true|Каталог модулів' : 'complementary||Каталог модулів', 'роль каталогу');
   if (narrow(t)) {
     eq(await page.locator('.eb-scrim').count(), 1, 'вузький екран: каталог висувною панеллю з тінню');
     eq(await focusKey(t), 'cat-close', 'фокус на «Закрити каталог»');
@@ -439,6 +446,30 @@ async function catalog(t, { shots = false } = {}) {
   await noSideScroll(t, 'після каталогу');
   if (shots) { await scrollToCard(t, placed); await shot(t, 'placed'); }
   return { moduleId: target, id: placed };
+}
+
+/** Меню знака бригади: стрілки, Home, End; Escape закриває його й повертає фокус на знак. */
+async function emblemKeys(t) {
+  const { page } = t;
+  if (!(await fk(t, 'emblem').count())) { t.notes.push('знак бригади не вибирається: дані профілю закриті'); return; }
+  await fk(t, 'emblem').focus();
+  await page.keyboard.press('Enter');
+  await until(t, () => Boolean(document.activeElement?.closest?.('.ws-dash-badge-menu')), null, 'фокус у меню знака');
+  eq(await fk(t, 'emblem').getAttribute('aria-expanded'), 'true', 'знак каже, що меню відкрите');
+  const roles = await page.$$eval('.ws-dash-badge-menu [role^="menuitem"]', list => list.map(n => n.getAttribute('role')));
+  ok(roles.length >= 3 && roles.includes('menuitemradio') && roles.includes('menuitem'), `пункти меню знака: ${roles.join(', ')}`);
+  const label = () => page.evaluate(() => document.activeElement?.textContent ?? '');
+  const first = await label();
+  await page.keyboard.press('ArrowDown');
+  ok((await label()) !== first, 'стрілка вниз — наступний пункт');
+  await page.keyboard.press('End');
+  eq(await label(), 'Без знака', 'End — останній пункт');
+  await page.keyboard.press('Home');
+  eq(await label(), (await page.$$eval('.ws-dash-badge-menu [role^="menuitem"]', list => list[0].textContent)), 'Home — перший пункт');
+  await page.keyboard.press('Escape');
+  eq(await page.locator('.ws-dash-badge-menu').count(), 0, 'Escape закриває меню знака');
+  eq(await focusKey(t), 'emblem', 'фокус повертається на знак');
+  eq(await page.locator('#eb-grid').count(), 1, 'дашборд на місці');
 }
 
 async function tabs(t) {
@@ -552,6 +583,8 @@ async function fullWalk(t) {
     eq(await fk(t, `view:${vid}:${view.split(':').pop()}`).getAttribute('aria-pressed'), 'true', 'кнопка виду на картці');
     await noSideScroll(t, 'після меню');
   });
+
+  await step(t, 'знак бригади: меню з клавіатури, Escape', () => emblemKeys(t));
 
   await step(t, '«Таблицею»: двійник графіка й назад', async () => {
     const id = (await fk(t, 'table:i11').count()) ? 'i11'
@@ -843,6 +876,7 @@ async function shortWalk(t) {
     await noSideScroll(t, 'після меню');
   });
   await step(t, 'каталог висувною панеллю: пастка фокусу, фільтри, поставити, Escape', () => catalog(t, { shots: true }));
+  await step(t, 'знак бригади: меню з клавіатури, Escape', () => emblemKeys(t));
   await step(t, 'вкладки теки вміщаються: стрілки, Home, End', () => tabs(t));
   await step(t, 'перезавантаження відновлює розклад', async () => {
     await reloadKeeps(t);

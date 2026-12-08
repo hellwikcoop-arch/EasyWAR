@@ -22,6 +22,7 @@ import {
 } from './easybase-dashboard-core.js';
 
 const quote = text => `«${text}»`;
+const CAT_TITLE_ID = 'eb-cat-title';
 const message = error => String(error?.message ?? error ?? 'Не вдалося прочитати теку.');
 // Значок без кольору як єдиного носія: кожен має іконку й слово.
 const CHIP_ICON = { warn: 'warn', bad: 'bad', info: 'info' };
@@ -84,7 +85,7 @@ export function mountEasybaseDashboard(root, {
   let dialogSeq = 0;
 
   const store = createEasybaseStore({ profile, folderId, today: ui.today, onNote: text => { ui.note = text; render(); } });
-  const emblem = createEmblem({ emblemStore, imageStore, render: () => render(), onError: text => toast(text, true) });
+  const emblem = createEmblem({ emblemStore, imageStore, render: focusKey => render(focusKey), onError: text => toast(text, true) });
   const people = createPeople({ emblem, folderLabel, refresh, loading: () => ui.loading, rerender: () => render(), onOpenRecord,
     counts: () => (core && state ? core.head(state).counts : null) });
 
@@ -302,8 +303,28 @@ export function mountEasybaseDashboard(root, {
     if (event.target.closest?.('.eb-mod-menu-btn')) return;
     closeMenu(true);
   }
+  /**
+   * Каталог на вузькому екрані — модальна шторка (затемнення, Tab по колу, Escape): тоді й для читача
+   * екрана вона діалог (role=dialog, aria-modal); на широкому — бічна панель поруч із сіткою.
+   */
+  function syncDock(modal) {
+    const dock = viewNode.querySelector('.eb-dock');
+    if (!dock) return;
+    if (modal) {
+      dock.setAttribute('role', 'dialog');
+      dock.setAttribute('aria-modal', 'true');
+      dock.setAttribute('aria-labelledby', CAT_TITLE_ID);
+      dock.removeAttribute('aria-label');
+    } else {
+      dock.setAttribute('role', 'complementary');
+      dock.setAttribute('aria-label', 'Каталог модулів');
+      dock.removeAttribute('aria-modal');
+      dock.removeAttribute('aria-labelledby');
+    }
+  }
   function syncScrim() {
     const need = Boolean(catalogLayer());
+    syncDock(need);
     if (need && !scrim) {
       scrim = el('div', { class: 'eb-scrim', onclick: () => setCatalog(false) });
       layerNode.prepend(scrim);
@@ -458,7 +479,7 @@ export function mountEasybaseDashboard(root, {
     if (ui.error) viewNode.append(el('div', { class: 'eb-strip eb-strip--bad', role: 'alert' }, charts.icon('bad'), el('span', { text: ui.error })));
     viewNode.append(buildPeriod(), buildChips());
     const grid = el('div', { class: 'eb-grid', id: 'eb-grid' });
-    const dock = el('aside', { class: 'eb-dock', 'aria-label': 'Каталог модулів' });
+    const dock = el('div', { class: 'eb-dock', role: 'complementary', 'aria-label': 'Каталог модулів' });
     viewNode.append(el('div', { class: 'eb-layout', 'data-dock': ui.catalog ? 'open' : 'closed' }, el('div', { class: 'eb-stack' }, grid), dock));
     const jobs = [];
     for (const inst of instances()) grid.append(buildCard(inst, jobs));
@@ -969,7 +990,7 @@ export function mountEasybaseDashboard(root, {
     if (card && !catalogLayer()) card.scrollIntoView({ block: 'nearest', behavior: motionOn() ? 'smooth' : 'auto' });
   }
   function fillCatalog(dock) {
-    const head = el('div', { class: 'eb-drawer-head' }, el('h2', { class: 'eb-drawer-title', text: 'Каталог модулів' }),
+    const head = el('div', { class: 'eb-drawer-head' }, el('h2', { class: 'eb-drawer-title', id: CAT_TITLE_ID, text: 'Каталог модулів' }),
       button('eb-iconbtn', '✕', 'cat-close', () => setCatalog(false), { 'aria-label': 'Закрити каталог', title: 'Закрити каталог' }));
     const cat = el('div', { class: 'eb-cat' });
     cat.append(el('div', { class: 'eb-seg', role: 'group', 'aria-label': 'Вигляд каталогу' },
