@@ -592,12 +592,20 @@ test('дашборд easyBASE: власні стилі, без каталогу 
 });
 
 test('дашборд easyBASE: шапка, період, фільтри, примітка, каталог', () => {
-  for (const text of ["'Оновити'", "'Каталог модулів'", "'Конструктор'", 'CONSTRUCTOR_SOON', "'aria-disabled': 'true'", 'store.saveUi({ motion: ui.motion })',
+  for (const text of ["'Оновити'", "'Каталог модулів'", "'Конструктор'", 'store.saveUi({ motion: ui.motion })',
     'periodOptions(mode)', "class: 'eb-input eb-period-select'", "field('з', from), field('по', to)", 'range.text',
     "'Скинути всі'", 'filters.length >= 2', 'PHONES_NOTE', "'Назва модуля або стовпця…'", "'Поставити'", 'core.place(state, moduleId)',
-    'charts.preview(', 'addsText(entry)', 'catalogMeta(entry)', "'За стовпцями'"]) {
+    'charts.preview(', 'addsText(entry)', 'catalogMeta(entry)']) {
     assert.ok(dash.includes(text), `немає ${text}`);
   }
+  // P6: «За стовпцями» вже не заглушка — перемикач вигляду каталогу, стовпці таблиці, «Додати стовпці…» на картці,
+  // «Відкрити в EasyGreen» під «Немає даних»; діалог уміє попередження (alertdialog) і власний вміст.
+  for (const text of ['COLUMNS_TEXT.modules', 'COLUMNS_TEXT.view', "'cat-view:columns'", "{ 'aria-pressed': String(byColumns) }", 'columns.fill(list)',
+    'columns.addButton(entry)', 'columns.catalogNotes(entry)', 'columns.decorateState(chart, inst.moduleId, res,',
+    "role: options.alert ? 'alertdialog' : 'dialog'", 'options.build?.(box, done)', 'api.openInEditor(folderId, fileName)']) {
+    assert.ok(dash.includes(text), `немає ${text}`);
+  }
+  assert.ok(!dash.includes('CONSTRUCTOR_SOON') && !dash.includes("'aria-disabled': 'true', title"), '«За стовпцями» без заглушки «з’явиться в наступному кроці»');
   // Тости — одна ввічлива жива область.
   assert.match(dash, /el\('div', \{ class: 'eb-sr', 'aria-live': 'polite', 'aria-atomic': 'true' \}\)/);
   assert.equal((dash.match(/'aria-live'/g) ?? []).length, 1);

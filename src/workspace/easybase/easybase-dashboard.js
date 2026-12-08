@@ -1,6 +1,7 @@
 // easyBASE: дашборд теки з модулів (DOM). Перенесено з прототипу (proto/src/app.js) під правила
 // робочого середовища: шапка «Основні показники» зі знаком бригади, «Спільний період», фільтри
-// кліком, сітка карток на 12 колонок із меню «⋯», стани карток, карусель, каталог «Модулі»,
+// кліком, сітка карток на 12 колонок із меню «⋯», стани карток, карусель, каталог «Модулі» і «За стовпцями»
+// (easybase-columns.js: «Видалити стовпець…», «Повернути», «Додати стовпці…» — рішення лише в документі теки),
 // конструктор (перетягування мишею й пальцем, «←» «→», стрілки, «Прийняти зміни?», поля персоналізації
 // й слайди каруселі просто на картці) і «Льотний склад» (easybase-hero.js). Дані: loadFolder (спільне читання теки) → buildDataset → createEasybaseCore;
 // розклад і рішення теки — easybase-store.js у даних профілю. Чиста логіка — easybase-dashboard-core.js
@@ -17,7 +18,7 @@ import { createEasybaseCore } from './easybase-views-core.js';
 import { createEmblem, el } from './easybase-emblem.js';
 import { createPeople, peopleData } from './easybase-hero.js';
 import {
-  CAT_FILTERS, CONSTRUCTOR_SOON, EMPTY_DASHBOARD, MOTION_TEXT, NO_FILTERS, PEOPLE_NO_FILTERS, PERIOD_CAPTION, PERIOD_HINT, PERSONAL_EDIT, PHONES_NOTE,
+  CAT_FILTERS, EMPTY_DASHBOARD, MOTION_TEXT, NO_FILTERS, PEOPLE_NO_FILTERS, PERIOD_CAPTION, PERIOD_HINT, PERSONAL_EDIT, PHONES_NOTE,
   SLIDE_TEXT, TITLE, TURN, addsText, artOptions, bannerNumberHint, bannerSourceOptions, canTable, cardBadges, catalogMeta, catalogView, countdownText,
   decisionsChanged, filterText, focusTarget, gridRows, menuModel, peopleIgnoredText, peopleRefs, periodOptions, personalFields, personalGroupLabel, slideAddGroups,
   slideAddedText, slideEdgeText, slideKey, slideMovedText, slidePlan, slideRemovedText, stateText, staleInstances,
@@ -29,6 +30,8 @@ import {
 } from './easybase-edit-core.js';
 import { forgetOrphans } from './easybase-doc-core.js';
 import { columnsPanel, filesInfo, roleSaidText, sheetTable } from './easybase-files-core.js';
+import { createColumnsUi } from './easybase-columns.js';
+import { COLUMNS_TEXT } from './easybase-columns-core.js';
 
 const quote = text => `«${text}»`;
 const CAT_TITLE_ID = 'eb-cat-title';
@@ -84,6 +87,8 @@ export function mountEasybaseDashboard(root, {
   const ui = {
     view: view === 'people' ? 'people' : 'stats', loading: false, error: '', note: '', today: localToday(), motion: 'auto',
     catalog: false, catFilter: 'all', catQuery: '', slide: {}, left: {}, slideTables: {}, stale: new Set(), connected: false,
+    catView: 'modules',     // каталог: 'modules' | 'columns' («За стовпцями»)
+    catTable: null,         // «За стовпцями»: обрана таблиця
     edit: null,             // конструктор: { snap } — знімок стану на вході (easybase-edit-core.js)
   };
   let raw = null;
@@ -315,11 +320,15 @@ export function mountEasybaseDashboard(root, {
       if (top) focusFirst(top.el);
     }
   }
-  /** Діалог: { title, text, actions: [{ label, cls, fk, run, focus, keepFocus }], cancel }. */
+  /**
+   * Діалог: { title, text, alert, build(box, done), actions: [{ label, cls, fk, run, focus, keepFocus }], cancel }.
+   * `alert` — попередження (role=alertdialog); `build` додає вміст між текстом і кнопками, а `done(fn, keepFocus)`
+   * закриває діалог з вмісту (вибір у «Додати стовпці…»).
+   */
   function dialog(options) {
     hideToast();
     const id = `eb-dlg-${++dialogSeq}`;
-    const box = el('div', { class: 'eb-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': id });
+    const box = el('div', { class: 'eb-dialog', role: options.alert ? 'alertdialog' : 'dialog', 'aria-modal': 'true', 'aria-labelledby': id });
     box.append(el('h2', { class: 'eb-dialog-title', id, text: options.title }));
     if (options.text) {
       box.setAttribute('aria-describedby', `${id}-t`);
@@ -329,6 +338,13 @@ export function mountEasybaseDashboard(root, {
     const layer = { el: box, root: back, kind: 'dialog' };
     const done = (fn, keepFocus) => { dropLayer(layer, keepFocus); fn?.(); };
     layer.close = () => done(options.cancel);
+    options.build?.(box, done);
+    // Попередження без окремого тексту описує його смужка з `data-describes` (читач екрана чує її з заголовком).
+    const described = options.text ? null : box.querySelector('[data-describes]');
+    if (described) {
+      described.id = `${id}-t`;
+      box.setAttribute('aria-describedby', described.id);
+    }
     const row = el('div', { class: 'eb-dialog-actions' });
     let first = null;
     for (const action of options.actions ?? []) {
@@ -344,6 +360,18 @@ export function mountEasybaseDashboard(root, {
     return layer;
   }
   const note = (title, text) => dialog({ title, text, actions: [{ label: 'Зрозуміло', cls: 'eb-btn--primary', focus: true }] });
+
+  // «За стовпцями», «Видалити стовпець…», «Додати стовпці…» і «Відкрити в EasyGreen» (easybase-columns.js).
+  const columns = createColumnsUi({
+    get: () => ({ core, state, dataset, ui }),
+    apply: (next, options) => apply(next, options),
+    dialog: options => dialog(options),
+    field,
+    say: text => say(text),
+    toast: (text, bad) => toast(text, bad),
+    render: focusKey => render(focusKey),
+    openInEditor: fileName => (api?.openInEditor ? api.openInEditor(folderId, fileName) : Promise.reject(new Error('Редактор «Офісу» недоступний.'))),
+  });
 
   function trapTab(event, box) {
     const list = focusables(box);
@@ -836,6 +864,7 @@ export function mountEasybaseDashboard(root, {
       return;
     }
     charts.renderState(chart, res.status, { title: meta.statusText || stateText(res.status), text: meta.hint || '' });
+    if (res.status === 'empty' && inst?.moduleId) columns.decorateState(chart, inst.moduleId, res, `editor:${inst.id}`);
   }
 
   /* ------------------------------------------------------------------ персоналізація на картці (конструктор) */
@@ -1261,11 +1290,23 @@ export function mountEasybaseDashboard(root, {
     const head = el('div', { class: 'eb-drawer-head' }, el('h2', { class: 'eb-drawer-title', id: CAT_TITLE_ID, text: 'Каталог модулів' }),
       button('eb-iconbtn', '✕', 'cat-close', () => setCatalog(false), { 'aria-label': 'Закрити каталог', title: 'Закрити каталог' }));
     const cat = el('div', { class: 'eb-cat' });
-    cat.append(el('div', { class: 'eb-seg', role: 'group', 'aria-label': 'Вигляд каталогу' },
-      button('eb-seg-btn', 'Модулі', 'cat-view:modules', null, { 'aria-pressed': 'true' }),
-      button('eb-seg-btn', 'За стовпцями', 'cat-view:columns', () => toast(`«За стовпцями»: ${CONSTRUCTOR_SOON.toLocaleLowerCase('uk')}.`),
-        { 'aria-pressed': 'false', 'aria-disabled': 'true', title: CONSTRUCTOR_SOON })));
+    const byColumns = ui.catView === 'columns';
+    const pick = view => () => {
+      if (ui.catView === view) return;
+      ui.catView = view;
+      render(`cat-view:${view}`);
+      say(view === 'columns' ? `Каталог: ${COLUMNS_TEXT.view}.` : `Каталог: ${COLUMNS_TEXT.modules}.`);
+    };
+    cat.append(el('div', { class: 'eb-seg', role: 'group', 'aria-label': COLUMNS_TEXT.viewGroup },
+      button('eb-seg-btn', COLUMNS_TEXT.modules, 'cat-view:modules', pick('modules'), { 'aria-pressed': String(!byColumns) }),
+      button('eb-seg-btn', COLUMNS_TEXT.view, 'cat-view:columns', pick('columns'), { 'aria-pressed': String(byColumns) })));
     const list = el('div', { class: 'eb-cat' });
+    if (byColumns) {
+      columns.fill(list);
+      cat.append(list);
+      dock.append(head, el('div', { class: 'eb-drawer-body' }, cat));
+      return;
+    }
     const search = el('input', { class: 'eb-input eb-input--search', type: 'search', placeholder: 'Назва модуля або стовпця…', 'aria-label': 'Пошук у каталозі', 'data-fk': 'cat-search', value: ui.catQuery });
     const pills = el('div', { class: 'eb-pills', role: 'group', 'aria-label': 'Які модулі показати' });
     search.addEventListener('input', () => { ui.catQuery = search.value; fillCatList(list, pills); });
@@ -1308,6 +1349,10 @@ export function mountEasybaseDashboard(root, {
       const adds = addsText(entry);
       if (adds) main.append(el('p', { class: 'eb-cat-adds', text: adds }));
     } else if (entry.dataNote) main.append(el('p', { class: 'eb-cat-adds', text: `Поставити можна, але модуль буде порожній: ${entry.dataNote}.` }));
+    // Стовпці додано в easyBASE, а у файлі їх ще немає: підказка §1.9 і «Відкрити в EasyGreen».
+    const fill = columns.catalogNotes(entry);
+    const editorButton = fill.find(node => node.tagName === 'BUTTON') ?? null;
+    main.append(...fill.filter(node => node !== editorButton));
     const actions = el('div', { class: 'eb-cat-actions' });
     // У конструкторі модуль з каталогу можна перетягнути на сітку: за «⠿» (і пальцем) або мишею за саму картку.
     // З клавіатури те саме робить «Поставити» (у кінець дашборда), тож «⠿» каталогу — лише для вказівника.
@@ -1316,7 +1361,8 @@ export function mountEasybaseDashboard(root, {
     if (entry.available) {
       actions.append(button('eb-btn eb-btn--sm eb-btn--primary', 'Поставити', `cat-place:${entry.id}`, () => placeModule(entry.id),
         { 'aria-label': `Поставити модуль ${quote(entry.title)}` }));
-    }
+    } else if (entry.canAddColumns) actions.append(columns.addButton(entry));
+    if (editorButton) actions.append(editorButton);
     if (drags) {
       const grip = button('eb-iconbtn eb-mod-handle', '⠿', `cat-drag:${entry.id}`, null,
         { title: EDIT_TEXT.catalogDrag, tabindex: '-1', 'aria-hidden': 'true' });

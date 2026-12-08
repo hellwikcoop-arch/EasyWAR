@@ -401,6 +401,10 @@
 .ws-easybase .eb-choice:disabled{cursor:not-allowed;border-style:dashed;color:var(--weak)}
 .ws-easybase .eb-choice:disabled:hover{border-color:var(--line-2);background:transparent}
 .ws-easybase .eb-choice:disabled small{color:var(--eb-warn)}
+/* Закритий варіант «Додати стовпці…» лишається у фокусі (aria-disabled): видно, чому його не обрати. */
+.ws-easybase .eb-choice[aria-disabled="true"]{cursor:not-allowed;border-style:dashed;color:var(--weak)}
+.ws-easybase .eb-choice[aria-disabled="true"]:hover{border-color:var(--line-2);background:transparent}
+.ws-easybase .eb-choice[aria-disabled="true"] small{color:var(--eb-warn)}
 @media (max-width:390px){
   .ws-easybase .eb-dialog{padding:16px}
   .ws-easybase .eb-dialog-actions .eb-btn{flex:1 1 auto}
@@ -534,6 +538,7 @@
 .ws-easybase .eb-state-title{color:var(--text);font-size:14px;font-weight:700;line-height:1.3;overflow-wrap:break-word}
 .ws-easybase .eb-state-text{/* ds:caption */max-width:min(42ch,100%);overflow-wrap:break-word;font-size:12.5px;line-height:1.45}
 .ws-easybase .eb-state .eb-btn{margin-top:5px}
+.ws-easybase .eb-state-note{color:var(--muted)}
 .ws-easybase .eb-state[data-state="error"] > svg{color:var(--eb-bad)}
 .ws-easybase .eb-state[data-state="stale"] > svg{color:var(--eb-warn)}
 .ws-easybase .eb-state[data-state="loading"] > svg{color:var(--eb-accent);animation:eb-spin 1.1s linear infinite}
@@ -1004,6 +1009,7 @@ body > .ebc-tip{position:fixed;left:0;top:0;z-index:120;max-width:min(300px,calc
   .ws-easybase .eb-head-actions .eb-btn,.ws-easybase .eb-head-actions .eb-btn--primary{min-height:44px}
   .ws-easybase .eb-tab{min-height:44px}
   .ws-easybase .eb-switch{min-height:44px}
+  .ws-easybase .eb-choice{min-height:44px}
   /* Вузька картка на телефоні: чотири кнопки по 44 px («⠿» «←» «→» «⋯») не вміщаються в рядок — переносяться, а не вилазять за край. */
   .ws-easybase .eb-mod-tools{flex:0 1 auto;flex-wrap:wrap;justify-content:flex-end;min-width:0;max-width:calc(100% + 7px)}
 }
