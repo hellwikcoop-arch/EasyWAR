@@ -4,18 +4,21 @@
 // можна відкрити, знайти запис за ПІБ / ключем і внести зміни: спершу «було → стане», потім
 // запис у сам файл з резервною копією в теку `<назва>.easywar-history` поруч. .xls — лише
 // перегляд (підказка зберегти як .xlsx), .docx — новий файл-знімок на дату з шаблону.
-// Перемикач «Файли | Дашборд»: дашборд теки у стилі модуля ПС (tables-dashboard.js, окремий
-// чанк) читає ті самі форми тими самими командами й відкриває запис у формі цієї вкладки.
+// Вкладки «Дашборд | Льотний склад | Файли» (role=tablist): дашборд теки з модулів easyBASE
+// (easybase/easybase-dashboard.js, окремий чанк) читає ті самі форми тими самими командами через
+// спільне читання теки, «Льотний склад» — список осіб (easybase/easybase-hero.js) з відкриттям
+// запису у формі цієї вкладки.
 // Усі виклики Tauri — через tablesApi (tables-core.js). DOM лише через createElement і textContent.
 import { findInvoke } from './workspace-host.js';
 import { createProfileStore } from './profile-store.js';
-import { loadDashboardBooks } from './tables-dashboard-core.js';
+import { forgetFolder, forgetFolderFile, readFolderBooks } from './tables-folder-read.js';
+import { forgetFolderDocument } from './easybase/easybase-store.js';
 import {
   APPLIED_KEY, CELL_BASELINE_KEY, POLL_MS, RESULT_WRITTEN, cellsForInbox, mergeApplied, mergeBaselineCells, normalizeApplied, planEasyflyWrites, selfUpdateMark, spansApplied, statusText, tableCellChanges, unsentCells,
 } from './tables-easyfly-core.js';
 import {
   buildChanges, buildWriteRequest, canOpen, editorFor, errorText, openedInEditorText, fieldBlocks, fileChip, filterRecords, formFields, formatLabel, markFieldIds, recordSummary,
-  buildBatchRequest, buildRestoreRequest, buildUndeleteRequest, copyLabel, trashItems, versionLine, bulkFields, bulkRows, draftKey, groupRecords, isDateText, newRecordDraft, recordActions, sectionTemplates, isPermissionError, journalLine, previewLines, sortRepoFiles, tablesApi, todayText,
+  buildBatchRequest, buildRestoreRequest, buildUndeleteRequest, copyLabel, trashItems, versionLine, bulkFields, bulkRows, draftKey, groupRecords, isDateText, newRecordDraft, recordActions, sectionTemplates, isPermissionError, journalLine, previewLines, sortRepoFiles, tablesApi, todayText, tabKeyTarget,
 } from './tables-core.js';
 
 const BUSY_TEXT = 'Зачекайте: попередня дія ще виконується.';
@@ -65,7 +68,8 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
   let busy = false;
   // Дашборд монтується один раз на теку; його вузол переживає перемальовування вкладки.
   const dashHost = el('div', { class: 'ws-dash-host' });
-  let dashboard = null; // { folderId, view: проміс { refresh } }
+  // { folderId, view: проміс { refresh, setView, checkStale, dispose, leave, isDirty, editing }, current: те саме, коли змонтовано }
+  let dashboard = null;
 
   const message = el('p', { class: 'ws-lib-message', role: 'status', 'aria-live': 'polite' });
   const say = (text, tone = '') => {
@@ -161,47 +165,88 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
     await openFile(file);
   }
 
+  /** Вкладка дашборда для режиму вкладки: 'people' → «Льотний склад», решта — модулі. */
+  const dashView = () => (state.mode === 'people' ? 'people' : 'stats');
+
   function showDashboard() {
     const folder = state.folders.find(item => item.id === state.folderId);
     if (!folder) return null;
     if (dashboard?.folderId !== folder.id) {
       const folderId = folder.id;
-      dashboard = {
-        folderId,
-        view: import('./tables-dashboard.js').then(module => {
-          const view = module.mountTablesDashboard(dashHost, {
+      // Інша тека: попередній дашборд записує відкладений розклад і знімає свої слухачі.
+      dashboard?.view?.then(view => view?.dispose());
+      const entry = { folderId, current: null, view: null };
+      dashboard = entry;
+      entry.view = import('./easybase/easybase-dashboard.js').then(module => {
+          const view = module.mountEasybaseDashboard(dashHost, {
+            api,
+            profile,
+            folderId,
             emblem: emblemStore(profile, folderId),
             emblemImage: emblemImageStore(profile, folderId),
             folderLabel: folder.label,
             focus: pendingFocus,
-            view: state.mode === 'people' ? 'people' : 'stats',
-            onView: next => { state.mode = next === 'people' ? 'people' : 'dash'; render(); },
-            load: async () => loadDashboardBooks(api, folderId, sortRepoFiles(await api.scan(folderId))),
+            view: dashView(),
+            onView: tab => { state.mode = tab === 'people' ? 'people' : tab === 'files' ? 'files' : 'dash'; render(); },
             selfUpdates: () => selfUpdateMarks(folderId),
             onOpenRecord: record => run(() => openRecordFromDashboard(record)),
             onOpenFile: name => run(() => openFileFromDashboard(name)),
             onAddRecord: target => run(() => addRecordFromDashboard(target)),
           });
           pendingFocus = '';
+          entry.current = view;
           view.refresh();
           return view;
         }).catch(error => {
-          dashboard = null;
+          if (dashboard === entry) dashboard = null;
           dashHost.replaceChildren(el('p', { class: 'ws-lib-note', text: `Не вдалося відкрити дашборд: ${errorText(error)}` }));
-        }),
-      };
+        });
     }
-    dashboard.view?.then(view => view?.setView(state.mode === 'people' ? 'people' : 'stats'));
+    dashboard.view?.then(view => view?.setView(dashView()));
     return dashHost;
   }
 
+  /**
+   * Конструктор дашборда відкритий — спершу «Прийняти зміни?» (easyBASE, план P5): `go` — коли з нього
+   * вийшли (одразу, якщо конструктора немає), `stay` — коли користувач лишився редагувати.
+   */
+  function afterDashboard(go, stay = null) {
+    const view = dashboard?.current;
+    if (!view?.editing?.()) { go(); return; }
+    view.leave().then(left => (left ? go() : stay?.()));
+  }
+  /** Для оболонки й «← Розділи»: вийти з конструктора (true — вийшли або його не було) і чи є неприйняті зміни. */
+  const leaveDashboard = () => new Promise(resolve => afterDashboard(() => resolve(true), () => resolve(false)));
+  const dashboardDirty = () => Boolean(dashboard?.current?.isDirty?.());
+
+  const MODES = [['dash', 'Дашборд'], ['people', 'Льотний склад'], ['files', 'Файли']];
+  const tabId = mode => `ws-tables-tab-${mode}`;
+  const PANEL_ID = 'ws-tables-panel';
+
+  /** Вкладки теки: стрілки, Home і End переходять між ними (фокус «котиться», Tab веде в панель). */
   function modeSwitch() {
     if (!state.folderId) return null;
-    const option = (mode, text) => el('button', {
-      type: 'button', class: state.mode === mode ? 'ws-btn ws-primary' : 'ws-btn', text, 'aria-pressed': String(state.mode === mode),
-      onclick: () => { state.mode = mode; render(); },
+    const pick = mode => {
+      const go = () => {
+        state.mode = mode;
+        render();
+        body.querySelector(`#${tabId(mode)}`)?.focus();
+      };
+      if (mode === state.mode) go();
+      else afterDashboard(go);
+    };
+    const tab = ([mode, text], index) => el('button', {
+      type: 'button', role: 'tab', id: tabId(mode), class: 'eb-tab ws-tables-tab', text,
+      'aria-selected': String(state.mode === mode), 'aria-controls': PANEL_ID, tabindex: state.mode === mode ? '0' : '-1',
+      onclick: () => pick(mode),
+      onkeydown: event => {
+        const next = tabKeyTarget(event.key, index, MODES.length);
+        if (next < 0) return;
+        event.preventDefault();
+        pick(MODES[next][0]);
+      },
     });
-    return el('div', { class: 'ws-tables-mode', role: 'group', 'aria-label': 'Вигляд теки' }, option('dash', 'Дашборд'), option('people', 'Льотний склад'), option('files', 'Файли'));
+    return el('div', { class: 'ws-tables-mode eb-tabs', role: 'tablist', 'aria-label': 'Вигляд теки' }, MODES.map(tab));
   }
 
   function pickRecord(record) {
@@ -220,18 +265,37 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
     const select = el('select', {
       class: 'ws-input',
       'aria-label': 'Тека з таблицями',
-      onchange: event => run(async () => {
-        state.folderId = event.target.value;
-        closeFile();
-        await loadFiles();
-      }),
+      onchange: event => {
+        const pick = event.target;
+        const folderId = pick.value;
+        const go = () => run(async () => {
+          state.folderId = folderId;
+          closeFile();
+          await loadFiles();
+        });
+        if (!dashboard?.current?.editing?.()) { go(); return; }
+        // Поки відкрите «Прийняти зміни?», у списку лишається поточна тека.
+        pick.value = state.folderId;
+        afterDashboard(() => { pick.value = folderId; go(); });
+      },
     }, state.folders.map(folder => el('option', { value: folder.id, text: folder.label, selected: folder.id === state.folderId })));
     const current = state.folders.find(folder => folder.id === state.folderId);
     const remove = state.confirmRemove
       ? [
           el('span', { class: 'ws-lib-meta', text: 'Прибрати теку з EasyWAR? Файли в ній лишаться.' }),
           button('Прибрати', () => run(async () => {
-            await api.removeFolder(state.folderId);
+            const removed = state.folderId;
+            await api.removeFolder(removed);
+            // Спершу закрити дашборд цієї теки (відкладений запис і слухачі), потім стерти її дані:
+            // інакше запис розкладу після стирання повернув би tables.easybase.<id>.
+            const closing = dashboard?.folderId === removed ? dashboard : null;
+            if (closing) {
+              dashboard = null;
+              dashHost.replaceChildren();
+            }
+            await closeFolderDashboard(closing, removed);
+            forgetFolder(removed);
+            await forgetFolderData(profile, removed);
             state.confirmRemove = false;
             closeFile();
             await loadFolders();
@@ -242,14 +306,14 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
       : current ? [button('Прибрати теку', () => { state.confirmRemove = true; render(); })] : [];
     return el('div', { class: 'ws-lib-toolbar' },
       state.folders.length ? select : el('span', { class: 'ws-lib-meta', text: 'Тек ще немає.' }),
-      button('Додати теку…', () => run(async () => {
+      button('Додати теку…', () => afterDashboard(() => run(async () => {
         const added = await api.addFolder();
         if (!added) return;
         state.folderId = added.id;
         closeFile();
         await loadFolders();
         say(`Теку «${added.label}» додано. Файли лишаються на місці, EasyWAR їх не копіює.`);
-      }), { class: 'ws-btn ws-primary' }),
+      })), { class: 'ws-btn ws-primary' }),
       remove,
       current ? el('span', { class: 'ws-lib-meta ws-files-path', text: current.path }) : null);
   }
@@ -440,6 +504,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
         button('Записати у файл', () => run(async () => {
           if (action === 'batch') {
             const outcome = await api.write(state.folderId, state.file.name, state.preview.request);
+            forgetFolderFile(state.folderId, state.file.name);
             await openSheet(state.sheet);
             state.bulk = { ...state.bulk, checked: new Set(), values: {}, one: '' };
             say(`Внесено масово, клітинок: ${outcome.cells.length}. Копія до запису: ${outcome.historyCopy}.`, 'ok');
@@ -449,6 +514,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
           const outcome = await api.write(state.folderId, state.file.name, action
             ? buildWriteRequest(state.view, state.record, [], action)
             : buildWriteRequest(state.view, state.record, changes));
+          forgetFolderFile(state.folderId, state.file.name);
           const { row } = state.record;
           const key = action ? null : state.record.isNew || state.record.vacant ? draftKey(state.view.layout, state.draft) || state.record.key : state.record.key;
           await openSheet(state.sheet);
@@ -524,6 +590,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
       el('div', { class: 'ws-lib-actions' },
         button(record ? 'Повернути запис' : 'Повернути файл', () => run(async () => {
           const outcome = await api.write(state.folderId, state.file.name, request);
+          forgetFolderFile(state.folderId, state.file.name);
           state.restore = null;
           await openSheet(state.sheet);
           state.history = await api.history(state.folderId, state.file.name);
@@ -689,8 +756,16 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
     if (toolbar) toolbar.replaceChildren(folderBar());
     if (!state.file) {
       const dash = state.mode === 'dash' || state.mode === 'people' ? showDashboard() : null;
+      const tabs = modeSwitch();
+      // Панель вкладки: вузол дашборда або обгортка плиток (список лишається списком).
+      const panel = tabs ? dash ?? el('div', { class: 'ws-tables-files' }, fileTiles()) : dash ?? fileTiles();
+      if (tabs) {
+        panel.id = PANEL_ID;
+        panel.setAttribute('role', 'tabpanel');
+        panel.setAttribute('aria-labelledby', tabId(state.mode));
+      }
       // easyBASE передає `toolbar` — вибір теки живе в його чорній шапці, а не над вкладками.
-      body.replaceChildren(...[toolbar ? null : folderBar(), modeSwitch(), dash ?? fileTiles()].filter(Boolean));
+      body.replaceChildren(...[toolbar ? null : folderBar(), tabs, panel].filter(Boolean));
       return;
     }
     const header = el('div', { class: 'ws-lib-toolbar' },
@@ -747,6 +822,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
     const folderId = state.folderId;
     if (easyfly.running || !folderId || state.blocked || !profile.available || !tabVisible()) return;
     easyfly.running = true;
+    let refreshed = false;
     try {
       // Зміни клітинок таблиць засновника (2в): знімок теки порівнюється з попереднім. Знімок несе
       // ревізію читача й підписи розмаху людей: зміна читання (нова ревізія, запис став на інші
@@ -756,7 +832,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
       const baselines = await readJson(CELL_BASELINE_KEY);
       if (easyfly.founder !== false) {
         try {
-          books = await loadDashboardBooks(api, folderId, sortRepoFiles(await api.scan(folderId)));
+          books = (await readFolderBooks(api, folderId, { sort: sortRepoFiles })).books;
           cellChanges = tableCellChanges(books, baselines[folderId]);
         } catch {
           books = null; // Теку не прочитано: цього разу без змін клітинок.
@@ -780,7 +856,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
       let skipped = 0;
       let failed = 0;
       if (inbox.updates?.length) {
-        books ??= await loadDashboardBooks(api, folderId, sortRepoFiles(await api.scan(folderId)));
+        books ??= (await readFolderBooks(api, folderId, { sort: sortRepoFiles })).books;
         const plan = planEasyflyWrites(inbox.updates, books, applied);
         journal = journal.concat(plan.journal);
         skipped = plan.journal.length;
@@ -789,6 +865,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
         for (const write of plan.writes) {
           try {
             await api.write(folderId, write.fileName, write.request);
+            forgetFolderFile(folderId, write.fileName);
             succeeded.push(write.id);
             journal = journal.concat(write.journal);
             written += write.journal.filter(entry => entry.result === RESULT_WRITTEN).length;
@@ -822,12 +899,18 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
         code: 'ok', written, skipped, failed, offline, at: new Date(),
         forwarded: (inbox.forwarded ?? 0) + (inbox.cellsForwarded ?? 0), forwardFailed: inbox.forwardFailed === true,
       });
-      if (written) dashboard?.view?.then(view => view?.refresh());
+      if (written) {
+        refreshed = true;
+        dashboard?.view?.then(view => view?.refresh());
+      }
     } catch (error) {
       showEasyfly(null);
       console.warn('EasyWAR: оновлення EasyFLY для таблиць не виконано:', errorText(error));
     } finally {
       easyfly.running = false;
+      // Кожен такт: записали — дашборд перечитав теку; ні (і поза колективом теж) — лише перевіряє,
+      // чи файли теки не змінили поза EasyWAR (table_repo_scan: «змінено» й розмір).
+      if (!refreshed) dashboard?.view?.then(view => view?.checkStale());
     }
   }
 
@@ -845,6 +928,8 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
   render();
   return {
     activate: async () => { await run(loadFolders); startEasyfly(); },
+    leave: leaveDashboard,
+    isDirty: dashboardDirty,
   };
 }
 
@@ -855,8 +940,10 @@ const QUEUE_LIMIT = 500;
 // Знак підрозділу в шапці дашборда: { [id теки]: id знака } у даних профілю (`tables.emblems`).
 const EMBLEMS_KEY = 'tables.emblems';
 const emblemStore = (profile, folderId) => folderValueStore(profile, folderId, EMBLEMS_KEY);
-// Власний знак бригади (картинка, зменшена до 256 px, data:-рядок): { [id теки]: рядок } (`tables.emblemImages`).
-const EMBLEM_IMAGES_KEY = 'tables.emblemImages';
+// Власний знак бригади (картинка, зменшена до 256 px, data:-рядок): { [id теки]: рядок } (`tables.emblem-images`).
+// Ключ даних профілю — лише малі літери (profile_data_set відхиляє великі), тож за старою назвою
+// «tables.emblemImages» нічого ніколи не збереглося і читати її не треба.
+const EMBLEM_IMAGES_KEY = 'tables.emblem-images';
 const emblemImageStore = (profile, folderId) => folderValueStore(profile, folderId, EMBLEM_IMAGES_KEY);
 function folderValueStore(profile, folderId, key) {
   if (!profile.available) return null;
@@ -871,4 +958,41 @@ function folderValueStore(profile, folderId, key) {
       await profile.write(key, JSON.stringify(all));
     },
   };
+}
+
+/**
+ * «Прибрати теку»: дашборд цієї теки (`{ folderId, view: проміс }` або null) записує відкладене й знімає
+ * слухачі. Викликати до forgetFolderData. → чи був дашборд цієї теки.
+ */
+export async function closeFolderDashboard(dashboard, folderId) {
+  if (!dashboard || dashboard.folderId !== folderId) return false;
+  const view = await Promise.resolve(dashboard.view).catch(() => null);
+  try {
+    await view?.dispose?.();
+  } catch {
+    // Запис не вдався: дані теки однаково стираються далі.
+  }
+  return true;
+}
+
+/**
+ * «Прибрати теку»: забути все, що профіль тримав для неї, — документ easyBASE
+ * (`tables.easybase.<id теки>`) і запис теки в `tables.emblems` та `tables.emblem-images`.
+ * Записує лише ті записи, де тека була; порожній запис прибирається. Помилки не зупиняють решту:
+ * саму теку з переліку вже прибрано, а файли на диску не змінюються.
+ */
+export async function forgetFolderData(profile, folderId) {
+  if (!profile?.available || !folderId) return;
+  await forgetFolderDocument(profile, folderId);
+  for (const key of [EMBLEMS_KEY, EMBLEM_IMAGES_KEY]) {
+    try {
+      const all = JSON.parse((await profile.read(key))?.value || '{}') || {};
+      if (!Object.hasOwn(all, folderId)) continue;
+      delete all[folderId];
+      if (Object.keys(all).length) await profile.write(key, JSON.stringify(all));
+      else await profile.remove(key);
+    } catch {
+      // Профіль закрито чи запис пошкоджено: тека вже прибрана, знак лишиться без власника.
+    }
+  }
 }

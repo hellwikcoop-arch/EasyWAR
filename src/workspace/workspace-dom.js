@@ -67,6 +67,8 @@ export function isAppArt(id) {
 }
 
 const SVG = 'http://www.w3.org/2000/svg';
+/** Простір імен SVG для createElementNS (easyBASE бере його звідси: у його коді адрес немає). */
+export const SVG_NS = SVG;
 
 function svg(doc, size) {
   const node = doc.createElementNS(SVG, 'svg');

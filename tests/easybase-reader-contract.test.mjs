@@ -2,13 +2,19 @@
 // Читач не портовано в JS: книги збираються тут (`tests/fixtures/easybase-books.mjs`), а розпізнає
 // їх єдиний читач через приклад `excel_form_contract_runner` (`tests/helpers/easybase-reader.mjs`).
 // Тест фіксує лише те, що не повинно дрейфувати: «N/M» у графі «№», приховані значення під
-// об'єднаннями, ревізію читача, межі `check_extras` і кілька стабільних полів.
+// об'єднаннями, ревізію читача, межі `check_extras` і кілька стабільних полів. Наприкінці — повна
+// синтетична тека easyBASE (`tests/fixtures/easybase-synthetic.mjs`): стабільні поля й дефекти
+// справжніх тек, а також `buildDataset` над нею з інваріантами SPEC §8.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BOOK_FILES as FILES, SHEETS, easybaseCases } from './fixtures/easybase-books.mjs';
 import {
   bookOf, cargoAvailable, extrasOf, layoutOf, readBooks, viewOf,
 } from './helpers/easybase-reader.mjs';
+import {
+  SYNTHETIC_FILES, SYNTHETIC_TODAY, SYNTHETIC_YEARS, syntheticJournal, syntheticModel, syntheticWorkbooks,
+} from './fixtures/easybase-synthetic.mjs';
+import { buildDataset } from '../src/workspace/easybase/easybase-data-core.js';
 
 const READER_REVISION = 2;
 
@@ -383,4 +389,69 @@ test('той самий вхід не запускає cargo вдруге (ре�
   assert.equal(readBooks(cases), output);
   const rebuilt = await easybaseCases();
   assert.equal(readBooks(rebuilt), output, 'збирання книг детерміноване: той самий вміст — той самий результат');
+});
+
+/* ------------------------------------------------ повна синтетична тека easyBASE */
+
+let synthetic = null;
+async function loadSynthetic(t) {
+  if (!cargoAvailable()) {
+    t.skip('cargo toolchain not installed in this environment');
+    return null;
+  }
+  synthetic ??= syntheticWorkbooks({ training: 1, fuel: 2 }).then(cases => readBooks(cases));
+  return synthetic;
+}
+
+test('синтетична тека easyBASE: кадрування, лічильники й дефекти справжніх тек стабільні', async (t) => {
+  const output = await loadSynthetic(t);
+  if (!output) return;
+  assert.deepEqual(output.errors, []);
+  assert.equal(output.readerRevision, READER_REVISION);
+  const sheets = name => bookOf(output, name).sheets.map(sheet => [sheet.name, sheet.kind, sheet.records, sheet.vacant]);
+  assert.deepEqual(sheets(SYNTHETIC_FILES.cmd), [['БР', 'roster', 27, 3]]);
+  assert.deepEqual(sheets(SYNTHETIC_FILES.nav), [['БР', 'roster', 27, 5]]);
+  assert.deepEqual(sheets(SYNTHETIC_FILES.f21), [
+    ['Управління', 'training', 2, 0], ['1 ае', 'training', 7, 0], ['2 ае', 'training', 4, 0], ['Верт. ланка', 'training', 3, 1],
+  ]);
+  assert.deepEqual(sheets(SYNTHETIC_FILES.pmmYear), [['Лист1', 'fuel', 4, 0]]);
+  assert.deepEqual(sheets(SYNTHETIC_FILES.pmm).map(([, kind, records]) => [kind, records]), Array(6).fill(['fuel', 4]));
+
+  const nav = layoutOf(output, SYNTHETIC_FILES.nav, 'БР');
+  assert.equal(nav.fields.find(field => field.id === 'K').label, `Наліт за ${SYNTHETIC_YEARS.year} / ДСК`, 'гриф лишається в підписі читача; прибирає його cleanLabel');
+  assert.equal(nav.fields.find(field => field.id === 'A').kind, 'text', '«N/M» робить графу «№» текстовою');
+  const nm = nav.records.filter(record => /^\d+\/\d+$/u.test(record.values.A ?? ''));
+  assert.equal(nm.length, 1, 'запис із «N/M» не губиться');
+  assert.equal(nm[0].rows, 2);
+  assert.equal(nm[0].vacant, false);
+  const truth = syntheticModel({ training: 1, fuel: 2 }).positions.find(pos => pos.nm);
+  assert.equal(nm[0].values.B, truth.title);
+  assert.deepEqual([...new Set(nav.records.map(record => record.section.length))], [2], 'розділи — пари «підрозділ › категорія»');
+  const twoLine = nav.records.find(record => /\n/u.test(record.values.E ?? ''));
+  assert.ok(twoLine && !/\n/u.test(twoLine.key), 'ключ без переносу, сире значення — з ним');
+  assert.equal(layoutOf(output, SYNTHETIC_FILES.cmd, 'БР').records.filter(record => record.vacant).length, 3);
+  const year = extrasOf(output, SYNTHETIC_FILES.pmmYear, 'Лист1');
+  assert.deepEqual(year.titleLines.map(line => line.cells.map(cell => [cell.reference, cell.text])),
+    [[['B4', `Стан забезпечення пальним у ${SYNTHETIC_YEARS.year} році`]]]);
+  const received = layoutOf(output, SYNTHETIC_FILES.pmmYear, 'Лист1').records[1].values.D;
+  assert.match(received, /т$/u, 'хвіст «т» у числі лишається в сирому значенні');
+});
+
+test('синтетична тека easyBASE: buildDataset дає інваріанти SPEC §8', async (t) => {
+  const output = await loadSynthetic(t);
+  if (!output) return;
+  const model = syntheticModel({ training: 1, fuel: 2 });
+  const data = buildDataset({ ...output, journal: syntheticJournal() }, { today: SYNTHETIC_TODAY });
+  assert.deepEqual(buildDataset({ ...output, journal: syntheticJournal() }, { today: SYNTHETIC_TODAY }), data, 'детерміновано');
+  assert.equal(data.positions.length, model.positions.length);
+  const vacant = data.positions.filter(pos => pos.vacant);
+  assert.equal(vacant.length, model.positions.filter(pos => pos.vacant).length);
+  assert.equal(data.positions.length - vacant.length, data.people.reduce((sum, person) => sum + person.positionIds.length, 0));
+  assert.equal(data.people.length, model.people.length);
+  assert.equal(data.f21.length, model.f21.length);
+  assert.equal(data.links.conflicts.length, model.conflicts.length);
+  assert.equal(data.fuel.length, model.fuel.length);
+  assert.equal(data.journal.length, model.journal);
+  assert.ok(data.range.from <= data.range.to);
+  assert.ok(!/ДСК|службового користування/iu.test(JSON.stringify(data)), 'грифа немає ніде в наборі');
 });

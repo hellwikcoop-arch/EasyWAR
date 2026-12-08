@@ -11,7 +11,7 @@ import '../kpi-bullet.css';
 import { aircraftModel } from './tables-aircraft-core.js';
 import { filterConflicts, LINK_CONFLICT_LIMIT, linksCard, linksModel } from './tables-links-core.js';
 import { peopleView, personHeading, unitLabel } from './tables-people.js';
-import { peopleModel, personTitle } from './tables-people-core.js';
+import { attachSelfUpdates, peopleModel, personTitle } from './tables-people-core.js';
 import { aircraftFacet, aircraftSummary, chartFacet, sectionShare, dashboardModel, personKey, facetCountText, filterDashboardRecords, formCellText, formTableModel, updatedText } from './tables-dashboard-core.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -32,7 +32,7 @@ const AIRCRAFT_ART = {
 };
 const RECORD_LIMIT = 200;
 // Емблема easyBASE у рамці банера, коли знак підрозділу не вибрано.
-// Значення `tables.emblems` для власного знака (картинка — окремо, `tables.emblemImages`).
+// Значення `tables.emblems` для власного знака (картинка — окремо, `tables.emblem-images`).
 const CUSTOM_EMBLEM = 'custom';
 const EMBLEM_SIZE = 256;
 
@@ -220,7 +220,7 @@ export function mountTablesDashboard(root, { emblem: emblemStore = null, emblemI
       state.people = peopleModel(state.model.records, state.model.forms);
       // «Оновлює дані сама · дата» (EasyFLY → колектив, 2б): помітки з профілю за ключем особи.
       const marks = selfUpdates ? await Promise.resolve(selfUpdates()).catch(() => ({})) : {};
-      state.people = state.people.map(person => (marks?.[person.id] ? { ...person, selfUpdate: marks[person.id] } : person));
+      state.people = attachSelfUpdates(state.people, marks).people;
       state.aircraft = aircraftModel(books, record => personKey(record.key));
       state.updated = updatedText();
     } catch (error) {

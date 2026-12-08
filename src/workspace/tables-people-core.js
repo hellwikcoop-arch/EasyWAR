@@ -2,9 +2,13 @@
 // (прізвище + ініціали, як personKey дашборда). Натиск на картку показує всі її записи в таблицях,
 // і з них можна відкрити потрібний. Чиста логіка без DOM: вхід — `records` і `forms` моделі
 // dashboardModel (tables-dashboard-core.js). Нічого не записує. Перевірка —
-// tests/workspace-tables-people.test.mjs (лише синтетичні дані).
+// tests/workspace-tables-people.test.mjs і tests/workspace-tables-people-identity.test.mjs (лише синтетичні дані).
+// З опцією `identity` (identityId з person-identity-core.js) особи групуються так само, як у наборі
+// даних easyBASE (kpi-people): тезки з різними датами народження — різні люди.
 import { medicalExam, parseQuantity } from './tables-dashboard-core.js';
+import { personIdentity, personKeyOf, sameIdentity, sameName } from './person-identity-core.js';
 import { fieldBlocks } from './tables-core.js';
+import { cleanLabel } from './tables-label-core.js';
 
 const collator = new Intl.Collator('uk', { sensitivity: 'base', numeric: true });
 const lower = text => String(text ?? '').replace(/\s+/g, ' ').trim().toLocaleLowerCase('uk');
@@ -83,12 +87,71 @@ export function medicalState(exam, now = new Date()) {
   };
 }
 
+const initialsOfKey = key => String(key ?? '').split(' ').slice(1).join(' ');
+
+/**
+ * Групи осіб за уточненою особою (як люди набору даних easyBASE, easybase-data-core.js): спершу записи
+ * бойового розрахунку (форма `kind: 'roster'`) — запис приєднується до єдиної групи, з якою
+ * sameIdentity (той самий ключ, ПІБ не суперечать, дати народження не різні); потім інші записи —
+ * до єдиної особи розрахунку з тим самим ключем і сумісним ПІБ (кілька — уточнює дата народження),
+ * а без такої — за ініціалами й датою народження; без пари в розрахунку — до єдиної іншої такої
+ * самої групи або власною групою. Id групи — `identity(особа)`, при збігу — з «#2», «#3».
+ * → Map(запис → id групи).
+ */
+function identityGroups(list, formById, rolesOf, identity) {
+  const out = new Map();
+  const groups = [];
+  const used = new Set();
+  const isRoster = record => formById.get(record.formId)?.kind === 'roster';
+  const whoOf = record => personIdentity(record, rolesOf(record.formId));
+  const create = (record, who, roster) => {
+    const base = String(identity(who) || record.person);
+    let id = base;
+    for (let n = 2; used.has(id); n += 1) id = `${base}#${n}`;
+    used.add(id);
+    const group = { id, identity: who, roster };
+    groups.push(group);
+    return group;
+  };
+  const join = (group, who) => {
+    if (!group.identity.birth && who.birth) group.identity = { ...group.identity, birth: who.birth };
+    return group;
+  };
+  for (const record of list.filter(isRoster)) {
+    const who = whoOf(record);
+    const candidates = groups.filter(group => sameIdentity(group.identity, who));
+    out.set(record, (candidates.length === 1 ? join(candidates[0], who) : create(record, who, true)).id);
+  }
+  const roster = groups.filter(group => group.roster);
+  for (const record of list.filter(item => !isRoster(item))) {
+    const who = whoOf(record);
+    let candidates = roster.filter(group => group.identity.key === who.key && sameName(group.identity.full, who.full));
+    if (candidates.length > 1 && who.birth) {
+      const sameBirth = candidates.filter(group => group.identity.birth === who.birth);
+      if (sameBirth.length) candidates = sameBirth;
+    }
+    if (!candidates.length && who.birth) {
+      candidates = roster.filter(group => group.identity.birth === who.birth && initialsOfKey(group.identity.key) === initialsOfKey(who.key));
+    }
+    if (candidates.length === 1) {
+      out.set(record, candidates[0].id);
+      continue;
+    }
+    // Кілька осіб розрахунку — запис нічиїй картці не приписується (як «неоднозначні» у наборі даних).
+    const others = candidates.length ? [] : groups.filter(group => !group.roster && sameIdentity(group.identity, who));
+    out.set(record, (others.length === 1 ? join(others[0], who) : create(record, who, false)).id);
+  }
+  return out;
+}
+
 /**
  * Особи теки з плоского списку записів дашборда. Повертає масив, упорядкований за прізвищем:
- * { id, name, surname, rest, initials, unit, rank, klass, position, sections, birth, hours, medical,
+ * { id, key, name, surname, rest, initials, unit, rank, klass, position, sections, birth, hours, medical,
  *   aircraft, marks, forms, entries: [{ key, fileName, sheet, row, writable, formId, form, kindLabel, section, facts }] }.
+ * `key` — personKey особи (ним EasyFLY шукає людину). Типово id = key (прізвище + ініціали, як
+ * сьогодні); з `identity` (identityId з person-identity-core.js) id — уточнена особа (identityGroups).
  */
-export function peopleModel(records = [], forms = [], { now = new Date() } = {}) {
+export function peopleModel(records = [], forms = [], { now = new Date(), identity = null } = {}) {
   const formById = new Map((forms ?? []).map(form => [form.id, form]));
   const roles = new Map();
   const rolesOf = formId => {
@@ -96,15 +159,17 @@ export function peopleModel(records = [], forms = [], { now = new Date() } = {})
     return roles.get(formId);
   };
   const people = new Map();
-  for (const record of Array.isArray(records) ? records : []) {
-    if (!record?.person || record.vacant || record.fuel) continue;
+  const list = (Array.isArray(records) ? records : []).filter(record => record?.person && !record.vacant && !record.fuel);
+  const groupOf = typeof identity === 'function' ? identityGroups(list, formById, rolesOf, identity) : null;
+  for (const record of list) {
     const form = formById.get(record.formId);
     const role = rolesOf(record.formId);
     const value = id => (id ? cellText(record.values?.[id]) : '');
-    let person = people.get(record.person);
+    const id = groupOf ? groupOf.get(record) : record.person;
+    let person = people.get(id);
     if (!person) {
-      person = { id: record.person, name: '', rank: '', klass: '', position: '', sections: [], birth: '', hours: null, medicalExam: null, aircraft: new Set(), marks: new Set(), entries: [] };
-      people.set(record.person, person);
+      person = { id, key: record.person, name: '', rank: '', klass: '', position: '', sections: [], birth: '', hours: null, medicalExam: null, aircraft: new Set(), marks: new Set(), entries: [] };
+      people.set(id, person);
     }
     if (String(record.key).length > person.name.length) person.name = String(record.key);
     person.rank ||= record.rank || value(role.rank).replace(/\s+/g, '');
@@ -162,9 +227,34 @@ export function peopleModel(records = [], forms = [], { now = new Date() } = {})
   }).sort((a, b) => collator.compare(a.surname, b.surname) || collator.compare(a.rest, b.rest));
 }
 
-// Назва модуля: без грифів, ВЕЛИКІ літери — звичайним реченням.
-function moduleTitle(text) {
-  const clean = String(text ?? '').replace(/для службового користування|\bдск\b/giu, '').replace(/\s+/g, ' ').trim();
+/**
+ * Помітки «Оновлює дані сама» (EasyFLY → колектив, 2б) на картки осіб: `marks` — { personKey: текст }
+ * (selfUpdateMark за ключем з person-identity-core.js, personKeyOf). Помітка стає на картку лише тоді,
+ * коли цей ключ має рівно одна особа; дві особи з одним ключем (тезки з різними датами народження) —
+ * помітки немає, а пара йде в `ambiguous` для «Зв’язків таблиць».
+ * → { people (нові об'єкти лише для позначених), ambiguous: [{ key, ids }] }.
+ */
+export function attachSelfUpdates(people = [], marks = {}) {
+  const list = Array.isArray(people) ? people : [];
+  const byKey = new Map();
+  for (const person of list) {
+    const key = personKeyOf({ key: person?.key ?? person?.id });
+    if (!key) continue;
+    byKey.set(key, [...(byKey.get(key) ?? []), person.id]);
+  }
+  const ambiguous = [];
+  for (const [key, ids] of byKey) if (ids.length > 1 && marks?.[key]) ambiguous.push({ key, ids: [...ids].sort() });
+  const out = list.map(person => {
+    const key = personKeyOf({ key: person?.key ?? person?.id });
+    const mark = key ? marks?.[key] : null;
+    return mark && byKey.get(key)?.length === 1 ? { ...person, selfUpdate: mark } : person;
+  });
+  return { people: out, ambiguous };
+}
+
+/** Назва модуля картки: без грифа (cleanLabel, tables-label-core.js), ВЕЛИКІ літери — звичайним реченням. */
+export function moduleTitle(text) {
+  const clean = cleanLabel(text);
   const letters = clean.replace(/[^a-zа-яіїєґ]/giu, '');
   const sentence = letters && letters === letters.toLocaleUpperCase('uk') && letters.length > 6
     ? clean.charAt(0) + clean.slice(1).toLocaleLowerCase('uk')
