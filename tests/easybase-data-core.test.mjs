@@ -15,7 +15,7 @@ import {
 import { cargoAvailable, readBooks } from './helpers/easybase-reader.mjs';
 import { MODULE_SHEET_FILES, moduleSheetViews } from './helpers/easybase-module-sheets.mjs';
 import {
-  FILE_STATES, FILE_TILES, GAP_TEXTS, GKP_MISSING_REASON, LINK_UNIT, RANGE_FUTURE_MONTHS, RANGE_PAST_MONTHS, XLS_HINT,
+  FILE_STATES, FILE_TILES, GAP_TEXTS, GKP_MISSING_REASON, LINK_UNIT, RANGE_FUTURE_MONTHS, RANGE_GAP_DAYS, RANGE_PAST_MONTHS, XLS_HINT,
   buildDataset, gkpReason, monthOfText, subunitShort,
 } from '../src/workspace/easybase/easybase-data-core.js';
 import { tableKey } from '../src/workspace/tables-label-core.js';
@@ -296,17 +296,21 @@ test('журнал: за зростанням часу, лише книги .xls
   }
 });
 
-test('весь доступний період: від найранішої до найпізнішої дати даних у вікні навколо сьогодні', async (t) => {
+test('весь доступний період: від найранішої до найпізнішої дати подій у вікні навколо сьогодні; строки ЛЛК і ПМО меж не задають', async (t) => {
   const output = await readFolder(t);
   if (!output) return;
   const data = build(output);
+  // Рішення власника «Обріж» (08.12.2026): строки ЛЛК + 12 міс. і ПМО — не події, тож у переліку дат їх більше немає
+  // (раніше період сягав найпізнішого строку ЛЛК). У синтетичній теці відпустки без тривалості — кінців відпусток немає.
   const dates = [
     ...data.fuel.map(row => row.date), ...data.journal.map(entry => entry.date),
-    ...data.people.flatMap(person => [person.parachute === 'звільн' ? null : person.parachute, person.leave?.start, person.llkDue, person.pmoDue]),
+    ...data.people.flatMap(person => [person.parachute === 'звільн' ? null : person.parachute, person.leave?.start]),
   ].filter(Boolean).sort();
   assert.deepEqual(data.range, { from: dates[0], to: dates[dates.length - 1], outside: 0, outliers: [] });
-  assert.deepEqual([RANGE_PAST_MONTHS, RANGE_FUTURE_MONTHS], [180, 36], 'вікно плану: −15 років … +3 роки');
+  assert.deepEqual([RANGE_PAST_MONTHS, RANGE_FUTURE_MONTHS, RANGE_GAP_DAYS], [180, 36, 365], 'вікно плану: −15 років … +3 роки; відокремлена дата — понад рік від решти');
   assert.ok(data.range.from >= addMonths(TODAY, -180) && data.range.to <= addMonths(TODAY, 36));
+  const lastDue = data.people.map(person => person.llkDue).filter(Boolean).sort().pop();
+  assert.ok(lastDue > data.range.to, `найпізніший строк ЛЛК (${lastDue}) лежить за межею періоду (${data.range.to}) і не розширює її`);
 });
 
 test('графи: справжні підписи без грифа, особисті без значень, телефонів немає', async (t) => {
@@ -600,7 +604,7 @@ test('період: дати поза вікном не розширюють й�
     { id: 1, fileName: 'А.xlsx', sheet: 'БР', recordKey: 'x', cells: '[]', writtenAt: null },
   ];
   const data = buildDataset({ ...raw([roster]), journal }, { today: TODAY });
-  const outlier = { date: '2001-10-10', source: 'person', id: data.people[0].id, field: 'parachute' };
+  const outlier = { date: '2001-10-10', source: 'person', id: data.people[0].id, field: 'parachute', reason: 'window' };
   assert.deepEqual(data.range, { from: '2026-11-05', to: '2026-12-02', outside: 1, outliers: [outlier] });
   assert.deepEqual(data.journal.map(entry => [entry.id, entry.cells]), [['w2', 0], ['w3', 1]]);
   const empty = buildDataset(raw([]), { today: TODAY });
@@ -623,11 +627,72 @@ test('весь доступний період: вікно −15 років … 
   assert.deepEqual(data.range, {
     from: '2012-03-01', to: '2022-03-01', outside: 3,
     outliers: [
-      { date: '2010-01-15', source: 'journal', id: 'w2', field: 'time' },
-      { date: '2011-06-01', source: 'person', id: personId, field: 'leave' },
-      { date: '2030-02-01', source: 'journal', id: 'w3', field: 'time' },
+      { date: '2010-01-15', source: 'journal', id: 'w2', field: 'time', reason: 'window' },
+      { date: '2011-06-01', source: 'person', id: personId, field: 'leave', reason: 'window' },
+      { date: '2030-02-01', source: 'journal', id: 'w3', field: 'time', reason: 'window' },
     ],
   });
+});
+
+/* --- «Весь доступний період»: строки й відокремлені дати (рішення власника «Обріж», 08.12.2026) --- */
+
+const RANGE_FIELDS = [...ROSTER_FIELDS, field('G', 'Стрибки з парашутом'), field('H', 'Відпустка'), field('J', 'ЛЛК', { kind: 'date' })];
+const rangeRoster = rows => view('А.xlsx', 'БР', 'roster', RANGE_FIELDS, rows.map(([name, values], index) =>
+  record(4 + index, name, ['Навчальна ланка', 'Екіпажі'], { F: `0${index + 1}.02.1990`, ...values })));
+const writes = dates => dates.map((date, index) => ({
+  id: index + 1, fileName: 'А.xlsx', sheet: 'БР', recordKey: 'Тестенко Іван Петрович', cells: '["G4"]', writtenAt: `${date}T08:00:00Z`,
+}));
+
+test('весь доступний період: одна давня відпустка — «далеко від решти дат», строк ЛЛК меж не задає і не перелічується', () => {
+  const roster = rangeRoster([
+    ['Тестенко Іван Петрович', { G: '15.08.2023', H: '09.02.2016', J: '20.11.2026' }],
+    ['Пробний Петро Іванович', { G: '10.05.2025', H: '01.07.2024', J: '01.03.2026' }],
+    ['Зразковий Олег Петрович', { H: '01.03.2026' }],
+  ]);
+  const data = buildDataset({ ...raw([roster]), journal: writes(['2026-11-30', '2026-12-02', '2031-01-01']) }, { today: TODAY });
+  const id = surname => data.people.find(person => person.surname === surname).id;
+  assert.equal(data.people.find(person => person.surname === 'Тестенко').llkDue, '2027-11-20', 'строк ЛЛК є, але він не подія');
+  assert.deepEqual(data.range, {
+    from: '2023-08-15', to: '2026-12-02', outside: 2,
+    outliers: [
+      { date: '2016-02-09', source: 'person', id: id('Тестенко'), field: 'leave', reason: 'isolated' },
+      { date: '2031-01-01', source: 'journal', id: 'w3', field: 'time', reason: 'window' },
+    ],
+  });
+  assert.ok(data.range.outliers.every(item => !['llkDue', 'pmoDue', 'due'].includes(item.field)), 'строків у переліку немає');
+});
+
+test('весь доступний період: менше 4 дат подій — відокремлених не шукаємо', () => {
+  const roster = rangeRoster([['Тестенко Іван Петрович', { H: '09.02.2016' }]]);
+  const data = buildDataset({ ...raw([roster]), journal: writes(['2026-11-30', '2026-12-02']) }, { today: TODAY });
+  assert.deepEqual(data.range, { from: '2016-02-09', to: '2026-12-02', outside: 0, outliers: [] });
+});
+
+test('весь доступний період: з кожного кінця — до max(2, 1 %) відокремлених дат; лишається щонайменше 2', () => {
+  // Дві давні дати (кожна понад рік від наступної) і одна завчасна наприкінці — усі три «далеко від решти дат».
+  const roster = rangeRoster([['Тестенко Іван Петрович', { G: '01.03.2014', H: '09.02.2016' }]]);
+  const many = buildDataset({ ...raw([roster]), journal: writes(['2026-10-01', '2026-11-30', '2026-12-02', '2029-06-01']) }, { today: TODAY });
+  assert.deepEqual([many.range.from, many.range.to], ['2026-10-01', '2026-12-02']);
+  assert.deepEqual(many.range.outliers.map(item => [item.date, item.field, item.reason]),
+    [['2014-03-01', 'parachute', 'isolated'], ['2016-02-09', 'leave', 'isolated'], ['2029-06-01', 'time', 'isolated']]);
+  // Відпустка з тривалістю — дві близькі дати (початок і кінець): відрізано обидві як одну групу.
+  const leave = rangeRoster([['Тестенко Іван Петрович', { H: '09.02.2016, 21 діб' }]]);
+  const pair = buildDataset({ ...raw([leave]), journal: writes(['2026-10-01', '2026-11-30', '2026-12-02']) }, { today: TODAY });
+  assert.deepEqual(pair.range.outliers.map(item => [item.date, item.field, item.reason]), [['2016-02-09', 'leave', 'isolated'], ['2016-02-29', 'leaveEnd', 'isolated']]);
+  assert.deepEqual([pair.range.from, pair.range.to], ['2026-10-01', '2026-12-02']);
+  // Три давні дати за 6 дат подій: можна відрізати лише дві — найраніші; третя лишається початком періоду.
+  const three = rangeRoster([['Тестенко Іван Петрович', { G: '01.03.2012', H: '01.03.2014' }], ['Пробний Петро Іванович', { H: '01.03.2016' }]]);
+  const capped = buildDataset({ ...raw([three]), journal: writes(['2026-10-01', '2026-11-30', '2026-12-02']) }, { today: TODAY });
+  assert.deepEqual(capped.range.outliers.map(item => item.date), ['2012-03-01', '2014-03-01']);
+  assert.equal(capped.range.from, '2016-03-01');
+  // 4 дати подій, усі за роки одна від одної: відрізано дві з початку, з кінця вже не можна — лишається 2.
+  const sparse = buildDataset({ ...raw([three]), journal: writes(['2022-05-01']) }, { today: TODAY });
+  assert.deepEqual([sparse.range.from, sparse.range.to, sparse.range.outside], ['2016-03-01', '2022-05-01', 2]);
+  // 1 %: за 300 дат подій межа — 3 відокремлені дати з кінця, за 299 — 2.
+  const daily = count => writes(Array.from({ length: count }, (_, i) => `2026-${String(1 + Math.floor(i / 28)).padStart(2, '0')}-${String(1 + (i % 28)).padStart(2, '0')}`));
+  const share = count => buildDataset({ ...raw([three]), journal: daily(count) }, { today: TODAY }).range;
+  assert.deepEqual([share(297).from, share(297).outside], ['2026-01-01', 3], '300 дат подій: відрізано всі три давні');
+  assert.deepEqual([share(296).from, share(296).outside], ['2016-03-01', 2], '299 дат подій: лише дві');
 });
 
 test('дата народження з пробілом чи переносом — та сама дата для особи: інша дата — інша особа', () => {
@@ -883,8 +948,11 @@ test('рядки модулів із доданими графами: ГКП, т
   assert.ok(roles(MODULE_SHEET_FILES.gkp).includes('gkpCheckDate') && !roles(MODULE_SHEET_FILES.gkp).includes('checkDate'));
   assert.ok(roles(MODULE_SHEET_FILES.roster).includes('checkDate'));
   assert.equal(data.gaps.some(gap => gap.id === 'gkp'), false, 'аркуш із графами ГКП є — прогалини ГКП немає');
-  // «Весь доступний період» охоплює дати журналу польотів і строки перевірок (01.03.2026 + 12 міс.).
-  assert.deepEqual([data.range.from, data.range.to], ['2026-01-15', '2027-03-01']);
+  // «Весь доступний період» охоплює дати журналу польотів і перевірок. Строк перевірки (01.03.2026 + 12 міс. = 01.03.2027) —
+  // не подія: за рішенням власника «Обріж» (08.12.2026) він меж не задає, тож період закінчується найпізнішою подією
+  // (дата звіту ПММ 30.11.2026), а не строком, як було раніше.
+  assert.deepEqual([data.range.from, data.range.to], ['2026-01-15', '2026-11-30']);
+  assert.deepEqual(data.range.outliers, [], 'строк перевірки — не «не врахована дата»');
   const bare = buildDataset(raw(moduleSheetViews({ without: ['gkp', 'fleet', 'flights'] })), { today: TODAY });
   assert.deepEqual([bare.moduleRows.gkp, bare.moduleRows.fleet, bare.moduleRows.flights], [[], [], []]);
   assert.equal(bare.gaps.find(gap => gap.id === 'gkp').text, GKP_MISSING_REASON);

@@ -73,11 +73,24 @@ const STRUCTURE_LABELS = Object.freeze({
 export const LLK_MONTHS = 12;
 export const PMO_MONTHS = 6;
 /**
- * «Весь доступний період»: дати поза вікном (−15 років … +3 роки від сьогодні) його не розширюють;
- * їх названо в `range.outliers` для «Перевірки заповнення» (R13).
+ * «Весь доступний період» (R13; рішення власника «Обріж») — від найранішої до найпізнішої
+ * дати подій теки (ПММ, журнал змін, стрибок, відпустка, політ, перевірка):
+ * - строки (ЛЛК + 12 міс., ПМО, строк перевірки) — не події: меж не задають і в переліку їх немає;
+ * - дати поза вікном −15 років … +3 роки від сьогодні меж не задають (`reason: 'window'`);
+ * - відокремлені дати з кожного кінця відрізано (`reason: 'isolated'`): найбільша група крайніх дат,
+ *   між якою й рештою понад `RANGE_GAP_DAYS` днів, якщо в ній не більше max(2, 1 % дат подій у вікні);
+ *   лишається щонайменше 2 дати, а за менш ніж 4 дат подій нічого не відрізано.
+ * Відрізані дати не зникають: їх названо в `range.outliers` (дата, джерело, запис, поле, причина) —
+ * для примітки «Не враховано дат» біля періоду і «Перевірки заповнення».
  */
 export const RANGE_PAST_MONTHS = 180;
 export const RANGE_FUTURE_MONTHS = 36;
+export const RANGE_GAP_DAYS = 365;
+/** Відокремлених дат з одного кінця — не більше max(RANGE_ISOLATED_MAX, частка від дат подій у вікні). */
+const RANGE_ISOLATED_MAX = 2;
+const RANGE_ISOLATED_SHARE = 0.01;
+/** Менше дат подій — відокремлених не шукаємо. */
+const RANGE_ISOLATED_MIN_EVENTS = 4;
 /** Зв'язок «Військова частина» (ПММ) ↔ «Підрозділ»: його id у `decisions.links` (LINK_UNIT прототипу). */
 export const LINK_UNIT = 'unit-unitCode';
 
@@ -100,6 +113,11 @@ function addMonths(iso, months) {
   const y = Math.floor(index / 12);
   const m = ((index % 12) + 12) % 12 + 1;
   return `${pad(y, 4)}-${pad(m)}-${pad(Math.min(day, lastDay(y, m)))}`;
+}
+/** Днів від `a` до `b` (рррр-мм-дд). */
+function daysBetween(a, b) {
+  const utc = iso => { const [year, month, day] = iso.split('-').map(Number); return Date.UTC(year, month - 1, day); };
+  return Math.round((utc(b) - utc(a)) / 86400000);
 }
 function addDays(iso, days) {
   const [year, month, day] = iso.split('-').map(Number);
@@ -961,27 +979,39 @@ export function buildDataset(raw = {}, { today = '', decisions = null, folder = 
   /* --- весь доступний період --- */
   const from = addMonths(today, -RANGE_PAST_MONTHS);
   const to = addMonths(today, RANGE_FUTURE_MONTHS);
+  // Лише дати подій. Строки (ЛЛК + 12 міс., ПМО, строк перевірки) — не події: майбутні строки розтягували
+  // період на роки вперед (рішення власника «Обріж»), тож меж вони не задають і в перелік не потрапляють.
+  const byStamp = (a, b) => a.date.localeCompare(b.date) || a.source.localeCompare(b.source)
+    || a.id.localeCompare(b.id, 'uk', { numeric: true }) || a.field.localeCompare(b.field);
   const stamps = [
     ...fuel.map(row => ({ date: row.date, source: 'fuel', id: row.id, field: 'date' })),
     ...journal.map(entry => ({ date: entry.date, source: 'journal', id: entry.id, field: 'time' })),
     ...personOut.flatMap(person => [
       { date: isIso(person.parachute) ? person.parachute : null, field: 'parachute' },
       { date: person.leave?.start ?? null, field: 'leave' }, { date: leaveEnd(person.leave), field: 'leaveEnd' },
-      { date: person.llkDue, field: 'llkDue' }, { date: person.pmoDue, field: 'pmoDue' },
     ].map(stamp => ({ ...stamp, source: 'person', id: person.id }))),
-    // Дати доданих стовпців (журнал польотів, перевірки техніки пілотування і їхні строки) теж належать до даних.
+    // Дати доданих стовпців (журнал польотів, перевірки техніки пілотування) теж належать до даних.
     ...moduleRows.flights.map(row => ({ date: row.date, source: 'flights', id: row.id, field: 'date' })),
-    ...moduleRows.checks.flatMap(row => [
-      { date: row.date, field: 'date' }, { date: isIso(row.date) && typeof row.months === 'number' ? addMonths(row.date, row.months) : null, field: 'due' },
-    ].map(stamp => ({ ...stamp, source: 'checks', id: row.id }))),
-  ].filter(stamp => isIso(stamp.date));
-  const inside = stamps.filter(stamp => stamp.date >= from && stamp.date <= to).map(stamp => stamp.date).sort();
-  // Дати поза вікном (R13): названі для «Перевірки заповнення» — дата, джерело, запис і поле.
-  const outliers = stamps.filter(stamp => stamp.date < from || stamp.date > to)
-    .sort((a, b) => a.date.localeCompare(b.date) || a.source.localeCompare(b.source)
-      || a.id.localeCompare(b.id, 'uk', { numeric: true }) || a.field.localeCompare(b.field));
-  const range = inside.length
-    ? { from: inside[0], to: inside[inside.length - 1], outside: outliers.length, outliers }
+    ...moduleRows.checks.map(row => ({ date: row.date, source: 'checks', id: row.id, field: 'date' })),
+  ].filter(stamp => isIso(stamp.date)).sort(byStamp);
+  const inside = stamps.filter(stamp => stamp.date >= from && stamp.date <= to);
+  // Відокремлені дати з обох кінців: найбільша група крайніх дат за межею понад RANGE_GAP_DAYS днів від решти.
+  const limit = Math.max(RANGE_ISOLATED_MAX, Math.floor(inside.length * RANGE_ISOLATED_SHARE));
+  const gapBefore = index => daysBetween(inside[index - 1].date, inside[index].date) > RANGE_GAP_DAYS;
+  let head = 0;
+  let tail = 0;
+  if (inside.length >= RANGE_ISOLATED_MIN_EVENTS) {
+    for (let k = Math.min(limit, inside.length - 2); k >= 1 && !head; k -= 1) if (gapBefore(k)) head = k;
+    for (let k = Math.min(limit, inside.length - head - 2); k >= 1 && !tail; k -= 1) if (gapBefore(inside.length - k)) tail = k;
+  }
+  const kept = inside.slice(head, inside.length - tail);
+  // Не враховані дати названо (R13): дата, джерело, запис, поле й причина — поза вікном чи далеко від решти.
+  const outliers = [
+    ...stamps.filter(stamp => stamp.date < from || stamp.date > to).map(stamp => ({ ...stamp, reason: 'window' })),
+    ...[...inside.slice(0, head), ...inside.slice(inside.length - tail)].map(stamp => ({ ...stamp, reason: 'isolated' })),
+  ].sort(byStamp);
+  const range = kept.length
+    ? { from: kept[0].date, to: kept[kept.length - 1].date, outside: outliers.length, outliers }
     : { from: today, to: today, outside: outliers.length, outliers };
 
   const multiPosition = personOut.filter(person => person.positionIds.length > 1)

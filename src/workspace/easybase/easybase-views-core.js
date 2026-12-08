@@ -65,6 +65,11 @@ const n0 = value => (isNum(value) ? value : 0);
 const clamp01 = value => Math.max(0, Math.min(1, value));
 const round1 = value => Math.round(value * 10) / 10;
 const between = (iso, from, to) => iso >= from && iso <= to;
+/**
+ * Строк (ЛЛК, ПМО, строк перевірки) у періоді. «Весь доступний період» строки не задають (рішення власника
+ * «Обріж»), тож там діє лише нижня межа — майбутні строки не губляться; в інших періодах — обидві межі.
+ */
+const dueIn = (iso, period) => (period.mode === 'all' ? iso >= period.from : between(iso, period.from, period.to));
 const clone = value => structuredClone(value);
 const plus = value => (value ? '+' : '');
 const NO_FORMS = 'Форм не прочитано.';
@@ -832,10 +837,10 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
       const pick = pickOf('medicalStatus', med.status);
       const place = textOr(subShort(p.subunit), p.title);
       const label = textOr(p.short, p.name);
-      if (between(med.llkDue, env.period.from, env.period.to)) {
+      if (dueIn(med.llkDue, env.period)) {
         items.push({ key: `${p.id}:llk`, label, sub: `ЛЛК до ${date(med.llkDue)}${DOT}${place}`, date: med.llkDue, ...dueStatus(med.llkDue), pick });
       }
-      if (med.pmoDays >= 0 && between(med.pmoDue, env.period.from, env.period.to)) {
+      if (med.pmoDays >= 0 && dueIn(med.pmoDue, env.period)) {
         const soon = med.pmoDays <= SOON_DAYS;
         items.push({ key: `${p.id}:pmo`, label, sub: `ПМО до ${date(med.pmoDue)}${DOT}${place}`, date: med.pmoDue,
           tone: soon ? 'warn' : 'neutral', statusLabel: soon ? 'Скоро' : 'За планом', pick });
@@ -845,7 +850,7 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
     items.sort(byDate);
     const axis = axisRange(env, items.map(item => item.date));
     // ПМО, строк якого в цьому вікні вже минув: у таблиці немає відмітки про проходження, тож на шкалі його не показано.
-    const pastPmo = people.filter(p => { const med = medOf(env.c, p); return med && med.pmoDays < 0 && between(med.pmoDue, env.period.from, env.period.to); }).length;
+    const pastPmo = people.filter(p => { const med = medOf(env.c, p); return med && med.pmoDays < 0 && dueIn(med.pmoDue, env.period); }).length;
     return gapped(ok({ kind: 'timeline', from: axis.from, to: axis.to, today, items }, `Подій за період: ${num(items.length)}`),
       pastPmo ? `Лише майбутні ПМО: ${count(pastPmo, ['дата', 'дати', 'дат'])} ПМО в цьому вікні вже минули, а відмітки про проходження в таблиці немає, тож на шкалі їх не показано.` : null);
   };
@@ -1009,7 +1014,7 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
     const items = moduleRowsOf(env, 'checks', 'checkDate')
       .filter(row => ids.has(row.personId) && isIso(row.date) && isNum(row.months) && env.c.has(row.table, 'checkTerm'))
       .map(row => ({ row, due: addMonths(row.date, row.months) }))
-      .filter(item => between(item.due, env.period.from, env.period.to))
+      .filter(item => dueIn(item.due, env.period))
       .map(({ row, due }) => ({
         key: row.id, label: textOr(PERSON_BY_ID.get(row.personId)?.short, PERSON_BY_ID.get(row.personId)?.name),
         sub: `Перевірка ${date(row.date)}${DOT}строк ${num(row.months)} міс.`, date: due, ...dueStatus(due),

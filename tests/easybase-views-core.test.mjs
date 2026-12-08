@@ -860,6 +860,41 @@ test('колишні пропозиції сходяться з набором �
   assert.equal(instructors.view.max, Math.max(...instructors.view.rows.flatMap(row => row.values)));
 });
 
+test('строки ЛЛК, ПМО і перевірок: у «Весь доступний період» майбутні строки після останньої події лишаються, в «Обраному періоді» — лише в межах', () => {
+  // Рішення власника «Обріж» (08.12.2026): строки не задають меж «Весь доступний період», тож там для них діє лише нижня межа.
+  const fields = [field('D', 'П.І.Б.', { key: true }), field('E', 'Дата народження', { kind: 'date' }), field('H', 'Відпустка'), field('J', 'ЛЛК', { kind: 'date' })];
+  const rec = (row, name, values) => ({ row, rows: 1, key: name, section: ['Навчальна ланка', 'Екіпажі'], vacant: false, values: { D: name, ...values } });
+  const roster = {
+    fileName: 'Навчальний розрахунок.xlsx', digest: 'синтетичний', writable: true, readOnlyReason: null,
+    layout: { sheet: 'БР', kind: 'roster', kindLabel: 'Бойовий розрахунок', headerFirstRow: 2, headerLastRow: 3, fields, notes: [], records: [
+      rec(5, 'Тестенко Іван Петрович', { E: '01.02.1990', H: '01.10.2026', J: '20.11.2026' }),
+      rec(6, 'Пробний Петро Іванович', { E: '02.03.1991', H: '01.11.2026', J: '10.06.2026' }),
+    ] },
+  };
+  const dataset = handDataset([roster], TODAY);
+  assert.deepEqual([dataset.range.from, dataset.range.to], ['2026-10-01', '2026-11-01'], 'період — за відпустками; строки ЛЛК (до 20.11.2027) його не розтягують');
+  const core = createEasybaseCore(dataset);
+  const all = core.setPeriod(core.defaultState(), { mode: 'all' });
+  const result = core.viewFor('medical-timeline', all);
+  assert.equal(result.status, 'ok', result.meta.hint);
+  assert.deepEqual(result.view.items.map(item => [item.label, item.date]), [
+    ['ПРОБНИЙ П.І.', '2026-12-10'], ['ТЕСТЕНКО І.П.', '2027-05-20'], ['ПРОБНИЙ П.І.', '2027-06-10'], ['ТЕСТЕНКО І.П.', '2027-11-20'],
+  ], 'усі строки після останньої події (01.11.2026) — на шкалі');
+  assert.deepEqual([result.view.from, result.view.to, result.meta.sub], ['2026-12-10', '2027-11-20', 'Подій за період: 4']);
+  const chosen = core.viewFor('medical-timeline', core.setPeriod(all, { mode: 'range', from: '2026-12-01', to: '2027-06-30' }));
+  assert.deepEqual(chosen.view.items.map(item => item.date), ['2026-12-10', '2027-05-20', '2027-06-10'], '«Обраний період»: строк 20.11.2027 поза ним');
+  assert.equal(chosen.meta.sub, 'Подій за період: 3');
+  const past = core.viewFor('medical-timeline', core.setPeriod(all, { mode: 'range', from: dataset.range.from, to: dataset.range.to }));
+  assert.deepEqual([past.status, past.meta.hint], ['empty', MSG.noEvents], 'межі «Весь доступний період» як «Обраний період» — строків у них немає');
+  // Строки перевірок техніки пілотування (01.03.2026 і 15.01.2026 + 12 міс.) — після останньої події теки (30.11.2026).
+  const sheets = handDataset(moduleSheetViews(), TODAY);
+  const checksCore = createEasybaseCore(sheets);
+  const checks = okView(checksCore, 'checks', checksCore.setPeriod(checksCore.defaultState(), { mode: 'all' }));
+  assert.deepEqual([sheets.range.to, checks.items.map(item => item.date)], ['2026-11-30', ['2027-01-15', '2027-03-01']]);
+  const inRange = checksCore.viewFor('checks', checksCore.setPeriod(checksCore.defaultState(), { mode: 'range', from: sheets.range.from, to: sheets.range.to }));
+  assert.deepEqual([inRange.status, inRange.meta.hint], ['empty', MSG.noEvents]);
+});
+
 test('модулі з доданими графами й ГКП: з аркушів — вид, що сходиться з рядками; без аркуша ГКП — причина, для .doc — з назвою файла', () => {
   const dataset = handDataset(moduleSheetViews(), TODAY);
   const core = createEasybaseCore(dataset);
