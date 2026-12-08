@@ -7,11 +7,15 @@ import { findInvoke } from '../workspace-host.js';
 import { tablesDeepLink } from '../tables-mine-core.js';
 import { mountTables } from '../tables.js';
 import './easybase.css';
+import './easybase-modules.css';
 
 const MARK = new URL('../../brand-art/easybase-mark.webp', import.meta.url).href;
 
-/** Чорна шапка easyBASE: «← Розділи», вибір теки (заповнює tables.js через `toolbar`), праворуч емблема й Easy/BASE. */
-function brandBar() {
+/**
+ * Чорна шапка easyBASE: «← Розділи», вибір теки (заповнює tables.js через `toolbar`), праворуч емблема й Easy/BASE.
+ * `beforeClose()` — проміс: чи можна закривати (конструктор дашборда спершу питає «Прийняти зміни?»).
+ */
+function brandBar(beforeClose = async () => true) {
   const bar = document.createElement('header');
   bar.className = 'eb-bar';
   const inner = document.createElement('div');
@@ -20,8 +24,11 @@ function brandBar() {
   back.type = 'button';
   back.className = 'ws-btn eb-back';
   back.textContent = '← Розділи';
-  back.addEventListener('click', () => {
-    try { window.parent?.EW_WORKSPACE?.requestClose?.(); } catch (error) { console.error(error); }
+  back.addEventListener('click', async () => {
+    try {
+      if (!(await beforeClose())) return;
+      window.parent?.EW_WORKSPACE?.requestClose?.();
+    } catch (error) { console.error(error); }
   });
   const toolbar = document.createElement('div');
   toolbar.className = 'eb-toolbar';
@@ -50,7 +57,8 @@ export async function mount(container) {
   document.body.classList.add('ws-easybase-page');
   const root = document.createElement('section');
   root.className = 'ws-home-main ws-library ws-tables-panel ws-easybase';
-  const { bar, toolbar } = brandBar();
+  let mounted = null;
+  const { bar, toolbar } = brandBar(() => (mounted ? mounted.leave() : Promise.resolve(true)));
   container.replaceChildren(bar, root);
   const invoke = findInvoke(window);
   if (!invoke) {
@@ -60,7 +68,9 @@ export async function mount(container) {
     root.append(note);
     return {};
   }
-  const mounted = mountTables(root, { invoke, initial: tablesDeepLink(location.search), toolbar });
+  mounted = mountTables(root, { invoke, initial: tablesDeepLink(location.search), toolbar });
   await mounted.activate();
-  return { unmount: () => container.replaceChildren() };
+  // Оболонка питає перед закриттям, якщо в конструкторі дашборда є неприйняті зміни (план easyBASE, Q8),
+  // тим самим діалогом «Прийняти зміни?», що й «← Розділи»: beforeClose — проміс leave() (true — закривати).
+  return { unmount: () => container.replaceChildren(), isDirty: () => mounted.isDirty(), beforeClose: () => mounted.leave() };
 }

@@ -134,6 +134,40 @@ test('результат mount: unmount/destroy та isDirty необов\'яз�
   assert.equal(normalizeMounted({ focus() { throw new Error('x'); } }).focus(), false);
 });
 
+test('результат mount: beforeClose — власне питання застосунку перед закриттям (easyBASE: «Прийняти зміни?»)', async () => {
+  assert.equal(normalizeMounted(undefined).beforeClose, null, 'без beforeClose питає смуга оболонки');
+  assert.equal(normalizeMounted({ beforeClose: 'так' }).beforeClose, null);
+  let self = null;
+  const app = { beforeClose() { self = this; return Promise.resolve(false); } };
+  assert.equal(await normalizeMounted(app).beforeClose(), false, '«Редагувати далі» — лишитися');
+  assert.equal(self, app);
+  assert.equal(await normalizeMounted({ beforeClose: () => 1 }).beforeClose(), true, 'не проміс — теж відповідь');
+  assert.equal(await normalizeMounted({ beforeClose: () => Promise.reject(new Error('x')) }).beforeClose(), null, 'збій — null');
+  assert.equal(await normalizeMounted({ beforeClose() { throw new Error('x'); } }).beforeClose(), null);
+});
+
+test('оболонка: закриття застосунку з незбереженим питає одне — діалог застосунку або власну смугу', async () => {
+  const shell = await read('src/workspace/workspace.js');
+  const frame = await read('src/workspace/app-frame.js');
+  assert.match(frame, /beforeClose: mounted\.beforeClose,/, 'iframe віддає питання застосунку оболонці');
+  const ask = shell.slice(shell.indexOf('function appCloseQuestion('), shell.indexOf('/** «← На стартову»'));
+  // host.setDirty (current.dirty) — смуга оболонки; інакше — beforeClose застосунку, якщо він є.
+  assert.match(ask, /if \(current\.dirty\) return null;/);
+  assert.match(ask, /frame\.contentWindow\?\.EW_WORKSPACE_APP\?\.beforeClose/);
+  assert.match(ask, /if \(!appIsDirty\(\)\) \{\n\s*closeApp\(\);/, 'без незбереженого — закрити одразу');
+  assert.match(ask, /if \(ask\) frame\.focus\(\);/, 'діалог застосунку отримує фокус');
+  assert.match(ask, /if \(leave === null\) return askInBar\(\);\n\s*answeredInApp = true;/, 'якщо питання не вдалося — смуга оболонки');
+  assert.match(ask, /Promise\.resolve\(ask\(\)\)\.then\(inApp, \(\) => askInBar\(\)\)/);
+  // Відповів застосунок («Редагувати далі», Escape) — фокус лишається там, куди його повернула сторінка; після смуги — у застосунок.
+  assert.match(ask, /if \(leave\) closeApp\(\);\n\s*else if \(!answeredInApp\) focusApp\(\);/);
+  // Запасний фокус iframe: елемент усередині застосунку, що вже має фокус, лишається, а не контейнер.
+  const focusFn = frame.slice(frame.indexOf('      focus: () => {'), frame.indexOf('    loading.step(2);'));
+  assert.match(focusFn, /if \(active && active !== container && container\.contains\(active\) && active\.tagName !== 'IFRAME'\) \{/);
+  assert.ok(focusFn.indexOf('active.focus({ preventScroll: true });') < focusFn.indexOf('(frame ?? container).focus();'));
+  const app = await read('src/workspace/easybase/app.js');
+  assert.match(app, /beforeClose: \(\) => mounted\.leave\(\)/, 'easyBASE питає «Прийняти зміни?» і при закритті оболонкою');
+});
+
 test('без WebGL2 і WebGPU редактор не запускається, а сторінка пояснює це українською', async () => {
   assert.equal(graphicsProblem({ webgl2: true, webgpu: false }), '');
   assert.equal(graphicsProblem({ webgl2: false, webgpu: true }), '');
@@ -143,7 +177,7 @@ test('без WebGL2 і WebGPU редактор не запускається, а
   assert.match(frame, /graphicsProblem\(graphicsSupport\(\)\)/, 'перевірка перед mount');
   assert.match(frame, /getContext\('webgl2'\)/);
   assert.match(frame, /focus: \(\) =>/, 'оболонка повертає фокус у застосунок');
-  assert.match(await read('src/workspace/workspace.js'), /else focusApp\(\);/, '«Залишитися» повертає фокус у застосунок');
+  assert.match(await read('src/workspace/workspace.js'), /else if \(!answeredInApp\) focusApp\(\);/, '«Залишитися» повертає фокус у застосунок');
 });
 
 test('розширення й параметри вікон збігаються з правилами Rust', () => {
@@ -694,4 +728,18 @@ test('емблеми в редакторах і значках файлів: ш�
   const doc = await read('src/public/workspace/easydoc/index.html');
   assert.match(doc, /<img src="\.\/easydoc-mark\.svg" alt=""/);
   assert.equal(await read('src/public/workspace/easydoc/easydoc-mark.svg'), await read('src/brand-art/easydoc-mark.svg'), 'копія емблеми EasyDoc збігається з src/brand-art');
+});
+
+test('easyBASE: шапку оболонки сховано, у нього власна чорна шапка з «← Розділи»', async () => {
+  const shell = await read('src/workspace/workspace.js');
+  const open = shell.slice(shell.indexOf('function openApp('), shell.indexOf('function closeApp('));
+  assert.match(open, /view\.dataset\.app = app\.id;/);
+  assert.match(open, /if \(app\.id === 'easybase'\) frame\.focus\(\);\n\s*else back\.focus\(\);/);
+  const close = shell.slice(shell.indexOf('function closeApp('), shell.indexOf('function hideConfirm('));
+  assert.match(close, /delete view\.dataset\.app;/);
+  const css = await read('src/workspace/workspace.css');
+  assert.match(css, /\.ws-workspace\[data-app="easybase"\] \.ws-appbar\{display:none\}/);
+  const app = await read('src/workspace/easybase/app.js');
+  assert.match(app, /back\.textContent = '← Розділи';/);
+  assert.match(app, /EW_WORKSPACE\?\.requestClose/);
 });

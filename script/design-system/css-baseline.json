@@ -219,7 +219,7 @@
     },
     "src/workspace/easybase/easybase.css": {
       "blur": 1,
-      "glow": 3,
+      "glow": 2,
       "smallText": 3
     },
     "src/workspace/easyfly/easyfly.css": {

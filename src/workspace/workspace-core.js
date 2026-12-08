@@ -297,14 +297,18 @@ export function entryError(entry) {
 
 /**
  * Що повернув mount: необов'язковий об'єкт з `unmount()` (або `destroy()`) — викликається при
- * закритті, `isDirty()` — чи є незбережені зміни (на додачу до host.setDirty), і `focus()` —
- * повернути фокус у застосунок (після «Залишитися»); повертає true, якщо застосунок його взяв.
+ * закритті, `isDirty()` — чи є незбережені зміни (на додачу до host.setDirty), `focus()` —
+ * повернути фокус у застосунок (після «Залишитися»); повертає true, якщо застосунок його взяв, і
+ * `beforeClose()` — застосунок сам питає про незбережене своїм діалогом у сторінці (easyBASE:
+ * «Прийняти зміни?»). Нормалізоване `beforeClose` — null, якщо застосунок не питає сам, інакше
+ * проміс: true — закривати, false — лишитися, null — питання не вдалося (тоді питає смуга оболонки).
  */
 export function normalizeMounted(result) {
   const value = result && typeof result === 'object' ? result : {};
   const unmount = [value.unmount, value.destroy].find(fn => typeof fn === 'function');
   const isDirty = typeof value.isDirty === 'function' ? value.isDirty : null;
   const focus = typeof value.focus === 'function' ? value.focus : null;
+  const beforeClose = typeof value.beforeClose === 'function' ? value.beforeClose : null;
   return {
     unmount: unmount ? () => unmount.call(value) : () => {},
     isDirty: () => {
@@ -314,6 +318,9 @@ export function normalizeMounted(result) {
       if (!focus) return false;
       try { focus.call(value); return true; } catch { return false; }
     },
+    beforeClose: beforeClose
+      ? () => Promise.resolve().then(() => beforeClose.call(value)).then(answer => Boolean(answer), () => null)
+      : null,
   };
 }
 

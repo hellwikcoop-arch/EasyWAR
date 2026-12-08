@@ -5,6 +5,10 @@
 //
 //   node .claude/skills/run-easywar/driver.mjs [--url http://localhost:4173/] [--reduced-motion]
 //        [--width 1600] [--height 1000] [--scale 1] [--shots /tmp/easywar-shots]
+//        [--init /tmp/easywar-easybase-mock.js]
+//
+// --init <файл> — скрипт, що виконується в кожному фреймі до коду сторінки (addInitScript),
+// напр. макет команд easyBASE з easybase-mock.mjs (див. SKILL.md, «easyBASE у браузері»).
 //
 // Команди: open, frame, load, click, fill, press, wait, wait-for, text, eval, passport, drag,
 // ss, ss-el, errors, help, quit. Опис — у SKILL.md або командою help.
@@ -32,6 +36,11 @@ const executablePath = process.env.CHROMIUM_PATH || (existsSync('/opt/pw-browser
 // Програмний WebGL (SwiftShader), щоб 3D-моделі в картці вильоту не залежали від GPU.
 const browser = await chromium.launch({ executablePath, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, reducedMotion: args.includes('--reduced-motion') ? 'reduce' : 'no-preference' });
+const initScript = opt('--init', '');
+if (initScript) {
+  if (!existsSync(initScript)) { console.error(`--init: файл ${initScript} не знайдено`); process.exit(2); }
+  await context.addInitScript({ path: initScript });
+}
 const page = await context.newPage();
 const errors = [];
 page.on('pageerror', e => errors.push('pageerror: ' + e.message));
@@ -110,7 +119,7 @@ const commands = {
   quit: async () => { await browser.close(); out('bye'); process.exit(0); },
 };
 
-out('ready', BASE, 'shots ->', SHOTS);
+out('ready', BASE, 'shots ->', SHOTS, initScript ? `init -> ${initScript}` : '');
 const rl = readline.createInterface({ input: process.stdin, terminal: false });
 for await (const raw of rl) {
   const line = raw.trim();
