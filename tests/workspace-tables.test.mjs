@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
   buildBatchRequest, bulkFields, bulkRows, buildChanges, buildWriteRequest, canOpen, editorFor, openedInEditorText, draftKey, newRecordDraft, recordActions, sectionTemplates, errorText, fileChip, filterRecords, formFields, groupRecords,
-  isDateText, isPermissionError, journalLine, previewLines, sortRepoFiles, tablesApi, todayText, buildRestoreRequest, copyLabel, versionLine, trashItems, tabKeyTarget } from '../src/workspace/tables-core.js';
+  isDateText, isPermissionError, journalLine, previewLines, sortRepoFiles, tablesApi, todayText, buildRestoreRequest, copyLabel, versionLine, trashItems, buildUndeleteRequest, tabKeyTarget } from '../src/workspace/tables-core.js';
 
 const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
 
