@@ -448,7 +448,7 @@ test('дашборд easyBASE: власні стилі, без каталогу 
   assert.doesNotMatch(read('src/workspace/tables.js'), /tables-dashboard\.js/);
   assert.match(read('src/workspace/tables.js'), /import\('\.\/easybase\/easybase-dashboard\.js'\)/);
   assert.match(dash, /export function mountEasybaseDashboard\(root, \{/);
-  assert.match(dash, /return \{ refresh, setView, checkStale, dispose \};/);
+  assert.match(dash, /return \{ refresh, setView, checkStale, dispose, leave, isDirty: dirty, editing \};/);
   assert.match(dash, /raw = await loadFolder\(api, folderId, raw\);/);
   assert.match(dash, /createEasybaseStore\(\{ profile, folderId, today: ui\.today/);
 });
@@ -476,6 +476,63 @@ test('дашборд easyBASE: картки, стани, меню з клаві�
   assert.ok(dash.includes("event.target.closest('button, a, input, select, textarea, label, [data-ebc-pick]')"));
   // Без руху карусель перескакує: плавне гортання вимикає CSS для data-motion="off" і «зменшити рух».
   assert.match(read('src/workspace/easybase/easybase-modules.css'), /\.ws-easybase\[data-motion="off"\] \*[^{]*\{[^}]*scroll-behavior:auto!important/);
+});
+
+test('дашборд easyBASE: конструктор — режим, «⠿» «←» «→», стрілки, смуга, вихід через «Прийняти зміни?»', () => {
+  const slice = (from, to) => dash.slice(dash.indexOf(from), dash.indexOf(to));
+  // «Конструктор» більше не заглушка: перемикач із aria-pressed; режим — data-mode="edit" на .ws-easybase.
+  const head = slice('function buildHead()', 'function periodKey()');
+  assert.ok(head.includes("button('eb-btn eb-btn--primary', 'Конструктор', 'edit-toggle', () => (ui.edit ? leave() : enterEdit()),"));
+  assert.ok(head.includes("'aria-pressed': String(editing())"));
+  assert.ok(!head.includes('CONSTRUCTOR_SOON') && !dash.includes("'eb-edit-soon'"));
+  assert.ok(dash.includes("node.setAttribute('data-mode', 'edit')") && dash.includes("node.removeAttribute('data-mode')"));
+  assert.match(read('src/workspace/easybase/easybase-modules.css'), /\.ws-easybase\[data-mode="edit"\] \.eb-mod\{border-style:dashed/);
+  // Картка в конструкторі: «⠿» (перетягування й стрілки), «←» і «→» з назвами для читача екрана; назва не веде на вкладку.
+  const card = slice('function buildCard(inst, jobs)', 'function linkStrip(');
+  for (const text of ["'⠿', `drag:${id}`", 'handleLabel(title)', "'←', `left:${id}`", "'→', `right:${id}`", '`${EDIT_TEXT.left}: ${title}`',
+    '`${EDIT_TEXT.right}: ${title}`', 'const dir = nudgeKey(event.key);', "handle.addEventListener('pointerdown', event => startDrag(event,",
+    'const canOpen = Boolean(meta.opensTab) && !edit;']) assert.ok(card.includes(text), `картка: немає ${text}`);
+  assert.ok(dash.includes('menuModel(m, { edit: editing(), style: inst.style })'), 'у конструкторі меню без «Відкрити вкладку»');
+  // Смуга конструктора: текст прототипу, «Каталог модулів» (коли закритий), «Повернути типовий дашборд», «Завершити».
+  const bar = slice('function buildEditBar()', 'function evenKpi(');
+  for (const text of ["el('b', { text: EDIT_TEXT.lead }), EDIT_TEXT.bar", "EDIT_TEXT.catalog, 'edit-catalog'", "EDIT_TEXT.reset, 'edit-reset', askReset",
+    "EDIT_TEXT.done, 'edit-done', () => leave()"]) assert.ok(bar.includes(text), `смуга: немає ${text}`);
+  assert.ok(dash.includes('if (ui.edit) viewNode.append(buildEditBar());'));
+  // Перетягування: вказівник (миша, перо, дотик), захоплення, поріг, самопрокрутка біля краю, Esc, «з’їдений» клік.
+  const dnd = slice('function startDrag(event, src, capture)', '/* ------------------------------------------------------------------ читання теки */');
+  for (const text of ['capture?.setPointerCapture?.(event.pointerId)', "window.addEventListener('pointermove', onDragMove, { passive: false });",
+    "window.addEventListener('pointercancel', onDragCancel);", '< DRAG_THRESHOLD', 'edgeScroll(drag.y - view.top, view.height)', 'drag.scroller.scrollBy(0, step)', 'drag.scroller = scrollBox()', 'requestAnimationFrame(dragLoop)',
+    'document.elementFromPoint(drag.x, drag.y)', 'dropSlot(cards.map(node => node.getBoundingClientRect())', 'now - drag.last < DROP_PAUSE',
+    "src.el.setAttribute('data-dragging', '')", 'EDIT_TEXT.dropHere', "class: 'eb-mod eb-ghost'", 'say(liftText(src.title));',
+    "window.addEventListener('click', eat, true);", 'toast(commit ? EDIT_TEXT.outside : EDIT_TEXT.cancelled);', 'core.move(state, src.id, index)',
+    'stayText(src.title) : positionText(src.title, index, instances().length)', 'placeModule(src.id, index);', 'releasePointerCapture(d.pid)']) {
+    assert.ok(dnd.includes(text), `перетягування: немає ${text}`);
+  }
+  assert.ok(dash.includes("if (drag && event.key === 'Escape') {"), 'Esc скасовує перетягування');
+  assert.ok(dash.includes('if (drag) { renderLater = true; return; }'), 'поки модуль несуть, сітка не перебудовується');
+  // Каталог у конструкторі: «⠿» і мишею за картку; з клавіатури — «Поставити»; модуль стає туди, куди відпустили.
+  const cat = slice('function catCard(entry)', '/* ------------------------------------------------------------------ конструктор */');
+  for (const text of ["'⠿', `cat-drag:${entry.id}`", "grip.addEventListener('pointerdown', event => startDrag(event, src, grip));", "card.setAttribute('draggable', 'true');",
+    "event.pointerType !== 'mouse' || event.target.closest('button, input, select, a')", "'Поставити', `cat-place:${entry.id}`"]) assert.ok(cat.includes(text), `каталог: немає ${text}`);
+  assert.ok(dash.includes('index == null ? core.place(state, moduleId) : core.place(state, moduleId, index)'));
+  // Вихід: «Прийняти зміни?» з точними текстами і порядком кнопок; Escape у ньому = «Редагувати далі»; Escape поза шарами виходить.
+  const leaveFn = slice('  function leave() {', '  function askReset() {');
+  for (const text of ['title: LEAVE.title', 'text: leaveText(store.locked)', "{ label: LEAVE.stay, fk: 'leave-stay', run: () => resolve(false) }",
+    "{ label: LEAVE.discard, cls: 'eb-btn--danger', fk: 'leave-discard', keepFocus: true,", "{ label: LEAVE.accept, cls: 'eb-btn--primary', fk: 'leave-accept', focus: true, keepFocus: true,",
+    'cancel: () => resolve(false)', 'if (!dirty()) {']) assert.ok(leaveFn.includes(text), `вихід: немає ${text}`);
+  assert.ok(leaveFn.indexOf('LEAVE.stay') < leaveFn.indexOf('LEAVE.discard') && leaveFn.indexOf('LEAVE.discard') < leaveFn.indexOf('LEAVE.accept'));
+  assert.ok(dash.includes("if (ui.edit && event.key === 'Escape' && !ownsEscape(event.target)) {"));
+  // Запис: у конструкторі в документ іде те, що дало б «Не приймати»; «Прийняти» / «Не приймати» — одразу.
+  assert.ok(dash.includes('const saveable = () => persistable(state, ui.edit?.snap ?? null);'));
+  assert.ok(dash.includes('if (now) store.saveNow(saveable());') && dash.includes('else store.save(saveable());'));
+  assert.ok(dash.includes("apply(result.state, { now: true, focus: 'edit-toggle', say: result.text });"));
+  // «Повернути типовий дашборд»: спершу питання (Скасувати — у фокусі), потім resetToDefault.
+  const reset = slice('  function askReset() {', '  function nudge(id, dir, focusKey, title) {');
+  for (const text of ['title: RESET.title', 'text: RESET.text', "{ label: RESET.cancel, fk: 'reset-cancel', focus: true }", "cls: 'eb-btn--danger', fk: 'reset-ok'",
+    'resetToDefault(state, ui.today)', 'say: RESET.done']) assert.ok(reset.includes(text), `повернення: немає ${text}`);
+  // Крок: на краю лише повідомлення; переміщення озвучується в живій області.
+  const nudgeFn = slice('  function nudge(id, dir, focusKey, title) {', '/* ------------------------------------------------------------------ перетягування');
+  assert.ok(nudgeFn.includes('toast(edgeText(plan.edge))') && nudgeFn.includes('say(positionText(title || titleOf(id), plan.to, plan.n));'));
 });
 
 test('дашборд easyBASE: застарілі дані — при поверненні у вікно й на такті опитувача, через table_repo_scan', () => {

@@ -1,9 +1,10 @@
 // easyBASE: дашборд теки з модулів (DOM). Перенесено з прототипу (proto/src/app.js) під правила
 // робочого середовища: шапка «Основні показники» зі знаком бригади, «Спільний період», фільтри
-// кліком, сітка карток на 12 колонок із меню «⋯», стани карток, карусель, каталог «Модулі» і
-// «Льотний склад» (easybase-hero.js). Дані: loadFolder (спільне читання теки) → buildDataset →
-// createEasybaseCore; розклад і рішення теки — easybase-store.js у даних профілю. Чиста логіка —
-// easybase-dashboard-core.js; графіки — easybase-charts.js. DOM лише через createElement і
+// кліком, сітка карток на 12 колонок із меню «⋯», стани карток, карусель, каталог «Модулі»,
+// конструктор (перетягування мишею й пальцем, «←» «→», стрілки, «Прийняти зміни?») і «Льотний склад»
+// (easybase-hero.js). Дані: loadFolder (спільне читання теки) → buildDataset → createEasybaseCore;
+// розклад і рішення теки — easybase-store.js у даних профілю. Чиста логіка — easybase-dashboard-core.js
+// і easybase-edit-core.js (конструктор); графіки — easybase-charts.js. DOM лише через createElement і
 // textContent; нічого не надсилає в мережу й не пише у файли теки.
 // Перевірка — tests/easybase-dashboard.test.mjs.
 import * as charts from './easybase-charts.js';
@@ -20,6 +21,10 @@ import {
   addsText, canTable, cardBadges, catalogMeta, catalogView, countdownText, decisionsChanged, filterText, focusTarget, gridRows,
   menuModel, periodOptions, stateText, staleInstances, subLine, titleParts,
 } from './easybase-dashboard-core.js';
+import {
+  DRAG_THRESHOLD, DROP_PAUSE, EDIT_TEXT, LEAVE, RESET, dropSlot, edgeScroll, edgeText, finishEdit as finishSnapshot, handleLabel, isDirty,
+  leaveText, liftText, nudgeKey, nudgePlan, persistable, placedText, positionText, resetToDefault, stayText, takeSnapshot,
+} from './easybase-edit-core.js';
 
 const quote = text => `«${text}»`;
 const CAT_TITLE_ID = 'eb-cat-title';
@@ -60,7 +65,9 @@ function field(label, control) {
  * `folderId`, `folderLabel`; `emblem` / `emblemImage` — сховища знака теки (tables.js); `focus` —
  * показник з плитки «Мого дашборда»; `view` — 'stats' | 'people'; `onView(вкладка)` — перейти на
  * вкладку ('dashboard' | 'people' | 'files'); `selfUpdates()` — позначки EasyFLY; `onOpenRecord(запис)`.
- * → { refresh, setView, checkStale, dispose }.
+ * → { refresh, setView, checkStale, dispose, leave, isDirty, editing }: `leave()` виходить із конструктора
+ * (зі змінами — через «Прийняти зміни?»; проміс true — вийшли, false — «Редагувати далі»), `isDirty()` —
+ * у конструкторі є неприйняті зміни, `editing()` — конструктор відкритий.
  */
 export function mountEasybaseDashboard(root, {
   api, profile, folderId, folderLabel = '', emblem: emblemStore = null, emblemImage: imageStore = null, focus = '', view = 'stats',
@@ -69,6 +76,7 @@ export function mountEasybaseDashboard(root, {
   const ui = {
     view: view === 'people' ? 'people' : 'stats', loading: false, error: '', note: '', today: localToday(), motion: 'auto',
     catalog: false, catFilter: 'all', catQuery: '', slide: {}, left: {}, slideTables: {}, stale: new Set(), connected: false,
+    edit: null,             // конструктор: { snap } — знімок стану на вході (easybase-edit-core.js)
   };
   let raw = null;
   let dataset = null;
@@ -86,6 +94,9 @@ export function mountEasybaseDashboard(root, {
   let kpiWatch = null;
   let disposed = false;
   let dialogSeq = 0;
+  let drag = null;          // перетягування: { src, pid, x0, y0, x, y, live, ghost, drop, slot, last, loop, capture }
+  let renderLater = false;  // перемальовування, відкладене до кінця перетягування
+  let leaving = null;       // проміс відкритого «Прийняти зміни?»
 
   const store = createEasybaseStore({ profile, folderId, today: ui.today, onNote: text => { ui.note = text; render(); } });
   const emblem = createEmblem({ emblemStore, imageStore, render: focusKey => render(focusKey), onError: text => toast(text, true) });
@@ -110,6 +121,17 @@ export function mountEasybaseDashboard(root, {
   const instanceOf = id => instances().find(inst => inst.id === id) ?? null;
   const titleOf = id => core?.modules.find(module => module.id === instanceOf(id)?.moduleId)?.title ?? '';
 
+  const editing = () => Boolean(ui.edit);
+  /** У конструкторі є неприйняті зміни: модулі або стовпці відрізняються від знімка на вході. */
+  const dirty = () => isDirty(state, ui.edit?.snap);
+  /** Що записати в документ теки: у конструкторі — те, що дало б «Не приймати» (план, §1.3). */
+  const saveable = () => persistable(state, ui.edit?.snap ?? null);
+
+  function syncMode() {
+    const node = section();
+    if (ui.edit) node.setAttribute('data-mode', 'edit');
+    else node.removeAttribute('data-mode');
+  }
   function syncMotion() {
     const node = section();
     if (ui.motion === 'off') node.setAttribute('data-motion', 'off');
@@ -143,14 +165,18 @@ export function mountEasybaseDashboard(root, {
     core = createEasybaseCore(dataset, { today: ui.today });
   }
 
-  /** Новий стан: записати (з паузою), перемалювати, сказати. → false, якщо дію відхилено. */
-  function apply(next, { quiet = false, focus: focusKey = null, say: sayText = null } = {}) {
+  /**
+   * Новий стан: записати (з паузою, `now` — одразу), перемалювати, сказати. У конструкторі записується
+   * лише те, що не належить йому (період, фільтри, зв'язки): решта — після «Прийняти». → false, якщо дію відхилено.
+   */
+  function apply(next, { quiet = false, focus: focusKey = null, say: sayText = null, now = false } = {}) {
     if (!next || !core) return false;
     const note = next.notice;
     const prev = state;
     state = note ? core.clearNotice(next) : next;
     if (decisionsChanged(prev, state)) rebuild();
-    store.save(state);
+    if (now) store.saveNow(saveable());
+    else store.save(saveable());
     if (!quiet) render(focusKey);
     if (note?.text) toast(note.text, note.tone === 'warn');
     else if (sayText) toast(sayText);
@@ -279,10 +305,26 @@ export function mountEasybaseDashboard(root, {
     if (event.shiftKey && active === first) { event.preventDefault(); last.focus(); }
     else if (!event.shiftKey && active === last) { event.preventDefault(); first.focus(); }
   }
+  /** Escape, який забирає собі поле, список чи меню знака, конструктор не закриває. */
+  const ownsEscape = target => Boolean(target?.closest?.('input, select, textarea, [role="menu"], [contenteditable="true"]'));
   function onKeyDown(event) {
     if (!host.isConnected) return;
+    if (drag && event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      endDrag(false);
+      return;
+    }
     const top = topLayer();
-    if (!top) return;
+    if (!top) {
+      // Escape поза діалогами й меню виходить із конструктора (зі змінами — через «Прийняти зміни?»).
+      if (ui.edit && event.key === 'Escape' && !ownsEscape(event.target)) {
+        event.preventDefault();
+        event.stopPropagation();
+        leave();
+      }
+      return;
+    }
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
@@ -339,11 +381,32 @@ export function mountEasybaseDashboard(root, {
 
   /* ------------------------------------------------------------------ перемальовування */
 
+  /**
+   * Що прокручується під дашбордом: найближчий предок із власною прокруткою (у робочому середовищі —
+   * #ws-container, сторінка там не гортається), інакше сама сторінка.
+   */
+  function scrollBox() {
+    for (let node = host.parentElement; node && node !== document.body; node = node.parentElement) {
+      const overflow = getComputedStyle(node).overflowY;
+      if ((overflow === 'auto' || overflow === 'scroll') && node.scrollHeight > node.clientHeight) return node;
+    }
+    return document.scrollingElement ?? document.documentElement;
+  }
+  /** Видима смуга прокрутки у вікні: { top, height } — для автопрокрутки біля країв. */
+  function scrollView(box) {
+    if (box === document.scrollingElement || box === document.documentElement) return { top: 0, height: window.innerHeight };
+    const rect = box.getBoundingClientRect();
+    return { top: Math.max(0, rect.top), height: Math.min(window.innerHeight, rect.bottom) - Math.max(0, rect.top) };
+  }
+
   function render(focusKey) {
     if (disposed) return;
+    // Поки модуль несуть, сітку не перебудовуємо: інакше зникнуть картка й заглушка «Модуль стане тут».
+    if (drag) { renderLater = true; return; }
     charts.hideTip();
     const keep = focusKey ?? activeKey();
-    const y = window.scrollY;
+    const scroller = scrollBox();
+    const y = scroller.scrollTop;
     const menuTop = menu ? menu.el.scrollTop : 0;
     const dockBody = viewNode.querySelector('.eb-dock .eb-drawer-body');
     const dockTop = dockBody ? dockBody.scrollTop : 0;
@@ -355,10 +418,11 @@ export function mountEasybaseDashboard(root, {
     viewNode.style.minHeight = '';
     const nextDock = viewNode.querySelector('.eb-dock .eb-drawer-body');
     if (nextDock && dockTop) nextDock.scrollTop = dockTop;
-    if (Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y);
+    if (Math.abs(scroller.scrollTop - y) > 1) scroller.scrollTop = y;
     ui.connected = host.isConnected;
     syncMenu(menuTop);
     syncScrim();
+    syncMode();
     if (!refocus(keep) && keep) {
       const top = topLayer();
       if (top && !top.el.contains(document.activeElement)) focusFirst(top.el);
@@ -400,14 +464,13 @@ export function mountEasybaseDashboard(root, {
     if (ui.loading) up.setAttribute('aria-disabled', 'true');
     const catalog = button('eb-btn', 'Каталог модулів', 'catalog-toggle', () => setCatalog(!ui.catalog),
       { 'aria-pressed': String(ui.catalog), 'aria-expanded': String(ui.catalog), 'aria-disabled': core ? null : 'true' });
-    const soon = el('span', { class: 'eb-sr', id: 'eb-edit-soon', text: CONSTRUCTOR_SOON });
-    const edit = button('eb-btn eb-btn--primary', 'Конструктор', 'edit-toggle', () => toast(`Конструктор: ${CONSTRUCTOR_SOON.toLocaleLowerCase('uk')}.`),
-      { 'aria-disabled': 'true', 'aria-describedby': 'eb-edit-soon', title: CONSTRUCTOR_SOON });
+    const edit = button('eb-btn eb-btn--primary', 'Конструктор', 'edit-toggle', () => (ui.edit ? leave() : enterEdit()),
+      { 'aria-pressed': String(editing()), 'aria-disabled': core ? null : 'true' });
     return el('div', { class: 'eb-head' },
       el('div', { class: 'eb-head-main' },
         emblem.enabled ? emblem.unitBadge(emblem.chosen()) : null,
         el('div', {}, el('h2', { class: 'eb-head-title', text: TITLE }), el('p', { class: 'eb-head-sub', text: sub }))),
-      el('div', { class: 'eb-head-actions' }, up, catalog, edit, soon, motionButton()));
+      el('div', { class: 'eb-head-actions' }, up, catalog, edit, motionButton()));
   }
 
   /** Куди повертається фокус у «Спільному періоді»: на телефоні список замість схованих кнопок. */
@@ -481,6 +544,7 @@ export function mountEasybaseDashboard(root, {
     }
     if (ui.error) viewNode.append(el('div', { class: 'eb-strip eb-strip--bad', role: 'alert' }, charts.icon('bad'), el('span', { text: ui.error })));
     viewNode.append(buildPeriod(), buildChips());
+    if (ui.edit) viewNode.append(buildEditBar());
     const grid = el('div', { class: 'eb-grid', id: 'eb-grid' });
     const dock = el('div', { class: 'eb-dock', role: 'complementary', 'aria-label': 'Каталог модулів' });
     viewNode.append(el('div', { class: 'eb-layout', 'data-dock': ui.catalog ? 'open' : 'closed' }, el('div', { class: 'eb-stack' }, grid), dock));
@@ -491,6 +555,15 @@ export function mountEasybaseDashboard(root, {
     viewNode.append(el('p', { class: 'eb-note eb-note--sm eb-foot', text: PHONES_NOTE }));
     for (const job of jobs) job();
     evenKpi(grid);
+  }
+
+  /** Смуга конструктора: що робити, «Каталог модулів» (коли закритий), «Повернути типовий дашборд», «Завершити». */
+  function buildEditBar() {
+    const bar = el('div', { class: 'eb-edit-bar' }, el('p', {}, el('b', { text: EDIT_TEXT.lead }), EDIT_TEXT.bar));
+    if (!ui.catalog) bar.append(button('eb-btn eb-btn--sm', EDIT_TEXT.catalog, 'edit-catalog', () => setCatalog(true)));
+    bar.append(button('eb-btn eb-btn--sm', EDIT_TEXT.reset, 'edit-reset', askReset, { 'aria-haspopup': 'dialog' }),
+      button('eb-btn eb-btn--sm eb-btn--primary', EDIT_TEXT.done, 'edit-done', () => leave()));
+    return bar;
   }
 
   /** Картки KPI в одному рядку тримають числа на одній лінії: голови рядка — однакової висоти. */
@@ -548,8 +621,10 @@ export function mountEasybaseDashboard(root, {
     const card = el('article', { class: 'eb-mod', 'data-id': id, 'data-module': inst.moduleId, 'data-w': String(inst.w), 'data-kind': kind,
       'data-style': inst.style, 'data-accent': inst.accent, 'data-bg': inst.background, 'data-status': status });
 
+    const edit = editing();
     const h3 = el('h3', { class: 'eb-mod-title' });
-    const canOpen = Boolean(meta.opensTab);
+    // У конструкторі назва й картка KPI нікуди не ведуть: клік — це перетягування чи меню.
+    const canOpen = Boolean(meta.opensTab) && !edit;
     if (canOpen) {
       const parts = titleParts(title);
       // Останнє слово й стрілка разом: стрілка ніколи не переноситься на окремий рядок.
@@ -558,9 +633,23 @@ export function mountEasybaseDashboard(root, {
       if (parts.head) open.append(parts.head);
       open.append(el('span', { class: 'eb-mod-tail' }, parts.tail, el('span', { class: 'eb-mod-arrow', text: '›' })));
     } else h3.textContent = title;
-    const tools = el('div', { class: 'eb-mod-tools' },
-      button('eb-iconbtn eb-mod-menu-btn', '⋯', `menu:${id}`, () => toggleMenu(id),
-        { 'aria-label': `Меню модуля ${quote(title)}`, title: 'Меню модуля', 'aria-haspopup': 'dialog', 'aria-expanded': String(menu?.id === id) }));
+    const tools = el('div', { class: 'eb-mod-tools' });
+    if (edit) {
+      // «⠿» — перетягування (миша, перо, дотик) і стрілки з клавіатури; «←» «→» — те саме кнопками.
+      const handle = button('eb-iconbtn eb-mod-handle', '⠿', `drag:${id}`, null, { 'aria-label': handleLabel(title), title: EDIT_TEXT.handle });
+      handle.addEventListener('pointerdown', event => startDrag(event, { type: 'inst', id, title, w: inst.w, el: card }, handle));
+      handle.addEventListener('keydown', event => {
+        const dir = nudgeKey(event.key);
+        if (!dir) return;
+        event.preventDefault();
+        nudge(id, dir, `drag:${id}`, title);
+      });
+      tools.append(handle,
+        button('eb-iconbtn', '←', `left:${id}`, () => nudge(id, -1, `left:${id}`, title), { 'aria-label': `${EDIT_TEXT.left}: ${title}`, title: EDIT_TEXT.left }),
+        button('eb-iconbtn', '→', `right:${id}`, () => nudge(id, 1, `right:${id}`, title), { 'aria-label': `${EDIT_TEXT.right}: ${title}`, title: EDIT_TEXT.right }));
+    }
+    tools.append(button('eb-iconbtn eb-mod-menu-btn', '⋯', `menu:${id}`, () => toggleMenu(id),
+      { 'aria-label': `Меню модуля ${quote(title)}`, title: 'Меню модуля', 'aria-haspopup': 'dialog', 'aria-expanded': String(menu?.id === id) }));
     card.append(el('header', { class: 'eb-mod-head' }, el('div', { class: 'eb-mod-titles' }, h3, el('p', { class: 'eb-mod-sub', text: subLine(meta) })), tools));
     card.append(el('div', { class: 'eb-badges' }, cardBadges(meta, { narrow: inst.w <= 2 }).map(item => badge(item.kind, item.text, item.icon, item.full))));
 
@@ -832,8 +921,10 @@ export function mountEasybaseDashboard(root, {
     const card = findFk(`menu:${menu.id}`)?.closest('.eb-mod');
     if (card) {
       const rect = card.getBoundingClientRect();
-      const vh = window.innerHeight;
-      if (rect.top < 0 || rect.top > vh - 120) window.scrollBy(0, Math.round(rect.top - Math.min(140, vh / 4)));
+      const box = scrollBox();
+      const view = scrollView(box);
+      const top = rect.top - view.top;
+      if (top < 0 || top > view.height - 120) box.scrollBy(0, Math.round(top - Math.min(140, view.height / 4)));
     }
     placeMenu();
     if (scrollTop) menu.el.scrollTop = scrollTop;
@@ -873,7 +964,7 @@ export function mountEasybaseDashboard(root, {
     box.textContent = '';
     if (!m || !inst) return;
     const p = `m:${id}:`;
-    for (const part of menuModel(m, { style: inst.style })) {
+    for (const part of menuModel(m, { edit: editing(), style: inst.style })) {
       if (part.type === 'open') {
         box.append(button('eb-menu-item', part.label, `${p}open`, () => { closeMenu(true); gotoTab(part.tab); }, {}));
         box.lastChild.append(el('small', { text: '›' }));
@@ -971,8 +1062,9 @@ export function mountEasybaseDashboard(root, {
   function gotoTab(tab) {
     closeMenu(true);
     if (tab === 'dashboard') return;
-    ui.catalog = false;
-    onView?.(tab);
+    const go = () => { ui.catalog = false; onView?.(tab); };
+    if (ui.edit) leave().then(left => { if (left) go(); });
+    else go();
   }
 
   function setCatalog(on) {
@@ -981,14 +1073,15 @@ export function mountEasybaseDashboard(root, {
     if (on) closeMenu(true);
     render(on && narrow() ? 'cat-close' : 'catalog-toggle');
   }
-  function placeModule(moduleId) {
+  /** «Поставити» (у кінець) або модуль, відпущений над сіткою (`index` — місце з dropSlot). */
+  function placeModule(moduleId, index = null) {
     const title = core.modules.find(module => module.id === moduleId)?.title ?? '';
     const before = instances().length;
-    const next = core.place(state, moduleId);
+    const next = index == null ? core.place(state, moduleId) : core.place(state, moduleId, index);
     const newId = next.lastId;
-    apply(next);
+    apply(next, { focus: index != null && newId ? `drag:${newId}` : null });
     if (instances().length <= before || !newId) return;
-    toast(`Модуль ${quote(title)} поставлено на дашборд.`);
+    toast(placedText(title));
     const card = [...viewNode.querySelectorAll('.eb-mod')].find(node => node.getAttribute('data-id') === newId);
     if (card && !catalogLayer()) card.scrollIntoView({ block: 'nearest', behavior: motionOn() ? 'smooth' : 'auto' });
   }
@@ -1044,13 +1137,276 @@ export function mountEasybaseDashboard(root, {
       if (adds) main.append(el('p', { class: 'eb-cat-adds', text: adds }));
     } else if (entry.dataNote) main.append(el('p', { class: 'eb-cat-adds', text: `Поставити можна, але модуль буде порожній: ${entry.dataNote}.` }));
     const actions = el('div', { class: 'eb-cat-actions' });
+    // У конструкторі модуль з каталогу можна перетягнути на сітку: за «⠿» (і пальцем) або мишею за саму картку.
+    // З клавіатури те саме робить «Поставити» (у кінець дашборда), тож «⠿» каталогу — лише для вказівника.
+    const drags = editing() && entry.available;
+    const src = drags ? { type: 'module', id: entry.id, title: entry.title, w: entry.size?.w ?? 4, el: null } : null;
     if (entry.available) {
       actions.append(button('eb-btn eb-btn--sm eb-btn--primary', 'Поставити', `cat-place:${entry.id}`, () => placeModule(entry.id),
         { 'aria-label': `Поставити модуль ${quote(entry.title)}` }));
     }
+    if (drags) {
+      const grip = button('eb-iconbtn eb-mod-handle', '⠿', `cat-drag:${entry.id}`, null,
+        { title: EDIT_TEXT.catalogDrag, tabindex: '-1', 'aria-hidden': 'true' });
+      grip.addEventListener('pointerdown', event => startDrag(event, src, grip));
+      actions.append(grip);
+    }
     main.append(actions);
     const preview = el('div', { class: 'eb-cat-prev' }, charts.preview(entry.preview?.kind ?? entry.kind, entry.preview?.variant ?? (entry.views ?? [])[0]));
-    return el('article', { class: 'eb-cat-card', 'data-available': String(Boolean(entry.available)), 'data-module': entry.id }, preview, main);
+    const card = el('article', { class: 'eb-cat-card', 'data-available': String(Boolean(entry.available)), 'data-module': entry.id }, preview, main);
+    if (drags) {
+      card.setAttribute('draggable', 'true');
+      card.addEventListener('dragstart', event => event.preventDefault());
+      card.addEventListener('pointerdown', event => {
+        if (event.pointerType !== 'mouse' || event.target.closest('button, input, select, a')) return;
+        startDrag(event, src, card);
+      });
+    }
+    return card;
+  }
+
+  /* ------------------------------------------------------------------ конструктор */
+
+  function enterEdit() {
+    if (!core || ui.edit || ui.view !== 'stats') return;
+    closeMenu(true);
+    ui.edit = { snap: takeSnapshot(state) };
+    if (!narrow()) ui.catalog = true;
+    syncMode();
+    render('edit-toggle');
+    say(EDIT_TEXT.enter);
+  }
+  /** «Прийняти» (стан як є) чи «Не приймати» (знімок; період, фільтри й зв'язки — як зараз); запис одразу. */
+  function finishEdit(accept) {
+    const snap = ui.edit?.snap;
+    if (!snap) return;
+    if (drag) endDrag(false);
+    const result = finishSnapshot(state, snap, accept);
+    ui.edit = null;
+    ui.catalog = false;
+    closeMenu(true);
+    syncMode();
+    apply(result.state, { now: true, focus: 'edit-toggle', say: result.text });
+  }
+  /**
+   * Вихід із конструктора: «Завершити», інша вкладка чи тека, «← Розділи», Escape. Без змін — одразу; зі
+   * змінами — «Прийняти зміни?» (Escape у ньому = «Редагувати далі»). → проміс: true — вийшли й записали,
+   * false — лишилися в конструкторі.
+   */
+  function leave() {
+    if (!ui.edit) return Promise.resolve(true);
+    if (leaving) return leaving;
+    if (drag) endDrag(false);
+    if (!dirty()) {
+      finishEdit(true);
+      return Promise.resolve(store.flush()).then(() => true, () => true);
+    }
+    closeMenu(true);
+    leaving = new Promise(resolve => {
+      dialog({
+        title: LEAVE.title,
+        text: leaveText(store.locked),
+        actions: [
+          { label: LEAVE.stay, fk: 'leave-stay', run: () => resolve(false) },
+          { label: LEAVE.discard, cls: 'eb-btn--danger', fk: 'leave-discard', keepFocus: true, run: () => { finishEdit(false); resolve(true); } },
+          { label: LEAVE.accept, cls: 'eb-btn--primary', fk: 'leave-accept', focus: true, keepFocus: true, run: () => { finishEdit(true); resolve(true); } },
+        ],
+        cancel: () => resolve(false),
+      });
+    }).then(async left => {
+      leaving = null;
+      if (left) await Promise.resolve(store.flush()).catch(() => {});
+      return left;
+    });
+    return leaving;
+  }
+  /** «Повернути типовий дашборд»: спершу питання; до «Прийняти» все повертає «Не приймати». */
+  function askReset() {
+    if (!ui.edit) return;
+    dialog({
+      title: RESET.title,
+      text: RESET.text,
+      actions: [
+        { label: RESET.cancel, fk: 'reset-cancel', focus: true },
+        { label: RESET.confirm, cls: 'eb-btn--danger', fk: 'reset-ok', keepFocus: true, run: () => {
+          ui.slide = {};
+          ui.left = {};
+          apply(resetToDefault(state, ui.today), { focus: 'edit-reset', say: RESET.done });
+        } },
+      ],
+    });
+  }
+  /** Крок модуля кнопкою «←» / «→» чи стрілкою на «⠿»; на краю — лише повідомлення. */
+  function nudge(id, dir, focusKey, title) {
+    const plan = nudgePlan(instances(), id, dir);
+    if (!plan) return;
+    if (plan.edge) { toast(edgeText(plan.edge)); return; }
+    apply(core.nudge(state, id, dir), { focus: focusKey });
+    say(positionText(title || titleOf(id), plan.to, plan.n));
+  }
+
+  /* ------------------------------------------------------------------ перетягування (вказівник: миша, перо, дотик) */
+
+  function startDrag(event, src, capture) {
+    if (drag || !ui.edit) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    event.preventDefault();
+    // Захоплення вказівника: рух і відпускання приходять сюди, навіть коли палець чи миша вже над іншим місцем.
+    try { capture?.setPointerCapture?.(event.pointerId); } catch { /* вказівник уже відпущено */ }
+    drag = { src, pid: event.pointerId, x0: event.clientX, y0: event.clientY, x: event.clientX, y: event.clientY,
+      live: false, ghost: null, drop: null, slot: undefined, last: 0, loop: 0, capture, scroller: null };
+    window.addEventListener('pointermove', onDragMove, { passive: false });
+    window.addEventListener('pointerup', onDragUp);
+    window.addEventListener('pointercancel', onDragCancel);
+  }
+  function onDragMove(event) {
+    if (!drag || event.pointerId !== drag.pid) return;
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+    if (!drag.live) {
+      // До порогу це ще дотик чи клік: картка не рухається.
+      if (Math.abs(drag.x - drag.x0) + Math.abs(drag.y - drag.y0) < DRAG_THRESHOLD) return;
+      beginDrag();
+    }
+    event.preventDefault();
+    moveGhost();
+  }
+  function beginDrag() {
+    const src = drag.src;
+    drag.live = true;
+    drag.scroller = scrollBox();
+    closeMenu(true);
+    charts.hideTip();
+    hideToast();
+    document.body.style.userSelect = 'none';
+    const ghost = el('div', { class: 'eb-mod eb-ghost', 'data-w': String(src.w), 'aria-hidden': 'true' },
+      el('h3', { class: 'eb-mod-title', text: src.title }), el('p', { class: 'eb-mod-sub', text: LABELS.sizes[src.w] ? `Розмір: ${LABELS.sizes[src.w]}` : '' }));
+    ghost.style.width = `${Math.min(280, Math.max(180, src.el ? src.el.offsetWidth : 220))}px`;
+    layerNode.append(ghost);
+    drag.ghost = ghost;
+    drag.drop = el('div', { class: 'eb-drop', 'data-w': String(src.w), text: EDIT_TEXT.dropHere });
+    if (src.type === 'inst' && src.el?.parentNode) {
+      // Картка виходить із потоку, її місце займає заглушка: на старті нічого не стрибає.
+      drag.drop.style.minHeight = `${src.el.offsetHeight}px`;
+      // Заглушка стоїть там, де була картка: її місце — скільки карток перед нею.
+      drag.slot = [...src.el.parentNode.children].filter(node => node.classList.contains('eb-mod')).indexOf(src.el);
+      src.el.before(drag.drop);
+      src.el.setAttribute('data-dragging', '');
+      src.el.style.position = 'absolute';
+      src.el.style.visibility = 'hidden';
+      src.el.style.pointerEvents = 'none';
+    } else if (narrow()) {
+      // На вузькому екрані шторка каталогу закриває сітку: поки модуль несуть, вона відходить убік.
+      const dock = viewNode.querySelector('.eb-dock');
+      if (dock) dock.style.visibility = 'hidden';
+      if (scrim) scrim.style.visibility = 'hidden';
+    }
+    moveGhost();
+    say(liftText(src.title));
+    drag.loop = requestAnimationFrame(dragLoop);
+  }
+  function moveGhost() {
+    if (!drag?.ghost) return;
+    drag.ghost.style.left = `${Math.round(drag.x - 28)}px`;
+    drag.ghost.style.top = `${Math.round(drag.y - 20)}px`;
+  }
+  /** Кожен кадр: біля верхнього чи нижнього краю видимої смуги дашборд прокручується сам; заглушка йде за вказівником. */
+  function dragLoop() {
+    if (!drag?.live) return;
+    const view = scrollView(drag.scroller);
+    const step = edgeScroll(drag.y - view.top, view.height);
+    if (step) drag.scroller.scrollBy(0, step);
+    updateDrop();
+    drag.loop = requestAnimationFrame(dragLoop);
+  }
+  const gridCards = grid => [...grid.children].filter(node => node.classList.contains('eb-mod') && node !== drag?.src.el);
+  function updateDrop() {
+    const grid = viewNode.querySelector('#eb-grid');
+    if (!grid || !drag?.live) return;
+    const cards = gridCards(grid);
+    const slot = dropSlot(cards.map(node => node.getBoundingClientRect()), { x: drag.x, y: drag.y }, grid.getBoundingClientRect());
+    if (slot === undefined) { putDrop(grid, undefined, cards); return; }
+    const hit = document.elementFromPoint(drag.x, drag.y);
+    if (hit && drag.drop.contains(hit)) return;
+    const card = hit?.closest?.('.eb-mod');
+    const onCard = Boolean(card) && card.parentNode === grid && card !== drag.src.el;
+    // Над проміжком сітки вирішує найближча картка; над шапкою чи смугою поруч заглушка лишається, де була.
+    if (!onCard && drag.drop.isConnected && hit !== grid) return;
+    putDrop(grid, slot, cards);
+  }
+  /** `slot` — місце серед карток (без тієї, яку несуть); undefined — прибрати заглушку (поза сіткою). */
+  function putDrop(grid, slot, cards) {
+    const drop = drag.drop;
+    if (slot === undefined) {
+      drop.remove();
+      drag.slot = undefined;
+      return;
+    }
+    if (drop.isConnected && drag.slot === slot) return;
+    const now = performance.now();
+    if (drop.isConnected && now - drag.last < DROP_PAUSE) return;
+    grid.insertBefore(drop, cards[slot] ?? null);
+    drag.slot = slot;
+    drag.last = now;
+  }
+  function stopDragListeners() {
+    window.removeEventListener('pointermove', onDragMove);
+    window.removeEventListener('pointerup', onDragUp);
+    window.removeEventListener('pointercancel', onDragCancel);
+  }
+  function onDragUp(event) {
+    if (!drag || event.pointerId !== drag.pid) return;
+    if (drag.live) {
+      drag.x = event.clientX;
+      drag.y = event.clientY;
+      updateDrop();
+    }
+    endDrag(true);
+  }
+  function onDragCancel(event) {
+    if (!drag || event.pointerId !== drag.pid) return;
+    endDrag(false);
+  }
+  /** Зняти перетягування без наслідків: слухачі, кадри, привид, захоплення вказівника. → що було. */
+  function clearDrag() {
+    const d = drag;
+    if (!d) return null;
+    drag = null;
+    stopDragListeners();
+    cancelAnimationFrame(d.loop);
+    try { if (d.capture?.hasPointerCapture?.(d.pid)) d.capture.releasePointerCapture(d.pid); } catch { /* вже відпущено */ }
+    d.ghost?.remove();
+    document.body.style.userSelect = '';
+    if (scrim) scrim.style.visibility = '';
+    return d;
+  }
+  function endDrag(commit) {
+    const d = clearDrag();
+    if (!d) return;
+    if (!d.live) {
+      if (renderLater) { renderLater = false; render(); }
+      return;
+    }
+    renderLater = false;
+    // Клік, що йде за відпусканням, не натискає те, що опинилося під вказівником.
+    const eat = event => { event.stopPropagation(); event.preventDefault(); };
+    window.addEventListener('click', eat, true);
+    setTimeout(() => window.removeEventListener('click', eat, true), 0);
+    const index = commit && d.drop?.isConnected && Number.isInteger(d.slot) ? d.slot : -1;
+    const src = d.src;
+    if (index < 0) {
+      render(src.type === 'inst' ? `drag:${src.id}` : `cat-drag:${src.id}`);
+      toast(commit ? EDIT_TEXT.outside : EDIT_TEXT.cancelled);
+      return;
+    }
+    if (src.type === 'inst') {
+      const from = instances().findIndex(inst => inst.id === src.id);
+      apply(core.move(state, src.id, index), { focus: `drag:${src.id}` });
+      say(from === index ? stayText(src.title) : positionText(src.title, index, instances().length));
+      return;
+    }
+    if (narrow()) ui.catalog = false;
+    placeModule(src.id, index);
   }
 
   /* ------------------------------------------------------------------ читання теки */
@@ -1134,6 +1490,8 @@ export function mountEasybaseDashboard(root, {
   function setView(next) {
     const value = next === 'people' ? 'people' : 'stats';
     if (value === ui.view && ui.connected) return;
+    // tables.js питає «Прийняти зміни?» до зміни вкладки (leave); якщо ні — неприйняте не лишається.
+    if (value !== 'stats' && ui.edit) finishEdit(false);
     ui.view = value;
     if (value !== 'stats') ui.catalog = false;
     render();
@@ -1160,6 +1518,13 @@ export function mountEasybaseDashboard(root, {
   function dispose() {
     if (disposed) return Promise.resolve();
     disposed = true;
+    clearDrag();
+    // Неприйняте з конструктора не записується: у документі вже те, що дало б «Не приймати».
+    if (ui.edit) {
+      store.save(saveable());
+      ui.edit = null;
+      syncMode();
+    }
     clearInterval(timer);
     kpiWatch?.disconnect();
     document.removeEventListener('keydown', onKeyDown, true);
@@ -1175,5 +1540,5 @@ export function mountEasybaseDashboard(root, {
 
   emblem.load();
   render();
-  return { refresh, setView, checkStale, dispose };
+  return { refresh, setView, checkStale, dispose, leave, isDirty: dirty, editing };
 }
