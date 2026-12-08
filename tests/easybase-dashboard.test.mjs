@@ -683,13 +683,28 @@ test('дашборд easyBASE: конструктор — режим, «⠿» «
   }
 });
 
+test('дашборд easyBASE: оновлення у фоні не забирає фокус; «Оновити» користувачем — фокус на кнопці', () => {
+  const slice = (from, to) => dash.slice(dash.indexOf(from), dash.indexOf(to));
+  const fn = slice('  async function refresh({ byUser = false } = {}) {', '  function checkStale(');
+  assert.ok(fn.includes("render(byUser === true && !first ? 'refresh' : undefined);"), 'фокус на «Оновити» лише коли натиснув користувач');
+  assert.ok(!fn.includes("render(first ? undefined : 'refresh')"));
+  assert.ok(dash.includes('function refreshByUser() { return refresh({ byUser: true }); }'));
+  // Кнопки, які натискає користувач, — refreshByUser; назовні (tables.js: «Файли», опитування EasyFLY) — фоновий refresh.
+  for (const text of ["button('eb-btn', ui.loading ? 'Читаю таблиці…' : 'Оновити', 'refresh', refreshByUser)", "onClick: refreshByUser",
+    "`stale:${id}`, refreshByUser,"]) assert.ok(dash.includes(text), `«Оновити» користувачем: немає ${text}`);
+  assert.ok(dash.includes('return { refresh, setView, checkStale, dispose, leave, isDirty: dirty, editing };'));
+  assert.equal((dash.match(/, refresh\)/gu) ?? []).length, 0, 'жодна кнопка не викликає фоновий refresh напряму');
+});
+
 test('дашборд easyBASE: персоналізація й карусель на картці в конструкторі — поля, число лише для читання, «↑» «↓» «✕», «Додати»', () => {
   const slice = (from, to) => dash.slice(dash.indexOf(from), dash.indexOf(to));
   const card = slice('function buildCard(inst, jobs)', 'function linkStrip(');
   // Поля на картці — незалежно від стану виду: банер без показника на цих таблицях усе одно редагується.
   assert.ok(card.includes('if (edit && PERSONAL_EDIT.includes(inst.moduleId)) card.append(personalForm(inst, res, chart));'));
   assert.ok(!card.includes('edit && ok && PERSONAL_EDIT'));
-  assert.ok(card.includes("if (edit && inst.moduleId === 'p-carousel' && !ui.loading) card.append(slideEditor(inst));"));
+  // Редактор каруселі лишається й під час читання таблиць: фонове оновлення не прибирає його разом із фокусом.
+  assert.ok(card.includes("if (edit && inst.moduleId === 'p-carousel') card.append(slideEditor(inst));"));
+  assert.ok(!card.includes("'p-carousel' && !ui.loading"));
   const form = slice('  function personalForm(inst, res, chart) {', '  function slideEditor(inst) {');
   for (const text of ["class: 'eb-stack eb-personal', role: 'group', 'aria-label': personalGroupLabel(titleOf(id))",
     'apply(core.setSettings(state, id, patch), { quiet: true })', 'drawChart(chart, instanceOf(id) ?? inst, fresh, false);',

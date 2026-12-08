@@ -1660,6 +1660,75 @@ async function fullWalk(t) {
     eq((await idsOf(t, 'p-banner')).length, 0, 'банер прибрано');
   });
 
+  await step(t, 'оновлення у фоні (після запису на «Файли», опитування EasyFLY) не забирає фокус: друк у полі, «Прийняти зміни?», меню «⋯»', async () => {
+    // Фонове оновлення — це view.refresh() з tables.js; щоб викликати його тут, на сервері розробки до модуля
+    // додається один рядок, що показує вид дашборда. У зібраному dist модуль має хешовану назву — крок пропускається.
+    const probe = await fetch(new URL('workspace/tables.js', BASE)).then(r => (r.ok ? r.headers.get('content-type') ?? '' : ''), () => '');
+    if (!probe.includes('javascript')) {
+      t.notes.push('фонове оновлення не перевірено: модуль tables.js без хешу доступний лише на сервері розробки (vite), не в зібраному dist');
+      return;
+    }
+    const route = /\/workspace\/tables\.js(\?.*)?$/u;
+    await page.route(route, async request => {
+      const res = await request.fetch();
+      const body = (await res.text()).replace('entry.current = view;', 'entry.current = view; window.__ebView = view;');
+      await request.fulfill({ response: res, body });
+    });
+    await page.reload();
+    await ready(t);
+    ok(await page.evaluate(() => typeof window.__ebView?.refresh === 'function'), 'вид дашборда доступний для фонового оновлення');
+    const background = async () => {
+      await page.evaluate(() => { window.__ebView.refresh(); });
+      await until(t, () => Boolean(document.querySelector('#eb-grid > .eb-mod[data-status="loading"]')), null, 'фонове читання почалося');
+    };
+    const settled = () => until(t, () => !document.querySelector('#eb-grid > .eb-mod[data-status="loading"]'), null, 'фонове читання скінчилося');
+    await mock(t, { delay: 500 });
+    await enterEdit(t);
+    const banner = await placeFromCatalog(t, 'p-banner');
+    // Друк у полі: жодна літера не губиться, фокус лишається в полі.
+    await fk(t, `heading:${banner}`).click();
+    await page.keyboard.press('Control+A');
+    await page.keyboard.type('Фон');
+    await background();
+    await page.keyboard.type(' не заважає', { delay: 20 });
+    eq(await focusKey(t), `heading:${banner}`, 'під час фонового читання фокус у полі');
+    await settled();
+    await page.keyboard.type('.');
+    eq(await fk(t, `heading:${banner}`).inputValue(), 'Фон не заважає.', 'жодна літера не загубилася');
+    eq(await focusKey(t), `heading:${banner}`, 'після фонового читання фокус у полі');
+    // «Прийняти зміни?»: фокус лишається в діалозі.
+    await hitFk(t, 'edit-done');
+    await until(t, () => Boolean(document.querySelector('.eb-dialog')), null, '«Прийняти зміни?»');
+    eq(await focusKey(t), 'leave-accept', 'фокус на «Прийняти»');
+    await background();
+    eq(await focusKey(t), 'leave-accept', 'під час фонового читання фокус у діалозі');
+    await settled();
+    eq(await focusKey(t), 'leave-accept', 'після фонового читання фокус у діалозі');
+    await page.keyboard.press('Escape');
+    await until(t, () => !document.querySelector('.eb-dialog'), null, 'Escape закрив «Прийняти зміни?»');
+    // Меню «⋯»: лишається відкритим, фокус на тому самому пункті.
+    const first = (await order(t))[0];
+    await menuOpen(t, first);
+    await page.keyboard.press('ArrowDown');
+    const item = await focusKey(t);
+    ok(item?.startsWith(`m:${first}:`), `фокус у меню: ${item}`);
+    await background();
+    eq(await focusKey(t), item, 'під час фонового читання фокус у меню');
+    await settled();
+    eq(await focusKey(t), item, 'після фонового читання фокус у меню');
+    eq(await page.locator('.eb-menu--fixed').count(), 1, 'меню лишилося відкритим');
+    await closeMenu(t);
+    eq(await focusKey(t), `menu:${first}`, 'після меню фокус на «⋯»');
+    // «Оновити», натиснуте користувачем, лишає фокус на кнопці.
+    await mock(t, { delay: 0 });
+    await leaveWith(t, () => hitFk(t, 'edit-done'), 'discard');
+    eq((await idsOf(t, 'p-banner')).length, 0, '«Не приймати» прибрало банер');
+    await hitFk(t, 'refresh');
+    await ready(t);
+    eq(await focusKey(t), 'refresh', 'після «Оновити» фокус на кнопці');
+    await page.unroute(route);
+  });
+
   await step(t, 'закритий профіль: примітка, розклад не записується, після входу — збережений', async () => {
     await mock(t, { locked: true });
     await page.reload();

@@ -465,7 +465,7 @@ export function mountEasybaseDashboard(root, {
   function buildHead() {
     const head = core ? core.head(state) : null;
     const sub = head ? head.sub : ui.loading ? 'Читаю таблиці…' : `Тека ${quote(folderLabel)}`;
-    const up = button('eb-btn', ui.loading ? 'Читаю таблиці…' : 'Оновити', 'refresh', refresh);
+    const up = button('eb-btn', ui.loading ? 'Читаю таблиці…' : 'Оновити', 'refresh', refreshByUser);
     if (ui.loading) up.setAttribute('aria-disabled', 'true');
     const catalog = button('eb-btn', 'Каталог модулів', 'catalog-toggle', () => setCatalog(!ui.catalog),
       { 'aria-pressed': String(ui.catalog), 'aria-expanded': String(ui.catalog), 'aria-disabled': core ? null : 'true' });
@@ -543,7 +543,7 @@ export function mountEasybaseDashboard(root, {
       const box = el('div', { class: 'eb-chart' });
       viewNode.append(box);
       if (ui.error) {
-        charts.renderState(box, 'error', { text: ui.error, action: { label: 'Спробувати ще раз', onClick: refresh } });
+        charts.renderState(box, 'error', { text: ui.error, action: { label: 'Спробувати ще раз', onClick: refreshByUser } });
       } else charts.renderState(box, 'loading', { text: ui.loading ? 'EasyWAR читає таблиці теки…' : 'Натисніть «Оновити», щоб прочитати таблиці.' });
       return;
     }
@@ -697,13 +697,14 @@ export function mountEasybaseDashboard(root, {
       // Поля на картці — і тоді, коли показника банера немає на цих таблицях: інакше його не змінити й не перейменувати банер.
       if (edit && PERSONAL_EDIT.includes(inst.moduleId)) card.append(personalForm(inst, res, chart));
     }
-    // Карусель редагується на картці навіть порожня: інакше в неї нічого не додати, крім меню модулів.
-    if (edit && inst.moduleId === 'p-carousel' && !ui.loading) card.append(slideEditor(inst));
+    // Карусель редагується на картці навіть порожня: інакше в неї нічого не додати, крім меню модулів. І під час
+    // читання таблиць теж: інакше оновлення у фоні прибрало б редактор разом із фокусом у ньому.
+    if (edit && inst.moduleId === 'p-carousel') card.append(slideEditor(inst));
     if (ui.loading) body.append(el('div', { class: 'eb-mod-wait', text: stateText('loading') }));
 
     if (stale && !ui.loading) {
       card.append(el('div', { class: 'eb-strip eb-mod-partial', role: 'note' }, charts.icon('clock'), el('span', { text: stateText('stale') }),
-        button('eb-btn eb-btn--sm', 'Оновити', `stale:${id}`, refresh, { 'aria-label': `Оновити дані модуля ${quote(title)}` })));
+        button('eb-btn eb-btn--sm', 'Оновити', `stale:${id}`, refreshByUser, { 'aria-label': `Оновити дані модуля ${quote(title)}` })));
     }
     // Одна з таблиць модуля втратила потрібний стовпець: картка каже, що показує лише частину даних.
     if (meta.partial) {
@@ -1549,14 +1550,19 @@ export function mountEasybaseDashboard(root, {
 
   /* ------------------------------------------------------------------ читання теки */
 
-  async function refresh() {
+  /** «Оновити» в шапці, на смузі застарілих даних і «Спробувати ще раз»: натиснув користувач — фокус на «Оновити». */
+  function refreshByUser() { return refresh({ byUser: true }); }
+  /**
+   * Перечитати теку. Перше читання й оновлення у фоні (після запису на вкладці «Файли», опитування EasyFLY)
+   * фокус не чіпають: він лишається там, де був, — у полі, діалозі чи меню; друк не губиться.
+   */
+  async function refresh({ byUser = false } = {}) {
     if (ui.loading || disposed) return;
     const first = !core;
     ui.loading = true;
     ui.error = '';
     ui.today = localToday();
-    // Перше читання починає сама сторінка: фокус не забираємо. «Оновити» — фокус лишається на кнопці.
-    render(first ? undefined : 'refresh');
+    render(byUser === true && !first ? 'refresh' : undefined);
     say('Читаю таблиці…');
     let done = false;
     try {
