@@ -753,6 +753,7 @@ Rust (`app.dialog()`, `std::fs`), плагіни `fs`/`dialog` для JS не в
 | `src/workspace/weather/weather-icons.js` | значки «Погоди» (SVG з пакета референсів, очищені) і українські назви кодів WMO |
 | `src-tauri/src/weather_online.rs` | запит поточної погоди й пошук пункту в Open-Meteo (лише HTTPS, фіксовані адреси) |
 | `src/workspace/app.html`, `app-frame.js` | сторінка одного застосунку: «Підготовка редактора…» з етапами, помилка запуску з «Спробувати ще раз», заглушка «у розробці» або `mount(container, host)` |
+| `src/workspace/cursor-spotlight.js` | світло під курсором на картках розділів: `spotlightPoint` (чиста логіка) і `attachSpotlight` (делегований `pointermove`, `--sl-x/--sl-y`, `is-lit`) |
 | `src/workspace/workspace-dom.js` | іконки застосунків (SVG з `APP_ICONS` через `createElementNS` або кольорова емблема `img.ws-app-mark` з `src/brand-art` для офісних застосунків, `hasAppMark`) і стрілка дії картки |
 | `src/workspace/workspace-registry.js` | `import.meta.glob('./*/app.js')`: де шукати код застосунків |
 | `src/workspace/workspace-core.js` | чиста логіка: реєстр, контракт, параметри вікон, повідомлення між кадрами (тести — `tests/workspace.test.mjs`) |
