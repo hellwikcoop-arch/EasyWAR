@@ -518,6 +518,12 @@ by hand with narrow anchored patches (see `AGENTS.md`), then run
 
 `src/design-depth.css` — спільні токени стилю «Глибина» з макета Figma «EasyWAR — 3D-макет» (сторінка «00 Основа стилю»): фон і поверхні `--dp-bg-*`/`--dp-surface-*`, лінії, текст, кольори родів військ і результатів, радіуси, тіні шарів глибини `--dp-depth-1…4`, перспектива. Файл містить лише змінні й сам нічого не перефарбовує. Перший модуль на токенах — «Робоче середовище»: `workspace/index.html` підключає `../design-depth.css` перед `workspace.css`, а шар `workspace/workspace-depth.css` після нього (колір кожного застосунку `--app` за `data-app`, нахил карток із перспективою, що вимикається «зменшити рух» і `html[data-motion="off"]`). Поява екрана (як у макеті Figma «04 · Робоче середовище»): `@keyframes dp-rise` рухає верхню панель, заголовки розділів і картки по черзі через властивість `translate`, а не `transform`, тож нахил карток при наведенні не конфліктує; `animation-fill-mode: backwards`, без нескінченних анімацій; вимикається тими самими «зменшити рух» і `data-motion="off"`. Контрастна рамка кнопок `--interactive-line` лишається з `workspace.css`. Тест — `tests/design-depth.test.mjs`.
 
+## Дизайн-токени (`tokens.css`)
+
+`src/tokens.css` — єдине джерело кольорів, шкал тексту, відступів, радіусів і руху (лише змінні `--ds-*`).
+Підключається в `air.html`, `rocket.html`, `artillery.html`, `custom.html` перед стилями, що на нього спираються
+(`ui-kit.css`, `artillery.css`, `custom.css`). Шари, правила й стан переходу — `docs/DESIGN_SYSTEM.md`;
+JSON для Figma — `node script/design-tokens.mjs` → `docs/design/tokens.json`. Тест — `tests/design-tokens-css.test.mjs`.
 
 ## Шар стандарту 3.0 «Tactical Professional» (`tactical-3.css`)
 
@@ -528,7 +534,7 @@ by hand with narrow anchored patches (see `AGENTS.md`), then run
 ## Спільний шар оформлення дашбордів (`ui-kit`)
 
 `src/ui-kit.css` і `src/public/ui-kit.js` підключені в `air.html` та `rocket.html`
-останніми в `<head>`. Це лише вигляд, розміщення й Motion: логіка, метрики й дані
+останніми в `<head>` (одразу після `tokens.css`). Це лише вигляд, розміщення й Motion: логіка, метрики й дані
 дашбордів не змінюються. Акцент береться з `--accent` модуля (ПС синій, РВ золотий);
 панелі, панель інструментів, сегментовані перемикачі, таблиці, банер «Основні показники»
 і дашборди ПВК та УДШВ мають спільні радіуси, межі, тіні та рух. Поява елементів
