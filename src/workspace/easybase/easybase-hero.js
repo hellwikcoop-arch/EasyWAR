@@ -57,10 +57,11 @@ export function heroLine({ folderLabel = '', counts = null, people = 0, updated 
 /**
  * «Льотний склад» однієї теки. `emblem` — createEmblem(…); `folderLabel` — назва теки; `refresh()` і
  * `loading()` — кнопка «Оновити»; `rerender()` — перемалювати вигляд; `onOpenRecord(запис)` — запис у «Файлах»;
- * `counts()` — числа шапки з ядра easyBASE (`head(state).counts`) або null.
+ * `counts()` — числа шапки з ядра easyBASE (`head(state).counts`) або null; `filters()` — фільтри дашборда для
+ * карток (`peopleView`, опція `filters`) або null.
  * → { state, setData(data), hero(), node(), linksBlock(links) }.
  */
-export function createPeople({ emblem, folderLabel = '', refresh = () => {}, loading = () => false, rerender = () => {}, onOpenRecord = null, counts = () => null } = {}) {
+export function createPeople({ emblem, folderLabel = '', refresh = () => {}, loading = () => false, rerender = () => {}, onOpenRecord = null, counts = () => null, filters = () => null } = {}) {
   const state = { model: null, links: null, people: [], updated: '', linkField: '', view: 'people',
     peopleView: { query: '', section: '', squadron: '', unit: '', letter: '', attention: false, linked: false, person: '' } };
   const emblemStore = emblem?.enabled ? { save: id => emblem.save(id) } : null;
@@ -102,7 +103,7 @@ export function createPeople({ emblem, folderLabel = '', refresh = () => {}, loa
 
   function node() {
     const chosen = EMBLEMS.find(item => item.id === emblem?.state.emblem) ?? null;
-    return peopleView({ people: state.people, links: state.links, view: state.peopleView, emblem: chosen, emblems: EMBLEMS, art: AIRCRAFT_ART, rerender: renderPeople, onOpenRecord });
+    return peopleView({ people: state.people, links: state.links, view: state.peopleView, emblem: chosen, emblems: EMBLEMS, art: AIRCRAFT_ART, rerender: renderPeople, onOpenRecord, filters: filters() });
   }
 
   /** Перебудувати картки осіб, не гублячи курсор у пошуку; відкрили чи закрили картку — і шапку. */

@@ -38,21 +38,23 @@ const tablesText = count => (count === 1 ? 'в 1 таблиці' : `у ${count} 
 /**
  * Вигляд «Льотний склад». `view` — стан, що живе в дашборді: { query, section, letter, attention, linked, person }.
  * `rerender()` — перебудувати вигляд після зміни стану; `onOpenRecord(entry)` — відкрити запис у формі.
+ * `filters` — фільтри дашборда easyBASE: { chips: вузол смужки фільтрів, only: Set записів (entryRef), що лишилися
+ * після них, або null, note: «На цій вкладці не діють фільтри: …» або null }.
  */
-export function peopleView({ people = [], links = null, view, emblem = null, emblems = [], art = {}, rerender, onOpenRecord }) {
+export function peopleView({ people = [], links = null, view, emblem = null, emblems = [], art = {}, rerender, onOpenRecord, filters = null }) {
   // Знак — підрозділу самої особи (з назви аркуша чи розділу); невідомий — обраний у шапці.
   const emblemOf = item => emblems.find(entry => entry.id === item.unit) ?? emblem;
   const person = view.person && people.find(item => item.id === view.person);
   if (person) return personSheet(person, { links, view, emblem: emblemOf(person), art, rerender, onOpenRecord });
 
-  const filtered = filterPeople(people, { ...view, section: '' });
+  const filtered = filterPeople(people, { ...view, section: '', only: filters?.only ?? null });
   const set = patch => { Object.assign(view, patch); rerender(); };
   const toggle = (key, text) => el('button', {
     type: 'button', class: view[key] ? 'ws-btn ws-primary' : 'ws-btn', text, 'aria-pressed': String(Boolean(view[key])),
     onclick: () => set({ [key]: !view[key], letter: '' }),
   });
   const search = el('input', {
-    type: 'search', class: 'ws-input ws-people-search', placeholder: 'Прізвище, звання, посада…', value: view.query, 'aria-label': 'Пошук особи',
+    type: 'search', class: 'ws-input ws-people-search', placeholder: 'Прізвище, звання, посада…', value: view.query, 'aria-label': 'Пошук особи', 'data-fk': 'people-search',
     oninput: event => set({ query: event.target.value, letter: '' }),
   });
   const openPerson = item => () => {
@@ -144,6 +146,8 @@ export function peopleView({ people = [], links = null, view, emblem = null, emb
       search,
       toggle('attention', 'ЛЛК потребує уваги'),
       toggle('linked', 'У кількох таблицях')),
+    filters?.chips ?? null,
+    filters?.note ? el('p', { class: 'ws-lib-note ws-people-ignored', role: 'note', text: filters.note }) : null,
     crumbs,
     ...content);
 }

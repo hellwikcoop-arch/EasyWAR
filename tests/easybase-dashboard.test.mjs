@@ -12,9 +12,9 @@ import { COPY_LIMIT, LABELS, MSG, catalogFor } from '../src/workspace/easybase/e
 import { createEasybaseCore } from '../src/workspace/easybase/easybase-views-core.js';
 import { MINE_TO_MODULE as MINE } from '../src/workspace/tables-mine-core.js';
 import {
-  CAT_FILTERS, CONSTRUCTOR_SOON, MINE_TO_MODULE, PERIOD_CAPTION, PERSONAL_EDIT, PERSONAL_TEXT, PHONES_NOTE, SLIDE_TEXT, TITLE, TURN,
+  CAT_FILTERS, CONSTRUCTOR_SOON, MINE_TO_MODULE, PEOPLE_NO_FILTERS, PERIOD_CAPTION, PERSONAL_EDIT, PERSONAL_TEXT, PHONES_NOTE, SLIDE_TEXT, TITLE, TURN,
   addsText, artOptions, bannerNumberHint, bannerSourceOptions, canTable, cardBadges, catMatch, catPass, catalogMeta, catalogView, countdownText, decisionsChanged,
-  filterText, focusTarget, gridRows, menuModel, normWord, periodOptions, personalFields, personalGroupLabel, slideAddGroups, slideAddedText,
+  filterText, focusTarget, gridRows, menuModel, normWord, peopleIgnoredText, peopleRefs, periodOptions, personalFields, personalGroupLabel, slideAddGroups, slideAddedText,
   slideEdgeText, slideKey, slideMovedText, slidePlan, slideRemovedText, stateText, staleInstances, stemOf, subLine, titleParts,
 } from '../src/workspace/easybase/easybase-dashboard-core.js';
 import {
@@ -601,6 +601,33 @@ test('дашборд easyBASE: шапка, період, фільтри, при�
   // Тости — одна ввічлива жива область.
   assert.match(dash, /el\('div', \{ class: 'eb-sr', 'aria-live': 'polite', 'aria-atomic': 'true' \}\)/);
   assert.equal((dash.match(/'aria-live'/g) ?? []).length, 1);
+});
+
+test('«Льотний склад»: фільтри дашборда — смужка, «Скинути всі», записи для карток, примітка про фільтри без граф', () => {
+  assert.equal(PEOPLE_NO_FILTERS, 'Фільтрів немає. Їх додають на дашборді — натисканням на значення в модулі.');
+  assert.equal(peopleRefs(core.peopleList(plain, '')), null, 'без фільтрів картки не відбираються');
+  const rank = dataset.people.find(person => person.rank)?.rank;
+  const filtered = core.addFilter(plain, { role: 'rank', value: rank });
+  const list = core.peopleList(filtered, '');
+  const refs = peopleRefs(list);
+  assert.ok(refs instanceof Set && refs.size >= list.rows.length, 'кожен рядок дає свої записи');
+  assert.ok([...refs].every(ref => /\|r\d+$/u.test(ref)), 'посилання — «<таблиця>|r<рядок>»');
+  assert.equal(peopleIgnoredText(list, filtered.layout.filters), null);
+  assert.equal(peopleIgnoredText({ ignoredFilters: [{ role: 'klass', label: 'Клас' }] }, [{ role: 'klass', value: '1 клас', label: '1 клас' }]),
+    'На цій вкладці не діють фільтри: Клас — 1 клас.');
+
+  for (const text of ["buildChips('p')", 'PEOPLE_NO_FILTERS', "prefix === 'p' ? 'people-search' : periodKey()", '`${prefix}chip:${filter.role}`',
+    '`${prefix}chips-clear`', 'peopleRefs(list)', 'peopleIgnoredText(list, state.layout.filters)', "core.peopleList(state, '')",
+    'filters: () => peopleFilters()']) {
+    assert.ok(dash.includes(text), `дашборд: немає ${text}`);
+  }
+  const hero = read('src/workspace/easybase/easybase-hero.js');
+  assert.ok(hero.includes('filters: filters()'), 'createPeople передає фільтри в peopleView');
+  const view = read('src/workspace/tables-people.js');
+  for (const text of ["'data-fk': 'people-search'", "only: filters?.only ?? null", 'filters?.chips ?? null', 'filters?.note']) {
+    assert.ok(view.includes(text), `peopleView: немає ${text}`);
+  }
+  assert.match(view, /Показано \$\{filtered\.length\} з \$\{people\.length\}/u, 'лік карток — після фільтрів дашборда');
 });
 
 test('дашборд easyBASE: картки, стани, меню з клавіатури, карусель', () => {

@@ -17,9 +17,9 @@ import { createEasybaseCore } from './easybase-views-core.js';
 import { createEmblem, el } from './easybase-emblem.js';
 import { createPeople, peopleData } from './easybase-hero.js';
 import {
-  CAT_FILTERS, CONSTRUCTOR_SOON, EMPTY_DASHBOARD, MOTION_TEXT, NO_FILTERS, PERIOD_CAPTION, PERIOD_HINT, PERSONAL_EDIT, PHONES_NOTE,
+  CAT_FILTERS, CONSTRUCTOR_SOON, EMPTY_DASHBOARD, MOTION_TEXT, NO_FILTERS, PEOPLE_NO_FILTERS, PERIOD_CAPTION, PERIOD_HINT, PERSONAL_EDIT, PHONES_NOTE,
   SLIDE_TEXT, TITLE, TURN, addsText, artOptions, bannerNumberHint, bannerSourceOptions, canTable, cardBadges, catalogMeta, catalogView, countdownText,
-  decisionsChanged, filterText, focusTarget, gridRows, menuModel, periodOptions, personalFields, personalGroupLabel, slideAddGroups,
+  decisionsChanged, filterText, focusTarget, gridRows, menuModel, peopleIgnoredText, peopleRefs, periodOptions, personalFields, personalGroupLabel, slideAddGroups,
   slideAddedText, slideEdgeText, slideKey, slideMovedText, slidePlan, slideRemovedText, stateText, staleInstances,
   subLine, titleParts,
 } from './easybase-dashboard-core.js';
@@ -106,7 +106,7 @@ export function mountEasybaseDashboard(root, {
   const store = createEasybaseStore({ profile, folderId, today: ui.today, onNote: text => { ui.note = text; render(); } });
   const emblem = createEmblem({ emblemStore, imageStore, render: focusKey => render(focusKey), onError: text => toast(text, true) });
   const people = createPeople({ emblem, folderLabel, refresh, loading: () => ui.loading, rerender: () => render(), onOpenRecord,
-    counts: () => (core && state ? core.head(state).counts : null) });
+    counts: () => (core && state ? core.head(state).counts : null), filters: () => peopleFilters() });
 
   const host = el('div', { class: 'eb-dash' });
   const viewNode = el('div', { class: 'eb-stack eb-view' });
@@ -511,23 +511,37 @@ export function mountEasybaseDashboard(root, {
     box.append(el('p', { class: 'eb-period-hint', text: PERIOD_HINT }));
     return box;
   }
-  function buildChips() {
+  /**
+   * Смужка фільтрів за значенням. `prefix` 'p' — «Льотний склад»: фільтри тут лише видно й прибирають (додають
+   * їх на дашборді), а фокус після прибирання переходить у пошук осіб.
+   */
+  function buildChips(prefix = '') {
     const filters = state.layout.filters ?? [];
+    const fallback = () => (prefix === 'p' ? 'people-search' : periodKey());
     const row = el('div', { class: 'eb-fchips', role: 'group', 'aria-label': 'Фільтри за значенням' });
-    row.append(el('span', { class: 'eb-fchips-caption', text: filters.length ? 'Фільтри:' : NO_FILTERS }));
+    row.append(el('span', { class: 'eb-fchips-caption', text: filters.length ? 'Фільтри:' : prefix === 'p' ? PEOPLE_NO_FILTERS : NO_FILTERS }));
     filters.forEach((filter, i) => {
       const text = core.chipText(filter);
       row.append(el('span', { class: 'eb-fchip' },
         el('span', { class: 'eb-fchip-role', text: `${LABELS.filterRoles[filter.role] ?? filter.role}:` }), el('span', { text: filter.label }),
-        button('eb-fchip-x', '✕', `chip:${filter.role}`, () => {
+        button('eb-fchip-x', '✕', `${prefix}chip:${filter.role}`, () => {
           const near = filters[i + 1]?.role ?? filters[i - 1]?.role ?? null;
-          apply(core.removeFilter(state, filter.role), { focus: near ? `chip:${near}` : periodKey(), say: `Фільтр ${quote(text)} прибрано.` });
+          apply(core.removeFilter(state, filter.role), { focus: near ? `${prefix}chip:${near}` : fallback(), say: `Фільтр ${quote(text)} прибрано.` });
         }, { 'aria-label': `Прибрати фільтр ${quote(text)}` })));
     });
     if (filters.length >= 2) {
-      row.append(button('eb-btn eb-btn--sm', 'Скинути всі', 'chips-clear', () => apply(core.clearFilters(state), { focus: periodKey(), say: 'Усі фільтри скинуто.' })));
+      row.append(button('eb-btn eb-btn--sm', 'Скинути всі', `${prefix}chips-clear`, () => apply(core.clearFilters(state), { focus: fallback(), say: 'Усі фільтри скинуто.' })));
     }
     return row;
+  }
+  /**
+   * Фільтри дашборда для карток «Льотного складу»: смужка (prefix 'p'), записи таблиць, що лишилися після фільтрів
+   * (`peopleList` ядра — ті самі таблиці, що й у kpi-people), і примітка про фільтри, яких таблиці осіб не мають.
+   */
+  function peopleFilters() {
+    if (!core || !state) return null;
+    const list = core.peopleList(state, '');
+    return { chips: buildChips('p'), only: peopleRefs(list), note: peopleIgnoredText(list, state.layout.filters) };
   }
   function addPick(pick) {
     if (!pick?.role) return;
