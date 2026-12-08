@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
   buildBatchRequest, bulkFields, bulkRows, buildChanges, buildWriteRequest, canOpen, editorFor, openedInEditorText, draftKey, newRecordDraft, recordActions, sectionTemplates, errorText, fileChip, filterRecords, formFields, groupRecords,
-  isDateText, isPermissionError, journalLine, previewLines, sortRepoFiles, tablesApi, todayText, buildRestoreRequest, copyLabel } from '../src/workspace/tables-core.js';
+  isDateText, isPermissionError, journalLine, previewLines, sortRepoFiles, tabKeyTarget, tablesApi, todayText, buildRestoreRequest, copyLabel } from '../src/workspace/tables-core.js';
 
 const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
 
@@ -177,6 +177,24 @@ test('таблиці — окремий застосунок easyBASE, вкла�
   assert.ok(!/innerHTML/.test(ui), 'DOM лише через createElement і textContent');
 });
 
+test('easyBASE: конструктор дашборда питає «Прийняти зміни?» до зміни вкладки й теки, «← Розділи» і закриття оболонкою', async () => {
+  const app = await read('src/workspace/easybase/app.js');
+  const tables = await read('src/workspace/tables.js');
+  // mount повертає { unmount, isDirty, beforeClose }: оболонка (requestCloseApp) питає перед закриттям, поки є
+  // неприйняті зміни (Q8), тим самим діалогом «Прийняти зміни?», що й «← Розділи» (beforeClose = leave()).
+  assert.match(app, /return \{ unmount: \(\) => container\.replaceChildren\(\), isDirty: \(\) => mounted\.isDirty\(\), beforeClose: \(\) => mounted\.leave\(\) \};/);
+  // «← Розділи» спершу виходить із конструктора (діалог у сторінці), і лише тоді просить оболонку закрити.
+  assert.match(app, /if \(!\(await beforeClose\(\)\)\) return;\n\s*window\.parent\?\.EW_WORKSPACE\?\.requestClose\?\.\(\);/);
+  assert.match(app, /brandBar\(\(\) => \(mounted \? mounted\.leave\(\) : Promise\.resolve\(true\)\)\)/);
+  // tables.js: інша вкладка, інша тека й «Додати теку…» — через afterDashboard; назовні — leave і isDirty.
+  assert.match(tables, /if \(mode === state\.mode\) go\(\);\n\s*else afterDashboard\(go\);/);
+  assert.match(tables, /afterDashboard\(\(\) => \{ pick\.value = folderId; go\(\); \}\);/);
+  assert.match(tables, /button\('Додати теку…', \(\) => afterDashboard\(\(\) => run\(async \(\) => \{/);
+  assert.match(tables, /leave: leaveDashboard,\n\s*isDirty: dashboardDirty,/);
+  assert.match(tables, /const dashboardDirty = \(\) => Boolean\(dashboard\?\.current\?\.isDirty\?\.\(\)\);/);
+  assert.match(tables, /entry\.current = view;/);
+});
+
 test('вакантна посада: ПІБ нової особи стає зміною, порожнє поле — ні', () => {
   const vacant = { row: 12, rows: 2, key: 'вакант', section: [], vacant: true, values: { 'G+1': '' } };
   assert.deepEqual(buildChanges(layout, vacant, { C: '  Новенко Олег Олегович ', 'G+1': '05.12.2026' }), [
@@ -276,4 +294,117 @@ test('«Повернути з історії»: підпис копії, зап�
   assert.match(rust, /pub restore: String/);
   assert.match(rust, /fn prepare_restore/);
   assert.match(await read('src-tauri/src/excel_forms/files.rs'), /pub fn history_copy_path/);
+});
+
+test('«Прибрати теку»: документ easyBASE і записи теки в знаках прибрано, інші теки не зачеплено', async () => {
+  const { forgetFolderData } = await import('../src/workspace/tables.js');
+  const data = new Map([
+    ['tables.easybase.folder-0001', '{"format":"easywar.easybase-folder"}'],
+    ['tables.easybase.folder-0002', '{"format":"easywar.easybase-folder"}'],
+    ['tables.emblems', JSON.stringify({ 'folder-0001': 'custom', 'folder-0002': 'znak-1' })],
+    ['tables.emblem-images', JSON.stringify({ 'folder-0001': 'data:image/png;base64,AAAA' })],
+  ]);
+  const calls = [];
+  const profile = {
+    available: true,
+    read: async key => { calls.push(['read', key]); return data.has(key) ? { key, value: data.get(key) } : null; },
+    write: async (key, value) => { calls.push(['write', key]); data.set(key, value); },
+    remove: async key => { calls.push(['remove', key]); return data.delete(key); },
+  };
+  await forgetFolderData(profile, 'folder-0001');
+  assert.deepEqual([...data.keys()].sort(), ['tables.easybase.folder-0002', 'tables.emblems']);
+  assert.deepEqual(JSON.parse(data.get('tables.emblems')), { 'folder-0002': 'znak-1' });
+  assert.ok(calls.some(call => call[0] === 'remove' && call[1] === 'tables.emblem-images'), 'порожній запис прибирається');
+  calls.length = 0;
+  await forgetFolderData(profile, 'folder-0003');
+  assert.deepEqual(calls.filter(call => call[0] !== 'read'), [['remove', 'tables.easybase.folder-0003']], 'теки немає в знаках — нічого не переписуємо');
+  const locked = { available: true, read: async () => { throw new Error('дані профілю заблоковані'); }, write: async () => { throw new Error('x'); }, remove: async () => { throw new Error('x'); } };
+  await forgetFolderData(locked, 'folder-0002');
+  await forgetFolderData({ available: false }, 'folder-0002');
+});
+
+test('«Прибрати теку»: дашборд теки записує відкладений розклад до стирання — tables.easybase.<id> не повертається', async () => {
+  const { closeFolderDashboard, forgetFolderData } = await import('../src/workspace/tables.js');
+  const { createEasybaseStore, createMemory } = await import('../src/workspace/easybase/easybase-store.js');
+  const { defaultState } = await import('../src/workspace/easybase/easybase-state-core.js');
+  const scenario = async closeFirst => {
+    const data = new Map();
+    const calls = [];
+    const profile = {
+      available: true,
+      read: async key => (data.has(key) ? { key, value: data.get(key) } : null),
+      write: async (key, value) => { calls.push(['write', key]); data.set(key, value); },
+      remove: async key => { calls.push(['remove', key]); return data.delete(key); },
+    };
+    let fire = null;
+    const timers = { setTimeout: fn => { fire = fn; return 1; }, clearTimeout: () => { fire = null; } };
+    const store = createEasybaseStore({ profile, folderId: 'folder-0001', today: '2026-12-07', timers, memory: createMemory() });
+    let disposed = 0;
+    const dashboard = { folderId: 'folder-0001', view: Promise.resolve({ dispose: () => { disposed += 1; return store.dispose(); } }) };
+    store.save(defaultState('2026-12-07')); // зміна розкладу менш як за 400 мс до «Прибрати»
+    if (closeFirst) {
+      assert.equal(await closeFolderDashboard({ folderId: 'folder-0002', view: dashboard.view }, 'folder-0001'), false, 'чужа тека — не чіпаємо');
+      assert.equal(await closeFolderDashboard(dashboard, 'folder-0001'), true);
+      await forgetFolderData(profile, 'folder-0001');
+    } else {
+      await forgetFolderData(profile, 'folder-0001');
+      await (await dashboard.view).dispose();
+    }
+    fire?.();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    return { data, calls, disposed };
+  };
+  const fixed = await scenario(true);
+  assert.equal(fixed.disposed, 1, 'дашборд закрито');
+  assert.equal(fixed.data.has('tables.easybase.folder-0001'), false, 'документа теки після «Прибрати» немає');
+  const last = fixed.calls.map(call => call.join(' ')).lastIndexOf('remove tables.easybase.folder-0001');
+  assert.ok(last >= 0 && !fixed.calls.slice(last + 1).some(call => call[0] === 'write' && call[1] === 'tables.easybase.folder-0001'), 'після стирання запису немає');
+  // Старий порядок (стерти, потім закрити) повертав документ — саме це й виправлено.
+  assert.equal((await scenario(false)).data.has('tables.easybase.folder-0001'), true);
+  assert.equal(await closeFolderDashboard(null, 'folder-0001'), false);
+  assert.equal(await closeFolderDashboard({ folderId: 'folder-0001', view: Promise.reject(new Error('не відкрився')) }, 'folder-0001'), true, 'дашборд не відкрився — не заважає');
+});
+
+test('вкладка: «Прибрати теку» чистить дані теки; ключ знака — tables.emblem-images; опитувач EasyFLY — через readFolderBooks і лише з activate()', async () => {
+  const tables = await read('src/workspace/tables.js');
+  // Дашборд теки закривається (відкладений запис і слухачі) до того, як дані теки стерто.
+  assert.match(tables, /await api\.removeFolder\(removed\);[\s\S]{0,400}?const closing = dashboard\?\.folderId === removed \? dashboard : null;\n\s*if \(closing\) \{\n\s*dashboard = null;\n\s*dashHost\.replaceChildren\(\);\n\s*\}\n\s*await closeFolderDashboard\(closing, removed\);\n\s*forgetFolder\(removed\);\n\s*await forgetFolderData\(profile, removed\);/);
+  assert.match(tables, /const EMBLEMS_KEY = 'tables\.emblems';/);
+  assert.match(tables, /const EMBLEM_IMAGES_KEY = 'tables\.emblem-images';/);
+  assert.doesNotMatch(tables, /'tables\.emblemImages'/);
+  assert.match(tables, /import \{ forgetFolderDocument \} from '\.\/easybase\/easybase-store\.js';/);
+  assert.match(tables, /import \{ forgetFolder, forgetFolderFile, readFolderBooks \} from '\.\/tables-folder-read\.js';/);
+  const poll = tables.slice(tables.indexOf('async function pollEasyfly('), tables.indexOf('function startEasyfly('));
+  assert.match(poll, /readFolderBooks\(api, folderId, \{ sort: sortRepoFiles \}\)/);
+  assert.equal((tables.match(/startEasyfly\(\);/g) ?? []).length, 1, 'один виклик startEasyfly');
+  assert.match(tables, /activate: async \(\) => \{ await run\(loadFolders\); startEasyfly\(\); \}/);
+});
+
+test('вкладки теки: Дашборд / Льотний склад / Файли — tablist зі стрілками, Home, End і «котячим» фокусом', async () => {
+  // Стрілки ліворуч і праворуч ідуть по колу, Home і End — до крайніх вкладок, решта клавіш не наша.
+  assert.equal(tabKeyTarget('ArrowRight', 0, 3), 1);
+  assert.equal(tabKeyTarget('ArrowRight', 2, 3), 0);
+  assert.equal(tabKeyTarget('ArrowLeft', 0, 3), 2);
+  assert.equal(tabKeyTarget('ArrowLeft', 2, 3), 1);
+  assert.equal(tabKeyTarget('Home', 2, 3), 0);
+  assert.equal(tabKeyTarget('End', 0, 3), 2);
+  for (const key of ['ArrowUp', 'ArrowDown', 'Enter', ' ', 'Tab', 'a']) assert.equal(tabKeyTarget(key, 1, 3), -1, key);
+  assert.equal(tabKeyTarget('ArrowRight', 0, 0), -1);
+  const tables = await read('src/workspace/tables.js');
+  assert.match(tables, /const MODES = \[\['dash', 'Дашборд'\], \['people', 'Льотний склад'\], \['files', 'Файли'\]\];/);
+  assert.match(tables, /role: 'tablist', 'aria-label': 'Вигляд теки'/);
+  assert.match(tables, /role: 'tab', id: tabId\(mode\)/);
+  assert.match(tables, /'aria-selected': String\(state\.mode === mode\), 'aria-controls': PANEL_ID, tabindex: state\.mode === mode \? '0' : '-1'/);
+  assert.match(tables, /const next = tabKeyTarget\(event\.key, index, MODES\.length\);/);
+  assert.match(tables, /panel\.setAttribute\('role', 'tabpanel'\);/);
+  assert.match(tables, /panel\.setAttribute\('aria-labelledby', tabId\(state\.mode\)\);/);
+  assert.doesNotMatch(tables, /aria-pressed': String\(state\.mode/, 'вкладки — не кнопки-перемикачі');
+  // Опитувач EasyFLY: записав — дашборд перечитує теку; ні (і поза колективом, коли такт виходить раніше) —
+  // у finally лише перевіряє, чи файли не змінили.
+  const poll = tables.slice(tables.indexOf('async function pollEasyfly('), tables.indexOf('function startEasyfly('));
+  assert.match(poll, /if \(written\) \{\n\s*refreshed = true;\n\s*dashboard\?\.view\?\.then\(view => view\?\.refresh\(\)\);/);
+  const tail = poll.slice(poll.indexOf('} finally {'));
+  assert.match(tail, /if \(!refreshed\) dashboard\?\.view\?\.then\(view => view\?\.checkStale\(\)\);/);
+  // Інша тека — попередній дашборд записує розклад і знімає слухачі.
+  assert.match(tables, /dashboard\?\.view\?\.then\(view => view\?\.dispose\(\)\);/);
 });

@@ -26,7 +26,7 @@ import {
 import {
   cleanFilter, cleanPeriod, createStateCore, defaultLayout, defaultState, filterValueLabel, medicalWindow, sizesFor,
 } from './easybase-state-core.js';
-import { FILE_STATES, LINK_UNIT, LLK_MONTHS, PMO_MONTHS } from './easybase-data-core.js';
+import { FILE_STATES, LINK_UNIT, LLK_MONTHS, PMO_MONTHS, RANGE_FUTURE_MONTHS, RANGE_PAST_MONTHS } from './easybase-data-core.js';
 import { carries, roleLabel } from './easybase-roles-core.js';
 import { KLASSES, RANK_CODES, rankWords } from './easybase-text-core.js';
 import {
@@ -131,6 +131,14 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
   const MODULE_ROWS = isObject(dataset?.moduleRows) ? dataset.moduleRows : {};
   const rowsIn = key => arr(MODULE_ROWS[key]).filter(isObject);
   const asOfText = `станом на ${date(today)}`;
+  const NO_REPORT_DATE = 'без дати звіту';
+  /**
+   * Строк (ЛЛК, ПМО, строк перевірки) у періоді. «Весь доступний період» строки не задають (рішення власника
+   * «Обріж»), тож там строк обмежує лише вікно −15 років … +3 роки від сьогодні (те саме, що для дат подій):
+   * ні прострочені строки до початку періоду, ні майбутні після його кінця не губляться. В інших періодах — межі періоду.
+   */
+  const DUE_WINDOW = { from: addMonths(today, -RANGE_PAST_MONTHS), to: addMonths(today, RANGE_FUTURE_MONTHS) };
+  const dueIn = (iso, period) => (period.mode === 'all' ? between(iso, DUE_WINDOW.from, DUE_WINDOW.to) : between(iso, period.from, period.to));
 
   /* --- що читається за поточного стану (одне обчислення на рішення теки) --- */
   let ctxMemo = { key: null, value: null };
@@ -645,7 +653,8 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
     const kindOf = new Map(env.c.tables.map(table => [table.id, table.kind]));
     const events = JOURNAL.filter(item => isIso(item.date) && between(item.date, env.period.from, env.period.to))
       .slice().sort((a, b) => (a.time < b.time ? 1 : a.time > b.time ? -1 : 0));
-    if (!events.length) return none(env.period.mode === 'all' ? MSG.noJournal : MSG.noJournalPeriod, sub);
+    // «Ще не було» — лише коли журнал порожній; записи поза періодом (і поза «Весь доступний період») — «за цей період».
+    if (!events.length) return none(env.period.mode === 'all' && !JOURNAL.length ? MSG.noJournal : MSG.noJournalPeriod, sub);
     const rows = events.map(item => ({
       primary: kindOf.get(item.table) === 'fuel' && /^[А-ЯA-Z]\d{3,4}(?![\d])/u.test(item.key) ? `в/ч ${item.key}` : textOr(item.key),
       secondary: [item.fileName, item.sheet].filter(Boolean).concat([`клітинок ${num(item.cells)}`]).join(DOT),
@@ -831,10 +840,10 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
       const pick = pickOf('medicalStatus', med.status);
       const place = textOr(subShort(p.subunit), p.title);
       const label = textOr(p.short, p.name);
-      if (between(med.llkDue, env.period.from, env.period.to)) {
+      if (dueIn(med.llkDue, env.period)) {
         items.push({ key: `${p.id}:llk`, label, sub: `ЛЛК до ${date(med.llkDue)}${DOT}${place}`, date: med.llkDue, ...dueStatus(med.llkDue), pick });
       }
-      if (med.pmoDays >= 0 && between(med.pmoDue, env.period.from, env.period.to)) {
+      if (med.pmoDays >= 0 && dueIn(med.pmoDue, env.period)) {
         const soon = med.pmoDays <= SOON_DAYS;
         items.push({ key: `${p.id}:pmo`, label, sub: `ПМО до ${date(med.pmoDue)}${DOT}${place}`, date: med.pmoDue,
           tone: soon ? 'warn' : 'neutral', statusLabel: soon ? 'Скоро' : 'За планом', pick });
@@ -844,7 +853,7 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
     items.sort(byDate);
     const axis = axisRange(env, items.map(item => item.date));
     // ПМО, строк якого в цьому вікні вже минув: у таблиці немає відмітки про проходження, тож на шкалі його не показано.
-    const pastPmo = people.filter(p => { const med = medOf(env.c, p); return med && med.pmoDays < 0 && between(med.pmoDue, env.period.from, env.period.to); }).length;
+    const pastPmo = people.filter(p => { const med = medOf(env.c, p); return med && med.pmoDays < 0 && dueIn(med.pmoDue, env.period); }).length;
     return gapped(ok({ kind: 'timeline', from: axis.from, to: axis.to, today, items }, `Подій за період: ${num(items.length)}`),
       pastPmo ? `Лише майбутні ПМО: ${count(pastPmo, ['дата', 'дати', 'дат'])} ПМО в цьому вікні вже минули, а відмітки про проходження в таблиці немає, тож на шкалі їх не показано.` : null);
   };
@@ -1008,7 +1017,7 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
     const items = moduleRowsOf(env, 'checks', 'checkDate')
       .filter(row => ids.has(row.personId) && isIso(row.date) && isNum(row.months) && env.c.has(row.table, 'checkTerm'))
       .map(row => ({ row, due: addMonths(row.date, row.months) }))
-      .filter(item => between(item.due, env.period.from, env.period.to))
+      .filter(item => dueIn(item.due, env.period))
       .map(({ row, due }) => ({
         key: row.id, label: textOr(PERSON_BY_ID.get(row.personId)?.short, PERSON_BY_ID.get(row.personId)?.name),
         sub: `Перевірка ${date(row.date)}${DOT}строк ${num(row.months)} міс.`, date: due, ...dueStatus(due),
@@ -1211,7 +1220,10 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
       columns: unique(lost.flatMap(item => item.cols.map(col => col.label))),
     };
   }
-  const readError = files => `Не вдалося прочитати ${files.length === 1 ? 'таблицю' : 'таблиці'} ${files.map(file => quote(file.name)).join(', ')}.`;
+  // Пояснення під заголовком стану «Не вдалося прочитати таблицю»: назва файла і що робити, без повтору заголовка.
+  const readError = files => (files.length === 1
+    ? `Файл ${quote(files[0].name)} пошкоджено або не читається. Перевірте його на вкладці «Файли».`
+    : `Файли ${files.map(file => quote(file.name)).join(', ')} пошкоджено або не читаються. Перевірте їх на вкладці «Файли».`);
 
   /**
    * Вид одного модуля: `ref` — id екземпляра на дашборді або id модуля каталогу (слайд каруселі).
@@ -1255,7 +1267,9 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
     const meta = {
       title: module.title, sub, level: module.level,
       // Напис, зображення й карусель не мають ні таблиці, ні дати: у підзаголовку лише «Персоналізація».
-      periodBound: env.bound, periodText: env.bound ? env.period.text : STATIC_PERSONAL.includes(module.id) ? '' : asOfText,
+      // ПММ без дат звітів (річний підсумок) не каже «станом на» сьогодні: дати звіту в книзі немає.
+      periodBound: env.bound,
+      periodText: env.bound ? env.period.text : STATIC_PERSONAL.includes(module.id) ? '' : FUEL_SNAPSHOT && fuelOnly ? NO_REPORT_DATE : asOfText,
       ownPeriod: env.bound && Boolean(cleanPeriod(inst.ownPeriod)),
       appliedFilters: env.applied.map(filter => {
         const item = { role: filter.role, label: LABELS.filterRoles[filter.role], value: filter.label };
@@ -1520,14 +1534,18 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
     };
   }
 
-  /** Заголовок дашборда: «таблиць N · осіб N · типів ПС K · станом на дд.мм.рррр». */
+  /**
+   * Заголовок дашборда: «таблиць N · осіб N · типів ПС K · станом на дд.мм.рррр». `counts` — ті самі числа
+   * для шапки «Льотного складу»: особи за уточненою особою, як на картці kpi-people без фільтрів.
+   */
   function head(state) {
     const c = ctxFor(state);
     const types = unique(c.people.flatMap(p => arr(val(c, p, 'acType')).map(item => item.type)));
+    const counts = { files: filesReport(state).length, persons: c.people.length + c.f21Only.length, types: types.length };
     return {
       title: 'Основні показники',
-      sub: `таблиць ${num(filesReport(state).length)}${DOT}осіб ${num(c.people.length + c.f21Only.length)}${DOT}типів ПС ${num(types.length)}${DOT}${asOfText}`,
-      folder: typeof dataset?.folder === 'string' ? dataset.folder : '', today, todayText: asOfText,
+      sub: `таблиць ${num(counts.files)}${DOT}осіб ${num(counts.persons)}${DOT}типів ПС ${num(counts.types)}${DOT}${asOfText}`,
+      folder: typeof dataset?.folder === 'string' ? dataset.folder : '', today, todayText: asOfText, counts,
     };
   }
   /** Показники, з яких банер може брати число: модулі-показники з даних. */

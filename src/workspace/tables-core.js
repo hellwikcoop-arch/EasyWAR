@@ -4,6 +4,19 @@
 // виклики команд з точними назвами й ключами, підписи стану файлів, групування записів за
 // розділами, побудова змін «було → стане» й текст помилок. Перевірка — tests/workspace-tables.test.mjs.
 
+/**
+ * Клавіша на вкладці теки (role=tab, вкладки в рядок): куди перейти. Стрілки ліворуч/праворуч — до
+ * сусідньої вкладки по колу, Home — до першої, End — до останньої. → індекс або -1 (не наша клавіша).
+ */
+export function tabKeyTarget(key, index, count) {
+  if (!(count > 0)) return -1;
+  if (key === 'ArrowRight') return (index + 1) % count;
+  if (key === 'ArrowLeft') return (index - 1 + count) % count;
+  if (key === 'Home') return 0;
+  if (key === 'End') return count - 1;
+  return -1;
+}
+
 /** Виклики команд репозиторію: назви й ключі — контракт з `src-tauri/src/excel_forms/commands.rs`. */
 export function tablesApi(invoke) {
   return Object.freeze({
