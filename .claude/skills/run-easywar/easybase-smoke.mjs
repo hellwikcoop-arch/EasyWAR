@@ -86,6 +86,17 @@ const modules = t => t.page.$$eval('#eb-grid > .eb-mod', list => list.map(n => n
 const idsOf = (t, moduleId) => t.page.$$eval(`#eb-grid > .eb-mod[data-module="${moduleId}"]`, list => list.map(n => n.getAttribute('data-id')));
 const statusIds = (t, status) => t.page.$$eval(`#eb-grid > .eb-mod[data-status="${status}"]`, list => list.map(n => n.getAttribute('data-module')));
 const focusKey = t => t.page.evaluate(() => document.activeElement?.getAttribute?.('data-fk') ?? null);
+/** Елемент із фокусом справді видно: середина його рамки у вікні, і там саме він (не шапка, не край прокрутки). */
+const focusSeen = t => t.page.evaluate(() => {
+  const n = document.activeElement;
+  if (!n || n === document.body) return false;
+  const r = n.getBoundingClientRect();
+  const x = r.left + r.width / 2;
+  const y = r.top + r.height / 2;
+  if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) return false;
+  const hit = document.elementFromPoint(x, y);
+  return Boolean(hit && (hit === n || n.contains(hit)));
+});
 const toastText = t => t.page.evaluate(() => document.querySelector('.eb-toast')?.textContent ?? '');
 const toastBad = t => t.page.evaluate(() => Boolean(document.querySelector('.eb-toast.eb-toast--error')));
 const chipCount = t => t.page.locator('.eb-fchip').count();
@@ -968,6 +979,23 @@ async function constructorShort(t) {
     await fk(t, `drag:${start[0]}`).focus();
     await page.keyboard.press('ArrowLeft');
     eq(await order(t), start, 'стрілка ліворуч на «⠿»');
+    // Крок з клавіатури, що виносить картку за край вікна, прокручує до неї: «⠿» з фокусом видно, не під краєм і не під шапкою.
+    const steps = phone(t) ? 3 : 6;
+    await toTop(t);
+    await fk(t, `drag:${start[0]}`).focus();
+    for (let i = 1; i <= steps; i += 1) {
+      await page.keyboard.press('ArrowDown');
+      await rest(t);
+      eq(await focusKey(t), `drag:${start[0]}`, `фокус на «⠿» після кроку вниз ${i}`);
+      ok(await focusSeen(t), `після кроку вниз ${i} «⠿» з фокусом видно у вікні`);
+    }
+    eq((await order(t)).indexOf(start[0]), steps, `${steps} кроки вниз`);
+    for (let i = 1; i <= steps; i += 1) {
+      await page.keyboard.press('ArrowUp');
+      await rest(t);
+      ok(await focusSeen(t), `після кроку вгору ${i} «⠿» з фокусом видно у вікні`);
+    }
+    eq(await order(t), start, 'стільки ж кроків угору — назад');
     await leaveClean(t);
   });
   await step(t, `конструктор: перетягування ${phone(t) ? 'пальцем' : 'мишею'} і з каталогу-шторки`, async () => {

@@ -674,6 +674,13 @@ test('дашборд easyBASE: конструктор — режим, «⠿» «
   // Крок: на краю лише повідомлення; переміщення озвучується в живій області.
   const nudgeFn = slice('  function nudge(id, dir, focusKey, title) {', '/* ------------------------------------------------------------------ перетягування');
   assert.ok(nudgeFn.includes('toast(edgeText(plan.edge))') && nudgeFn.includes('say(positionText(title || titleOf(id), plan.to, plan.n));'));
+  // Після кроку картку з фокусом підтягує в поле зору (перемальовування фокусує з preventScroll), з поправкою на липку шапку.
+  assert.ok(nudgeFn.includes("apply(core.nudge(state, id, dir), { focus: focusKey });\n    reveal(document.activeElement);"));
+  for (const text of ['const view = scrollView(box);', 'const top = coveredTop(view, at.left + at.width / 2) + REVEAL_GAP;',
+    'if (at.top >= top && at.bottom <= bottom) return;', 'Math.min(card.bottom - bottom, at.top - top) : card.top - top',
+    "box.scrollBy({ top: delta, behavior: motionOn() ? 'smooth' : 'auto' });", "(position === 'sticky' || position === 'fixed') && !node.contains(host)"]) {
+    assert.ok(nudgeFn.includes(text), `крок у поле зору: немає ${text}`);
+  }
 });
 
 test('дашборд easyBASE: персоналізація й карусель на картці в конструкторі — поля, число лише для читання, «↑» «↓» «✕», «Додати»', () => {

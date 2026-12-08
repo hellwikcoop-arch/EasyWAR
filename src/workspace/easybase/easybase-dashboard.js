@@ -30,6 +30,8 @@ import {
 
 const quote = text => `«${text}»`;
 const CAT_TITLE_ID = 'eb-cat-title';
+/** Відступ від краю видимої смуги, коли картку з фокусом підтягує в поле зору після кроку з клавіатури (px). */
+const REVEAL_GAP = 12;
 const message = error => String(error?.message ?? error ?? 'Не вдалося прочитати теку.');
 // Значок без кольору як єдиного носія: кожен має іконку й слово.
 const CHIP_ICON = { warn: 'warn', bad: 'bad', info: 'info' };
@@ -1352,7 +1354,33 @@ export function mountEasybaseDashboard(root, {
     if (!plan) return;
     if (plan.edge) { toast(edgeText(plan.edge)); return; }
     apply(core.nudge(state, id, dir), { focus: focusKey });
+    reveal(document.activeElement);
     say(positionText(title || titleOf(id), plan.to, plan.n));
+  }
+  /**
+   * Після кроку з клавіатури картка з фокусом («⠿», «←», «→») може піти за край видимої смуги: прокрутити так,
+   * щоб фокус було видно, а якщо картка вміщається — то й усю картку. Липку шапку easyBASE зверху враховано.
+   */
+  function reveal(node) {
+    if (!node?.isConnected || !host.contains(node)) return;
+    const box = scrollBox();
+    const view = scrollView(box);
+    const at = node.getBoundingClientRect();
+    const top = coveredTop(view, at.left + at.width / 2) + REVEAL_GAP;
+    const bottom = view.top + view.height - REVEAL_GAP;
+    if (at.top >= top && at.bottom <= bottom) return;
+    const card = (node.closest('.eb-mod') ?? node).getBoundingClientRect();
+    const delta = at.bottom > bottom ? Math.min(card.bottom - bottom, at.top - top) : card.top - top;
+    box.scrollBy({ top: delta, behavior: motionOn() ? 'smooth' : 'auto' });
+  }
+  /** Верх видимої смуги з поправкою на липку чи закріплену шапку поза дашбордом, що її накриває. */
+  function coveredTop(view, x) {
+    for (let node = document.elementFromPoint(x, view.top + 1); node && node !== document.body; node = node.parentElement) {
+      if (host.contains(node)) break;
+      const position = getComputedStyle(node).position;
+      if ((position === 'sticky' || position === 'fixed') && !node.contains(host)) return Math.max(view.top, node.getBoundingClientRect().bottom);
+    }
+    return view.top;
   }
 
   /* ------------------------------------------------------------------ перетягування (вказівник: миша, перо, дотик) */
