@@ -16,7 +16,7 @@ use super::store::{NewWrite, RepositoryFolder, TableRepositoryStore, WriteJourna
 use super::{
     check_extras, copy_for_date, document_convert, document_snapshot, docx::DocCellEdit,
     inspect_book, plan::parse_date, preview_write, read_document, read_form, resolve_file,
-    scan_folder, write_form, BookSummary, CheckExtras, DocSnapshotOutcome, DocView, FormView,
+    scan_folder, write_form_by, BookSummary, CheckExtras, DocSnapshotOutcome, DocView, FormView,
     RepoFile, WriteOutcome, WritePreview, WriteRequest,
 };
 use crate::{active_profile_id, desktop_shell, ProfileSession};
@@ -223,12 +223,15 @@ pub(crate) async fn excel_form_write(
     let sheet = request.sheet.clone();
     let record_key = if !request.restore.is_empty() {
         format!("Повернуто з історії: {}", request.restore)
+    } else if !request.undelete.is_empty() {
+        format!("Повернуто з кошика: {}", request.record_key)
     } else if request.batch.is_empty() {
         request.record_key.clone()
     } else {
         format!("Масове внесення: записів {}", request.batch.len())
     };
-    let outcome = blocking(move || write_form(&path, &request)).await?;
+    let author = store.profile_display_name(&profile_id).await;
+    let outcome = blocking(move || write_form_by(&path, &request, &author)).await?;
     let cells: Vec<String> = outcome
         .cells
         .iter()

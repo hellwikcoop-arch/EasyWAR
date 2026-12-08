@@ -76,6 +76,8 @@ pub enum ExcelFormError {
     ReadOnlyFormat(String),
     #[error("після запису значення не збіглися — файл відновлено з копії: {0}")]
     VerificationFailed(String),
+    #[error("запис не повернути з кошика: {0}")]
+    Undelete(String),
     #[error("недопустима назва файла")]
     InvalidFileName,
     #[error("копії «{0}» немає в історії файла (її могли видалити як застарілу)")]
@@ -599,6 +601,11 @@ pub struct WriteRequest {
     /// копія (уся книга); поточний вміст спершу ляже в історію, тож повернення теж можна відкотити.
     #[serde(default)]
     pub restore: String,
+    /// «Кошик»: повернути видалений запис `recordKey` з копії історії, збереженої перед
+    /// видаленням. Запис вставляється після свого колишнього сусіда зверху з тими самими
+    /// значеннями; решта файла не змінюється.
+    #[serde(default)]
+    pub undelete: String,
 }
 
 #[derive(Clone, Debug, serde::Deserialize)]
@@ -666,6 +673,9 @@ fn prepare(path: &Path, request: &WriteRequest) -> Result<Prepared, ExcelFormErr
     let (grid, layout) = detect_sheet(&bytes, format, &request.sheet)?;
     if layout.kind == FormKind::Unknown || layout.fingerprint != request.expected_fingerprint {
         return Err(ExcelFormError::StructureChanged);
+    }
+    if !request.undelete.is_empty() {
+        return prepare_undelete(path, bytes, format, request, &layout);
     }
     if request.new_record {
         return prepare_new_record(bytes, format, request, &layout);
@@ -821,6 +831,105 @@ fn leading_number(text: &str) -> Option<i64> {
 
 /// Новий запис після запису-зразка: вставка рядків, «№ з/п» (з перенумерацією
 /// наступних записів, якщо нумерація суцільна), ключові графи, далі — звичайний план.
+/// «Кошик»: видалений запис береться з копії до видалення й вставляється після запису,
+/// що стояв над ним, — нумерація зсувається так само, як при додаванні нового.
+fn prepare_undelete(
+    path: &Path,
+    bytes: Vec<u8>,
+    format: RepoFormat,
+    request: &WriteRequest,
+    layout: &FormLayout,
+) -> Result<Prepared, ExcelFormError> {
+    let copy = read_bytes(&files::history_copy_path(path, &request.undelete)?)?;
+    let (_, copy_layout) = detect_sheet(&copy, format, &request.sheet)?;
+    if copy_layout.fingerprint != layout.fingerprint {
+        return Err(ExcelFormError::Undelete(
+            "шапка аркуша змінилася після видалення — поверніть файл цілком з історії".to_owned(),
+        ));
+    }
+    let wanted = layout::normalize_key(&request.record_key);
+    let same = |record: &&layout::FormRecord| layout::normalize_key(&record.key) == wanted;
+    let index = copy_layout
+        .records
+        .iter()
+        .position(|record| same(&record))
+        .ok_or_else(|| ExcelFormError::RecordNotFound(request.record_key.clone()))?;
+    if layout.records.iter().any(|record| same(&record)) {
+        return Err(ExcelFormError::Undelete(format!(
+            "«{}» уже є у файлі",
+            request.record_key
+        )));
+    }
+    let deleted = &copy_layout.records[index];
+    let above = index
+        .checked_sub(1)
+        .map(|above| &copy_layout.records[above])
+        .ok_or_else(|| {
+            ExcelFormError::Undelete(
+                "це перший запис аркуша — поверніть файл цілком з історії".to_owned(),
+            )
+        })?;
+    // Однакові ключі (кілька «вакант») розрізняємо порядковим номером: видалення інших
+    // записів з тим самим ключем не прибирало, тож n-й у копії — це n-й і у файлі.
+    let above_key = layout::normalize_key(&above.key);
+    let same_above = |record: &&layout::FormRecord| layout::normalize_key(&record.key) == above_key;
+    let nth = copy_layout.records[..index - 1]
+        .iter()
+        .filter(|record| same_above(record))
+        .count();
+    let in_copy = copy_layout
+        .records
+        .iter()
+        .filter(|record| same_above(record))
+        .count();
+    let in_file: Vec<&layout::FormRecord> = layout
+        .records
+        .iter()
+        .filter(|record| same_above(record))
+        .collect();
+    let anchor = match in_file.get(nth) {
+        Some(anchor) if in_file.len() == in_copy => *anchor,
+        _ => {
+            return Err(ExcelFormError::Undelete(format!(
+                "не знайдено однозначно запис «{}», що стояв над видаленим",
+                above.key
+            )))
+        }
+    };
+    let raw = xlsx_patch::sheet_raw_cells(&copy, &request.sheet)?;
+    let changes = copy_layout
+        .fields
+        .iter()
+        .filter(|field| field.editable || field.key)
+        .filter(|field| Some(field.column) != copy_layout.number_column)
+        .filter(|field| {
+            !raw.get(&(deleted.row + field.row_offset, field.column))
+                .is_some_and(|cell| cell.has_formula)
+        })
+        .filter_map(|field| {
+            let value = deleted.values.get(&field.id)?.trim();
+            (!value.is_empty()).then(|| FieldChange {
+                field_id: field.id.clone(),
+                value: value.to_owned(),
+            })
+        })
+        .collect();
+    let insert = WriteRequest {
+        row: anchor.row,
+        record_key: anchor.key.clone(),
+        changes,
+        new_record: true,
+        undelete: String::new(),
+        ..request.clone()
+    };
+    let mut prepared = prepare_new_record(bytes, format, &insert, layout)?;
+    if let Some(first) = prepared.planned.first_mut() {
+        first.label = "Повернутий запис".to_owned();
+        first.after = format!("повернуто з кошика після «{}»", anchor.key);
+    }
+    Ok(prepared)
+}
+
 fn prepare_new_record(
     bytes: Vec<u8>,
     format: RepoFormat,
@@ -1283,6 +1392,49 @@ fn verify_written(
 
 /// Записує зміни у файл: перевірки, копія в історію, атомарний запис, перечитування.
 pub fn write_form(path: &Path, request: &WriteRequest) -> Result<WriteOutcome, ExcelFormError> {
+    write_form_by(path, request, "")
+}
+
+/// Скільки змінених клітинок описувати в записі історії; решта — лише лічильником.
+const HISTORY_NOTE_CELLS: usize = 30;
+/// Найдовше значення «було/стало» в записі історії, символів.
+const HISTORY_NOTE_VALUE: usize = 120;
+
+/// Дія запиту для списку версій: що саме зробили з файлом.
+pub fn request_action(request: &WriteRequest) -> &'static str {
+    if !request.restore.is_empty() {
+        "restore"
+    } else if !request.undelete.is_empty() {
+        "undelete"
+    } else if request.new_record {
+        "add"
+    } else if !request.batch.is_empty() {
+        "batch"
+    } else {
+        match request.action {
+            RecordAction::Edit => "edit",
+            RecordAction::Vacate => "vacate",
+            RecordAction::Delete => "delete",
+        }
+    }
+}
+
+fn short(value: &str) -> String {
+    let mut chars = value.chars();
+    let head: String = chars.by_ref().take(HISTORY_NOTE_VALUE).collect();
+    if chars.next().is_some() {
+        format!("{head}…")
+    } else {
+        head
+    }
+}
+
+/// Як `write_form`, з підписом автора (назва профілю) у записі історії файла.
+pub fn write_form_by(
+    path: &Path,
+    request: &WriteRequest,
+    author: &str,
+) -> Result<WriteOutcome, ExcelFormError> {
     files::ensure_not_open(path)?;
     let _lock = files::lock_for_write(path)?;
     let prepared = prepare(path, request)?;
@@ -1307,6 +1459,16 @@ pub fn write_form(path: &Path, request: &WriteRequest) -> Result<WriteOutcome, E
         "digestBefore": digest_before,
         "digestAfter": digest_after,
         "restoredFrom": request.restore,
+        "action": request_action(request),
+        "author": author.trim(),
+        "changes": prepared.planned.iter().take(HISTORY_NOTE_CELLS).map(|cell| serde_json::json!({
+            "reference": cell.reference,
+            "label": cell.label,
+            "before": short(&cell.before),
+            "after": short(&cell.after),
+        })).collect::<Vec<_>>(),
+        "changeCount": prepared.planned.len(),
+        "undeletedFrom": request.undelete,
     });
     let copy = files::save_history_copy(path, &prepared.bytes, &note)?;
     files::ensure_not_open(path)?;
@@ -1491,6 +1653,7 @@ mod tests {
             action: RecordAction::Edit,
             batch: vec![],
             restore: String::new(),
+            undelete: String::new(),
         }
     }
 
@@ -1640,6 +1803,72 @@ mod tests {
             Err(ExcelFormError::ProtectedCell(_))
         ));
         assert_eq!(files::sha256_hex(&fs::read(&path).unwrap()), fresh.digest);
+    }
+
+    #[test]
+    fn trash_returns_deleted_record_and_history_names_who_and_what() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("БР.xlsx");
+        let original = synthetic::roster_workbook();
+        fs::write(&path, &original).unwrap();
+        let view = read_form(&path, "БР").unwrap();
+        // Перший запис, який можна видалити: не вакант і не потрібний формулі.
+        let target = view.layout.records[1..]
+            .iter()
+            .find(|record| {
+                let mut probe = request(&view.layout, &view.digest, record.row, &record.key, &[]);
+                probe.action = RecordAction::Delete;
+                !record.vacant && preview_write(&path, &probe).is_ok()
+            })
+            .expect("запис для видалення")
+            .clone();
+        let mut delete = request(&view.layout, &view.digest, target.row, &target.key, &[]);
+        delete.action = RecordAction::Delete;
+        let removed = write_form_by(&path, &delete, "Синтетичний профіль").unwrap();
+
+        let history = files::list_history(&path).unwrap();
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].action, "delete");
+        assert_eq!(history[0].author, "Синтетичний профіль");
+        assert_eq!(history[0].record, target.key);
+        assert_eq!(history[0].changes[0].label, "Видалений запис");
+
+        let after = read_form(&path, "БР").unwrap();
+        let mut undelete = request(&after.layout, &after.digest, 0, &target.key, &[]);
+        undelete.undelete = removed.history_copy.clone();
+        let preview = preview_write(&path, &undelete).unwrap();
+        assert_eq!(preview.cells[0].label, "Повернутий запис");
+        write_form_by(&path, &undelete, "Синтетичний профіль").unwrap();
+        let back = read_form(&path, "БР").unwrap();
+        assert_eq!(back.layout.records.len(), view.layout.records.len());
+        let returned = back
+            .layout
+            .records
+            .iter()
+            .find(|record| record.key == target.key)
+            .expect("запис повернуто");
+        assert_eq!(returned.row, target.row);
+        assert_eq!(returned.values, target.values);
+        let grid_before = workbook::read_sheet(&original, "БР").unwrap();
+        let grid_after = workbook::read_sheet(&fs::read(&path).unwrap(), "БР").unwrap();
+        for record in &view.layout.records {
+            assert_eq!(
+                grid_after.text(record.row, 1),
+                grid_before.text(record.row, 1)
+            );
+        }
+        let history = files::list_history(&path).unwrap();
+        assert_eq!(history[0].action, "undelete");
+
+        // Запис уже у файлі — удруге не вставляється, файл не змінюється.
+        let now = read_form(&path, "БР").unwrap();
+        let mut twice = request(&now.layout, &now.digest, 0, &target.key, &[]);
+        twice.undelete = removed.history_copy;
+        assert!(matches!(
+            write_form(&path, &twice),
+            Err(ExcelFormError::Undelete(_))
+        ));
+        assert_eq!(files::sha256_hex(&fs::read(&path).unwrap()), now.digest);
     }
 
     #[test]
@@ -1906,6 +2135,7 @@ mod tests {
             action: RecordAction::Edit,
             batch: vec![],
             restore: String::new(),
+            undelete: String::new(),
         };
         assert!(matches!(
             write_form(&xls, &request),
