@@ -52,6 +52,8 @@
    не діють (і на вкладці «Файли»: плитки й панель «Стовпці» живуть поза .eb-dash); :where() дає нульову
    специфічність, тож будь-яке власне правило відступу сильніше */
 :where(.ws-easybase .eb-dash,.ws-easybase .ws-tables-files,.ws-easybase .ws-tables-columns) :where(h1,h2,h3,h4,p){margin:0}
+/* Панель «Стовпці» між вкладками аркушів і інструментами файла — з проміжками до сусідів (P6 review F2). */
+.ws-easybase .ws-tables-columns-slot{margin-block:12px}
 .ws-easybase .eb-sr{position:absolute!important;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
 .ws-easybase .eb-edit-only{display:none!important}
 .ws-easybase[data-mode="edit"] .eb-edit-only{display:inline-flex!important}
@@ -398,7 +400,7 @@
 .ws-easybase .eb-links-item,.ws-easybase .eb-links-decision{display:grid;gap:6px;min-width:0;padding:8px 10px;border:1px solid var(--line-2);border-radius:10px;background:color-mix(in srgb,var(--muted) 5%,transparent)}
 .ws-easybase .eb-links-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;min-width:0;font-size:14px;line-height:1.4}
 .ws-easybase .eb-links-head > b{overflow-wrap:anywhere}
-.ws-easybase .eb-links-head > b[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+.ws-easybase .eb-links-head > b[tabindex]:focus-visible{outline:2px solid var(--eb-focus);outline-offset:2px;border-radius:4px}
 .ws-easybase .eb-links-field{/* ds:caption */color:var(--muted);font-size:12.5px}
 .ws-easybase .eb-links-vals{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
 .ws-easybase .eb-links-rec{max-width:100%;white-space:normal;text-align:left;border-radius:10px;overflow-wrap:anywhere}

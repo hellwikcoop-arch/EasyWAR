@@ -171,6 +171,16 @@ test('P6 review: шторка «Зв’язки таблиць» — числа 
   assert.ok(dash.includes("part.panel ? `${p}panel` : `${p}open`"));
 });
 
+test('P6 review: проміжки панелі «Стовпці», кільце фокуса назви в шторці — var(--eb-focus); рішення «Файлів» пишуться одразу', () => {
+  const css = read('src/workspace/easybase/easybase-modules.css');
+  assert.ok(css.includes('.ws-easybase .ws-tables-columns-slot{margin-block:12px}'), 'панель «Стовпці» не прилипає до вкладок аркушів');
+  assert.ok(css.includes('.ws-easybase .eb-links-head > b[tabindex]:focus-visible{outline:2px solid var(--eb-focus);'), 'кільце фокуса — var(--eb-focus)');
+  assert.doesNotMatch(css, /focus-visible\{outline:2px solid var\(--accent\)/u, 'жодного кільця фокуса кольором акценту');
+  // Рішення з вкладки «Файли» записуються в документ теки одразу (P6 review F1).
+  const dash = read('src/workspace/easybase/easybase-dashboard.js');
+  assert.ok(dash.includes('const ok = apply(next, { now: true });'));
+});
+
 test('каталог: пошук за основами слів, апостроф будь-якого написання, фільтри й лічильники', () => {
   assert.equal(normWord('З’ЯВИТЬСЯ'), normWord("з'явиться"));
   assert.equal(normWord('зʼявиться'), normWord("з'явиться"));
