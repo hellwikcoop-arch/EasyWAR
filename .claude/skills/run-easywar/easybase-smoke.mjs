@@ -29,7 +29,7 @@ function playwright() {
   try { return require('playwright'); } catch { /* немає в проєкті — беремо глобальний */ }
   return require(path.join(execSync('npm root -g').toString().trim(), 'playwright'));
 }
-const { PERSONAL_VALUES, SYNTHETIC_FOLDER } = await import(new URL('../../../tests/fixtures/easybase-synthetic.mjs', import.meta.url).href);
+const { PERSONAL_VALUES, SYNTHETIC_FOLDER, SYNTHETIC_FILES } = await import(new URL('../../../tests/fixtures/easybase-synthetic.mjs', import.meta.url).href);
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : fallback; };
@@ -55,6 +55,11 @@ const STRIP_LOCKED = 'Рішення easyBASE недоступні: дані п�
 const MOTION = { on: 'Анімація: увімк.', off: 'Анімація: вимк.', system: 'Анімація: вимк. (налаштування системи)' };
 // Конструктор (P5): тексти прототипу; довгі — з ядра конструктора, щоб не розійтися з ним у розділових знаках.
 const { RESET: RESET_TEXTS, leaveText } = await import(new URL('../../../src/workspace/easybase/easybase-edit-core.js', import.meta.url).href);
+// «За стовпцями» (P6): тексти з ядер, щоб смоук не розійшовся з ними в розділових знаках.
+const { MSG: CATALOG_MSG } = await import(new URL('../../../src/workspace/easybase/easybase-catalog-core.js', import.meta.url).href);
+const { fileKeptText } = await import(new URL('../../../src/workspace/easybase/easybase-state-core.js', import.meta.url).href);
+const { restoredText } = await import(new URL('../../../src/workspace/easybase/easybase-columns-core.js', import.meta.url).href);
+const ROSTER_FILE = SYNTHETIC_FILES.cmd;
 const LEAVE_TITLE = 'Прийняти зміни?';
 const LEAVE_BUTTONS = ['leave-stay:Редагувати далі', 'leave-discard:Не приймати', 'leave-accept:Прийняти'];
 const EDIT_ENTER = 'Конструктор увімкнено. Зміни зберігаються лише після того, як ви їх приймете.';
@@ -498,10 +503,23 @@ async function catalog(t, { shots = false } = {}) {
   await hitFk(t, 'cat-all');
   eq(await shown(), all, '«Показати всі» повертає весь каталог');
   eq(await fk(t, 'cat-search').inputValue(), '', 'поле пошуку очищено');
-  eq(await fk(t, 'cat-view:columns').getAttribute('aria-disabled'), 'true', '«За стовпцями» позначено недоступним');
+  // «За стовпцями»: перемикач-сегмент (aria-pressed), вибір таблиці, стовпці з «Видалити стовпець…»; назад — «Модулі».
+  eq(await fk(t, 'cat-view:modules').getAttribute('aria-pressed'), 'true', 'каталог відкривається на «Модулі»');
   await hitFk(t, 'cat-view:columns');
-  has(await toastText(t), 'з’явиться в наступному кроці', '«За стовпцями» пояснює');
-  await dropToast(t);
+  await until(t, () => Boolean(document.querySelector('.eb-dock .eb-cat-columns')), null, 'каталог «За стовпцями»');
+  eq([await fk(t, 'cat-view:columns').getAttribute('aria-pressed'), await fk(t, 'cat-view:modules').getAttribute('aria-pressed')],
+    ['true', 'false'], '«За стовпцями» вибрано, «Модулі» знято');
+  eq(await focusKey(t), 'cat-view:columns', 'фокус лишився на «За стовпцями»');
+  has(await liveText(t), 'За стовпцями', 'живий регіон каже, який вигляд каталогу');
+  ok((await fk(t, 'cat-table').locator('option').count()) > 1, 'вибір таблиці: кілька таблиць');
+  ok((await page.locator('.eb-dock .eb-cat-columns [data-fk^="cc-del:"]').count()) > 0, 'стовпці з «Видалити стовпець…»');
+  eq(await page.locator('.eb-dock .eb-cat-card').count(), 0, 'у вигляді «За стовпцями» карток модулів немає');
+  await privacy(t, 'каталог «За стовпцями»');
+  if (narrow(t)) await trapped(t, '.eb-dock', 8);
+  if (shots) await shot(t, 'catalog-columns');
+  await hitFk(t, 'cat-view:modules');
+  await until(t, () => document.querySelectorAll('.eb-dock .eb-cat-card').length > 0, null, 'каталог «Модулі»');
+  eq(await shown(), all, 'назад на «Модулі»: увесь каталог');
   if (shots) await shot(t, 'catalog');
   const target = (await fk(t, 'cat-place:unit-card').count()) ? 'unit-card'
     : (await page.locator('.eb-dock [data-fk^="cat-place:"]').first().getAttribute('data-fk')).slice('cat-place:'.length);
@@ -711,6 +729,173 @@ async function filesTab(t, { shots = false } = {}) {
   await until(t, () => document.querySelectorAll('.ws-tables-files .eb-file').length > 0, null, 'назад до плиток');
   await tabTo(t, 'dash');
   await ready(t);
+}
+
+/* ------------------------------------------------------------------ «За стовпцями» (P6, частина 2) */
+
+const READ_CMDS = new Set(['table_repo_list_folders', 'table_repo_scan', 'excel_form_inspect', 'excel_form_read', 'excel_form_check_extras',
+  'excel_form_folder_journal', 'excel_form_history', 'collective_share_inbox', 'profile_data_get', 'profile_data_set', 'profile_data_remove',
+  'profile_data_list']);
+const callsFrom = (t, from) => t.page.evaluate(n => window.__EASYBASE_MOCK__.calls.slice(n).map(c => ({ cmd: c.cmd, fileName: c.fileName ?? null })), from);
+const callCount = t => t.page.evaluate(() => window.__EASYBASE_MOCK__.calls.length);
+/** Документ теки в пам’яті макета (рядком): рішення easyBASE лягають сюди, а не у файл. */
+const folderDoc = t => t.page.evaluate(() => {
+  const doc = Object.entries(window.__EASYBASE_MOCK__.dump()).find(([k]) => k.startsWith('tables.easybase.'))?.[1];
+  return typeof doc === 'string' ? doc : JSON.stringify(doc ?? '');
+});
+async function openColumns(t) {
+  if (!(await t.page.locator('.eb-layout[data-dock="open"]').count())) {
+    await hitFk(t, (await fk(t, 'edit-catalog').count()) ? 'edit-catalog' : 'catalog-toggle');
+    await until(t, () => Boolean(document.querySelector('.eb-layout[data-dock="open"]')), null, 'каталог відкрився');
+  }
+  if ((await fk(t, 'cat-view:columns').getAttribute('aria-pressed')) !== 'true') await hitFk(t, 'cat-view:columns');
+  await until(t, () => Boolean(document.querySelector('.eb-dock .eb-cat-columns')), null, 'каталог «За стовпцями»');
+}
+async function closeCatalog(t) {
+  if (!(await t.page.locator('.eb-layout[data-dock="open"]').count())) return;
+  if ((await fk(t, 'cat-view:columns').getAttribute('aria-pressed')) === 'true') await hitFk(t, 'cat-view:modules');
+  if (narrow(t)) await t.page.keyboard.press('Escape'); else await hitFk(t, 'cat-close');
+  await until(t, () => !document.querySelector('.eb-layout[data-dock="open"]'), null, 'каталог закрито');
+}
+/** Ключ «Видалити стовпець…» графи `label` у вибраній таблиці. */
+const delKey = (t, label) => t.page.evaluate(l => [...document.querySelectorAll('.eb-dock [data-fk^="cc-del:"]')]
+  .map(n => n.getAttribute('data-fk')).find(k => k.endsWith(`|${l.toLocaleLowerCase('uk')}`)) ?? null, label);
+
+/**
+ * «Видалити стовпець…» → попередження (alertdialog) з чесним кінцем, Escape, «Видалити стовпець» → «Приховані в easyBASE»,
+ * «Повернути»; жодного запису у файл, рішення — у документі теки. Далі в конструкторі «Додати стовпці…»: закритий варіант
+ * для техніки (книга ПММ) каже причину, «Перевірки» додаються до основної таблиці, модуль — «Немає даних» з підказкою
+ * й «Відкрити в EasyGreen» (маршрут редактора, без запису); «Не приймати» прибирає і стовпці, і модуль.
+ */
+async function columnsFlow(t, { shots = false } = {}) {
+  const { page } = t;
+  await toTop(t);
+  await dropToast(t);
+  await openColumns(t);
+  await fk(t, 'cat-table').selectOption({ label: ROSTER_FILE });
+  await until(t, () => document.activeElement?.getAttribute('data-fk') === 'cat-table', null, 'фокус на виборі таблиці');
+  const key = await delKey(t, 'Військове звання');
+  ok(key, '«Видалити стовпець…» для «Військове звання»');
+  const id = key.slice('cc-del:'.length);
+  const from = await callCount(t);
+  await hitFk(t, key);
+  await until(t, () => Boolean(document.querySelector('.eb-dialog')), null, 'попередження «Видалити стовпець…»');
+  const warn = await page.evaluate(() => {
+    const box = document.querySelector('.eb-dialog');
+    return { role: box.getAttribute('role'), title: box.querySelector('.eb-dialog-title')?.textContent ?? '',
+      described: document.getElementById(box.getAttribute('aria-describedby'))?.textContent ?? '',
+      modules: [...box.querySelectorAll('.eb-dialog-list li')].map(n => n.textContent),
+      buttons: [...box.querySelectorAll('.eb-dialog-actions button')].map(n => `${n.getAttribute('data-fk')}:${n.textContent}`) };
+  });
+  eq(warn.role, 'alertdialog', 'попередження — alertdialog');
+  eq(warn.title, 'Видалити стовпець «Військове звання»?', 'заголовок попередження');
+  ok(warn.described.endsWith(fileKeptText(ROSTER_FILE)), `попередження закінчується чесно: «${warn.described}»`);
+  ok(warn.modules.some(text => text.startsWith('Військові звання')), `модулі, що втратять дані: ${JSON.stringify(warn.modules)}`);
+  eq(warn.buttons, ['del-cancel:Скасувати', 'del-ok:Видалити стовпець'], 'кнопки попередження й їхній порядок');
+  eq(await focusKey(t), 'del-cancel', 'фокус на «Скасувати»');
+  await trapped(t, '.eb-dialog', 6);
+  await inViewport(t, page.locator('.eb-dialog'), 'попередження');
+  if (shots) await shot(t, 'column-delete');
+  await page.keyboard.press('Escape');
+  await noDialog(t, 'Escape у попередженні');
+  eq(await focusKey(t), key, 'Escape повертає фокус на «Видалити стовпець…»');
+  await hitFk(t, key);
+  await hitFk(t, 'del-ok');
+  await noDialog(t, '«Видалити стовпець»');
+  const hidden = `Стовпець «Військове звання» приховано в easyBASE. ${fileKeptText(ROSTER_FILE)}`;
+  eq(await toastText(t), hidden, 'повідомлення після видалення');
+  eq(await liveText(t), hidden, 'повідомлення дійшло до живого регіону');
+  await until(t, k => document.activeElement?.getAttribute('data-fk') === k, `cc-back:${id}`, 'фокус на «Повернути»');
+  eq(await fk(t, key).count(), 0, 'графи немає серед стовпців таблиці');
+  has(await page.locator('.eb-dock .eb-cat-columns').textContent(), 'Приховані в easyBASE · 1', 'графа — у «Приховані в easyBASE»');
+  await until(t, () => {
+    const doc = Object.entries(window.__EASYBASE_MOCK__.dump()).find(([k]) => k.startsWith('tables.easybase.'))?.[1];
+    const text = typeof doc === 'string' ? doc : JSON.stringify(doc ?? '');
+    return /"hiddenColumns":\s*\[[^\]]*військове звання/u.test(text);
+  }, null, 'рішення записано в документ теки (decisions.hiddenColumns)', 5000);
+  if (shots) await shot(t, 'column-hidden');
+  await hitFk(t, `cc-back:${id}`);
+  eq(await toastText(t), restoredText('Військове звання'), 'повідомлення після «Повернути»');
+  await until(t, k => document.activeElement?.getAttribute('data-fk') === k, key, 'фокус знову на «Видалити стовпець…»');
+  const writes = (await callsFrom(t, from)).filter(c => !READ_CMDS.has(c.cmd));
+  eq(writes, [], 'видалення й повернення графи нічого не пишуть у файли');
+  await until(t, () => {
+    const doc = Object.entries(window.__EASYBASE_MOCK__.dump()).find(([k]) => k.startsWith('tables.easybase.'))?.[1];
+    const text = typeof doc === 'string' ? doc : JSON.stringify(doc ?? '');
+    return /"hiddenColumns":\s*\[/u.test(text) && !/"hiddenColumns":\s*\[[^\]]*військове звання/u.test(text);
+  }, null, 'графу повернуто і в документі теки', 5000);
+  await dropToast(t);
+  await closeCatalog(t);
+
+  // «Додати стовпці…» — у конструкторі: «Не приймати» прибирає і стовпці, і поставлений модуль.
+  await enterEdit(t);
+  // На широкому екрані каталог у конструкторі відкривається поруч сам; інакше — кнопкою смуги.
+  if (!(await page.locator('.eb-layout[data-dock="open"]').count())) await hitFk(t, 'edit-catalog');
+  await until(t, () => Boolean(document.querySelector('.eb-layout[data-dock="open"] .eb-cat-card')), null, 'каталог у конструкторі');
+  ok(await fk(t, 'cat-add:fleet').count(), '«Додати стовпці…» у модуля «Справність техніки»');
+  await hitFk(t, 'cat-add:fleet');
+  await until(t, () => Boolean(document.querySelector('.eb-dialog .eb-choices')), null, 'діалог «Додати стовпці…»');
+  eq((await dlg(t)).title, 'Додати стовпці для модуля «Справність техніки»?', 'заголовок діалогу техніки');
+  eq(await fk(t, 'cols-main').getAttribute('aria-disabled'), 'true', 'техніка: основна таблиця (книга ПММ) закрита');
+  eq(await focusKey(t), 'cols-own', 'фокус на радженому варіанті «окрема таблиця»');
+  await fk(t, 'cols-main').focus();
+  await page.keyboard.press('Enter');
+  has(await liveText(t), 'Цей варіант недоступний: Книга «Додаток по ПММ.xlsx» — про пальне', 'закритий варіант каже причину');
+  eq(await page.locator('.eb-dialog').count(), 1, 'закритий варіант діалог не закриває');
+  await trapped(t, '.eb-dialog', 6);
+  if (shots) await shot(t, 'columns-add-fleet');
+  await page.keyboard.press('Escape');
+  await noDialog(t, 'Escape у «Додати стовпці…»');
+  eq(await focusKey(t), 'cat-add:fleet', 'фокус повернувся на «Додати стовпці…»');
+  await hitFk(t, 'cat-add:checks');
+  await until(t, () => Boolean(document.querySelector('.eb-dialog .eb-choices')), null, 'діалог «Додати стовпці…» для перевірок');
+  eq(await focusKey(t), 'cols-main', 'перевірки: фокус на радженій основній таблиці');
+  await hitFk(t, 'cols-main');
+  await noDialog(t, '«Додати до основної таблиці»');
+  eq(await toastText(t), CATALOG_MSG.unfilled, 'повідомлення про додані стовпці');
+  await until(t, () => document.activeElement?.getAttribute('data-fk') === 'cat-place:checks', null, 'фокус на «Поставити»');
+  has(await page.locator('.eb-dock .eb-cat-card[data-module="checks"]').textContent(), CATALOG_MSG.unfilled, 'картка каталогу каже, що робити далі');
+  ok(await fk(t, 'cat-editor:checks').count(), 'картка каталогу: «Відкрити в EasyGreen»');
+  const placed = await placeFromCatalog(t, 'checks');
+  const unfilled = card(t, placed);
+  eq(await unfilled.getAttribute('data-status'), 'empty', 'поставлений модуль — без даних');
+  has(await unfilled.textContent(), `Немає даних${CATALOG_MSG.unfilled}`, 'картка: «Немає даних» і підказка §1.9');
+  await scrollToCard(t, placed);
+  if (shots) await shot(t, 'columns-unfilled');
+  const before = await callCount(t);
+  await hitFk(t, `editor:${placed}`);
+  has(await liveText(t), 'відкривається у вікні EasyGreen', 'живий регіон: файл відкривається в EasyGreen');
+  eq((await callsFrom(t, before)).filter(c => c.cmd === 'table_repo_open_in_editor'), [{ cmd: 'table_repo_open_in_editor', fileName: ROSTER_FILE }],
+    '«Відкрити в EasyGreen» — маршрут редактора для основної таблиці');
+  ok(!(await folderDoc(t)).includes('add.checks'), 'до «Прийняти» стовпці в документ теки не записано');
+  await leaveWith(t, () => hitFk(t, 'edit-done'), 'discard');
+  await until(t, () => !document.querySelector('.ws-easybase[data-mode="edit"]'), null, 'конструктор вимкнено');
+  eq(await idsOf(t, 'checks'), [], '«Не приймати» прибрав поставлений модуль');
+  ok(!(await folderDoc(t)).includes('add.checks'), '«Не приймати»: доданих стовпців у документі теки немає');
+  await hitFk(t, 'catalog-toggle');
+  await until(t, () => Boolean(document.querySelector('.eb-layout[data-dock="open"] .eb-cat-card')), null, 'каталог після «Не приймати»');
+  ok(await fk(t, 'cat-add:checks').count(), '«Не приймати» повернув «Додати стовпці…» у «Перевірок»');
+  await closeCatalog(t);
+}
+
+/** Короткий варіант на вужчих екранах: попередження вміщається, пастка фокусу, Escape повертає фокус. */
+async function columnsShort(t, { shots = false } = {}) {
+  const { page } = t;
+  await toTop(t);
+  await openColumns(t);
+  await inViewport(t, fk(t, 'cat-table'), 'вибір таблиці');
+  const key = await page.locator('.eb-dock [data-fk^="cc-del:"]').first().getAttribute('data-fk');
+  await hitFk(t, key);
+  await until(t, () => Boolean(document.querySelector('.eb-dialog')), null, 'попередження «Видалити стовпець…»');
+  eq(await page.locator('.eb-dialog').getAttribute('role'), 'alertdialog', 'попередження — alertdialog');
+  eq(await focusKey(t), 'del-cancel', 'фокус на «Скасувати»');
+  await inViewport(t, page.locator('.eb-dialog'), 'попередження на вузькому екрані');
+  await trapped(t, '.eb-dialog', 6);
+  if (shots) await shot(t, 'column-delete');
+  await page.keyboard.press('Escape');
+  await noDialog(t, 'Escape у попередженні');
+  eq(await focusKey(t), key, 'Escape повертає фокус на «Видалити стовпець…»');
+  await closeCatalog(t);
 }
 
 async function reloadKeeps(t) {
@@ -1983,6 +2168,8 @@ async function fullWalk(t) {
 
   await step(t, '«Файли»: плитки E1/E2 і модулі; «Стовпці»: стани, «приховано», «Підтвердити» / «Це не вона», примітка про телефони', () => filesTab(t, { shots: true }));
 
+  await step(t, '«За стовпцями»: «Видалити стовпець…» з чесним текстом, «Повернути»; «Додати стовпці…» у конструкторі, «Немає даних», «Відкрити в EasyGreen», «Не приймати»', () => columnsFlow(t, { shots: true }));
+
   await step(t, 'посилання: tab=tables без mode → «Льотний склад»; focus=fuel → картка «Пальне»', async () => {
     const folder = (await mockInfo(t)).folder.id;
     await open(t, '&tab=tables');
@@ -2030,6 +2217,7 @@ async function shortWalk(t) {
   await step(t, 'вкладки теки вміщаються: стрілки, Home, End', () => tabs(t));
   await step(t, '«Льотний склад»: фільтри дашборда, осіб = kpi-people', () => peopleFilters(t, { shots: phone(t) }));
   await step(t, '«Файли» і «Стовпці» вміщаються; рішення про роль', () => filesTab(t, { shots: phone(t) }));
+  await step(t, '«За стовпцями»: попередження «Видалити стовпець…» вміщається, пастка фокусу, Escape', () => columnsShort(t, { shots: phone(t) }));
   await constructorShort(t);
   await step(t, 'перезавантаження відновлює розклад', async () => {
     await reloadKeeps(t);
@@ -2057,7 +2245,7 @@ async function touchTargets(t) {
     const small = () => page.evaluate(() => {
       const sel = ['.eb-bar button', '.eb-bar select', '.eb-head-actions button', '.eb-tab', '.eb-period-select', '.eb-edit-bar button',
         '.eb-mod-tools button', '.eb-personal button', '.eb-personal input', '.eb-personal select', '.eb-personal textarea', '.eb-slide-tools button',
-        '.eb-slides-add button', '.eb-slides-add select', '.eb-dialog button', '.eb-menu button', '.eb-dock button', '.eb-dock input'].join(', ');
+        '.eb-slides-add button', '.eb-slides-add select', '.eb-dialog button', '.eb-menu button', '.eb-dock button', '.eb-dock input', '.eb-dock select'].join(', ');
       return [...document.querySelectorAll(sel)].filter(n => n.offsetWidth || n.offsetHeight).map(n => ({ n, r: n.getBoundingClientRect() }))
         .filter(({ r }) => Math.round(r.width) < 44 || Math.round(r.height) < 44)
         .map(({ n, r }) => `${n.getAttribute('data-fk') ?? n.textContent.trim().slice(0, 16)} ${Math.round(r.width)}×${Math.round(r.height)}`);
@@ -2077,6 +2265,15 @@ async function touchTargets(t) {
       await hitFk(tt, 'edit-catalog');
       await until(tt, () => Boolean(document.querySelector('.eb-layout[data-dock="open"] .eb-cat-card')), null, 'шторка каталогу');
       eq(await small(), [], 'шторка каталогу: цілі не менші за 44 px');
+      await hitFk(tt, 'cat-view:columns');
+      await until(tt, () => Boolean(document.querySelector('.eb-dock .eb-cat-columns')), null, 'каталог «За стовпцями» на дотиковому екрані');
+      eq(await small(), [], 'каталог «За стовпцями»: цілі не менші за 44 px');
+      await hitFk(tt, 'cat-view:modules');
+      await until(tt, () => Boolean(document.querySelector('.eb-dock .eb-cat-card')), null, 'каталог «Модулі» на дотиковому екрані');
+      await hitFk(tt, 'cat-add:checks');
+      await until(tt, () => Boolean(document.querySelector('.eb-dialog .eb-choices')), null, '«Додати стовпці…» на дотиковому екрані');
+      eq(await small(), [], '«Додати стовпці…»: варіанти й кнопки не менші за 44 px');
+      await page.keyboard.press('Escape');
       await page.keyboard.press('Escape');
       const first = (await order(tt))[0];
       await menuOpen(tt, first);
