@@ -18,7 +18,7 @@ import { createEmblem, el } from './easybase-emblem.js';
 import { createPeople, peopleData } from './easybase-hero.js';
 import {
   CAT_FILTERS, CONSTRUCTOR_SOON, EMPTY_DASHBOARD, MOTION_TEXT, NO_FILTERS, PERIOD_CAPTION, PERIOD_HINT, PERSONAL_EDIT, PHONES_NOTE,
-  SLIDE_TEXT, TITLE, TURN, addsText, artOptions, bannerSourceOptions, canTable, cardBadges, catalogMeta, catalogView, countdownText,
+  SLIDE_TEXT, TITLE, TURN, addsText, artOptions, bannerNumberHint, bannerSourceOptions, canTable, cardBadges, catalogMeta, catalogView, countdownText,
   decisionsChanged, filterText, focusTarget, gridRows, menuModel, periodOptions, personalFields, personalGroupLabel, slideAddGroups,
   slideAddedText, slideEdgeText, slideKey, slideMovedText, slidePlan, slideRemovedText, stateText, staleInstances,
   subLine, titleParts,
@@ -692,7 +692,8 @@ export function mountEasybaseDashboard(root, {
       const chart = el('div', { class: 'eb-chart', 'data-chart': id });
       body.append(chart);
       jobs.push(() => drawChart(chart, inst, res, asTable));
-      if (edit && ok && PERSONAL_EDIT.includes(inst.moduleId)) card.append(personalForm(inst, res, chart));
+      // Поля на картці — і тоді, коли показника банера немає на цих таблицях: інакше його не змінити й не перейменувати банер.
+      if (edit && PERSONAL_EDIT.includes(inst.moduleId)) card.append(personalForm(inst, res, chart));
     }
     // Карусель редагується на картці навіть порожня: інакше в неї нічого не додати, крім меню модулів.
     if (edit && inst.moduleId === 'p-carousel' && !ui.loading) card.append(slideEditor(inst));
@@ -811,7 +812,8 @@ export function mountEasybaseDashboard(root, {
         const hintId = `eb-number-hint-${id}`;
         number = el('input', { class: 'eb-input', type: 'text', readonly: true, 'aria-readonly': 'true', 'aria-describedby': hintId,
           'data-fk': `number:${id}`, value: res.view?.valueText ?? '' });
-        box.append(field(item.label, number, true), el('p', { class: 'eb-note eb-note--sm', id: hintId, text: item.hint }));
+        // Показника немає (чи файл не читається) — поле порожнє, а підказка каже чому.
+        box.append(field(item.label, number, true), el('p', { class: 'eb-note eb-note--sm', id: hintId, text: bannerNumberHint(res) }));
       } else if (item.type === 'art') {
         box.append(el('div', { class: 'eb-seg eb-seg--sm', role: 'group', 'aria-label': item.label }, artOptions(settings.art).map(option =>
           button('eb-seg-btn', option.label, `art:${id}:${option.key}`, () => apply(core.setSettings(state, id, { art: option.key }),

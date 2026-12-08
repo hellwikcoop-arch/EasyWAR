@@ -282,6 +282,7 @@ export const PERSONAL_EDIT = Object.freeze(['p-banner', 'p-text', 'p-image']);
 export const PERSONAL_TEXT = Object.freeze({
   heading: 'Заголовок', text: 'Текст', source: 'Показник', number: 'Число', caption: 'Підпис', art: 'Зображення',
   unavailable: ' — немає на цих таблицях',
+  noNumber: 'Зараз числа немає:',
 });
 /** Назва групи полів на картці: «Налаштування модуля «Банер»». */
 export const personalGroupLabel = title => `Налаштування модуля ${quote(title)}`;
@@ -311,6 +312,15 @@ export function bannerSourceOptions(sources, current) {
   return arr(sources).map(source => ({
     id: source.id, label: `${source.title}${source.available ? '' : PERSONAL_TEXT.unavailable}`, disabled: !source.available, selected: source.id === current,
   }));
+}
+
+/**
+ * Підказка під числом банера. Коли показник є — лише `MSG.bannerNumber`; коли його немає на цих таблицях (чи файл
+ * не читається), — ще й причина з виду модуля: поле лишається порожнім, а «Показник» можна змінити тут же.
+ */
+export function bannerNumberHint(res) {
+  const reason = res?.status === 'ok' ? '' : String(res?.meta?.hint || res?.meta?.statusText || '').trim();
+  return reason ? `${MSG.bannerNumber} ${PERSONAL_TEXT.noNumber} ${reason}` : MSG.bannerNumber;
 }
 
 /** Вибір зображення: три вбудовані малюнки, поточний позначено. */

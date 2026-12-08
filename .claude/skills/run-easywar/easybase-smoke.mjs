@@ -1584,6 +1584,54 @@ async function fullWalk(t) {
     eq((await statusIds(t, 'error')).length, 0, 'помилка зникла, коли книга читається');
   });
 
+  await step(t, 'банер, чий показник не читається: поля на картці лишаються, «Число» порожнє з причиною, «Показник» можна змінити', async () => {
+    await enterEdit(t);
+    const banner = await placeFromCatalog(t, 'p-banner');
+    await fk(t, `source:${banner}`).selectOption('kpi-fuel');
+    await page.waitForTimeout(80);
+    await fk(t, `heading:${banner}`).fill('Банер ПММ');
+    await leaveWith(t, () => hitFk(t, 'edit-done'), 'accept');
+    await mock(t, { readError: true });
+    await page.reload();
+    await ready(t);
+    ok(await card(t, banner).getAttribute('data-status'), 'банер без показника — у стані «немає даних»');
+    await enterEdit(t);
+    const form = await personalForm(t, banner);
+    ok(form, 'поля банера на картці є, хоч показник не читається');
+    eq(form.keys, [`heading:${banner}`, `text:${banner}`, `source:${banner}`, `number:${banner}`], 'усі поля банера на місці');
+    eq(await fk(t, `number:${banner}`).inputValue(), '', '«Число» порожнє, коли показника немає');
+    eq(form.number.slice(0, 2), [true, 'true'], '«Число» лише для читання');
+    has(form.number[2], `${BANNER_NUMBER} Зараз числа немає: `, 'підказка під «Число» каже, що числа зараз немає');
+    has(form.number[2], 'пошкоджено або не читається', 'підказка під «Число» називає причину');
+    eq(await fk(t, `source:${banner}`).inputValue(), 'kpi-fuel', '«Показник» лишається тим, що обрано');
+    await scrollToIn(t, card(t, banner));
+    await shot(t, 'banner-no-source');
+    // Заголовок редагується; інший доступний показник повертає число.
+    await fk(t, `heading:${banner}`).click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' (синт.)');
+    eq(await fk(t, `heading:${banner}`).inputValue(), 'Банер ПММ (синт.)', 'заголовок банера редагується без показника');
+    eq(await focusKey(t), `heading:${banner}`, 'фокус лишається в заголовку');
+    const opts = await fk(t, `source:${banner}`).evaluate(sel => [...sel.options].map(o => ({ value: o.value, off: o.disabled })));
+    const other = opts.find(o => !o.off);
+    ok(other, 'у «Показник» є доступний показник');
+    await fk(t, `source:${banner}`).selectOption(other.value);
+    await page.waitForTimeout(80);
+    eq(await card(t, banner).getAttribute('data-status'), null, 'з доступним показником банер працює');
+    const num = await fk(t, `number:${banner}`).inputValue();
+    ok(num.length > 0, 'у «Число» з’явилося число');
+    eq(num, await bannerNum(t, banner), '«Число» = число на картці');
+    eq((await personalForm(t, banner)).number[2], BANNER_NUMBER, 'з показником підказка без причини');
+    await leaveWith(t, () => hitFk(t, 'edit-done'), 'discard');
+    await mock(t, { readError: null });
+    await page.reload();
+    await ready(t);
+    await enterEdit(t);
+    await menuPick(t, banner, 'remove');
+    await leaveWith(t, () => hitFk(t, 'edit-done'), 'accept');
+    eq((await idsOf(t, 'p-banner')).length, 0, 'банер прибрано');
+  });
+
   await step(t, 'закритий профіль: примітка, розклад не записується, після входу — збережений', async () => {
     await mock(t, { locked: true });
     await page.reload();

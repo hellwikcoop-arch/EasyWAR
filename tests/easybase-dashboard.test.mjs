@@ -13,7 +13,7 @@ import { createEasybaseCore } from '../src/workspace/easybase/easybase-views-cor
 import { MINE_TO_MODULE as MINE } from '../src/workspace/tables-mine-core.js';
 import {
   CAT_FILTERS, CONSTRUCTOR_SOON, MINE_TO_MODULE, PERIOD_CAPTION, PERSONAL_EDIT, PERSONAL_TEXT, PHONES_NOTE, SLIDE_TEXT, TITLE, TURN,
-  addsText, artOptions, bannerSourceOptions, canTable, cardBadges, catMatch, catPass, catalogMeta, catalogView, countdownText, decisionsChanged,
+  addsText, artOptions, bannerNumberHint, bannerSourceOptions, canTable, cardBadges, catMatch, catPass, catalogMeta, catalogView, countdownText, decisionsChanged,
   filterText, focusTarget, gridRows, menuModel, normWord, periodOptions, personalFields, personalGroupLabel, slideAddGroups, slideAddedText,
   slideEdgeText, slideKey, slideMovedText, slidePlan, slideRemovedText, stateText, staleInstances, stemOf, subLine, titleParts,
 } from '../src/workspace/easybase/easybase-dashboard-core.js';
@@ -467,6 +467,24 @@ test('персоналізація на картці: поля банера, н�
   }
   assert.ok(options.some(option => option.disabled) && options.some(option => !option.disabled), 'на синтетичній теці є й доступні, й ні');
   assert.deepEqual(bannerSourceOptions(null, 'x'), []);
+  // Число банера без показника: поле порожнє, підказка — чому, а з показником — лише «береться з даних».
+  const missing = sources.find(source => !source.available);
+  const present = sources.find(source => source.available);
+  const placed = core.place(plain, 'p-banner');
+  const bannerId = placed.layout.instances.at(-1).id;
+  const gone = core.viewFor(bannerId, core.setSettings(placed, bannerId, { source: missing.id }));
+  assert.notEqual(gone.status, 'ok');
+  assert.equal(gone.view, null);
+  assert.ok(gone.meta.hint, 'у виду є причина');
+  assert.equal(bannerNumberHint(gone), `Число береться з даних. Вписати його вручну не можна. Зараз числа немає: ${gone.meta.hint}`);
+  const shown = core.viewFor(bannerId, core.setSettings(placed, bannerId, { source: present.id }));
+  assert.equal(shown.status, 'ok');
+  assert.equal(bannerNumberHint(shown), MSG.bannerNumber);
+  assert.equal(bannerNumberHint({ status: 'error', meta: { statusText: 'Не вдалося прочитати таблицю' } }),
+    'Число береться з даних. Вписати його вручну не можна. Зараз числа немає: Не вдалося прочитати таблицю');
+  assert.equal(bannerNumberHint({ status: 'empty', meta: {} }), MSG.bannerNumber);
+  assert.equal(bannerNumberHint(null), MSG.bannerNumber);
+  assert.equal(PERSONAL_TEXT.noNumber, 'Зараз числа немає:');
   // Зображення: три вбудовані малюнки, жодного завантаження.
   assert.deepEqual(artOptions('grid'), [
     { key: 'contour', label: 'Горизонталі', current: false }, { key: 'grid', label: 'Сітка', current: true }, { key: 'bars', label: 'Навскісні смуги', current: false },
@@ -661,7 +679,9 @@ test('дашборд easyBASE: конструктор — режим, «⠿» «
 test('дашборд easyBASE: персоналізація й карусель на картці в конструкторі — поля, число лише для читання, «↑» «↓» «✕», «Додати»', () => {
   const slice = (from, to) => dash.slice(dash.indexOf(from), dash.indexOf(to));
   const card = slice('function buildCard(inst, jobs)', 'function linkStrip(');
-  assert.ok(card.includes('if (edit && ok && PERSONAL_EDIT.includes(inst.moduleId)) card.append(personalForm(inst, res, chart));'));
+  // Поля на картці — незалежно від стану виду: банер без показника на цих таблицях усе одно редагується.
+  assert.ok(card.includes('if (edit && PERSONAL_EDIT.includes(inst.moduleId)) card.append(personalForm(inst, res, chart));'));
+  assert.ok(!card.includes('edit && ok && PERSONAL_EDIT'));
   assert.ok(card.includes("if (edit && inst.moduleId === 'p-carousel' && !ui.loading) card.append(slideEditor(inst));"));
   const form = slice('  function personalForm(inst, res, chart) {', '  function slideEditor(inst) {');
   for (const text of ["class: 'eb-stack eb-personal', role: 'group', 'aria-label': personalGroupLabel(titleOf(id))",
@@ -669,7 +689,7 @@ test('дашборд easyBASE: персоналізація й карусель 
     "if (number) number.value = fresh.view?.valueText ?? '';", "maxlength: String(item.max), 'data-fk': `${item.key}:${id}`", "el('textarea', { ...props, rows: '2' })",
     "input.addEventListener('input', () => quiet({ [item.key]: input.value }));", 'bannerSourceOptions(core.bannerSources(state), settings.source)',
     'disabled: option.disabled, selected: option.selected', "apply(core.setSettings(state, id, { source: select.value }), { focus: `source:${id}` })",
-    "readonly: true, 'aria-readonly': 'true', 'aria-describedby': hintId", "'data-fk': `number:${id}`", "id: hintId, text: item.hint",
+    "readonly: true, 'aria-readonly': 'true', 'aria-describedby': hintId", "'data-fk': `number:${id}`", "id: hintId, text: bannerNumberHint(res)",
     "'aria-label': item.label }, artOptions(settings.art)", '`art:${id}:${option.key}`', "{ 'aria-pressed': String(option.current) }"]) {
     assert.ok(form.includes(text), `поля: немає ${text}`);
   }
