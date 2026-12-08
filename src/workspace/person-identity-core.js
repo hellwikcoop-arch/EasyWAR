@@ -3,7 +3,8 @@
 // завжди дорівнює personKey запису, тож EasyFLY (знімок клітинок, позначки «внесено», зіставлення
 // з оновленнями) і easyBASE не розходяться в тому, хто є хто. Уточнення лише розрізняє тезок.
 // EasyFLY зараз викликає personIdentity і sameName; personKeyOf, identityId і sameIdentity —
-// інтерфейс для easyBASE (P3), поведінково доведений тестом (personKeyOf = personKey).
+// інтерфейс easyBASE (з P2 ним користується набір даних buildDataset), поведінково доведений тестом
+// (personKeyOf = personKey).
 // Перевірка — tests/person-identity-core.test.mjs (лише синтетичні дані).
 import { personKey } from './tables-dashboard-core.js';
 
@@ -29,10 +30,10 @@ export function sameName(a, b) {
 
 /**
  * Двозначний рік народження: до 10 включно — 20xx, далі — 19xx («87» → 1987, «05» → 2005,
- * «11» → 1911). Те саме правило, що в плані для easybase-text-core.js (P2): дата народження
- * читається однаково скрізь.
+ * «11» → 1911). Те саме правило бере easybase-text-core.js (`parseDate(…, { birth: true })`):
+ * дата народження читається однаково скрізь.
  */
-const BIRTH_PIVOT = 10;
+export const BIRTH_PIVOT = 10;
 const BIRTH = /^(\d{1,2})\.(\d{1,2})\.(\d{2}|\d{4})$/;
 
 /**

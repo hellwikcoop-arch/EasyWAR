@@ -5,6 +5,7 @@
 // tests/workspace-tables-people.test.mjs (лише синтетичні дані).
 import { medicalExam, parseQuantity } from './tables-dashboard-core.js';
 import { fieldBlocks } from './tables-core.js';
+import { cleanLabel } from './tables-label-core.js';
 
 const collator = new Intl.Collator('uk', { sensitivity: 'base', numeric: true });
 const lower = text => String(text ?? '').replace(/\s+/g, ' ').trim().toLocaleLowerCase('uk');
@@ -162,9 +163,9 @@ export function peopleModel(records = [], forms = [], { now = new Date() } = {})
   }).sort((a, b) => collator.compare(a.surname, b.surname) || collator.compare(a.rest, b.rest));
 }
 
-// Назва модуля: без грифів, ВЕЛИКІ літери — звичайним реченням.
-function moduleTitle(text) {
-  const clean = String(text ?? '').replace(/для службового користування|\bдск\b/giu, '').replace(/\s+/g, ' ').trim();
+/** Назва модуля картки: без грифа (cleanLabel, tables-label-core.js), ВЕЛИКІ літери — звичайним реченням. */
+export function moduleTitle(text) {
+  const clean = cleanLabel(text);
   const letters = clean.replace(/[^a-zа-яіїєґ]/giu, '');
   const sentence = letters && letters === letters.toLocaleUpperCase('uk') && letters.length > 6
     ? clean.charAt(0) + clean.slice(1).toLocaleLowerCase('uk')
