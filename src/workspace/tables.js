@@ -21,7 +21,7 @@ import {
 } from './tables-easyfly-core.js';
 import {
   buildChanges, buildWriteRequest, canOpen, editorFor, errorText, openedInEditorText, fieldBlocks, fileChip, filterRecords, formFields, markFieldIds, recordSummary,
-  buildBatchRequest, buildRestoreRequest, copyLabel, bulkFields, bulkRows, draftKey, groupRecords, isDateText, newRecordDraft, recordActions, sectionTemplates, isPermissionError, journalLine, previewLines, sortRepoFiles, tabKeyTarget, tablesApi, todayText,
+  buildBatchRequest, buildRestoreRequest, buildUndeleteRequest, copyLabel, trashItems, versionLine, bulkFields, bulkRows, draftKey, groupRecords, isDateText, newRecordDraft, recordActions, sectionTemplates, isPermissionError, journalLine, previewLines, sortRepoFiles, tablesApi, todayText, tabKeyTarget,
 } from './tables-core.js';
 
 const BUSY_TEXT = 'Зачекайте: попередня дія ще виконується.';
@@ -576,7 +576,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
     return el('div', { class: 'ws-tables-preview', role: 'region', 'aria-label': title },
       el('strong', { text: title }),
       action === 'delete'
-        ? el('p', { class: 'ws-lib-notice', text: 'Рядки запису буде видалено з файла, записи нижче піднімуться, «№ з/п» розділу зменшиться на 1. Повернути можна з копії в теці історії.' })
+        ? el('p', { class: 'ws-lib-notice', text: 'Рядки запису буде видалено з файла, записи нижче піднімуться, «№ з/п» розділу зменшиться на 1. Повернути можна з «Кошика» в «Історії записів».' })
         : action === 'vacate'
           ? el('p', { class: 'ws-lib-notice', text: 'У графі ПІБ стане «вакант», особисті графи очистяться; посада й «№ з/п» лишаються.' })
           : null,
@@ -653,25 +653,38 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
     }), { class: 'ws-btn ws-tables-restore' });
   }
 
+  // «Кошик»: запис повертається на своє місце з копії до видалення; решта файла не змінюється.
+  function undeleteButton(item) {
+    if (!canRestore()) return null;
+    return button('Повернути запис', () => run(async () => {
+      const request = buildUndeleteRequest(state.view, item.copy, item.record);
+      state.restore = { copy: item.copy, request, record: item.record, preview: await api.preview(state.folderId, state.file.name, request) };
+    }), { class: 'ws-btn ws-tables-restore' });
+  }
+
   function restorePreview() {
-    const { copy, preview, request } = state.restore;
+    const { copy, preview, request, record } = state.restore;
     const lines = previewLines(preview);
-    return el('div', { class: 'ws-tables-preview', role: 'region', 'aria-label': 'Повернення з історії: було → стане' },
-      el('strong', { text: `Повернути файл до копії ${copyLabel(copy)}: було → стане` }),
-      el('p', { class: 'ws-lib-notice', text: 'Уся книга стане такою, як ця копія (усі аркуші). Нижче — що зміниться на аркуші, який відкрито. Поточний стан файла спершу ляже в історію, тож і повернення можна відкотити.' }),
+    return el('div', { class: 'ws-tables-preview', role: 'region', 'aria-label': record ? 'Повернення з кошика: було → стане' : 'Повернення з історії: було → стане' },
+      el('strong', { text: record ? `Повернути «${record}» з кошика: було → стане` : `Повернути файл до копії ${copyLabel(copy)}: було → стане` }),
+      el('p', { class: 'ws-lib-notice', text: record
+        ? 'Запис стане на своє колишнє місце з тими самими значеннями, «№ з/п» нижчих записів зсунеться. Інші записи не зміняться. Поточний стан файла спершу ляже в історію.'
+        : 'Уся книга стане такою, як ця копія (усі аркуші). Нижче — що зміниться на аркуші, який відкрито. Поточний стан файла спершу ляже в історію, тож і повернення можна відкотити.' }),
       el('ul', { class: 'ws-lib-list' }, lines.map(line => el('li', {},
         el('span', { text: `${line.reference} · ${line.label}: ` }),
         el('span', { class: 'ws-tables-before', text: line.before }),
         el('span', { text: ' → ' }),
         el('span', { class: 'ws-tables-after', text: line.after })))),
       el('div', { class: 'ws-lib-actions' },
-        button('Повернути файл', () => run(async () => {
+        button(record ? 'Повернути запис' : 'Повернути файл', () => run(async () => {
           const outcome = await api.write(state.folderId, state.file.name, request);
           forgetFolderFile(state.folderId, state.file.name);
           state.restore = null;
           await openSheet(state.sheet);
           state.history = await api.history(state.folderId, state.file.name);
-          say(`Файл повернуто до копії ${copyLabel(copy)}. Стан перед поверненням збережено: ${copyLabel(outcome.historyCopy)}.`, 'ok');
+          say(record
+            ? `«${record}» повернуто з кошика. Стан перед поверненням збережено: ${copyLabel(outcome.historyCopy)}.`
+            : `Файл повернуто до копії ${copyLabel(copy)}. Стан перед поверненням збережено: ${copyLabel(outcome.historyCopy)}.`, 'ok');
           dashboard?.view.then(view => view?.refresh());
         }), { class: 'ws-btn ws-primary' }),
         button('Скасувати', () => { state.restore = null; render(); })));
@@ -689,10 +702,29 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
           el('span', { text: journalLine(entry) }),
           known.has(entry.historyCopy) ? restoreButton(entry.historyCopy, 'Повернути стан до цього запису') : null)))
         : el('p', { class: 'ws-lib-meta', text: 'Записів через EasyWAR ще не було.' }),
-      el('strong', { text: `Резервні копії (${copies.length})` }),
-      el('ul', { class: 'ws-lib-list' }, copies.slice(0, 10).map(copy => el('li', { class: 'ws-lib-meta ws-tables-history-row' },
-        el('span', { text: copyLabel(copy.fileName) }),
-        restoreButton(copy.fileName, 'Повернути')))));
+      trashBlock(copies),
+      el('strong', { text: `Версії файла (${copies.length})` }),
+      el('p', { class: 'ws-lib-meta', text: 'Кожна версія — стан файла перед записом; поруч — що за запис був після неї, хто й що змінив.' }),
+      el('ul', { class: 'ws-lib-list' }, copies.slice(0, 15).map(copy => {
+        const line = versionLine(copy);
+        return el('li', { class: 'ws-lib-meta ws-tables-history-row' },
+          el('span', {},
+            el('span', { text: line.title }),
+            ...line.changes.map(change => el('span', { class: 'ws-tables-version-change', text: change })),
+            line.more ? el('span', { class: 'ws-tables-version-change', text: `ще клітинок: ${line.more}` }) : null),
+          restoreButton(copy.fileName, 'Повернути'));
+      })));
+  }
+
+  function trashBlock(copies) {
+    const items = trashItems(copies, state.view);
+    return el('div', { class: 'ws-tables-trash' },
+      el('strong', { text: `Кошик (${items.length})` }),
+      items.length
+        ? el('ul', { class: 'ws-lib-list' }, items.map(item => el('li', { class: 'ws-lib-meta ws-tables-history-row' },
+          el('span', { text: item.label }), undeleteButton(item))))
+        : el('p', { class: 'ws-lib-meta', text: 'Видалених записів немає.' }),
+      el('p', { class: 'ws-lib-meta', text: 'Видалений запис лежить у кошику, доки в історії файла є копія до видалення (останні 60 записів у файл).' }));
   }
 
   function documentView() {

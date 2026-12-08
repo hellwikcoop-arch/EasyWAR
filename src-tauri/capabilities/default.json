@@ -151,6 +151,9 @@
     "allow-doc-table-snapshot",
     "allow-table-repo-open-in-editor",
     "allow-collective-share-inbox",
-    "allow-table-repo-journal-append"
+    "allow-table-repo-journal-append",
+    "allow-delta-browser-settings-get",
+    "allow-delta-browser-settings-set",
+    "allow-delta-browser-open"
   ]
 }

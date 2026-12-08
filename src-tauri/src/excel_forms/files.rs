@@ -90,6 +90,52 @@ pub struct HistoryEntry {
     pub file_name: String,
     pub saved_at: String,
     pub size: u64,
+    /// Що зробив запис, після якого лишилася ця копія (`edit`, `delete`, `restore`…);
+    /// порожньо для копій без запису в `manifest.jsonl`.
+    pub action: String,
+    /// Назва профілю, який записував; порожньо для старих копій.
+    pub author: String,
+    /// Ключ запису (ПІБ), якого стосувалася зміна.
+    pub record: String,
+    pub sheet: String,
+    /// Змінені клітинки «було → стало» (перші `HISTORY_NOTE_CELLS`).
+    pub changes: Vec<HistoryChange>,
+    pub change_count: usize,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HistoryChange {
+    pub reference: String,
+    pub label: String,
+    pub before: String,
+    pub after: String,
+}
+
+/// Рядок `manifest.jsonl`; поля, яких немає (старі копії, журнал, «Офіс»), — порожні.
+#[derive(Clone, Debug, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct ManifestLine {
+    copy: String,
+    action: String,
+    author: String,
+    record: String,
+    sheet: String,
+    changes: Vec<HistoryChange>,
+    change_count: usize,
+}
+
+const MANIFEST: &str = "manifest.jsonl";
+
+fn read_manifest(dir: &Path) -> Vec<(String, ManifestLine)> {
+    fs::read_to_string(dir.join(MANIFEST))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| {
+            let parsed: ManifestLine = serde_json::from_str(line).ok()?;
+            (!parsed.copy.is_empty()).then(|| (line.to_owned(), parsed))
+        })
+        .collect()
 }
 
 /// Копія файла до запису в `<назва>.easywar-history/`; старі копії понад межу видаляються.
@@ -115,7 +161,7 @@ pub fn save_history_copy(
     let mut manifest = OpenOptions::new()
         .create(true)
         .append(true)
-        .open(dir.join("manifest.jsonl"))
+        .open(dir.join(MANIFEST))
         .map_err(|error| ExcelFormError::Io(error.to_string()))?;
     let mut line = note.clone();
     if let Some(object) = line.as_object_mut() {
@@ -146,10 +192,18 @@ fn prune_history(dir: &Path, extension: &str) -> Result<(), ExcelFormError> {
     if copies.len() <= HISTORY_LIMIT {
         return Ok(());
     }
-    copies.sort();
+    copies.sort_by_key(|path| copy_order(&path.file_name().unwrap_or_default().to_string_lossy()));
     for old in &copies[..copies.len() - HISTORY_LIMIT] {
         let _ = fs::remove_file(old);
     }
+    // Опис видаленої копії теж прибираємо: кошик і версії живуть рівно стільки, скільки копія.
+    let kept: Vec<String> = read_manifest(dir)
+        .into_iter()
+        .filter(|(_, line)| dir.join(&line.copy).is_file())
+        .map(|(raw, _)| raw + "\n")
+        .collect();
+    fs::write(dir.join(MANIFEST), kept.concat())
+        .map_err(|error| ExcelFormError::Io(error.to_string()))?;
     Ok(())
 }
 
@@ -175,26 +229,51 @@ pub fn list_history(path: &Path) -> Result<Vec<HistoryEntry>, ExcelFormError> {
     if !dir.exists() {
         return Ok(Vec::new());
     }
+    let notes: std::collections::HashMap<String, ManifestLine> = read_manifest(&dir)
+        .into_iter()
+        .map(|(_, line)| (line.copy.clone(), line))
+        .collect();
     let mut entries: Vec<HistoryEntry> = fs::read_dir(&dir)
         .map_err(|error| ExcelFormError::Io(error.to_string()))?
         .filter_map(Result::ok)
         .filter(|entry| entry.path().is_file())
         .filter_map(|entry| {
             let name = entry.file_name().to_string_lossy().into_owned();
-            if name.starts_with('.') || name == "manifest.jsonl" {
+            if name.starts_with('.') || name == MANIFEST {
                 return None;
             }
             let size = entry.metadata().ok()?.len();
             let saved_at = name.split('.').next().unwrap_or_default().to_owned();
+            let note = notes.get(&name).cloned().unwrap_or_default();
             Some(HistoryEntry {
                 file_name: name,
                 saved_at,
                 size,
+                action: note.action,
+                author: note.author,
+                record: note.record,
+                sheet: note.sheet,
+                changes: note.changes,
+                change_count: note.change_count,
             })
         })
         .collect();
-    entries.sort_by(|a, b| b.file_name.cmp(&a.file_name));
+    entries.sort_by_key(|entry| std::cmp::Reverse(copy_order(&entry.file_name)));
     Ok(entries)
+}
+
+/// Порядок копій: мітка часу, потім лічильник `-N` для кількох копій за одну секунду
+/// (`…_120000.xlsx` < `…_120000-1.xlsx` < `…_120000-2.xlsx`).
+fn copy_order(name: &str) -> (String, u32) {
+    let stem = name.split('.').next().unwrap_or_default();
+    match stem.rsplit_once('-') {
+        Some((stamp, counter))
+            if counter.chars().all(|c| c.is_ascii_digit()) && !counter.is_empty() =>
+        {
+            (stamp.to_owned(), counter.parse().unwrap_or(0))
+        }
+        _ => (stem.to_owned(), 0),
+    }
 }
 
 /// Шлях до копії з теки історії файла: лише назва зі списку `list_history`, без тек і `..`.
@@ -278,6 +357,28 @@ pub fn dated_file_name(file_name: &str, date: NaiveDate) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn copies_of_the_same_second_keep_their_order() {
+        let mut names = vec![
+            "2026-12-08_120000-2.xlsx",
+            "2026-12-08_115959.xlsx",
+            "2026-12-08_120000.xlsx",
+            "2026-12-08_120000-10.xlsx",
+            "2026-12-08_120000-1.xlsx",
+        ];
+        names.sort_by_key(|name| copy_order(name));
+        assert_eq!(
+            names,
+            [
+                "2026-12-08_115959.xlsx",
+                "2026-12-08_120000.xlsx",
+                "2026-12-08_120000-1.xlsx",
+                "2026-12-08_120000-2.xlsx",
+                "2026-12-08_120000-10.xlsx",
+            ]
+        );
+    }
 
     #[test]
     fn history_copy_before_editor_is_not_repeated() {

@@ -4,18 +4,18 @@
 
 :root {
   color-scheme: dark;
-  --bg: #0b1119; --surface: #121b27; --surface-2: #182434; --ink: #e8edf4; --muted: #8fa1b6; --line: #223249; --line-strong: #34496a;
-  --accent: #3fbfb0; --accent-ink: #04201c; --accent-soft: #11302d;
-  --ok: #37c77a; --ok-soft: #10301f; --warn: #f4b04a; --warn-soft: #362810; --bad: #f2645a; --bad-soft: #3a171a; --info: #6fb4ff; --info-soft: #11283f;
-  --sans: "UAF Sans", "Segoe UI", "Helvetica Neue", Roboto, Arial, sans-serif;
+  --bg: var(--ds-slate-bg); --surface: var(--ds-slate-surface); --surface-2: var(--ds-slate-surface-2); --ink: var(--ds-slate-ink); --muted: var(--ds-slate-muted); --line: var(--ds-slate-line); --line-strong: var(--ds-slate-line-strong);
+  --accent: var(--ds-teal-dark); --accent-ink: var(--ds-teal-dark-ink); --accent-soft: var(--ds-teal-dark-soft);
+  --ok: var(--ds-ok-dark); --ok-soft: var(--ds-ok-dark-soft); --warn: var(--ds-warn-dark); --warn-soft: var(--ds-warn-dark-soft); --bad: var(--ds-bad-dark); --bad-soft: var(--ds-bad-dark-soft); --info: var(--ds-info-dark); --info-soft: var(--ds-info-dark-soft);
+  --sans: var(--ds-font-sans);
   --display: var(--sans);
-  --mono: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;
+  --mono: var(--ds-font-mono);
 }
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #eef1f0; --surface: #ffffff; --surface-2: #f2f5f4; --ink: #1a2220; --muted: #5c6b68; --line: #d3dad8; --line-strong: #aebbb8;
-  --accent: #117d72; --accent-ink: #ffffff; --accent-soft: #d9efeb;
-  --ok: #2b7a4b; --ok-soft: #e0f0e6; --warn: #9a5b00; --warn-soft: #fff1d3; --bad: #b23a2e; --bad-soft: #fbe4e0; --info: #1f5fa8; --info-soft: #e1edf9;
+  --bg: var(--ds-mist-bg); --surface: var(--ds-mist-surface); --surface-2: var(--ds-mist-surface-2); --ink: var(--ds-mist-ink); --muted: var(--ds-mist-muted); --line: var(--ds-mist-line); --line-strong: var(--ds-mist-line-strong);
+  --accent: var(--ds-teal-light); --accent-ink: var(--ds-teal-light-ink); --accent-soft: var(--ds-teal-light-soft);
+  --ok: var(--ds-ok-light); --ok-soft: var(--ds-ok-light-soft); --warn: var(--ds-warn-light); --warn-soft: var(--ds-warn-light-soft); --bad: var(--ds-bad-light); --bad-soft: var(--ds-bad-light-soft); --info: var(--ds-info-light); --info-soft: var(--ds-info-light-soft);
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }

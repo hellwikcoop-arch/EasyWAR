@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
   buildBatchRequest, bulkFields, bulkRows, buildChanges, buildWriteRequest, canOpen, editorFor, openedInEditorText, draftKey, newRecordDraft, recordActions, sectionTemplates, errorText, fileChip, filterRecords, formFields, groupRecords,
-  isDateText, isPermissionError, journalLine, previewLines, sortRepoFiles, tabKeyTarget, tablesApi, todayText, buildRestoreRequest, copyLabel } from '../src/workspace/tables-core.js';
+  isDateText, isPermissionError, journalLine, previewLines, sortRepoFiles, tablesApi, todayText, buildRestoreRequest, copyLabel, versionLine, trashItems, buildUndeleteRequest, tabKeyTarget } from '../src/workspace/tables-core.js';
 
 const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
 
@@ -289,11 +289,43 @@ test('«Повернути з історії»: підпис копії, зап�
   });
   const ui = await read('src/workspace/tables.js');
   assert.match(ui, /Повернути стан до цього запису/);
-  assert.match(ui, /button\('Повернути файл'/);
+  assert.ok(ui.includes("button(record ? 'Повернути запис' : 'Повернути файл'"));
+  assert.match(ui, /Кошик \(/);
   const rust = await read('src-tauri/src/excel_forms/mod.rs');
+  assert.match(rust, /fn prepare_undelete/);
   assert.match(rust, /pub restore: String/);
   assert.match(rust, /fn prepare_restore/);
   assert.match(await read('src-tauri/src/excel_forms/files.rs'), /pub fn history_copy_path/);
+});
+
+test('Таблиці: версії файла кажуть, хто, коли й що змінив', () => {
+  const line = versionLine({
+    fileName: '2026-12-08_101500.xlsx', action: 'edit', record: 'Тестенко Т. Т.', author: 'Синтетичний',
+    changes: [{ reference: 'G9', label: 'Наліт', before: '10', after: '12' }], changeCount: 3,
+  });
+  assert.equal(line.title, '08.12.2026 10:15:00 · Правка · Тестенко Т. Т. · Синтетичний');
+  assert.deepEqual(line.changes, ['Наліт: «10» → «12»']);
+  assert.equal(line.more, 2);
+  assert.equal(versionLine({ fileName: '2026-12-08_101500.xlsx' }).title, '08.12.2026 10:15:00 · Копія без опису');
+});
+
+test('Таблиці: кошик показує видалені записи, яких уже немає у файлі', () => {
+  const view = { digest: 'd', layout: { sheet: 'БР', fingerprint: 'f', records: [{ key: 'Іваненко І. І.' }] } };
+  const copies = [
+    { fileName: '2026-12-08_120000-1.xlsx', action: 'delete', record: 'Петренко П. П.', sheet: 'БР', author: 'А' },
+    { fileName: '2026-12-08_120000.xlsx', action: 'delete', record: 'Петренко П. П.', sheet: 'БР' },
+    { fileName: '2026-12-08_110000.xlsx', action: 'delete', record: 'іваненко  і. і.', sheet: 'БР' },
+    { fileName: '2026-12-08_100000.xlsx', action: 'delete', record: 'Сидоренко С. С.', sheet: 'Інший' },
+    { fileName: '2026-12-08_090000.xlsx', action: 'edit', record: 'Коваль К. К.', sheet: 'БР' },
+  ];
+  const items = trashItems(copies, view);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].copy, '2026-12-08_120000-1.xlsx');
+  assert.equal(items[0].label, 'Петренко П. П. · видалено 08.12.2026 12:00:00 (1) · А');
+  assert.deepEqual(buildUndeleteRequest(view, items[0].copy, items[0].record), {
+    sheet: 'БР', row: 0, recordKey: 'Петренко П. П.', expectedDigest: 'd', expectedFingerprint: 'f',
+    changes: [], undelete: '2026-12-08_120000-1.xlsx',
+  });
 });
 
 test('«Прибрати теку»: документ easyBASE і записи теки в знаках прибрано, інші теки не зачеплено', async () => {

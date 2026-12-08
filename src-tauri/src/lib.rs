@@ -12,6 +12,7 @@ use collective_store::CollectiveStore;
 pub mod dashboard_layout;
 pub mod dashboard_modules;
 mod database;
+pub mod delta_browser;
 mod desktop_shell;
 pub mod dimap;
 pub mod easywiki;
@@ -1133,6 +1134,34 @@ fn easywiki_status_now(app: &tauri::AppHandle) -> Result<easywiki::Status, Strin
         status.base_url = easywiki_base_url();
     }
     Ok(status)
+}
+
+fn delta_browser_config_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    app.path()
+        .app_config_dir()
+        .map_err(|error| format!("Не вдалося визначити теку налаштувань: {error}"))
+}
+
+/// Налаштування вбудованого браузера для Delta (типово вимкнено). Лише головне вікно.
+#[tauri::command]
+fn delta_browser_settings_get(app: tauri::AppHandle) -> Result<delta_browser::Settings, String> {
+    Ok(delta_browser::load(&delta_browser_config_dir(&app)?))
+}
+
+/// Зберігає налаштування браузера: домени, початкову сторінку, увімкнення. Перевіряє в Rust.
+#[tauri::command]
+fn delta_browser_settings_set(
+    app: tauri::AppHandle,
+    settings: delta_browser::Settings,
+) -> Result<delta_browser::Settings, String> {
+    delta_browser::save(&delta_browser_config_dir(&app)?, &settings)
+}
+
+/// Відкриває ізольоване вікно браузера (без доступу до команд EasyWAR, одноразова сесія).
+#[tauri::command]
+fn delta_browser_open(app: tauri::AppHandle) -> Result<(), String> {
+    let settings = delta_browser::load(&delta_browser_config_dir(&app)?);
+    delta_browser::open_window(&app, &settings)
 }
 
 /// Стан окремого пакета easyWIKI (ангар і гараж). Нічого не завантажує.
@@ -6251,6 +6280,9 @@ pub fn run() {
             move_profile_database_to_store,
             create_profile_base_table_in_store,
             get_easywiki_status,
+            delta_browser_settings_get,
+            delta_browser_settings_set,
+            delta_browser_open,
             install_easywiki_package,
             remove_easywiki_package
         ])

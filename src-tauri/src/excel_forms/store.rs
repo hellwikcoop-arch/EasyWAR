@@ -172,6 +172,17 @@ impl TableRepositoryStore {
         Ok(())
     }
 
+    /// Назва профілю для підпису «хто» в історії файла; порожньо, якщо профілю немає.
+    pub async fn profile_display_name(&self, profile_id: &str) -> String {
+        sqlx::query_scalar::<_, String>("SELECT display_name FROM local_profiles WHERE id = ?")
+            .bind(profile_id)
+            .fetch_optional(&self.pool)
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or_default()
+    }
+
     pub async fn journal(
         &self,
         profile_id: &str,
