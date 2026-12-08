@@ -408,3 +408,45 @@ test('вкладки теки: Дашборд / Льотний склад / Фа
   // Інша тека — попередній дашборд записує розклад і знімає слухачі.
   assert.match(tables, /dashboard\?\.view\?\.then\(view => view\?\.dispose\(\)\);/);
 });
+
+test('«Файли»: плитки easyBASE і панель «Стовпці» над редактором запису; рішення лише в документ теки', async () => {
+  const tables = await read('src/workspace/tables.js');
+  const files = await read('src/workspace/easybase/easybase-files.js');
+  assert.match(tables, /import \{ columnsBlock, filesBlock \} from '\.\/easybase\/easybase-files\.js';/);
+  // Плитки беруть дані з ядра дашборда теки (воно монтується і на «Файлах»), кнопки мають data-fk.
+  const tiles = tables.slice(tables.indexOf('function fileTiles('), tables.indexOf('function editorButton('));
+  assert.match(tiles, /ensureDashboard\(\);/);
+  assert.match(tiles, /return filesBlock\(\{/);
+  assert.match(tiles, /info: view\?\.files\?\.info\(\) \?\? null/);
+  assert.match(tiles, /'data-fk': `file-open:\$\{file\.name\}`, 'aria-label': `Відкрити: \$\{file\.name\}`/);
+  assert.match(tiles, /editorButton\(file, \{ class: 'eb-btn eb-btn--sm', 'data-fk': `file-editor:\$\{file\.name\}` \}\)/);
+  // Панель «Стовпці» стоїть між вкладками аркушів і інструментами файла; редактор запису під нею той самий.
+  assert.match(tables, /columnsSlot = state\.view \? el\('div', \{ class: 'ws-tables-columns-slot' \}, columnsNode\(\)\) : null;/);
+  assert.match(tables, /body\.replaceChildren\(\.\.\.\[header, sheetTabs\(\), columnsSlot, fileTools\(\), historyBlock\(\), content\]\.filter\(Boolean\)\);/);
+  for (const text of ['Переглянути зміни', 'Записати у файл', 'Історія записів', 'Масове внесення']) assert.ok(tables.includes(`'${text}'`), text);
+  // «Підтвердити» / «Це не вона» / «Повернути» / «Забути» — через view.files дашборда, без команд запису у файл.
+  const decide = tables.slice(tables.indexOf('function decideFiles('), tables.indexOf('/**', tables.indexOf('function decideFiles(')));
+  assert.match(decide, /result = action\(view\.files\);/);
+  assert.match(decide, /if \(result\?\.text\) say\(result\.text, result\.ok \? '' : 'error'\);/);
+  assert.doesNotMatch(decide, /api\.|invoke|write/i);
+  const panel = tables.slice(tables.indexOf('function columnsNode('), tables.indexOf('function sheetTabs('));
+  assert.match(panel, /files\.setRole\(column, decision\), decision === 'confirmed' \? `cols-no:\$\{column\.id\}` : `cols-ok:\$\{column\.id\}`/);
+  assert.match(panel, /files\.restore\(item\)/);
+  assert.match(panel, /files\.forget\(\)/);
+  assert.doesNotMatch(panel, /api\.|invoke/);
+  // Ядро змінилося — оновлюються лише вузли «Файлів», фокус повертається на ту саму кнопку.
+  assert.match(tables, /view\.files\?\.subscribe\(\(\) => \{ if \(dashboard === entry\) dashboardChanged\(\); \}\);/);
+  assert.match(tables, /if \(state\.file\) refill\(columnsSlot, columnsNode\);\n\s*else if \(state\.mode === 'files'\) refill\(filesSlot, fileTiles\);/);
+
+  // easybase-files.js: розгортання з aria-expanded/aria-controls, кнопки з data-fk, примітка про телефони, позначка модуля.
+  assert.match(files, /action\('eb-btn eb-btn--sm eb-cols-toggle', `\$\{open \? '▾' : '▸'\} \$\{summary\}`, 'cols-toggle', onToggle,\n\s*\{ 'aria-expanded': String\(open\), 'aria-controls': bodyId \}\);/);
+  assert.match(files, /`cols-ok:\$\{column\.id\}`/);
+  assert.match(files, /`cols-no:\$\{column\.id\}`/);
+  assert.match(files, /`cols-restore:\$\{item\.id\}`/);
+  assert.match(files, /'files-forget'/);
+  assert.match(files, /el\('p', \{ class: 'eb-note eb-note--sm eb-phones-note', text: panel\.phones \}\)/);
+  assert.match(files, /el\('span', \{ class: 'eb-newcol', text: neededText\(title\) \}\)/);
+  assert.match(files, /el\('article', \{ class: 'eb-file', 'data-file': tile\.name \}/);
+  assert.doesNotMatch(files, /innerHTML|insertAdjacentHTML|outerHTML|localStorage|fetch\(/);
+  assert.doesNotMatch(files, /службового користування/iu);
+});
