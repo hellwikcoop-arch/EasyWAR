@@ -1520,14 +1520,18 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
     };
   }
 
-  /** Заголовок дашборда: «таблиць N · осіб N · типів ПС K · станом на дд.мм.рррр». */
+  /**
+   * Заголовок дашборда: «таблиць N · осіб N · типів ПС K · станом на дд.мм.рррр». `counts` — ті самі числа
+   * для шапки «Льотного складу»: особи за уточненою особою, як на картці kpi-people без фільтрів.
+   */
   function head(state) {
     const c = ctxFor(state);
     const types = unique(c.people.flatMap(p => arr(val(c, p, 'acType')).map(item => item.type)));
+    const counts = { files: filesReport(state).length, persons: c.people.length + c.f21Only.length, types: types.length };
     return {
       title: 'Основні показники',
-      sub: `таблиць ${num(filesReport(state).length)}${DOT}осіб ${num(c.people.length + c.f21Only.length)}${DOT}типів ПС ${num(types.length)}${DOT}${asOfText}`,
-      folder: typeof dataset?.folder === 'string' ? dataset.folder : '', today, todayText: asOfText,
+      sub: `таблиць ${num(counts.files)}${DOT}осіб ${num(counts.persons)}${DOT}типів ПС ${num(counts.types)}${DOT}${asOfText}`,
+      folder: typeof dataset?.folder === 'string' ? dataset.folder : '', today, todayText: asOfText, counts,
     };
   }
   /** Показники, з яких банер може брати число: модулі-показники з даних. */

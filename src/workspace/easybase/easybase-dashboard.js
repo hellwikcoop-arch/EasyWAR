@@ -85,7 +85,8 @@ export function mountEasybaseDashboard(root, {
 
   const store = createEasybaseStore({ profile, folderId, today: ui.today, onNote: text => { ui.note = text; render(); } });
   const emblem = createEmblem({ emblemStore, imageStore, render: () => render(), onError: text => toast(text, true) });
-  const people = createPeople({ emblem, folderLabel, refresh, loading: () => ui.loading, rerender: () => render(), onOpenRecord });
+  const people = createPeople({ emblem, folderLabel, refresh, loading: () => ui.loading, rerender: () => render(), onOpenRecord,
+    counts: () => (core && state ? core.head(state).counts : null) });
 
   const host = el('div', { class: 'eb-dash' });
   const viewNode = el('div', { class: 'eb-stack eb-view' });

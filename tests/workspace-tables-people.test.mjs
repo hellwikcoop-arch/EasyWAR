@@ -97,6 +97,9 @@ test('вигляд «Особи»: DOM без innerHTML і сховищ, пер�
   const hero = readFileSync(new URL('../src/workspace/easybase/easybase-hero.js', import.meta.url), 'utf8');
   assert.ok(hero.includes('peopleView('));
   assert.ok(hero.includes('peopleModel(model.records, model.forms, { identity: identityId })'));
+  // Шапка «Льотного складу» не рахує осіб за прізвищем та ініціалами: числа — з ядра easyBASE.
+  assert.ok(!hero.includes('totals.persons') && !hero.includes('aircraftModel'));
+  assert.ok(dash.includes('counts: () => (core && state ? core.head(state).counts : null)'));
 });
 
 test('ініціали з крапками не змінюються, «Без розділу» ховається поруч із назвою', () => {

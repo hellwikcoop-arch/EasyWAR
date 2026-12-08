@@ -121,7 +121,8 @@ test('ядро без таблиць: усі 45 модулів — вид або
   assert.match(core.viewFor('p-banner', state).meta.hint, /^Бракує стовпців: /u);
   const unknown = core.viewFor('немає-такого', state);
   assert.deepEqual([unknown.status, unknown.view, unknown.meta.title, unknown.meta.hint], ['error', null, MSG.unknownModule, MSG.unknownModule]);
-  assert.deepEqual(core.head(state), { title: 'Основні показники', sub: `таблиць 0 · осіб 0 · типів ПС 0 · ${AS_OF}`, folder: '', today: TODAY, todayText: AS_OF });
+  assert.deepEqual(core.head(state), { title: 'Основні показники', sub: `таблиць 0 · осіб 0 · типів ПС 0 · ${AS_OF}`, folder: '', today: TODAY, todayText: AS_OF,
+    counts: { files: 0, persons: 0, types: 0 } });
   assert.deepEqual([core.filesReport(state), core.unitOptions(), core.peopleList(state).rows], [[], [], []]);
   assert.equal(core.peopleList(state).countText, '0 осіб');
   assert.deepEqual(core.filePreview(state, 'немає'), { columns: [], rows: [], total: 0, shownText: '' });
@@ -741,6 +742,7 @@ test('звіти: «Файли», перші рядки, «За стовпцям
   const types = new Set(dataset.people.flatMap(p => p.hoursByType.map(item => item.type)));
   assert.deepEqual(core.head(state), {
     title: 'Основні показники', sub: `таблиць 4 · осіб ${people.total} · типів ПС ${types.size} · ${AS_OF}`, folder: SYNTHETIC_FOLDER, today: TODAY, todayText: AS_OF,
+    counts: { files: 4, persons: people.total, types: types.size },
   });
   assert.deepEqual(core.bannerSources(state).map(item => item.id), CATALOG.filter(module => module.kind === 'kpi' && module.group === 'data').map(module => module.id));
   assert.ok(core.bannerSources(state).every(item => item.available));

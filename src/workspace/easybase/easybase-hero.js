@@ -3,15 +3,16 @@
 // ім'я відкритої особи, знак її підрозділу), силуети типів ПС (AIRCRAFT_ART) і модель зв'язків між
 // таблицями (linksModel і блок «Зв’язки між таблицями», який у P6 стане шторкою «Зв’язки таблиць»).
 // Особи групуються за уточненою особою (identityId), тож їх стільки ж, скільки на картці «Льотний склад»
-// дашборда (kpi-people). Лише DOM через createElement і textContent; нічого не записує й не надсилає.
+// дашборда (kpi-people); рядок шапки бере таблиці, осіб і типи ПС з того самого ядра, що й шапка
+// «Основні показники» (heroLine). Лише DOM через createElement і textContent; нічого не записує й не надсилає.
 // Перевірка — tests/easybase-dashboard.test.mjs (текстові контракти).
-import { aircraftModel } from '../tables-aircraft-core.js';
-import { dashboardModel, personKey, updatedText } from '../tables-dashboard-core.js';
+import { dashboardModel, updatedText } from '../tables-dashboard-core.js';
 import { filterConflicts, LINK_CONFLICT_LIMIT, linksModel } from '../tables-links-core.js';
 import { peopleView, personHeading, unitLabel } from '../tables-people.js';
 import { attachSelfUpdates, peopleModel, personTitle } from '../tables-people-core.js';
 import { identityId } from '../person-identity-core.js';
 import { EMBLEMS, el } from './easybase-emblem.js';
+import { num } from './easybase-format-core.js';
 
 // Силуети типів від власника (src/brand-art/aircraft/); тип без силуету — загальна іконка.
 // Силуети за `art` типу (Vite бере лише статичні URL).
@@ -30,33 +31,48 @@ export const AIRCRAFT_ART = {
 
 /**
  * Дані «Льотного складу» з книг теки (readFolderBooks): модель форм, особи за уточненою особою з
- * позначками «Оновлює дані сама» (`marks` — { ключ особи: позначка }), зв'язки й типи ПС.
+ * позначками «Оновлює дані сама» (`marks` — { ключ особи: позначка }) і зв'язки.
  */
 export function peopleData(books, marks = {}) {
   const model = dashboardModel(books);
   const people = attachSelfUpdates(peopleModel(model.records, model.forms, { identity: identityId }), marks).people;
-  return { model, people, links: linksModel(books), aircraft: aircraftModel(books, record => personKey(record.key)), updated: updatedText() };
+  return { model, people, links: linksModel(books), updated: updatedText() };
+}
+
+/**
+ * Рядок шапки «Льотного складу»: «Тека «…» · таблиць N · осіб N · типів ПС K · оновлено …». `counts` —
+ * `head(state).counts` ядра easyBASE ({ files, persons, types }), тож числа ті самі, що в шапці «Основні
+ * показники» і на картці kpi-people. Без ядра (`counts` = null) — лише кількість карток осіб `people`.
+ */
+export function heroLine({ folderLabel = '', counts = null, people = 0, updated = '' } = {}) {
+  const parts = [`Тека «${folderLabel}»`];
+  if (counts) {
+    parts.push(`таблиць ${num(counts.files)}`, `осіб ${num(counts.persons)}`);
+    if (counts.types) parts.push(`типів ПС ${num(counts.types)}`);
+  } else if (people) parts.push(`осіб ${num(people)}`);
+  if (updated) parts.push(updated);
+  return parts.join(' · ');
 }
 
 /**
  * «Льотний склад» однієї теки. `emblem` — createEmblem(…); `folderLabel` — назва теки; `refresh()` і
- * `loading()` — кнопка «Оновити»; `rerender()` — перемалювати вигляд; `onOpenRecord(запис)` — запис у «Файлах».
+ * `loading()` — кнопка «Оновити»; `rerender()` — перемалювати вигляд; `onOpenRecord(запис)` — запис у «Файлах»;
+ * `counts()` — числа шапки з ядра easyBASE (`head(state).counts`) або null.
  * → { state, setData(data), hero(), node(), linksBlock(links) }.
  */
-export function createPeople({ emblem, folderLabel = '', refresh = () => {}, loading = () => false, rerender = () => {}, onOpenRecord = null } = {}) {
-  const state = { model: null, links: null, people: [], aircraft: [], updated: '', linkField: '', view: 'people',
+export function createPeople({ emblem, folderLabel = '', refresh = () => {}, loading = () => false, rerender = () => {}, onOpenRecord = null, counts = () => null } = {}) {
+  const state = { model: null, links: null, people: [], updated: '', linkField: '', view: 'people',
     peopleView: { query: '', section: '', squadron: '', unit: '', letter: '', attention: false, linked: false, person: '' } };
   const emblemStore = emblem?.enabled ? { save: id => emblem.save(id) } : null;
 
   function setData(data) {
-    Object.assign(state, { model: data.model, links: data.links, people: data.people, aircraft: data.aircraft, updated: data.updated });
+    Object.assign(state, { model: data.model, links: data.links, people: data.people, updated: data.updated });
   }
 
   function hero() {
-    const totals = state.model?.totals;
-    const sub = totals
-      ? `Тека «${folderLabel}» · таблиць ${totals.files} · ${totals.persons ? `осіб ${totals.persons}` : `форм ${totals.forms}`}${state.aircraft.length ? ` · типів ПС ${state.aircraft.length}` : ''} · ${state.updated}`
-      : `Тека «${folderLabel}»`;
+    const sub = state.model
+      ? heroLine({ folderLabel, counts: counts(), people: state.people.length, updated: state.updated })
+      : heroLine({ folderLabel });
     const chosen = EMBLEMS.find(item => item.id === emblem?.state.emblem);
     // Відкрита картка льотного складу: у шапці звання й повне ім'я цієї людини і знак її підрозділу.
     const person = state.view === 'people' && state.peopleView.person ? state.people.find(item => item.id === state.peopleView.person) : null;

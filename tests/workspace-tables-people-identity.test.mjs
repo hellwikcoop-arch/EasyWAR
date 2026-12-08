@@ -113,3 +113,36 @@ test('синтетична тека: «Льотний склад» з identity �
   assert.equal(String(people.length), kpi.view.valueText.replace(/\s/gu, ''));
   assert.equal(new Set(people.map(person => person.id)).size, people.length, 'id карток унікальні');
 });
+
+// Тезки з різними датами народження у формі відповіді читача (без cargo): шапка «Льотного складу»,
+// список карток і kpi-people кажуть одне число; типи ПС у шапці — ті самі, що в шапці «Основні показники».
+test('тезки: шапка «Льотного складу», список і kpi-people — одне число осіб; типи ПС — як у шапці дашборда', async () => {
+  const { heroLine, peopleData } = await import('../src/workspace/easybase/easybase-hero.js');
+  const field = (id, label, extra = {}) => ({ id, column: 1, columnLetter: id, rowOffset: 0, label, kind: 'text', key: false, editable: true, ...extra });
+  const row = (n, key, values) => ({ row: n, rows: 1, key, section: ['Ланка'], vacant: false, values: { D: key, ...values } });
+  const view = { fileName: 'Розрахунок.xlsx', digest: 'синтетичний', writable: true, readOnlyReason: null, layout: {
+    sheet: 'БР', kind: 'roster', kindLabel: 'Бойовий розрахунок', headerFirstRow: 2, headerLastRow: 3, notes: [],
+    fields: [field('A', '№ з/п', { kind: 'number' }), field('B', 'Посада'), field('C', 'Військове звання'), field('D', 'П.І.Б.', { key: true }),
+      field('E', 'Дата народження', { kind: 'date' }), field('F', 'Наліт по типах')],
+    records: [
+      row(5, 'Тестенко Петро Іванович', { A: '1', B: 'Командир ланки', C: 'м-р', E: '01.02.1990', F: 'Мі-8-500, Як-18-10' }),
+      row(6, 'Тестенко Павло Ігорович', { A: '2', B: 'Льотчик', C: 'к-н', E: '03.04.1992', F: 'Мі-8-300' }),
+      row(7, 'Пробний Олег Петрович', { A: '3', B: 'Льотчик', C: 'ст. л-т', E: '05.06.1991', F: 'Мі-24-100' }),
+    ] } };
+  const file = { name: view.fileName, path: view.fileName, kind: 'xlsx', size: 1, modified: 1 };
+  const raw = { files: [file], books: [{ fileName: file.name, sheets: [] }], views: [view], extras: [], errors: [] };
+  const core = createEasybaseCore(buildDataset(raw, { today: SYNTHETIC_TODAY }), { today: SYNTHETIC_TODAY });
+  const state = core.defaultState();
+  const kpi = core.viewFor(state.layout.instances.find(inst => inst.moduleId === 'kpi-people').id, state);
+  const head = core.head(state);
+  const data = peopleData([{ file, summary: raw.books[0], views: [view], error: null }], {});
+  assert.equal(kpi.view.valueText, '3');
+  assert.equal(data.people.length, 3, 'тезки — дві картки');
+  assert.equal(data.model.totals.persons, 2, 'старий лік за прізвищем та ініціалами зливає тезок — шапка його не бере');
+  assert.deepEqual(head.counts, { files: 1, persons: 3, types: 3 });
+  const line = heroLine({ folderLabel: 'Навчальна', counts: head.counts, people: data.people.length, updated: 'оновлено 07.12.2026 09:00' });
+  assert.equal(line, 'Тека «Навчальна» · таблиць 1 · осіб 3 · типів ПС 3 · оновлено 07.12.2026 09:00');
+  assert.ok(head.sub.startsWith('таблиць 1 · осіб 3 · типів ПС 3 · '), head.sub);
+  assert.equal(heroLine({ folderLabel: 'Навчальна', people: 3 }), 'Тека «Навчальна» · осіб 3', 'без ядра — картки осіб');
+  assert.equal(heroLine({ folderLabel: 'Навчальна' }), 'Тека «Навчальна»');
+});
