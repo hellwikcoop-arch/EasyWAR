@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
   buildBatchRequest, bulkFields, bulkRows, buildChanges, buildWriteRequest, canOpen, editorFor, openedInEditorText, draftKey, newRecordDraft, recordActions, sectionTemplates, errorText, fileChip, filterRecords, formFields, groupRecords,
-  isDateText, isPermissionError, journalLine, previewLines, sortRepoFiles, tablesApi, todayText, buildRestoreRequest, copyLabel } from '../src/workspace/tables-core.js';
+  isDateText, isPermissionError, journalLine, previewLines, sortRepoFiles, tabKeyTarget, tablesApi, todayText, buildRestoreRequest, copyLabel } from '../src/workspace/tables-core.js';
 
 const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
 
@@ -312,9 +312,38 @@ test('вкладка: «Прибрати теку» чистить дані те
   assert.match(tables, /const EMBLEM_IMAGES_KEY = 'tables\.emblem-images';/);
   assert.doesNotMatch(tables, /'tables\.emblemImages'/);
   assert.match(tables, /import \{ forgetFolderDocument \} from '\.\/easybase\/easybase-store\.js';/);
-  assert.match(tables, /import \{ forgetFolder, forgetFolderFile, loadDashboardBooks, readFolderBooks \} from '\.\/tables-folder-read\.js';/);
+  assert.match(tables, /import \{ forgetFolder, forgetFolderFile, readFolderBooks \} from '\.\/tables-folder-read\.js';/);
   const poll = tables.slice(tables.indexOf('async function pollEasyfly('), tables.indexOf('function startEasyfly('));
   assert.match(poll, /readFolderBooks\(api, folderId, \{ sort: sortRepoFiles \}\)/);
   assert.equal((tables.match(/startEasyfly\(\);/g) ?? []).length, 1, 'один виклик startEasyfly');
   assert.match(tables, /activate: async \(\) => \{ await run\(loadFolders\); startEasyfly\(\); \}/);
+});
+
+test('вкладки теки: Дашборд / Льотний склад / Файли — tablist зі стрілками, Home, End і «котячим» фокусом', async () => {
+  // Стрілки ліворуч і праворуч ідуть по колу, Home і End — до крайніх вкладок, решта клавіш не наша.
+  assert.equal(tabKeyTarget('ArrowRight', 0, 3), 1);
+  assert.equal(tabKeyTarget('ArrowRight', 2, 3), 0);
+  assert.equal(tabKeyTarget('ArrowLeft', 0, 3), 2);
+  assert.equal(tabKeyTarget('ArrowLeft', 2, 3), 1);
+  assert.equal(tabKeyTarget('Home', 2, 3), 0);
+  assert.equal(tabKeyTarget('End', 0, 3), 2);
+  for (const key of ['ArrowUp', 'ArrowDown', 'Enter', ' ', 'Tab', 'a']) assert.equal(tabKeyTarget(key, 1, 3), -1, key);
+  assert.equal(tabKeyTarget('ArrowRight', 0, 0), -1);
+  const tables = await read('src/workspace/tables.js');
+  assert.match(tables, /const MODES = \[\['dash', 'Дашборд'\], \['people', 'Льотний склад'\], \['files', 'Файли'\]\];/);
+  assert.match(tables, /role: 'tablist', 'aria-label': 'Вигляд теки'/);
+  assert.match(tables, /role: 'tab', id: tabId\(mode\)/);
+  assert.match(tables, /'aria-selected': String\(state\.mode === mode\), 'aria-controls': PANEL_ID, tabindex: state\.mode === mode \? '0' : '-1'/);
+  assert.match(tables, /const next = tabKeyTarget\(event\.key, index, MODES\.length\);/);
+  assert.match(tables, /panel\.setAttribute\('role', 'tabpanel'\);/);
+  assert.match(tables, /panel\.setAttribute\('aria-labelledby', tabId\(state\.mode\)\);/);
+  assert.doesNotMatch(tables, /aria-pressed': String\(state\.mode/, 'вкладки — не кнопки-перемикачі');
+  // Опитувач EasyFLY: записав — дашборд перечитує теку; ні (і поза колективом, коли такт виходить раніше) —
+  // у finally лише перевіряє, чи файли не змінили.
+  const poll = tables.slice(tables.indexOf('async function pollEasyfly('), tables.indexOf('function startEasyfly('));
+  assert.match(poll, /if \(written\) \{\n\s*refreshed = true;\n\s*dashboard\?\.view\?\.then\(view => view\?\.refresh\(\)\);/);
+  const tail = poll.slice(poll.indexOf('} finally {'));
+  assert.match(tail, /if \(!refreshed\) dashboard\?\.view\?\.then\(view => view\?\.checkStale\(\)\);/);
+  // Інша тека — попередній дашборд записує розклад і знімає слухачі.
+  assert.match(tables, /dashboard\?\.view\?\.then\(view => view\?\.dispose\(\)\);/);
 });

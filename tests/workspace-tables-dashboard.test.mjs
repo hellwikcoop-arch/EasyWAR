@@ -179,14 +179,16 @@ test('loadDashboardBooks читає наявними командами, пом�
   ]);
 });
 
-test('вигляд дашборда: лише textContent, спільні діаграми, перемикач у вкладці «Таблиці»', async () => {
+test('вигляд дашборда: лише textContent, спільні діаграми; вкладка «Дашборд» — модулі easyBASE', async () => {
+  // tables-dashboard.js лишається до P9 (його моделі ще читає «Льотний склад»), але вкладка його не відкриває.
   const view = await read('src/workspace/tables-dashboard.js');
   const tables = await read('src/workspace/tables.js');
   assert.doesNotMatch(view, /innerHTML|insertAdjacentHTML|outerHTML/);
   assert.match(view, /from '\.\.\/dashboard-module-charts\.js'/);
   assert.match(view, /from '\.\.\/dashboard-module-charts-core\.js'/);
   assert.match(view, /import '\.\.\/dashboard-module-catalog\.css'/);
-  assert.match(tables, /import\('\.\/tables-dashboard\.js'\)/);
+  assert.match(tables, /import\('\.\/easybase\/easybase-dashboard\.js'\)/);
+  assert.doesNotMatch(tables, /tables-dashboard\.js/);
   assert.match(tables, /'Дашборд'/);
   // Нових команд Tauri дашборд не потребує: лише ті, що вже дозволені для вкладки.
   assert.doesNotMatch(view, /invoke\(/);
@@ -321,18 +323,21 @@ test('вигляд дашборда за макетом: щільна сітка
 });
 
 test('easyBASE: без банера, знак бригади перед «Основними показниками», тека — у шапці', async () => {
-  const view = await read('src/workspace/tables-dashboard.js');
-  assert.doesNotMatch(view, /Кабінет|is-banner|bannerTitle/);
-  assert.match(view, /class: 'ws-dash-head-main' \}, *\n? *emblemStore \? unitBadge\(emblem\) : null/);
-  assert.match(view, /function unitBadge\(emblem\)/);
-  assert.match(view, /'Завантажити свій…'/);
-  assert.match(view, /const EMBLEM_SIZE = 256;/);
+  // Знак бригади перенесено з tables-dashboard.js без змін у easybase-emblem.js; шапку малює easybase-dashboard.js.
+  const dash = await read('src/workspace/easybase/easybase-dashboard.js');
+  const emblem = await read('src/workspace/easybase/easybase-emblem.js');
+  assert.doesNotMatch(dash, /Кабінет|is-banner|bannerTitle/);
+  assert.match(dash, /class: 'eb-head-main' \}, *\n? *emblem\.enabled \? emblem\.unitBadge\(emblem\.chosen\(\)\) : null/);
+  assert.match(emblem, /function unitBadge\(emblem\)/);
+  assert.match(emblem, /class: `ws-dash-frame ws-dash-badge/);
+  assert.match(emblem, /'Завантажити свій…'/);
+  assert.match(emblem, /const EMBLEM_SIZE = 256;/);
   const tables = await read('src/workspace/tables.js');
   // Ключі даних профілю — лише малі літери: давня назва «tables.emblemImages» ніколи не зберігалася.
   assert.match(tables, /const EMBLEM_IMAGES_KEY = 'tables\.emblem-images';/);
   assert.doesNotMatch(tables, /'tables\.emblemImages'/);
   assert.match(tables, /emblemImage: emblemImageStore\(profile, folderId\)/);
-  assert.match(tables, /option\('dash', 'Дашборд'\), option\('people', 'Льотний склад'\), option\('files', 'Файли'\)/);
+  assert.match(tables, /const MODES = \[\['dash', 'Дашборд'\], \['people', 'Льотний склад'\], \['files', 'Файли'\]\];/);
   assert.match(tables, /initial\.mode : 'dash'/);
   assert.match(tables, /if \(toolbar\) toolbar\.replaceChildren\(folderBar\(\)\);/);
   const app = await read('src/workspace/easybase/app.js');

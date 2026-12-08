@@ -693,3 +693,17 @@ test('емблеми в редакторах і значках файлів: ш�
   assert.match(doc, /<img src="\.\/easydoc-mark\.svg" alt=""/);
   assert.equal(await read('src/public/workspace/easydoc/easydoc-mark.svg'), await read('src/brand-art/easydoc-mark.svg'), 'копія емблеми EasyDoc збігається з src/brand-art');
 });
+
+test('easyBASE: шапку оболонки сховано, у нього власна чорна шапка з «← Розділи»', async () => {
+  const shell = await read('src/workspace/workspace.js');
+  const open = shell.slice(shell.indexOf('function openApp('), shell.indexOf('function closeApp('));
+  assert.match(open, /view\.dataset\.app = app\.id;/);
+  assert.match(open, /if \(app\.id === 'easybase'\) frame\.focus\(\);\n\s*else back\.focus\(\);/);
+  const close = shell.slice(shell.indexOf('function closeApp('), shell.indexOf('function hideConfirm('));
+  assert.match(close, /delete view\.dataset\.app;/);
+  const css = await read('src/workspace/workspace.css');
+  assert.match(css, /\.ws-workspace\[data-app="easybase"\] \.ws-appbar\{display:none\}/);
+  const app = await read('src/workspace/easybase/app.js');
+  assert.match(app, /back\.textContent = '← Розділи';/);
+  assert.match(app, /EW_WORKSPACE\?\.requestClose/);
+});

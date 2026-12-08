@@ -170,7 +170,9 @@ test('опитувач EasyFLY і easyBASE ділять один кеш', async 
 
 test('текстові контракти: опитувач і easyBASE читають через readFolderBooks, запис забуває файл', async () => {
   const tables = await readFile(new URL('../src/workspace/tables.js', import.meta.url), 'utf8');
-  assert.match(tables, /import \{ forgetFolder, forgetFolderFile, loadDashboardBooks, readFolderBooks \} from '\.\/tables-folder-read\.js';/);
+  // Дашборд теки — модулі easyBASE (P4): вкладка більше не читає книги давнім loadDashboardBooks.
+  assert.match(tables, /import \{ forgetFolder, forgetFolderFile, readFolderBooks \} from '\.\/tables-folder-read\.js';/);
+  assert.doesNotMatch(tables, /loadDashboardBooks/);
   const poll = tables.slice(tables.indexOf('async function pollEasyfly('), tables.indexOf('function startEasyfly('));
   assert.equal((poll.match(/readFolderBooks\(api, folderId, \{ sort: sortRepoFiles \}\)/g) ?? []).length, 2);
   assert.doesNotMatch(poll, /loadDashboardBooks/);

@@ -1222,6 +1222,48 @@ SPEC прототипу; доступність — на синтетичних 
 повного імені («Тестенко Іван Іванович», «ТЕСТЕНКО Іван Іванович», великими літерами), ні короткого запису
 Ф-21 («ТЕСТЕНКО І.І.»). Шаблони — `tests/helpers/easybase-boundaries.mjs`, з перевіркою на підкладених рядках.
 
+**Дашборд easyBASE (етап P4, частина 3).** Вкладка «Дашборд» теки — модулі easyBASE замість старого
+дашборда `tables-dashboard.js` (файл лишається до P9: його моделі ще читає «Льотний склад», але `tables.js`
+його не імпортує).
+- `src/workspace/easybase/easybase-dashboard.js` — DOM. `mountEasybaseDashboard(root, { api, profile,
+  folderId, folderLabel, emblem, emblemImage, focus, view, onView, selfUpdates, onOpenRecord })` →
+  `{ refresh, setView, checkStale, dispose }`. `refresh` читає теку `loadFolder(api, folderId, prev)`
+  (спільне читання `readFolderBooks`, той самий кеш, що в опитувача EasyFLY), при першому читанні бере
+  документ теки й уподобання з `createEasybaseStore`, будує `buildDataset(raw, { today, decisions, folder })`
+  і `createEasybaseCore`; «сьогодні» — місцева дата, яку DOM-частина передає ядрам. Ті самі книги
+  (`{ file, summary, views, error }`) і позначки EasyFLY йдуть у «Льотний склад» (`peopleData`). Кожна дія
+  меню, періоду, фільтрів, каталогу й каруселі — перехід ядра стану; новий стан записується з паузою
+  (`store.save`), відмова (`notice`) — тостом. Шапка (знак бригади, «Основні показники», підзаголовок
+  `core.head`, «Оновити», «Каталог модулів», «Конструктор» з `aria-disabled` до P5, «Анімація» —
+  `tables.easybase-ui`, `data-motion="off"` на `.ws-easybase`), «Спільний період» (чотири кнопки, на телефоні
+  список, поля «з»/«по»), фільтри-чипи зі «Скинути всі», сітка на 12 колонок, картки зі станами й смугами,
+  меню «⋯» (діалог: стрілки ↑ ↓, Escape, пастка Tab, фокус повертається на «⋯»), карусель (`setInterval`
+  1 с, стоїть, поки `document.hidden`), каталог «Модулі» (`catalogFor` + `catalogView`, мініатюри
+  `charts.preview`), тости через одну область `aria-live="polite"`, примітка §1.9 про телефони. `checkStale`
+  порівнює попередній перелік теки з новим `table_repo_scan` (`changedFiles`: «змінено» й розмір) і позначає
+  модулі змінених файлів станом `stale` (дані лишаються, притемнені, зі смугою «Оновити»); викликається при
+  поверненні у вікно (`focus`) і на кожному такті опитувача EasyFLY, якщо той нічого не записав (записав — `refresh`).
+  Посилання `focus` з «Мого дашборда» — `focusTarget`: прокрутка до першого екземпляра модуля з підсвіткою
+  `data-focus`, інакше вкладка модуля.
+- `src/workspace/easybase/easybase-dashboard-core.js` — чисті помічники: тексти (період, стани, примітка,
+  «З’явиться в наступному кроці»), `MINE_TO_MODULE` і `focusTarget`, `gridRows` (рядки сітки на 12 колонок),
+  `cardBadges`, `subLine`, `titleParts`, `canTable`, `countdownText`, `menuModel` (усі пункти меню «⋯» по
+  порядку), пошук каталогу `catMatch` за основами слів з одним апострофом (`normWord`, `stemOf`), `catPass`,
+  `catalogView` (лічильники кнопок із запитом), `catalogMeta`, `addsText`, `staleInstances`, `decisionsChanged`.
+- `src/workspace/easybase/easybase-emblem.js` — знак бригади (`EMBLEMS`, `CUSTOM_EMBLEM`, `EMBLEM_SIZE`,
+  зменшення картинки, `unitBadge`), перенесений з `tables-dashboard.js` без змін, і `createEmblem`.
+  `src/workspace/easybase/easybase-hero.js` — банер «Льотного складу», вибір знака в ньому, `peopleView` з
+  `peopleModel(…, { identity: identityId })`, блок зв'язків (для P6) і `AIRCRAFT_ART`, перенесені так само.
+- `src/workspace/tables.js`: вкладки «Дашборд / Льотний склад / Файли» — `role="tablist"`, `aria-selected`,
+  «котячий» `tabindex`, стрілки ← →, Home, End (`tabKeyTarget` у `tables-core.js`), панель — `role="tabpanel"`;
+  інша тека — попередній дашборд `dispose()`. `workspace.js` ставить `data-app` на `#ws-app`, і
+  `workspace.css` ховає `.ws-appbar` для `easybase`: у нього власна шапка з «← Розділи».
+- Стилі — `easybase-modules.css` (підключає `easybase/app.js`); `dashboard-module-catalog.css` easyBASE не бере.
+
+Тести — `tests/easybase-dashboard.test.mjs` (помічники на малій синтетичній теці, тексти періоду, станів,
+ліміту копій, «Не залежить від періоду», примітки; контракти DOM-частини), `tests/workspace-tables.test.mjs`
+(вкладки з клавіатури, опитувач), `tests/workspace.test.mjs` (шапка оболонки схована для easyBASE).
+
 ## EasyFLY (розділ «Авіація»)
 
 Застосунок `easyfly`, файли `.easyfly` (JSON), власний код без WASM.

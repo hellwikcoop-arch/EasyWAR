@@ -250,9 +250,12 @@ function openApp(id, card) {
   const query = id === 'easybase' ? easybaseQuery(tablesLink) : '';
   if (id === 'easybase') tablesLink = null; // посилання з плитки діє лише на перше відкриття
   frame.src = appPageUrl(id, branch) + query;
+  // easyBASE має власну шапку з «← Розділи»: шапку оболонки для нього ховає workspace.css.
+  view.dataset.app = app.id;
   home.hidden = true;
   view.hidden = false;
-  back.focus();
+  if (app.id === 'easybase') frame.focus();
+  else back.focus();
 }
 
 function closeApp() {
@@ -263,6 +266,7 @@ function closeApp() {
     return;
   }
   frame.src = 'about:blank';
+  delete view.dataset.app;
   view.hidden = true;
   home.hidden = false;
   document.title = 'Робоче середовище — EasyWAR';

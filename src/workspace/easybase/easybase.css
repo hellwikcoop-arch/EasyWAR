@@ -22,9 +22,6 @@
 
 /* Вкладки теки: як пункти меню з лаймовим підкресленням. */
 .ws-easybase .ws-tables-mode{gap:22px;padding:0;border:0;border-bottom:1px solid var(--eb-line);border-radius:0;background:none;width:100%}
-.ws-easybase .ws-tables-mode .ws-btn{position:relative;min-height:44px;padding:6px 2px;border:0;border-radius:0;background:none;color:var(--muted);font-size:15px}
-.ws-easybase .ws-tables-mode .ws-btn[aria-pressed="true"]{background:none;color:var(--accent)}
-.ws-easybase .ws-tables-mode .ws-btn[aria-pressed="true"]::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:3px;border-radius:3px 3px 0 0;background:var(--accent);box-shadow:0 0 12px color-mix(in srgb,var(--accent) 60%,transparent)}
 
 /* Заголовок «Основні показники». */
 .ws-dash-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px;padding:6px 0 2px 18px;border-left:4px solid var(--accent)}

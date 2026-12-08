@@ -4,19 +4,21 @@
 // можна відкрити, знайти запис за ПІБ / ключем і внести зміни: спершу «було → стане», потім
 // запис у сам файл з резервною копією в теку `<назва>.easywar-history` поруч. .xls — лише
 // перегляд (підказка зберегти як .xlsx), .docx — новий файл-знімок на дату з шаблону.
-// Перемикач «Файли | Дашборд»: дашборд теки у стилі модуля ПС (tables-dashboard.js, окремий
-// чанк) читає ті самі форми тими самими командами й відкриває запис у формі цієї вкладки.
+// Вкладки «Дашборд | Льотний склад | Файли» (role=tablist): дашборд теки з модулів easyBASE
+// (easybase/easybase-dashboard.js, окремий чанк) читає ті самі форми тими самими командами через
+// спільне читання теки, «Льотний склад» — список осіб (easybase/easybase-hero.js) з відкриттям
+// запису у формі цієї вкладки.
 // Усі виклики Tauri — через tablesApi (tables-core.js). DOM лише через createElement і textContent.
 import { findInvoke } from './workspace-host.js';
 import { createProfileStore } from './profile-store.js';
-import { forgetFolder, forgetFolderFile, loadDashboardBooks, readFolderBooks } from './tables-folder-read.js';
+import { forgetFolder, forgetFolderFile, readFolderBooks } from './tables-folder-read.js';
 import { forgetFolderDocument } from './easybase/easybase-store.js';
 import {
   APPLIED_KEY, CELL_BASELINE_KEY, POLL_MS, RESULT_WRITTEN, cellsForInbox, mergeApplied, mergeBaselineCells, normalizeApplied, planEasyflyWrites, selfUpdateMark, spansApplied, statusText, tableCellChanges, unsentCells,
 } from './tables-easyfly-core.js';
 import {
   buildChanges, buildWriteRequest, canOpen, editorFor, errorText, openedInEditorText, fieldBlocks, fileChip, filterRecords, formFields, formatLabel, markFieldIds, recordSummary,
-  buildBatchRequest, buildRestoreRequest, copyLabel, bulkFields, bulkRows, draftKey, groupRecords, isDateText, newRecordDraft, recordActions, sectionTemplates, isPermissionError, journalLine, previewLines, sortRepoFiles, tablesApi, todayText,
+  buildBatchRequest, buildRestoreRequest, copyLabel, bulkFields, bulkRows, draftKey, groupRecords, isDateText, newRecordDraft, recordActions, sectionTemplates, isPermissionError, journalLine, previewLines, sortRepoFiles, tabKeyTarget, tablesApi, todayText,
 } from './tables-core.js';
 
 const BUSY_TEXT = 'Зачекайте: попередня дія ще виконується.';
@@ -66,7 +68,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
   let busy = false;
   // Дашборд монтується один раз на теку; його вузол переживає перемальовування вкладки.
   const dashHost = el('div', { class: 'ws-dash-host' });
-  let dashboard = null; // { folderId, view: проміс { refresh } }
+  let dashboard = null; // { folderId, view: проміс { refresh, setView, checkStale, dispose } }
 
   const message = el('p', { class: 'ws-lib-message', role: 'status', 'aria-live': 'polite' });
   const say = (text, tone = '') => {
@@ -162,22 +164,29 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
     await openFile(file);
   }
 
+  /** Вкладка дашборда для режиму вкладки: 'people' → «Льотний склад», решта — модулі. */
+  const dashView = () => (state.mode === 'people' ? 'people' : 'stats');
+
   function showDashboard() {
     const folder = state.folders.find(item => item.id === state.folderId);
     if (!folder) return null;
     if (dashboard?.folderId !== folder.id) {
       const folderId = folder.id;
+      // Інша тека: попередній дашборд записує відкладений розклад і знімає свої слухачі.
+      dashboard?.view?.then(view => view?.dispose());
       dashboard = {
         folderId,
-        view: import('./tables-dashboard.js').then(module => {
-          const view = module.mountTablesDashboard(dashHost, {
+        view: import('./easybase/easybase-dashboard.js').then(module => {
+          const view = module.mountEasybaseDashboard(dashHost, {
+            api,
+            profile,
+            folderId,
             emblem: emblemStore(profile, folderId),
             emblemImage: emblemImageStore(profile, folderId),
             folderLabel: folder.label,
             focus: pendingFocus,
-            view: state.mode === 'people' ? 'people' : 'stats',
-            onView: next => { state.mode = next === 'people' ? 'people' : 'dash'; render(); },
-            load: async () => loadDashboardBooks(api, folderId, sortRepoFiles(await api.scan(folderId))),
+            view: dashView(),
+            onView: tab => { state.mode = tab === 'people' ? 'people' : tab === 'files' ? 'files' : 'dash'; render(); },
             selfUpdates: () => selfUpdateMarks(folderId),
             onOpenRecord: record => run(() => openRecordFromDashboard(record)),
             onOpenFile: name => run(() => openFileFromDashboard(name)),
@@ -192,17 +201,34 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
         }),
       };
     }
-    dashboard.view?.then(view => view?.setView(state.mode === 'people' ? 'people' : 'stats'));
+    dashboard.view?.then(view => view?.setView(dashView()));
     return dashHost;
   }
 
+  const MODES = [['dash', 'Дашборд'], ['people', 'Льотний склад'], ['files', 'Файли']];
+  const tabId = mode => `ws-tables-tab-${mode}`;
+  const PANEL_ID = 'ws-tables-panel';
+
+  /** Вкладки теки: стрілки, Home і End переходять між ними (фокус «котиться», Tab веде в панель). */
   function modeSwitch() {
     if (!state.folderId) return null;
-    const option = (mode, text) => el('button', {
-      type: 'button', class: state.mode === mode ? 'ws-btn ws-primary' : 'ws-btn', text, 'aria-pressed': String(state.mode === mode),
-      onclick: () => { state.mode = mode; render(); },
+    const pick = mode => {
+      state.mode = mode;
+      render();
+      body.querySelector(`#${tabId(mode)}`)?.focus();
+    };
+    const tab = ([mode, text], index) => el('button', {
+      type: 'button', role: 'tab', id: tabId(mode), class: 'eb-tab ws-tables-tab', text,
+      'aria-selected': String(state.mode === mode), 'aria-controls': PANEL_ID, tabindex: state.mode === mode ? '0' : '-1',
+      onclick: () => pick(mode),
+      onkeydown: event => {
+        const next = tabKeyTarget(event.key, index, MODES.length);
+        if (next < 0) return;
+        event.preventDefault();
+        pick(MODES[next][0]);
+      },
     });
-    return el('div', { class: 'ws-tables-mode', role: 'group', 'aria-label': 'Вигляд теки' }, option('dash', 'Дашборд'), option('people', 'Льотний склад'), option('files', 'Файли'));
+    return el('div', { class: 'ws-tables-mode eb-tabs', role: 'tablist', 'aria-label': 'Вигляд теки' }, MODES.map(tab));
   }
 
   function pickRecord(record) {
@@ -664,8 +690,16 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
     if (toolbar) toolbar.replaceChildren(folderBar());
     if (!state.file) {
       const dash = state.mode === 'dash' || state.mode === 'people' ? showDashboard() : null;
+      const tabs = modeSwitch();
+      // Панель вкладки: вузол дашборда або обгортка плиток (список лишається списком).
+      const panel = tabs ? dash ?? el('div', { class: 'ws-tables-files' }, fileTiles()) : dash ?? fileTiles();
+      if (tabs) {
+        panel.id = PANEL_ID;
+        panel.setAttribute('role', 'tabpanel');
+        panel.setAttribute('aria-labelledby', tabId(state.mode));
+      }
       // easyBASE передає `toolbar` — вибір теки живе в його чорній шапці, а не над вкладками.
-      body.replaceChildren(...[toolbar ? null : folderBar(), modeSwitch(), dash ?? fileTiles()].filter(Boolean));
+      body.replaceChildren(...[toolbar ? null : folderBar(), tabs, panel].filter(Boolean));
       return;
     }
     const header = el('div', { class: 'ws-lib-toolbar' },
@@ -722,6 +756,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
     const folderId = state.folderId;
     if (easyfly.running || !folderId || state.blocked || !profile.available || !tabVisible()) return;
     easyfly.running = true;
+    let refreshed = false;
     try {
       // Зміни клітинок таблиць засновника (2в): знімок теки порівнюється з попереднім. Знімок несе
       // ревізію читача й підписи розмаху людей: зміна читання (нова ревізія, запис став на інші
@@ -798,12 +833,18 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
         code: 'ok', written, skipped, failed, offline, at: new Date(),
         forwarded: (inbox.forwarded ?? 0) + (inbox.cellsForwarded ?? 0), forwardFailed: inbox.forwardFailed === true,
       });
-      if (written) dashboard?.view?.then(view => view?.refresh());
+      if (written) {
+        refreshed = true;
+        dashboard?.view?.then(view => view?.refresh());
+      }
     } catch (error) {
       showEasyfly(null);
       console.warn('EasyWAR: оновлення EasyFLY для таблиць не виконано:', errorText(error));
     } finally {
       easyfly.running = false;
+      // Кожен такт: записали — дашборд перечитав теку; ні (і поза колективом теж) — лише перевіряє,
+      // чи файли теки не змінили поза EasyWAR (table_repo_scan: «змінено» й розмір).
+      if (!refreshed) dashboard?.view?.then(view => view?.checkStale());
     }
   }
 

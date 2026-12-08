@@ -7,6 +7,7 @@ import { findInvoke } from '../workspace-host.js';
 import { tablesDeepLink } from '../tables-mine-core.js';
 import { mountTables } from '../tables.js';
 import './easybase.css';
+import './easybase-modules.css';
 
 const MARK = new URL('../../brand-art/easybase-mark.webp', import.meta.url).href;
 

@@ -90,9 +90,13 @@ test('вигляд «Особи»: DOM без innerHTML і сховищ, пер�
   const view = readFileSync(new URL('../src/workspace/tables-people.js', import.meta.url), 'utf8');
   for (const bad of ['innerHTML', 'localStorage', 'sessionStorage', 'fetch(']) assert.ok(!view.includes(bad), bad);
   const tab = readFileSync(new URL('../src/workspace/tables.js', import.meta.url), 'utf8');
-  assert.ok(tab.includes("option('people', 'Льотний склад')"));
-  const dash = readFileSync(new URL('../src/workspace/tables-dashboard.js', import.meta.url), 'utf8');
-  assert.ok(dash.includes('return { refresh, setView }'));
+  assert.ok(tab.includes("['people', 'Льотний склад']"));
+  // «Льотний склад» — вигляд дашборда easyBASE: той самий peopleView (easybase-hero.js).
+  const dash = readFileSync(new URL('../src/workspace/easybase/easybase-dashboard.js', import.meta.url), 'utf8');
+  assert.ok(dash.includes('return { refresh, setView, checkStale, dispose }'));
+  const hero = readFileSync(new URL('../src/workspace/easybase/easybase-hero.js', import.meta.url), 'utf8');
+  assert.ok(hero.includes('peopleView('));
+  assert.ok(hero.includes('peopleModel(model.records, model.forms, { identity: identityId })'));
 });
 
 test('ініціали з крапками не змінюються, «Без розділу» ховається поруч із назвою', () => {

@@ -961,3 +961,17 @@ body > .ebc-tip{position:fixed;left:0;top:0;z-index:120;max-width:min(300px,calc
   .ws-easybase *,.ws-easybase *::before,.ws-easybase *::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}
   .ws-easybase .eb-mod--link:hover,.ws-easybase button.eb-frame:hover{transform:none}
 }
+
+/* ---------- дашборд теки (easybase-dashboard.js) ---------- */
+/* Перехід із плитки «Мого дашборда»: модуль підсвічено на кілька секунд. */
+.ws-easybase .eb-mod[data-focus]{outline:2px solid var(--eb-focus);outline-offset:3px}
+/* Лічильник на кнопці фільтра каталогу. */
+.ws-easybase .eb-pill-count{/* ds:caption */margin-left:6px;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.ws-easybase .eb-pill[aria-pressed="true"] .eb-pill-count{color:inherit}
+.ws-easybase .eb-foot{margin:4px 0 0}
+/* Перемикач анімації в прототипі жив у смузі «прототип»; тут він — четверта кнопка шапки, тож на
+   телефоні рядок кнопок переноситься, а не виходить за край. */
+@media (max-width:700px){
+  .ws-easybase .eb-head .ws-dash-badge-wrap{display:none}
+  .ws-easybase .eb-head-actions{flex-wrap:wrap}
+}
