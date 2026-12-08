@@ -1421,7 +1421,7 @@ addedBy, place: 'main' | 'own' }`), приховані (`decisions.hiddenColumns
   усередині, Escape, повернення на `open:<екземпляр>`; `links-field` (графа), значення розбіжності
   `links-rec:<…>` і `links-open:<n>` у неточних збігах відкривають запис (`ctx.onOpenRecord` → редактор запису
   на «Файлах», без запису у файл), `links-break:<id>` / `links-codes:<id>` / `links-restore:<id>`, після дії фокус
-  на `links-row:<id>`. Картка `kpi-links` (`opensPanel: 'links'`) і пункт меню `m:<екземпляр>:open` відкривають
+  на `links-row:<id>`. Картка `kpi-links` (`opensPanel: 'links'`) і пункт меню `m:<екземпляр>:panel` відкривають
   шторку; у конструкторі шторка не відкривається.
 - Підвал картки пального з прийнятим зв'язком: «Діє фільтр: Підрозділ — … → вся в/ч … (через зв’язок)».
 
@@ -1429,6 +1429,32 @@ addedBy, place: 'main' | 'own' }`), приховані (`decisions.hiddenColumns
 вибору, чесні тексти, межа 300, неточні збіги, рішення й дії), `tests/easybase-links.test.mjs` (підставний DOM:
 смуга, мала картка, діалог номерів, «Оберіть номер…», шторка, «Розірвати», «Повернути пропозицію», фокус),
 `tests/easybase-dashboard.test.mjs` (підключення); синтетична тека — `tests/helpers/easybase-links-folder.mjs`.
+
+**Після рев'ю P6.** Файл користувача й далі не змінюється; усе нижче — документ теки й модель.
+- Рішення «Файлів» (`files.setRole`, `restore`, `forget`, `forgetAdded`, `askDelete`) пишуться одразу
+  (`apply(next, { now: true })`), без паузи `SAVE_DELAY`: інакше рішення могло не встигнути в документ, поки
+  вкладка перемальовується.
+- Панель «Стовпці» на «Файлах»: біля графи `cols-del:<id>` «Видалити стовпець…» → `files.askDelete(графа, { mount,
+  run })` — те саме попередження `deleteDialog`, змонтоване у вузлі `.ws-tables-dialogs` сторінки (`dialog()`
+  дашборда приймає `mount`; спільний шар P5 ловить Tab і Escape й поза вузлом дашборда); після підтвердження
+  фокус — на `cols-restore:<id>`. Підпис «Можна побудувати зараз: …» — `canLine` з назвами модулів жирним.
+- Додані в easyBASE стовпці, що згодом з'явилися у файлі (графа з тією ж роллю на тій самій таблиці, роль не
+  відхилено), стають `inFile`: `catalog-core` бере дані з файла, доданий стовпець не діє;
+  `columnsReport(…).inFile` / `filesReport(…).inFileColumns` → `inFileStrip` («Додані в easyBASE стовпці вже є у
+  файлі: … — модулі беруть дані з файла, запис у easyBASE більше не потрібен.») з кнопкою «Забути»
+  (`cols-forget-added` / `cc-forget-added` → `core.forgetAdded(state, ids)`; прибирає їх і з `hiddenColumns`).
+- Зв'язки: у `maps['unit-unitCode']` порожній список — явне «— не вказано —» (лише для підрозділу з виведеним
+  номером); `mapCodesOf` і `codeOf` дають тоді `unitCodeSource: 'decision'` без номера. `linksSummary(state)`
+  (спільне з карткою `kpi-links` `linksNumbers`) — числа картки з її фільтрами; шторка показує їх угорі
+  (`cardSummaryPart`, `.eb-links-card`) разом із поясненням `LINKS_TEXT.compareNote`, чому розбіжності нижче
+  рахуються інакше. Коли рішення про зв'язок ПММ є, меню карток пального має й пункт шторки
+  (`menuFor`: `opensPanel` за замовчуванням `'links'`; меню показує і вкладку, і шторку).
+- Попередження видалення: фільтр за підрозділом, що доходить до модулів пального лише через зв'язок
+  (`dependents` → `scope: 'fuel'`), описано окремо — решта модулів фільтрує далі.
+
+Тести — ті самі файли етапу: `easybase-state-core`, `easybase-data-core`, `easybase-views-core`,
+`easybase-links-core`, `easybase-links`, `easybase-columns-core`, `easybase-columns`, `easybase-files`,
+`easybase-dashboard`, `easybase-store`, `workspace-tables`.
 
 **Браузерний макет і смок easyBASE (етап P4, частина 4).** Перевірка справжньої сторінки
 `workspace/app.html?app=easybase` у Chromium без Tauri; усе лежить у скілі `.claude/skills/run-easywar/`
