@@ -4,7 +4,8 @@
 // підключається addInitScript у кожен фрейм). Перенесено з прототипу (proto/test/smoke.mjs) з
 // перевірками P4 і P5 плану: розклад, періоди, свій період, фільтри, меню, «Таблицею», копії, каталог,
 // конструктор (режим, «⠿» «←» «→», стрілки, перетягування мишею й пальцем, з каталогу, «Прийняти зміни?»,
-// «Повернути типовий дашборд»),
+// «Повернути типовий дашборд», персоналізація на картці — число банера не вписати, редактор каруселі,
+// закриття easyBASE в оболонці з неприйнятими змінами),
 // карусель, стани (завантаження, помилка, застарілі), вкладки, «Картка підрозділу», живий регіон,
 // перезавантаження, закритий профіль, приватність, бічна прокрутка, помилки консолі.
 //
@@ -61,6 +62,8 @@ const DISCARDED = 'Зміни не прийнято: модулі поверну
 const RESET_TITLE = 'Повернути типовий розклад?';
 const RESET_TEXT = RESET_TEXTS.text;
 const RESET_DONE = 'Повернуто типовий розклад. Зміни ще не прийнято.';
+const BANNER_NUMBER = 'Число береться з даних. Вписати його вручну не можна.';
+const NOT_HERE = ' — немає на цих таблицях';
 const PHONE_RE = /0000-000-\d+|\+?380\d{9}|\b0\d{2}[ -]?\d{3}[ -]?\d{2}[ -]?\d{2}\b/u;
 const SECRET_RE = /службового користування|ДСК/u;
 
@@ -920,6 +923,9 @@ async function constructorFull(t) {
     await noSideScroll(t, 'після конструктора');
     eq((await mockInfo(t)).unknown, [], 'команди, яких макет не знає');
   });
+  await personalEdit(t, { shots: true, accept: true });
+  await carouselEdit(t, { shots: true });
+  await shellClose(t);
 }
 
 /** Короткий обхід конструктора на вужчих екранах: каталог шторкою, дотик на телефоні. */
@@ -981,6 +987,8 @@ async function constructorShort(t) {
     eq(await editMode(t), 0, 'конструктор вимкнено');
     await noSideScroll(t, 'після конструктора');
   });
+  await personalEdit(t, { shots: true });
+  await carouselEdit(t, { shots: true });
 }
 
 /** Під «зменшити рух»: конструктор без анімацій, вихід «Прийняти». */
@@ -1005,6 +1013,301 @@ async function constructorReduced(t) {
     eq(await liveText(t), ACCEPTED, 'живий регіон: зміни прийнято');
     eq(await order(t), movedTo(start, start[0], 1), 'прийнятий порядок');
     await reloadKeeps(t);
+  });
+}
+
+/* ------------------------------------------------------------------ персоналізація й карусель на картці (P5) */
+
+/** Поставити модуль із каталогу «Поставити» (на вузькому екрані — з шторки, яку потім закрити Escape). → id нового модуля. */
+async function placeFromCatalog(t, moduleId) {
+  const had = await idsOf(t, moduleId);
+  if (!(await t.page.locator('.eb-layout[data-dock="open"]').count())) {
+    await hitFk(t, 'edit-catalog');
+    await until(t, () => Boolean(document.querySelector('.eb-layout[data-dock="open"] .eb-cat-card')), null, 'каталог відкрився');
+  }
+  await hitFk(t, `cat-place:${moduleId}`);
+  const added = (await idsOf(t, moduleId)).filter(id => !had.includes(id));
+  eq(added.length, 1, `модуль ${moduleId} поставлено з каталогу`);
+  await dropToast(t);
+  if (narrow(t)) {
+    await t.page.keyboard.press('Escape');
+    eq(await t.page.locator('.eb-layout[data-dock="open"]').count(), 0, 'Escape закриває шторку каталогу');
+  }
+  return added[0];
+}
+const bannerHead = (t, id) => card(t, id).locator('.ebc-banner-heading').textContent();
+const bannerNum = (t, id) => card(t, id).locator('.ebc-banner-num strong').textContent();
+/** Поля персоналізації на картці: група, ключі, підписи, число (readOnly, aria-readonly, підказка). */
+const personalForm = (t, id) => card(t, id).evaluate(c => {
+  const box = c.querySelector(':scope > .eb-personal');
+  if (!box) return null;
+  const num = box.querySelector('[data-fk^="number:"]');
+  return {
+    group: `${box.getAttribute('role')}|${box.getAttribute('aria-label')}`,
+    keys: [...box.querySelectorAll('[data-fk]')].map(n => n.getAttribute('data-fk')),
+    labels: [...box.querySelectorAll('.eb-field > span')].map(n => n.textContent),
+    number: num ? [num.readOnly, num.getAttribute('aria-readonly'), document.getElementById(num.getAttribute('aria-describedby'))?.textContent ?? ''] : null,
+  };
+});
+async function scrollToIn(t, locator) {
+  await locator.evaluate(n => n.scrollIntoView({ block: 'center' }));
+  await rest(t);
+}
+
+/** Банер, напис і картка із зображенням редагуються на картці; число банера — лише з даних. */
+async function personalEdit(t, { shots = false, accept = false } = {}) {
+  const { page } = t;
+  await step(t, 'персоналізація на картці: заголовок і текст, «Показник», число не вписати, зображення; «Не приймати» повертає', async () => {
+    const before = await layoutSig(t);
+    await enterEdit(t);
+    const banner = await placeFromCatalog(t, 'p-banner');
+    const text = await placeFromCatalog(t, 'p-text');
+    const image = await placeFromCatalog(t, 'p-image');
+    const b = await personalForm(t, banner);
+    eq(b.keys, [`heading:${banner}`, `text:${banner}`, `source:${banner}`, `number:${banner}`], 'поля банера по порядку');
+    eq(b.labels, ['Заголовок', 'Текст', 'Показник', 'Число'], 'підписи полів банера');
+    eq(b.group, 'group|Налаштування модуля «Банер із показником»', 'група полів банера для читача екрана');
+    eq(b.number, [true, 'true', BANNER_NUMBER], '«Число» лише для читання, з підказкою');
+    const p = await personalForm(t, text);
+    eq([p.keys, p.labels, p.number], [[`heading:${text}`, `text:${text}`], ['Заголовок', 'Текст'], null], 'поля напису');
+    const i = await personalForm(t, image);
+    eq([i.keys, i.labels], [[`art:${image}:contour`, `art:${image}:grid`, `art:${image}:bars`, `caption:${image}`], ['Підпис']], 'поля зображення');
+    // Число банера не вписати: поле лише для читання, на картці те саме число з даних.
+    await scrollToIn(t, fk(t, `number:${banner}`));
+    const num0 = await fk(t, `number:${banner}`).inputValue();
+    ok(num0.length > 0, 'у полі «Число» число з даних');
+    eq(num0, await bannerNum(t, banner), '«Число» = число на картці');
+    await fk(t, `number:${banner}`).click();
+    await page.keyboard.type('12345');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Delete');
+    eq(await fk(t, `number:${banner}`).inputValue(), num0, 'число банера не вписати з клавіатури');
+    eq(await bannerNum(t, banner), num0, 'число на картці не змінилося');
+    // Заголовок і текст — одразу на картці; курсор лишається в полі.
+    await fk(t, `heading:${banner}`).click();
+    await page.keyboard.press('Control+A');
+    await page.keyboard.type('Синтетичний банер');
+    eq(await focusKey(t), `heading:${banner}`, 'фокус лишається в полі, поки друкуємо');
+    eq(await bannerHead(t, banner), 'Синтетичний банер', 'заголовок банера оновлюється, поки друкуємо');
+    await fk(t, `text:${banner}`).fill('Пояснення до синтетичного дашборда.');
+    eq(await card(t, banner).locator('.ebc-banner-text').textContent(), 'Пояснення до синтетичного дашборда.', 'текст банера');
+    // «Показник»: недоступний видно, але не обрати; інший доступний — число з нього, свій заголовок лишається.
+    const opts = await fk(t, `source:${banner}`).evaluate(sel => [...sel.options].map(o => ({ value: o.value, text: o.textContent, off: o.disabled, on: o.selected })));
+    ok(opts.length > 2, `у «Показник» замало пунктів: ${opts.length}`);
+    eq(opts.filter(o => o.off).map(o => o.text.endsWith(NOT_HERE)), opts.filter(o => o.off).map(() => true), 'недоступний показник підписано');
+    const other = opts.find(o => !o.off && !o.on);
+    ok(other, 'у «Показник» є інший доступний показник');
+    await fk(t, `source:${banner}`).selectOption(other.value);
+    await page.waitForTimeout(80);
+    eq(await fk(t, `source:${banner}`).inputValue(), other.value, 'обрано інший показник');
+    eq(await focusKey(t), `source:${banner}`, 'фокус лишився на «Показник»');
+    eq(await fk(t, `number:${banner}`).inputValue(), await bannerNum(t, banner), 'після зміни показника «Число» = число на картці');
+    eq(await bannerHead(t, banner), 'Синтетичний банер', 'свій заголовок лишається після зміни показника');
+    // Напис.
+    await fk(t, `heading:${text}`).fill('Синтетичний напис');
+    eq(await bannerHead(t, text), 'Синтетичний напис', 'заголовок напису');
+    // Зображення: три вбудовані малюнки й підпис.
+    eq(await fk(t, `art:${image}:contour`).getAttribute('aria-pressed'), 'true', 'типово — «Горизонталі»');
+    await hitFk(t, `art:${image}:bars`);
+    eq([await fk(t, `art:${image}:bars`).getAttribute('aria-pressed'), await fk(t, `art:${image}:contour`).getAttribute('aria-pressed')], ['true', 'false'], 'обрано «Навскісні смуги»');
+    eq(await card(t, image).locator('.ebc-image').getAttribute('data-art'), 'bars', 'на картці інший малюнок');
+    eq(await focusKey(t), `art:${image}:bars`, 'фокус лишився на кнопці малюнка');
+    await fk(t, `caption:${image}`).fill('Синтетичний підпис');
+    eq(await card(t, image).locator('.ebc-image figcaption').textContent(), 'Синтетичний підпис', 'підпис під малюнком');
+    if (shots) { await scrollToIn(t, card(t, banner)); await shot(t, 'personal'); }
+    await privacy(t, 'персоналізація на картці');
+    await noSideScroll(t, 'персоналізація на картці');
+    // Правки — частина змін конструктора: «Не приймати» повертає розклад без нових модулів і правок.
+    await leaveWith(t, () => hitFk(t, 'edit-done'), 'discard');
+    eq(await layoutSig(t), before, '«Не приймати» прибирає поставлені модулі разом із правками');
+  });
+  if (!accept) return;
+  await step(t, 'персоналізація: «Прийняти» записує правку; перезавантаження показує її з даних профілю', async () => {
+    await enterEdit(t);
+    const banner = await placeFromCatalog(t, 'p-banner');
+    await fk(t, `heading:${banner}`).fill('Прийнятий банер');
+    await leaveWith(t, () => hitFk(t, 'edit-done'), 'accept');
+    eq(await bannerHead(t, banner), 'Прийнятий банер', 'після «Прийняти» заголовок на картці');
+    eq(await card(t, banner).locator('.eb-personal').count(), 0, 'поза конструктором полів на картці немає');
+    await reloadKeeps(t);
+    eq(await bannerHead(t, banner), 'Прийнятий банер', 'після перезавантаження заголовок із даних профілю');
+    await enterEdit(t);
+    await menuPick(t, banner, 'remove');
+    await leaveWith(t, () => hitFk(t, 'edit-done'), 'accept');
+    eq((await idsOf(t, 'p-banner')).length, 0, 'банер прибрано');
+  });
+}
+
+const slideNames = (t, id) => card(t, id).locator(':scope > .eb-slides .eb-slide-name').evaluateAll(list => list.map(n => n.textContent.replace(/^\d+\. /u, '')));
+const dotNames = (t, id) => t.page.locator(`#eb-grid [data-fk^="cdot:${id}:"]`).evaluateAll(list => list.map(n => n.getAttribute('aria-label').replace(/^Слайд \d+: /u, '')));
+
+/** Слайди каруселі на картці в конструкторі: «↑» «↓», стрілки на кнопках рядка, «✕», «Додати»; меню «⋯». */
+async function carouselEdit(t, { shots = false } = {}) {
+  const { page } = t;
+  await step(t, 'карусель у конструкторі: «↑» «↓», стрілки, «✕», «Додати», меню «⋯»; живий регіон; «Не приймати» повертає', async () => {
+    const c = (await idsOf(t, 'p-carousel'))[0];
+    ok(c, 'на дашборді є карусель');
+    const start = await dotNames(t, c);
+    eq(start.length, 3, 'у типовій каруселі три слайди');
+    await enterEdit(t);
+    await scrollToIn(t, card(t, c).locator('.eb-slides'));
+    eq(await slideNames(t, c), start, 'список слайдів на картці — як у каруселі');
+    const rows = await card(t, c).locator('.eb-slides li').evaluateAll(list => list.map(li => [...li.querySelectorAll('button')]
+      .map(b => `${b.textContent}|${b.getAttribute('aria-label')?.split(':')[0]}|${document.getElementById(b.getAttribute('aria-describedby'))?.textContent ?? ''}`)));
+    eq(rows[0], ['↑|Вище|Стрілки вгору і вниз на кнопках рядка переставляють модуль.', '↓|Нижче|Стрілки вгору і вниз на кнопках рядка переставляють модуль.',
+      '✕|Прибрати з каруселі|Стрілки вгору і вниз на кнопках рядка переставляють модуль.'], 'кнопки рядка, їхні назви й підказка про стрілки');
+    await hitFk(t, `cs:down:${c}:0`);
+    eq(await slideNames(t, c), [start[1], start[0], start[2]], '«↓» — слайд нижче');
+    eq(await dotNames(t, c), [start[1], start[0], start[2]], 'карусель гортає в новому порядку');
+    eq(await focusKey(t), `cs:down:${c}:1`, 'фокус на «↓» слайда, що переїхав');
+    eq(await liveText(t), `Модуль «${start[0]}» тепер 2-й з 3 у каруселі.`, 'живий регіон каже нове місце');
+    await page.keyboard.press('ArrowUp');
+    eq(await slideNames(t, c), start, 'стрілка вгору на кнопці рядка — назад');
+    eq(await focusKey(t), `cs:down:${c}:0`, 'фокус лишився на «↓» того самого слайда');
+    await page.keyboard.press('ArrowUp');
+    eq(await slideNames(t, c), start, 'перший слайд вище не йде');
+    eq(await toastText(t), 'Модуль уже перший у каруселі.', 'повідомлення на верхньому краю');
+    await dropToast(t);
+    await hitFk(t, `cs:up:${c}:2`);
+    eq(await slideNames(t, c), [start[0], start[2], start[1]], '«↑» — слайд вище');
+    eq(await focusKey(t), `cs:up:${c}:1`, 'фокус на «↑» слайда, що переїхав');
+    await fk(t, `cs:${c}:1`).focus();
+    await page.keyboard.press('ArrowDown');
+    eq(await slideNames(t, c), start, 'стрілка вниз на «✕» — слайд нижче');
+    eq(await focusKey(t), `cs:${c}:2`, 'фокус на «✕» слайда, що переїхав');
+    await page.keyboard.press('ArrowDown');
+    eq(await toastText(t), 'Модуль уже останній у каруселі.', 'повідомлення на нижньому краю');
+    await dropToast(t);
+    // «✕» прибирає; фокус — на «✕» сусіднього рядка.
+    await hitFk(t, `cs:${c}:2`);
+    eq(await slideNames(t, c), start.slice(0, 2), '«✕» прибирає слайд');
+    eq(await liveText(t), `Модуль «${start[2]}» прибрано з каруселі.`, 'живий регіон: прибрано');
+    eq(await focusKey(t), `cs:${c}:1`, 'фокус на «✕» сусіднього слайда');
+    // «Додати»: модуль каталогу й модуль з дашборда; уже додане не пропонується.
+    const pick = fk(t, `cs-pick:${c}`);
+    eq(await pick.evaluate(sel => [...sel.querySelectorAll('optgroup')].map(g => g.label)), ['На дашборді', 'З каталогу'], 'групи «Модуль для каруселі»');
+    const fromCat = await pick.evaluate(sel => [...sel.querySelectorAll('optgroup')[1].children].map(o => [o.value, o.textContent]));
+    eq([start[0], start[1]].filter(title => fromCat.some(([, label]) => label === title)), [], 'те, що вже в каруселі, не пропонується');
+    const back = fromCat.find(([, label]) => label === start[2]);
+    ok(back, 'прибраний слайд знову можна додати');
+    await hitFk(t, `cs-add:${c}`);
+    eq(await slideNames(t, c), start.slice(0, 2), '«Додати» без вибору нічого не додає');
+    eq(await focusKey(t), `cs-pick:${c}`, '«Додати» без вибору веде до списку');
+    await pick.selectOption(back[0]);
+    await hitFk(t, `cs-add:${c}`);
+    eq(await slideNames(t, c), start, '«Додати» ставить модуль у кінець каруселі');
+    eq(await liveText(t), `Модуль «${start[2]}» додано до каруселі.`, 'живий регіон: додано');
+    eq(await focusKey(t), `cs-pick:${c}`, 'фокус на списку модулів');
+    const inst = await pick.evaluate(sel => { const o = sel.querySelector('optgroup option'); return o ? [o.value, o.textContent] : null; });
+    ok(inst, 'у «На дашборді» є модуль');
+    await pick.selectOption(inst[0]);
+    await hitFk(t, `cs-add:${c}`);
+    eq(await slideNames(t, c), [...start, inst[1]], 'модуль з дашборда додано до каруселі');
+    eq(await dotNames(t, c), [...start, inst[1]], 'у каруселі чотири слайди');
+    // Меню «⋯»: той самий список з «↑» «↓» «✕»; стрілки там ходять пунктами.
+    await menuOpen(t, c);
+    eq(await page.locator(`.eb-menu [data-fk^="m:${c}:slide:"]`).evaluateAll(list => list.slice(0, 3).map(n => n.getAttribute('data-fk'))),
+      [`m:${c}:slide:up:${c}:0`, `m:${c}:slide:down:${c}:0`, `m:${c}:slide:${c}:0`], 'у меню в рядку слайда «↑» «↓» «✕»');
+    await fk(t, `m:${c}:slide:down:${c}:0`).click();
+    eq(await slideNames(t, c), [start[1], start[0], start[2], inst[1]], '«↓» у меню переставляє');
+    eq(await focusKey(t), `m:${c}:slide:down:${c}:1`, 'фокус у меню на «↓» слайда, що переїхав');
+    await page.keyboard.press('ArrowDown');
+    eq(await slideNames(t, c), [start[1], start[0], start[2], inst[1]], 'у меню стрілка вниз не переставляє');
+    eq(await focusKey(t), `m:${c}:slide:${c}:1`, 'у меню стрілка вниз веде до наступного пункту');
+    await closeMenu(t);
+    if (shots) { await scrollToIn(t, card(t, c).locator('.eb-slides')); await shot(t, 'carousel-edit'); }
+    await noSideScroll(t, 'редактор каруселі');
+    await leaveWith(t, () => hitFk(t, 'edit-done'), 'discard');
+    eq(await dotNames(t, c), start, '«Не приймати» повертає слайди каруселі');
+  });
+}
+
+/* ------------------------------------------------------------------ закриття easyBASE в оболонці (P5) */
+
+/** Сторінка оболонки (workspace/index.html) з easyBASE у фреймі; `ft` — той самий обхід, але у фреймі. */
+async function shellOpen(t) {
+  const { page } = t;
+  await page.locator('.ws-card[data-app="easybase"]').click();
+  await until(t, () => document.getElementById('ws-app')?.hidden === false, null, 'easyBASE відкрито в оболонці');
+  let frame = null;
+  const end = Date.now() + 30000;
+  while (!frame) {
+    frame = page.frames().find(f => /\/workspace\/app\.html\?app=easybase/u.test(f.url())) ?? null;
+    if (!frame && Date.now() > end) throw new Error('не дочекався фрейма easyBASE');
+    if (!frame) await page.waitForTimeout(60);
+  }
+  const ft = { ...t, page: frame };
+  await ready(ft);
+  return ft;
+}
+async function shellAsk(t) {
+  await t.page.evaluate(() => {
+    window.__ebClosed = 'pending';
+    window.EW_WORKSPACE.requestClose().then(value => { window.__ebClosed = value; });
+  });
+}
+const shellClosed = t => t.page.evaluate(() => window.__ebClosed);
+
+async function shellClose(t) {
+  const { page } = t;
+  await step(t, 'оболонка: закрити easyBASE з неприйнятими змінами — одне питання «Прийняти зміни?» у сторінці; «← Розділи» теж', async () => {
+    await page.goto(new URL('workspace/index.html', BASE).href);
+    let ft = await shellOpen(t);
+    const start = await order(ft);
+    // Без змін оболонка закриває одразу.
+    await shellAsk(t);
+    await until(t, () => window.__ebClosed === true, null, 'без змін easyBASE закривається одразу');
+    eq(await page.locator('#ws-app').isHidden(), true, 'без змін — закрито без питань');
+    ft = await shellOpen(t);
+    await hitFk(ft, 'edit-toggle');
+    await until(ft, () => Boolean(document.querySelector('.ws-easybase[data-mode="edit"]')), null, 'конструктор у фреймі');
+    await hitFk(ft, `right:${start[0]}`);
+    await shellAsk(t);
+    await until(ft, () => Boolean(document.querySelector('.eb-dialog')), null, '«Прийняти зміни?» у сторінці easyBASE');
+    const d = await dlg(ft);
+    eq([d.title, d.text, d.buttons], [LEAVE_TITLE, leaveText(false), LEAVE_BUTTONS], 'питання оболонки — той самий діалог easyBASE');
+    eq(await page.locator('#ws-confirm').isHidden(), true, 'смуга оболонки «Є незбережені зміни.» не питає вдруге');
+    eq(await focusKey(ft), 'leave-accept', 'фокус у діалозі на «Прийняти»');
+    eq(await page.evaluate(() => document.activeElement?.id), 'ws-frame', 'фокус оболонки — у фреймі easyBASE');
+    await shot(t, 'shell-leave-dialog');
+    await hitFk(ft, 'leave-stay');
+    await until(t, () => window.__ebClosed === false, null, '«Редагувати далі» — easyBASE лишається');
+    eq(await page.locator('#ws-app').isVisible(), true, 'easyBASE відкритий');
+    eq(await editMode(ft), 1, 'конструктор лишається');
+    await shellAsk(t);
+    await until(ft, () => Boolean(document.querySelector('.eb-dialog')), null, 'питання вдруге');
+    await page.keyboard.press('Escape');
+    await until(t, () => window.__ebClosed === false, null, 'Escape у питанні = «Редагувати далі»');
+    eq(await page.locator('#ws-app').isVisible(), true, 'після Escape easyBASE відкритий');
+    await shellAsk(t);
+    await until(ft, () => Boolean(document.querySelector('.eb-dialog')), null, 'питання втретє');
+    await hitFk(ft, 'leave-discard');
+    await until(t, () => window.__ebClosed === true, null, '«Не приймати» — easyBASE закрито');
+    eq([await page.locator('#ws-app').isHidden(), await page.locator('#ws-home').isVisible()], [true, true], 'оболонка повернулася до розділів');
+    eq(await page.evaluate(() => document.activeElement?.getAttribute('data-app')), 'easybase', 'фокус на картці easyBASE');
+    // «← Розділи» у самому easyBASE: те саме одне питання; «Прийняти» записує й закриває.
+    ft = await shellOpen(t);
+    eq(await order(ft), start, '«Не приймати» не записав зміну');
+    await hitFk(ft, 'edit-toggle');
+    await until(ft, () => Boolean(document.querySelector('.ws-easybase[data-mode="edit"]')), null, 'конструктор у фреймі вдруге');
+    await hitFk(ft, `right:${start[0]}`);
+    await ft.page.locator('.eb-back').click();
+    await until(ft, () => Boolean(document.querySelector('.eb-dialog')), null, '«← Розділи» питає «Прийняти зміни?»');
+    eq(await page.locator('#ws-confirm').isHidden(), true, 'смуга оболонки не питає');
+    await hitFk(ft, 'leave-accept');
+    await until(t, () => document.getElementById('ws-app')?.hidden === true, null, '«Прийняти» — easyBASE закрито');
+    ft = await shellOpen(t);
+    eq(await order(ft), movedTo(start, start[0], 1), 'прийнятий порядок записано');
+    await hitFk(ft, 'edit-toggle');
+    await hitFk(ft, `left:${start[0]}`);
+    await hitFk(ft, 'edit-done');
+    await until(ft, () => Boolean(document.querySelector('.eb-dialog')), null, '«Прийняти зміни?» при поверненні порядку');
+    await hitFk(ft, 'leave-accept');
+    eq(await order(ft), start, 'порядок повернуто');
+    await shellAsk(t);
+    await until(t, () => window.__ebClosed === true, null, 'після «Прийняти» оболонка закриває без питань');
+    await open(t);
+    await ready(t, start.length);
   });
 }
 
