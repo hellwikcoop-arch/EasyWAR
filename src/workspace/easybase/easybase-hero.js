@@ -31,12 +31,13 @@ export const AIRCRAFT_ART = {
 
 /**
  * Дані «Льотного складу» з книг теки (readFolderBooks): модель форм, особи за уточненою особою з
- * позначками «Оновлює дані сама» (`marks` — { ключ особи: позначка }) і зв'язки.
+ * позначками «Оновлює дані сама» (`marks` — { ключ особи: позначка }) і зв'язки. `marksAmbiguous` — позначки,
+ * не прикріплені ні до кого, бо ключ особи мають кілька осіб ([{ key, ids }]): їх називає шторка «Зв’язки таблиць».
  */
 export function peopleData(books, marks = {}) {
   const model = dashboardModel(books);
-  const people = attachSelfUpdates(peopleModel(model.records, model.forms, { identity: identityId }), marks).people;
-  return { model, people, links: linksModel(books), updated: updatedText() };
+  const attached = attachSelfUpdates(peopleModel(model.records, model.forms, { identity: identityId }), marks);
+  return { model, people: attached.people, marksAmbiguous: attached.ambiguous, links: linksModel(books), updated: updatedText() };
 }
 
 /**
@@ -62,12 +63,12 @@ export function heroLine({ folderLabel = '', counts = null, people = 0, updated 
  * → { state, setData(data), hero(), node(), linksBlock(links) }.
  */
 export function createPeople({ emblem, folderLabel = '', refresh = () => {}, loading = () => false, rerender = () => {}, onOpenRecord = null, counts = () => null, filters = () => null } = {}) {
-  const state = { model: null, links: null, people: [], updated: '', linkField: '', view: 'people',
+  const state = { model: null, links: null, people: [], marksAmbiguous: [], updated: '', linkField: '', view: 'people',
     peopleView: { query: '', section: '', squadron: '', unit: '', letter: '', attention: false, linked: false, person: '' } };
   const emblemStore = emblem?.enabled ? { save: id => emblem.save(id) } : null;
 
   function setData(data) {
-    Object.assign(state, { model: data.model, links: data.links, people: data.people, updated: data.updated });
+    Object.assign(state, { model: data.model, links: data.links, people: data.people, marksAmbiguous: data.marksAmbiguous ?? [], updated: data.updated });
   }
 
   function hero() {
