@@ -171,6 +171,13 @@ async function start() {
       beforeClose: mounted.beforeClose,
       focus: () => {
         if (mounted.focus()) return;
+        // Фокус уже на елементі всередині застосунку (кнопка, з якої питали): повернути його туди, а не на контейнер.
+        const active = document.activeElement;
+        if (active && active !== container && container.contains(active) && active.tagName !== 'IFRAME') {
+          try { window.focus(); } catch { /* вікно не приймає фокус */ }
+          active.focus({ preventScroll: true });
+          return;
+        }
         const frame = container.querySelector('iframe');
         try { frame?.contentWindow?.focus(); } catch { /* сторінку ще не завантажено */ }
         (frame ?? container).focus();

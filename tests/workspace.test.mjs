@@ -154,8 +154,14 @@ test('оболонка: закриття застосунку з незбере�
   assert.match(ask, /frame\.contentWindow\?\.EW_WORKSPACE_APP\?\.beforeClose/);
   assert.match(ask, /if \(!appIsDirty\(\)\) \{\n\s*closeApp\(\);/, 'без незбереженого — закрити одразу');
   assert.match(ask, /if \(ask\) frame\.focus\(\);/, 'діалог застосунку отримує фокус');
-  assert.match(ask, /leave === null \? askInBar\(\) : leave/, 'якщо питання не вдалося — смуга оболонки');
-  assert.match(ask, /if \(leave\) closeApp\(\);\n\s*else focusApp\(\);/);
+  assert.match(ask, /if \(leave === null\) return askInBar\(\);\n\s*answeredInApp = true;/, 'якщо питання не вдалося — смуга оболонки');
+  assert.match(ask, /Promise\.resolve\(ask\(\)\)\.then\(inApp, \(\) => askInBar\(\)\)/);
+  // Відповів застосунок («Редагувати далі», Escape) — фокус лишається там, куди його повернула сторінка; після смуги — у застосунок.
+  assert.match(ask, /if \(leave\) closeApp\(\);\n\s*else if \(!answeredInApp\) focusApp\(\);/);
+  // Запасний фокус iframe: елемент усередині застосунку, що вже має фокус, лишається, а не контейнер.
+  const focusFn = frame.slice(frame.indexOf('      focus: () => {'), frame.indexOf('    loading.step(2);'));
+  assert.match(focusFn, /if \(active && active !== container && container\.contains\(active\) && active\.tagName !== 'IFRAME'\) \{/);
+  assert.ok(focusFn.indexOf('active.focus({ preventScroll: true });') < focusFn.indexOf('(frame ?? container).focus();'));
   const app = await read('src/workspace/easybase/app.js');
   assert.match(app, /beforeClose: \(\) => mounted\.leave\(\)/, 'easyBASE питає «Прийняти зміни?» і при закритті оболонкою');
 });
@@ -169,7 +175,7 @@ test('без WebGL2 і WebGPU редактор не запускається, а
   assert.match(frame, /graphicsProblem\(graphicsSupport\(\)\)/, 'перевірка перед mount');
   assert.match(frame, /getContext\('webgl2'\)/);
   assert.match(frame, /focus: \(\) =>/, 'оболонка повертає фокус у застосунок');
-  assert.match(await read('src/workspace/workspace.js'), /else focusApp\(\);/, '«Залишитися» повертає фокус у застосунок');
+  assert.match(await read('src/workspace/workspace.js'), /else if \(!answeredInApp\) focusApp\(\);/, '«Залишитися» повертає фокус у застосунок');
 });
 
 test('розширення й параметри вікон збігаються з правилами Rust', () => {

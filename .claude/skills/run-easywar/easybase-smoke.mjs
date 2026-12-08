@@ -1325,11 +1325,22 @@ async function shellClose(t) {
     await until(t, () => window.__ebClosed === false, null, '«Редагувати далі» — easyBASE лишається');
     eq(await page.locator('#ws-app').isVisible(), true, 'easyBASE відкритий');
     eq(await editMode(ft), 1, 'конструктор лишається');
+    // Фокус повертається на кнопку, з якої питали (у сторінці easyBASE), а не на контейнер #ws-container.
+    await ft.page.waitForTimeout(120);
+    eq(await focusKey(ft), `right:${start[0]}`, '«Редагувати далі» — фокус знову на «→», з якої питали');
+    eq(await ft.page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName), 'BUTTON', 'фокус не на контейнері сторінки');
+    eq(await page.evaluate(() => document.activeElement?.id), 'ws-frame', 'фокус оболонки — у фреймі easyBASE');
     await shellAsk(t);
     await until(ft, () => Boolean(document.querySelector('.eb-dialog')), null, 'питання вдруге');
     await page.keyboard.press('Escape');
     await until(t, () => window.__ebClosed === false, null, 'Escape у питанні = «Редагувати далі»');
     eq(await page.locator('#ws-app').isVisible(), true, 'після Escape easyBASE відкритий');
+    await ft.page.waitForTimeout(120);
+    eq(await focusKey(ft), `right:${start[0]}`, 'Escape — фокус знову на «→», з якої питали');
+    eq(await page.evaluate(() => document.activeElement?.id), 'ws-frame', 'після Escape фокус оболонки — у фреймі easyBASE');
+    // Клавіатура далі працює в easyBASE: «→» з клавіатури пересуває модуль.
+    await page.keyboard.press('Enter');
+    eq(await order(ft), movedTo(start, start[0], 2), 'Enter на «→» після Escape пересуває модуль ще на місце');
     await shellAsk(t);
     await until(ft, () => Boolean(document.querySelector('.eb-dialog')), null, 'питання втретє');
     await hitFk(ft, 'leave-discard');

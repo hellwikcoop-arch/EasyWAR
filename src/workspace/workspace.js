@@ -334,11 +334,19 @@ function requestCloseApp() {
   // Одне питання, а не два: застосунок питає своїм діалогом у сторінці (фокус — у його iframe); якщо
   // питання не вдалося (null), питає смуга оболонки.
   if (ask) frame.focus();
-  const answer = ask ? Promise.resolve(ask()).then(leave => (leave === null ? askInBar() : leave), () => askInBar()) : askInBar();
+  // Застосунок, що відповів сам («Редагувати далі», Escape), уже повернув фокус у своїй сторінці на кнопку,
+  // з якої питали: оболонка його не перебиває. Після смуги оболонки «Залишитися» — фокус у застосунок.
+  let answeredInApp = false;
+  const inApp = leave => {
+    if (leave === null) return askInBar();
+    answeredInApp = true;
+    return leave;
+  };
+  const answer = ask ? Promise.resolve(ask()).then(inApp, () => askInBar()) : askInBar();
   pendingClose = answer.then(leave => {
     pendingClose = null;
     if (leave) closeApp();
-    else focusApp();
+    else if (!answeredInApp) focusApp();
     return leave;
   });
   return pendingClose;
