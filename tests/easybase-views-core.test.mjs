@@ -599,7 +599,8 @@ test('ПММ лише з річним підсумком: модулі паль�
   for (const row of results) {
     row.forEach((result, i) => {
       checkResult(result, `${FUEL[i]}: знімок`);
-      assert.deepEqual([result.status, result.meta.periodBound, result.meta.periodText], ['ok', false, AS_OF], FUEL[i]);
+      // дати звіту в книзі немає — модуль не каже «станом на» сьогодні, а чесно «без дати звіту»
+      assert.deepEqual([result.status, result.meta.periodBound, result.meta.periodText], ['ok', false, 'без дати звіту'], FUEL[i]);
       assert.deepEqual(result.view, results[0][i].view, `${FUEL[i]}: від періоду не залежить`);
     });
   }
@@ -655,7 +656,8 @@ test('файл, який не вдалося прочитати: модуль �
     if (result.status === 'error') {
       assert.ok(kinds.includes('roster'), `${id}: помилка лише там, де Д-02 могли дати дані`);
       assert.deepEqual([result.meta.statusText, result.meta.hint],
-        [LABELS.statuses.error, `Не вдалося прочитати таблиці ${names.map(name => `«${name}»`).join(', ')}.`], id);
+        [LABELS.statuses.error, `Файли ${names.map(name => `«${name}»`).join(', ')} пошкоджено або не читаються. Перевірте їх на вкладці «Файли».`], id);
+      assert.doesNotMatch(result.meta.hint, /Не вдалося прочитати/, `${id}: пояснення не повторює заголовок стану`);
     } else if (kinds.includes('roster') && module.group === 'data') {
       assert.ok(result.meta.partial, `${id}: вид з Ф-21 — лише частина даних`);
     }

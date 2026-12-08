@@ -131,6 +131,7 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
   const MODULE_ROWS = isObject(dataset?.moduleRows) ? dataset.moduleRows : {};
   const rowsIn = key => arr(MODULE_ROWS[key]).filter(isObject);
   const asOfText = `станом на ${date(today)}`;
+  const NO_REPORT_DATE = 'без дати звіту';
 
   /* --- що читається за поточного стану (одне обчислення на рішення теки) --- */
   let ctxMemo = { key: null, value: null };
@@ -1211,7 +1212,10 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
       columns: unique(lost.flatMap(item => item.cols.map(col => col.label))),
     };
   }
-  const readError = files => `Не вдалося прочитати ${files.length === 1 ? 'таблицю' : 'таблиці'} ${files.map(file => quote(file.name)).join(', ')}.`;
+  // Пояснення під заголовком стану «Не вдалося прочитати таблицю»: назва файла і що робити, без повтору заголовка.
+  const readError = files => (files.length === 1
+    ? `Файл ${quote(files[0].name)} пошкоджено або не читається. Перевірте його на вкладці «Файли».`
+    : `Файли ${files.map(file => quote(file.name)).join(', ')} пошкоджено або не читаються. Перевірте їх на вкладці «Файли».`);
 
   /**
    * Вид одного модуля: `ref` — id екземпляра на дашборді або id модуля каталогу (слайд каруселі).
@@ -1255,7 +1259,9 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
     const meta = {
       title: module.title, sub, level: module.level,
       // Напис, зображення й карусель не мають ні таблиці, ні дати: у підзаголовку лише «Персоналізація».
-      periodBound: env.bound, periodText: env.bound ? env.period.text : STATIC_PERSONAL.includes(module.id) ? '' : asOfText,
+      // ПММ без дат звітів (річний підсумок) не каже «станом на» сьогодні: дати звіту в книзі немає.
+      periodBound: env.bound,
+      periodText: env.bound ? env.period.text : STATIC_PERSONAL.includes(module.id) ? '' : FUEL_SNAPSHOT && fuelOnly ? NO_REPORT_DATE : asOfText,
       ownPeriod: env.bound && Boolean(cleanPeriod(inst.ownPeriod)),
       appliedFilters: env.applied.map(filter => {
         const item = { role: filter.role, label: LABELS.filterRoles[filter.role], value: filter.label };

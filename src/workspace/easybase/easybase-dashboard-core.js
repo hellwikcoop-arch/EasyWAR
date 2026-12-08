@@ -202,7 +202,8 @@ export function catMatch(entry, query) {
 
 /** Чи проходить модуль фільтр-кнопку каталогу. */
 export function catPass(entry, filter) {
-  if (filter === 'available') return Boolean(entry.available);
+  // «Доступні» — модулі з даних, як група «Доступні · N» у списку; персоналізація має свій фільтр і групу
+  if (filter === 'available') return Boolean(entry.available) && entry.group !== 'personal';
   if (filter === 'unavailable') return !entry.available;
   if (filter === 'simple' || filter === 'composite' || filter === 'complex') return entry.level === filter;
   if (filter === 'personal') return entry.group === 'personal';

@@ -136,13 +136,18 @@ test('каталог: пошук за основами слів, апостро�
   assert.ok(catPass({ available: true, level: 'simple', group: 'data' }, 'simple'));
   assert.ok(!catPass({ available: true, level: 'simple', group: 'data' }, 'unavailable'));
   assert.ok(catPass({ available: true, level: 'simple', group: 'personal' }, 'personal'));
+  assert.ok(!catPass({ available: true, level: 'simple', group: 'personal' }, 'available'), 'персоналізація не входить у «Доступні»');
 
   const entries = catalogFor(dataset, plain);
   const all = catalogView(entries, {});
   assert.equal(all.total, entries.length);
   assert.equal(all.countText, `Показано модулів: ${entries.length} з ${entries.length}.`);
   assert.equal(all.counts.all, entries.length);
-  assert.equal(all.counts.available + all.counts.unavailable, all.counts.all);
+  // «Доступні» рахує те саме, що й група «Доступні · N»: модулі з даних без персоналізації
+  const groupOf = (view, id) => view.groups.find(group => group.id === id)?.items.length ?? 0;
+  assert.equal(all.counts.available, groupOf(all, 'available'));
+  assert.equal(all.counts.available + groupOf(all, 'personal') + all.counts.unavailable, all.counts.all);
+  assert.deepEqual(catalogView(entries, { filter: 'available' }).groups.map(group => group.id), ['available'], 'фільтр «Доступні» — лише група «Доступні»');
   assert.equal(all.counts.simple + all.counts.composite + all.counts.complex, all.counts.all);
   assert.deepEqual(all.groups.map(group => group.id), ['available', 'personal', 'unavailable']);
   const missing = catalogView(entries, { filter: 'unavailable' });

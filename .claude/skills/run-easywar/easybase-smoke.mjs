@@ -443,8 +443,15 @@ async function catalog(t, { shots = false } = {}) {
       eq(await page.locator('.eb-dock .eb-cat-reason').count(), n, 'кожен недоступний каже причину');
     }
   }
-  eq((await countOf('available')) + (await countOf('unavailable')), all, 'доступні + недоступні = усі');
   await hitFk(t, 'cat-f:all');
+  // «Доступні N» на кнопці — те саме число, що в заголовку групи «Доступні · N»; персоналізація — окремо
+  const groupCount = id => page.evaluate(name => {
+    const h = [...document.querySelectorAll('.eb-dock .eb-cat-group')].find(n => n.firstChild?.textContent.startsWith(`${name} · `));
+    return h ? Number(h.firstChild.textContent.split(' · ').pop()) : 0;
+  }, id);
+  const available = await countOf('available');
+  eq(await groupCount('Доступні'), available, 'кнопка «Доступні» і заголовок групи — одне число');
+  eq(available + (await groupCount('Персоналізація')) + (await countOf('unavailable')), all, 'доступні + персоналізація + недоступні = усі');
   await fk(t, 'cat-search').fill('пальне');
   const fuel = await shown();
   ok(fuel > 0 && fuel < all, `пошук «пальне»: ${fuel} з ${all}`);
@@ -785,7 +792,10 @@ async function fullWalk(t) {
     const bad = await statusIds(t, 'error');
     ok(FUEL_MODULES.every(m => bad.includes(m)), `помилку мали показати модулі ПММ: ${bad.join(', ')}`);
     ok(bad.every(m => FUEL_MODULES.includes(m)), `помилку показали модулі без книги ПММ: ${bad.join(', ')}`);
-    has(await card(t, 'i11').textContent(), 'Не вдалося прочитати таблицю', 'текст помилки на картці');
+    const errText = await card(t, 'i11').textContent();
+    has(errText, 'Не вдалося прочитати таблицю', 'текст помилки на картці');
+    has(errText, 'пошкоджено або не читається. Перевірте його на вкладці «Файли».', 'помилка каже, що робити');
+    eq(errText.split('Не вдалося прочитати').length - 1, 1, 'заголовок помилки не повторюється в поясненні');
     const sub = await card(t, 'i11').locator('.eb-mod-sub').textContent();
     has(sub, 'Додаток по ПММ (не прочитано)', 'джерело модуля каже, що файл не прочитано');
     ok(!sub.includes('у теці немає'), `джерело модуля каже «у теці немає», хоча файл у теці є: ${sub}`);

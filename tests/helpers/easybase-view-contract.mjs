@@ -370,6 +370,8 @@ function checkResult(result, where) {
     assert.equal(meta.linkSuggestion.text, LINK_TEXT);
   }
   if (meta.periodBound) assert.match(meta.periodText, /^\d{2}\.\d{2}\.\d{4}–\d{2}\.\d{2}\.\d{4}$/, `${where}.meta.periodText`);
+  // ПММ без дат звітів (річний підсумок) чесно каже «без дати звіту», а не «станом на» сьогодні
+  else if (meta.periodText === 'без дати звіту') assert.deepEqual(moduleOf(meta.moduleId)?.kinds, ['fuel'], `${where}.meta.periodText: «без дати звіту» лише в модулях ПММ`);
   else assert.equal(meta.periodText, noPeriodLine ? '' : AS_OF, `${where}.meta.periodText`);
   if (!meta.periodBound) assert.equal(meta.ownPeriod, false, `${where}: свій період без дати`);
   if ('partial' in meta) {
