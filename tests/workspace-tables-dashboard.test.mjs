@@ -328,7 +328,9 @@ test('easyBASE: без банера, знак бригади перед «Осн
   assert.match(view, /'Завантажити свій…'/);
   assert.match(view, /const EMBLEM_SIZE = 256;/);
   const tables = await read('src/workspace/tables.js');
-  assert.match(tables, /const EMBLEM_IMAGES_KEY = 'tables\.emblemImages';/);
+  // Ключі даних профілю — лише малі літери: давня назва «tables.emblemImages» ніколи не зберігалася.
+  assert.match(tables, /const EMBLEM_IMAGES_KEY = 'tables\.emblem-images';/);
+  assert.doesNotMatch(tables, /'tables\.emblemImages'/);
   assert.match(tables, /emblemImage: emblemImageStore\(profile, folderId\)/);
   assert.match(tables, /option\('dash', 'Дашборд'\), option\('people', 'Льотний склад'\), option\('files', 'Файли'\)/);
   assert.match(tables, /initial\.mode : 'dash'/);

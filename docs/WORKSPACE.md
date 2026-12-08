@@ -484,6 +484,7 @@ iframe головного вікна (`MAIN_WINDOW_APPS`, не у вікні р�
 пам'яті (`doc_binary.rs`); знімок за дату чи копія зберігаються новим .docx, сам .doc не змінюється.
 
 **Льотний склад.** Вигляд «Льотний склад» (третій у перемикачі вкладки, `mode=people` в адресі) монтує той самий дашборд теки з `view: 'people'`; `peopleModel(records, forms)` (`tables-people-core.js`) зводить записи `dashboardModel` в одну особу за `personKey`, ролі граф (`roleColumns`: посада, звання, дата народження, ЛЛК, загальний наліт) визначає за назвами, медогляд читає `medicalExam` (`tables-dashboard-core.js`): проста дата — ЛЛК на 12 місяців, «амбул. 06.10.25» — ПМО на 6 місяців (правило власника), береться огляд з найпізнішим терміном. DOM — `tables-people.js`; запис відкривається тим самим `onOpenRecord`, нових команд і дозволів немає.
+Опція `peopleModel(records, forms, { identity: identityId })` (P4; для «Льотного складу» easyBASE, тест `tests/workspace-tables-people-identity.test.mjs`) групує так само, як набір даних easyBASE (`kpi-people`): спершу записи бойового розрахунку (`model.forms[].kind === 'roster'`) за `sameIdentity`, потім інші — до єдиної особи розрахунку з тим самим ключем і сумісним ПІБ (кілька — уточнює дата народження), без такої — за ініціалами й датою народження, без пари — до єдиної іншої такої групи або окремо; id картки — `identityId` («ключ|дата»), при збігу «#2». Кожна картка має `key` — незмінний `personKey`. Типово (без `identity`) групування як раніше, id = `personKey`. `attachSelfUpdates(people, marks)` ставить помітку «Оновлює дані сама» лише на єдину картку з цим `personKeyOf`; тезки з різними датами народження — без помітки, пара в `ambiguous` (для «Зв’язків таблиць»). На синтетичній теці кількість карток з `identity` дорівнює `kpi-people` (тест). Відомі розбіжності на краях: латинські двійники літер у ПІБ (набір даних їх згортає), ролі граф за назвами (`roleColumns`) проти визначених ролей набору даних, повторні записи «лише Ф-21» однієї людини (набір даних рахує кожен запис, `peopleModel` зводить сумісні).
 
 **Відображення запису.** `fieldBlocks` (`tables-core.js`) ділить підписи «Група / рядок / графа»
 на блоки: `grid` (прості поля), `matrix` (два рівні, заповнена ≥ 70 %, до 6 граф), `group`
@@ -496,9 +497,22 @@ iframe головного вікна (`MAIN_WINDOW_APPS`, не у вікні р�
 
 **Дашборд теки** (перемикач «Файли / Дашборд»): `tables-dashboard.js` (окремий чанк, DOM лише
 через `createElement`/`textContent`) і чиста модель `tables-dashboard-core.js` (тест
-`tests/workspace-tables-dashboard.test.mjs`). `loadDashboardBooks` читає теку наявними командами
+`tests/workspace-tables-dashboard.test.mjs`). `loadDashboardBooks` (тепер у `tables-folder-read.js`,
+`tables-dashboard-core.js` лише повторно експортує його до P9) читає теку наявними командами
 (`excel_form_inspect` → `excel_form_read` для кожного аркуша із записами → `excel_form_history`
-для .xlsx); помилка одного файла лишається в «Стані таблиць» і не зупиняє решту. `dashboardModel`
+для .xlsx); помилка одного файла лишається в «Стані таблиць» і не зупиняє решту.
+
+**Спільне читання теки** (`src/workspace/tables-folder-read.js`, тест `tests/tables-folder-read.test.mjs`).
+`readFolderBooks(api, folderId, { sort?, cache? })` → `{ folderId, scan, books, read, reused }`: перелік
+(`table_repo_scan`) щоразу, а книга (огляд і аркуші із записами, без історії) — лише коли змінився її ключ
+`fileStamp` = «змінено»|розмір|внесення з переліку. Один кеш на теку в межах документа (вікна); ним разом
+користуються опитувач EasyFLY (`pollEasyfly` у `tables.js`, з `sort: sortRepoFiles`) і easyBASE
+(`easybase-load.js`), тож теку не читають двічі. Файл без часу зміни читається щоразу; файл із помилкою не
+кешується (помилка лишається з ним); прибраний з теки файл випадає з кешу. Читання однієї теки йдуть по черзі.
+Після кожного власного запису (`excel_form_write` з вкладки «Файли» чи опитувача) `forgetFolderFile`
+забуває файл — наступне читання бере свіжий вміст, навіть коли запис уклався в ту саму секунду; «Прибрати
+теку» — `forgetFolder`. Опитувач, як і раніше, стартує один раз з `activate()`. Книги спільні: викликачі їх
+не змінюють. `dashboardModel`
 рахує показники лише з клітинок записів (позначки «+», графи «Наліт», «Залишок/Отримано/Використано»
 у ПММ; числа з комою, одиницями й `год:хв`), діаграми будуються спільним ядром «Мого дашборда»
 (`dashboard-module-charts-core.js` → `chartModel`, `dashboard-module-charts.js` → `mountChart`).
@@ -556,12 +570,24 @@ iframe головного вікна (`MAIN_WINDOW_APPS`, не у вікні р�
 `aircraftFacet`. Блок `#ws-dash-aircraft`; силуети `src/brand-art/aircraft/*.png` фарбуються акцентом через CSS mask,
 для типів без силуету — іконка (Мі-9 бере силует Мі-8). Плакат шапки — `src/brand-art/tables-hero.webp` (від власника).
 Знаки підрозділів у шапці: `EMBLEMS` у `tables-dashboard.js`, файли `src/brand-art/emblems/*.webp`; вибір на теку —
-у даних профілю, ключ `tables.emblems`; знак бригади в кутиковій рамці перед «Основними показниками» (`unitBadge`): `tables.emblems` = id відомого знака або `custom`, власна картинка (≤256 px, `data:image/png`) — ключ `tables.emblemImages` (`emblemImageStore`) (`{ id теки: id знака }`, `emblemStore` у `tables.js`). Коли знак вибрано, шапка отримує клас `is-unit is-<id>` і змінну `--unit-art` з фоном `emblems/<id>-hero.webp`.
+у даних профілю, ключ `tables.emblems`; знак бригади в кутиковій рамці перед «Основними показниками» (`unitBadge`): `tables.emblems` = id відомого знака або `custom`, власна картинка (≤256 px, `data:image/png`) — ключ `tables.emblem-images` (`emblemImageStore`; давня назва `tables.emblemImages` ніколи не зберігалася, бо ключі профілю — лише малі літери) (`{ id теки: id знака }`, `emblemStore` у `tables.js`). Коли знак вибрано, шапка отримує клас `is-unit is-<id>` і змінну `--unit-art` з фоном `emblems/<id>-hero.webp`.
 Нових команд, дозволів і міграцій дашборд не потребує.
+«Прибрати теку» (`forgetFolderData` у `tables.js`) після `table_repo_remove_folder` прибирає й дані профілю
+теки: документ easyBASE `tables.easybase.<id>` (`forgetFolderDocument`, `easybase-store.js`) і запис теки в
+`tables.emblems` та `tables.emblem-images` (порожній запис прибирається; переписуються лише ті, де тека була).
 Плитки на «Мій дашборд»: `src/workspace/tables-mine.js` (окремий чанк, підвантажує
-`dashboard-module-catalog.js` у `renderHost`, якщо профіль відкрито) читає теки тими самими
-командами й будує `dashboardModel`; `tables-mine-core.js` відбирає картки (`MINE_KPIS`), тримає
-прочитане 5 хвилин і будує перехід. Клік → `postMessage({ type: 'easywar-workspace-open-tables',
+`dashboard-module-catalog.js` у `renderHost`, якщо профіль відкрито) читає теки через `loadFolder`
+(`easybase-load.js`, спільне читання теки — свій кеш, бо це окремий документ) і документ теки
+`tables.easybase.<id>` з даних профілю (`deserialize`, `easybase-doc-core.js`), будує набір даних і ядро
+easyBASE і бере шість показників через `MINE_TO_MODULE` (`records→kpi-people`, `vacant→kpi-staffing`,
+`medical→kpi-medical`, `flight→kpi-hours`, `fuel→kpi-fuel`, `marks→kpi-marks`) за сталим правилом §1.1:
+рішення теки (`decisions`) діють, `layout.filters` — ніколи, період — «Весь доступний період»
+(`stripState(decisions)` = порожній розклад), біля теки — «станом на дд.мм.рррр» (`asOfText`: кінець
+`dataset.range`, не пізніше за сьогодні). Дані профілю закриті — без рішень і з рядком
+`DECISIONS_LOCKED` «Рішення easyBASE недоступні: дані профілю закриті.». Чиста частина — `folderStrip(raw,
+saved, { today, locked })`. `tables-mine-core.js` лишається легким (без імпортів, ядро приходить аргументом):
+`mineTiles(core, state)`, `folderSummary(dataset)`, `asOfText`, тримає прочитане 5 хвилин і будує перехід;
+ids плиток (`MINE_KPIS`) і посилання не змінилися. Клік → `postMessage({ type: 'easywar-workspace-open-tables',
 folderId, focus })` головному екрану; `workspace-launcher.js` приймає його лише з `iframe.module-frame`
 того самого походження й відкриває `workspace/index.html?tab=tables&mode=dash&folder=…&focus=…`
 (`tablesDeepLink` → `mountTables({ initial })` → `mountTablesDashboard({ focus })`, дія картки
@@ -937,16 +963,17 @@ Rust) → `table_repo_journal_append(folderId, rows)` (`excel_forms/journal.rs`:
 `tests/easybase-roles-core.test.mjs` (лише вигадані підписи й рядки).
 
 **Дані easyBASE: набір даних і читання теки (етап P2).** Інтерфейс їх ще не викликає.
-- `src/workspace/easybase/easybase-load.js` — `loadFolder(api, folderId, prev?)` (`api` — `tablesApi`):
-  перелік теки (`table_repo_scan`) → для кожної книги .xlsx і .xls огляд і всі аркуші із записами через
-  наявний `loadDashboardBooks` (історію файла easyBASE не запитує) → рядки заголовка аркушів ПММ
+- `src/workspace/easybase/easybase-load.js` — `loadFolder(api, folderId, prev?, { extras, journalLimit, cache })`
+  (`api` — `tablesApi`): перелік теки й книги .xlsx і .xls (огляд і всі аркуші із записами) через спільне
+  читання `readFolderBooks` (`tables-folder-read.js`, один кеш теки з опитувачем EasyFLY; історію файла
+  easyBASE не запитує; `reused` — книга з кешу) → рядки заголовка аркушів ПММ
   (`excel_form_check_extras`, з них рік річного підсумку) → журнал внесеного по теці
   (`excel_form_folder_journal`, до 500 записів). Документи .doc і .docx лише перелічуються. Помилка
   одного файла (а також журналу чи заголовка) лишається з ним і не зупиняє решту. Файл із тими самими
   «змінено» й розміром, що в `prev`, не читається вдруге; файл із помилкою читається знову, а для
   аркушів незміненого файла, рядки заголовка яких минулого разу не прочиталися, їх просять ще раз.
   `changedFiles(попередній, новий)` → `{ added, removed, changed }`, `stale(…)` — чи змінилося хоч щось.
-  Лише читання: нічого не записує. Аркуш, де всі рядки вакантні, `loadDashboardBooks` не читає.
+  Лише читання: нічого не записує. Аркуш, де всі рядки вакантні, спільне читання не читає.
 - `src/workspace/easybase/easybase-data-core.js` — `buildDataset(raw, { today, decisions })`, чисте ядро.
   `raw` — те, що повертає `loadFolder` (або виконавець читача в тестах): `{ files, books, views, extras,
   errors, journal }`. Результат — контракт даних прототипу: `today`, `folder`, `years` (роки нальоту з
@@ -1109,6 +1136,15 @@ SPEC прототипу; доступність — на синтетичних 
   їх; файл, що є в теці, але не прочитався, сиротою не вважається. Тексти `DOC_MSG`: також «Розклад
   дашборда не збережеться: дані профілю закриті. Увійдіть у профіль із паролем.» і підтвердження «Повернути
   типовий розклад?…».
+
+- `src/workspace/easybase/easybase-store.js` (P4) — ввід-вивід документа теки:
+  `createEasybaseStore({ profile, folderId, today, delay = 400, timers, onNote })` →
+  `{ load, save, saveNow, flush, dispose, loadUi, saveUi, locked, note, revision }`. `save` відкладає запис
+  (кілька змін поспіль — один `profile_data_set`), записи йдуть по черзі, ревізія документа зростає з кожним
+  записом. Дані профілю закриті (сховища немає, читання чи запис відмовили) — розклад живе в пам'яті
+  документа до кінця сеансу, примітка `DOC_MSG.locked`, `onNote` — один раз. Уподобання `tables.easybase-ui`
+  (`{ motion }`) — `loadUi`/`saveUi`. `forgetFolderDocument(profile, folderId)` — для «Прибрати теку».
+  Тест — `tests/easybase-store.test.mjs` (несправжні профіль і таймери).
 
 Тести — `tests/easybase-state-core.test.mjs` (кожен текст відмови, межі, карусель, зв'язки, графи,
 чистота на замороженому вході, синтетична тека через справжній читач Rust — без cargo пропускається) і

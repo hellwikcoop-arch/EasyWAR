@@ -1,13 +1,24 @@
-// Смуга «Таблиці Excel» на «Мій дашборд»: плитки з тих самих форм теки, що й дашборд вкладки
-// «Таблиці» (src/workspace/tables-dashboard.js). Нічого не записує й нічого не надсилає: лише
-// читає теки репозиторію наявними командами (table_repo_*, excel_form_inspect/read/history).
-// Клік по плитці просить головний екран відкрити «Робоче середовище» → «Таблиці» → «Дашборд».
-// Прочитане тримається CACHE_MINUTES хвилин, щоб перемальовування «Мого дашборда» не читало файли знову.
-import { sortRepoFiles, tablesApi } from './tables-core.js';
-import { dashboardModel, loadDashboardBooks, updatedText } from './tables-dashboard-core.js';
-import { cacheFresh, folderSummary, mineTiles, openTablesMessage } from './tables-mine-core.js';
+// Смуга «Таблиці Excel» на «Мій дашборд»: шість плиток з показників (kpi-*) того самого ядра easyBASE,
+// що й картки дашборда теки (easybase-views-core.js), за сталим правилом (плани §1.1, tables-mine-core.js):
+// рішення теки з документа `tables.easybase.<id теки>` (easybase-doc-core.js) діють, фільтри розкладу —
+// ні, період — «Весь доступний період», рядок теки каже «станом на дд.мм.рррр». Дані профілю закриті —
+// рахує без рішень і каже про це. Нічого не записує й нічого не надсилає: лише читає теки репозиторію
+// наявними командами (table_repo_*, excel_form_inspect/read/check_extras/folder_journal) через спільне
+// читання теки (tables-folder-read.js; сторінка модуля — окремий документ, тож і кеш свій) і читає
+// запис профілю. Клік по плитці просить головний екран відкрити «Робоче середовище» → easyBASE →
+// «Дашборд». Прочитане тримається CACHE_MINUTES хвилин, щоб перемальовування «Мого дашборда» не читало
+// файли знову.
+import { tablesApi } from './tables-core.js';
+import { updatedText } from './tables-dashboard-core.js';
+import { createProfileStore } from './profile-store.js';
+import { loadFolder } from './easybase/easybase-load.js';
+import { buildDataset } from './easybase/easybase-data-core.js';
+import { createEasybaseCore } from './easybase/easybase-views-core.js';
+import { deserialize, docKey } from './easybase/easybase-doc-core.js';
+import { emptyDecisions, emptyLayout } from './easybase/easybase-state-core.js';
+import { DECISIONS_LOCKED, asOfText, cacheFresh, folderSummary, mineTiles, openTablesMessage } from './tables-mine-core.js';
 
-let cache = null;   // { at, updated, folders: [{ folder, model, error }] }
+let cache = null;   // { at, updated, locked, folders: [{ folder, raw, tiles, summary, asOf, error }] }
 let loading = null; // проміс поточного читання
 
 function el(tag, props = {}, ...children) {
@@ -22,24 +33,60 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
-async function readAll(api) {
+/** Сьогодні за місцевим часом: «рррр-мм-дд». */
+function localToday() {
+  const now = new Date();
+  const pad = value => String(value).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+/** Стан смуги: рішення теки й порожній розклад («Весь доступний період», без фільтрів). */
+export function stripState(decisions) {
+  return { layout: emptyLayout(), decisions: decisions ?? emptyDecisions(), notice: null, lastId: null };
+}
+
+/**
+ * Плитки однієї теки (чиста частина, її перевіряє тест): `raw` — loadFolder(…), `saved` — текст
+ * документа теки з даних профілю або null; `locked` — дані профілю закриті (рішень немає).
+ * → { tiles, summary, asOf }.
+ */
+export function folderStrip(raw, saved, { today, locked = false, folder = null } = {}) {
+  const decisions = locked ? emptyDecisions() : deserialize(saved ?? null, { today }).state.decisions;
+  const dataset = buildDataset(raw, { today, decisions, folder });
+  const core = createEasybaseCore(dataset, { today });
+  return { tiles: mineTiles(core, stripState(decisions)), summary: folderSummary(dataset), asOf: asOfText(dataset, today) };
+}
+
+async function readAll(api, profile, previous) {
   const folders = await api.folders();
+  const today = localToday();
+  let locked = !profile.available;
   const out = [];
   for (const folder of folders ?? []) {
     try {
-      const files = sortRepoFiles(await api.scan(folder.id));
-      out.push({ folder, model: dashboardModel(await loadDashboardBooks(api, folder.id, files)), error: '' });
+      const prev = previous?.folders?.find(entry => entry.folder?.id === folder.id)?.raw ?? null;
+      const raw = await loadFolder(api, folder.id, prev);
+      let saved = null;
+      const key = docKey(folder.id);
+      if (!locked && key) {
+        try {
+          saved = (await profile.read(key))?.value ?? null;
+        } catch {
+          locked = true; // Профіль без пароля чи закритий: рішень не читаємо в жодній теці.
+        }
+      }
+      out.push({ folder, raw, ...folderStrip(raw, saved, { today, locked, folder: folder.label }), error: '' });
     } catch (error) {
-      out.push({ folder, model: null, error: String(error?.message ?? error ?? 'Теку не прочитано') });
+      out.push({ folder, raw: null, tiles: [], summary: '', asOf: '', error: String(error?.message ?? error ?? 'Теку не прочитано') });
     }
   }
-  return { at: Date.now(), updated: updatedText(), folders: out };
+  return { at: Date.now(), updated: updatedText(), locked, folders: out };
 }
 
-function load(api, force) {
+function load(api, profile, force) {
   if (!force && cacheFresh(cache)) return Promise.resolve(cache);
   if (!loading) {
-    loading = readAll(api)
+    loading = readAll(api, profile, cache)
       .then(result => { cache = result; return result; })
       .finally(() => { loading = null; });
   }
@@ -52,12 +99,11 @@ function openFolder(folderId, focus, target) {
   if (target && target !== window) target.postMessage(message, location.origin);
 }
 
-function folderBlock({ folder, model, error }, target) {
+function folderBlock({ folder, tiles, summary, asOf, error }, target) {
   const head = el('header', { class: 'ewmc-tables-head' },
     el('h3', { text: `Тека «${folder.label}»` }),
-    el('small', { text: error ? 'Не прочитано' : folderSummary(model) }));
+    el('small', { text: error ? 'Не прочитано' : [summary, asOf].filter(Boolean).join(' · ') }));
   if (error) return el('div', { class: 'ewmc-tables-folder' }, head, el('p', { class: 'ewmc-tables-note is-alert', text: error }));
-  const tiles = mineTiles(model);
   if (!tiles.length) {
     return el('div', { class: 'ewmc-tables-folder' }, head,
       el('p', { class: 'ewmc-tables-note', text: 'У таблицях теки немає форм із записами.' }));
@@ -80,6 +126,7 @@ function folderBlock({ folder, model, error }, target) {
  */
 export function mountTablesStrip(root, { invoke, target = window.parent } = {}) {
   const api = tablesApi(invoke);
+  const profile = createProfileStore({ invoke });
   root.hidden = true;
 
   function render(result, busy = false) {
@@ -94,18 +141,20 @@ export function mountTablesStrip(root, { invoke, target = window.parent } = {}) 
       type: 'button', class: 'btn quiet', text: busy ? 'Читаю…' : 'Оновити', disabled: busy,
       onclick: () => run(true),
     });
-    root.replaceChildren(
+    const parts = [
       el('header', { class: 'ewmc-tables-bar' },
         el('div', {},
           el('p', { class: 'ewmc-eyebrow', text: 'Таблиці Excel' }),
-          el('p', { class: 'ewmc-sub', text: `Робоче середовище → Таблиці · ${result.updated}` })),
+          el('p', { class: 'ewmc-sub', text: `Робоче середовище → easyBASE · весь доступний період, без фільтрів · ${result.updated}` })),
         refresh),
-      ...folders.map(entry => folderBlock(entry, target)));
+    ];
+    if (result.locked) parts.push(el('p', { class: 'ewmc-tables-note', role: 'status', text: DECISIONS_LOCKED }));
+    root.replaceChildren(...parts, ...folders.map(entry => folderBlock(entry, target)));
   }
 
   function run(force) {
     if (cache) render(cache, true);
-    return load(api, force)
+    return load(api, profile, force)
       .then(result => render(result))
       .catch(() => render(null));
   }

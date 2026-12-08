@@ -1,11 +1,13 @@
 // Читання теки для easyBASE (src/workspace/easybase/easybase-load.js) на несправжньому api у формі
 // tablesApi: перелік → огляд і аркуші книг Excel (.xlsx і .xls) → рядки заголовка ПММ → журнал.
 // Документи Word не читаються, помилка одного файла лишається з ним, незмінені файли не
-// читаються вдруге. Дані — вигадані.
+// читаються вдруге (спільний кеш теки, tables-folder-read.js; тут — свіжий кеш на кожен випадок).
+// Дані — вигадані.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { changedFiles, loadFolder, stale } from '../src/workspace/easybase/easybase-load.js';
 import { buildDataset } from '../src/workspace/easybase/easybase-data-core.js';
+import { createFolderCache } from '../src/workspace/tables-folder-read.js';
 
 const FOLDER = 'тека-1';
 const file = (name, format, extra = {}) => ({
@@ -81,10 +83,11 @@ function fakeApi({ scan = SCAN, journal = null, failExtras = false } = {}) {
   return api;
 }
 const named = (calls, kind) => calls.filter(call => call[0] === kind);
+const fresh = (options = {}) => ({ ...options, cache: createFolderCache() });
 
 test('loadFolder: книги .xlsx і .xls читаються, Word лише перелічено, помилка лишається з файлом', async () => {
   const api = fakeApi();
-  const result = await loadFolder(api, FOLDER);
+  const result = await loadFolder(api, FOLDER, null, fresh());
   assert.equal(result.folderId, FOLDER);
   assert.deepEqual(result.files.map(item => item.name), SCAN.map(item => item.name));
   assert.deepEqual(named(api.calls, 'inspect').map(call => call[1]),
@@ -107,7 +110,7 @@ test('loadFolder: книги .xlsx і .xls читаються, Word лише п�
 });
 
 test('loadFolder → buildDataset: прочитане одразу стає набором даних', async () => {
-  const result = await loadFolder(fakeApi(), FOLDER);
+  const result = await loadFolder(fakeApi(), FOLDER, null, fresh());
   const data = buildDataset(result, { today: '2026-12-07' });
   assert.equal(data.people.length, 2);
   assert.equal(data.positions.length, 3);
@@ -126,10 +129,16 @@ test('loadFolder → buildDataset: прочитане одразу стає на
   assert.match(data.gaps.find(gap => gap.id === 'gkp').text, /^Таблиця «Таблиця ГКП\.doc» — документ Word 97–2003\./u);
 });
 
-test('loadFolder: незмінені файли беруться з попереднього читання, змінений і зіпсований — читаються знову', async () => {
-  const first = await loadFolder(fakeApi(), FOLDER);
+test('loadFolder: незмінені файли беруться з кешу й попереднього читання, змінений і зіпсований — читаються знову', async () => {
+  // Кеш, наповнений першим читанням; кожна гілка нижче починає з власного такого кешу.
+  const primed = async () => {
+    const options = fresh();
+    const first = await loadFolder(fakeApi(), FOLDER, null, options);
+    return { options, first };
+  };
+  const { options, first } = await primed();
   const same = fakeApi();
-  const again = await loadFolder(same, FOLDER, first);
+  const again = await loadFolder(same, FOLDER, first, options);
   assert.deepEqual(named(same.calls, 'inspect').map(call => call[1]), ['Зіпсована книга.xlsx'], 'файл із помилкою читається знову');
   assert.equal(named(same.calls, 'read').length, 0);
   assert.equal(named(same.calls, 'checkExtras').length, 0);
@@ -139,40 +148,44 @@ test('loadFolder: незмінені файли беруться з попере
     ['Д-02 Бойовий розрахунок.xlsx', 'Д-03 Рівень підготовки.xls', 'Додаток по ПММ.xlsx', 'Таблиця ГКП.doc', 'Пам’ятка.docx']);
 
   const changedScan = SCAN.map(item => (item.name === 'Додаток по ПММ.xlsx' ? { ...item, modified: '2026-12-05T10:00:00Z' } : item));
+  const one = await primed();
   const changed = fakeApi({ scan: changedScan });
-  await loadFolder(changed, FOLDER, again);
+  await loadFolder(changed, FOLDER, one.first, one.options);
   assert.deepEqual(named(changed.calls, 'inspect').map(call => call[1]), ['Додаток по ПММ.xlsx', 'Зіпсована книга.xlsx']);
+  assert.deepEqual(named(changed.calls, 'checkExtras').map(call => call[1]), ['Додаток по ПММ.xlsx'], 'змінена книга ПММ — і її рядки заголовка');
+  const two = await primed();
   const resized = fakeApi({ scan: SCAN.map(item => (item.name === 'Д-02 Бойовий розрахунок.xlsx' ? { ...item, size: 101 } : item)) });
-  await loadFolder(resized, FOLDER, again);
+  await loadFolder(resized, FOLDER, two.first, two.options);
   assert.deepEqual(named(resized.calls, 'inspect').map(call => call[1]), ['Д-02 Бойовий розрахунок.xlsx', 'Зіпсована книга.xlsx']);
   const other = fakeApi();
-  await loadFolder(other, 'тека-2', again);
+  await loadFolder(other, 'тека-2', again, options);
   assert.equal(named(other.calls, 'inspect').length, 4, 'читання іншої теки повторно не використовується');
 });
 
 test('loadFolder: помилки журналу й рядків заголовка не зупиняють читання', async () => {
   const api = fakeApi({ journal: new Error('Журнал недоступний'), failExtras: true });
-  const result = await loadFolder(api, FOLDER, null, { journalLimit: 1000 });
+  const result = await loadFolder(api, FOLDER, null, fresh({ journalLimit: 1000 }));
   assert.deepEqual(named(api.calls, 'folderJournal'), [['folderJournal', 500]], 'не більше 500 записів');
   assert.deepEqual(result.journal, []);
   assert.equal(result.journalError, 'Журнал недоступний');
   assert.ok(result.errors.some(error => error.fileName === 'Додаток по ПММ.xlsx' && error.sheet === 'Лист1' && error.error === 'Немає доступу'));
   assert.equal(result.views.length, 3);
   const none = fakeApi();
-  await loadFolder(none, FOLDER, null, { extras: false, journalLimit: 20 });
+  await loadFolder(none, FOLDER, null, fresh({ extras: false, journalLimit: 20 }));
   assert.equal(named(none.calls, 'checkExtras').length, 0);
   assert.deepEqual(named(none.calls, 'folderJournal'), [['folderJournal', 20]]);
   const all = fakeApi();
-  await loadFolder(all, FOLDER, null, { extras: 'all' });
+  await loadFolder(all, FOLDER, null, fresh({ extras: 'all' }));
   assert.equal(named(all.calls, 'checkExtras').length, 3);
 });
 
 test('loadFolder: рядки заголовка, які минулого разу не прочиталися, просять знову (книгу не перечитують)', async () => {
-  const first = await loadFolder(fakeApi({ failExtras: true }), FOLDER);
+  const options = fresh();
+  const first = await loadFolder(fakeApi({ failExtras: true }), FOLDER, null, options);
   assert.equal(first.extras.length, 0);
   assert.ok(first.errors.some(error => error.sheet === 'Лист1' && error.error === 'Немає доступу'));
   const retry = fakeApi();
-  const again = await loadFolder(retry, FOLDER, first);
+  const again = await loadFolder(retry, FOLDER, first, options);
   assert.deepEqual(named(retry.calls, 'checkExtras').map(call => [call[1], call[2]]), [['Додаток по ПММ.xlsx', 'Лист1']], 'лише аркуш, що не прочитався');
   assert.deepEqual(named(retry.calls, 'inspect').map(call => call[1]), ['Зіпсована книга.xlsx'], 'незмінену книгу не перечитано');
   assert.equal(named(retry.calls, 'read').length, 0);
@@ -181,11 +194,11 @@ test('loadFolder: рядки заголовка, які минулого раз�
   assert.equal(again.reads.find(read => read.file.name === 'Додаток по ПММ.xlsx').reused, true);
   assert.equal(buildDataset(again, { today: '2026-12-07' }).fuel[0].period, '2026', 'рік звіту — з рядка заголовка');
   const still = fakeApi({ failExtras: true });
-  const third = await loadFolder(still, FOLDER, first);
+  const third = await loadFolder(still, FOLDER, first, options);
   assert.equal(named(still.calls, 'checkExtras').length, 1);
   assert.equal(third.errors.filter(error => error.sheet === 'Лист1').length, 1, 'помилка одна, не подвоєна');
   const quiet = fakeApi();
-  await loadFolder(quiet, FOLDER, again);
+  await loadFolder(quiet, FOLDER, again, options);
   assert.equal(named(quiet.calls, 'checkExtras').length, 0, 'прочитані рядки заголовка не просять удруге');
 });
 

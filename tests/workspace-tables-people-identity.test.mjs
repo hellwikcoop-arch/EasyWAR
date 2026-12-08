@@ -1,0 +1,115 @@
+// «Льотний склад» і уточнена особа (src/workspace/tables-people-core.js, опція `identity`; плани §1.6):
+// з identityId (person-identity-core.js) тезки з різними датами народження — різні картки, а кількість
+// карток на синтетичній теці дорівнює kpi-people набору даних easyBASE. Типово групування як сьогодні
+// (прізвище + ініціали). Помітки «Оновлює дані сама» стають лише на єдину особу з ключем.
+// Лише синтетичні дані.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { attachSelfUpdates, peopleModel } from '../src/workspace/tables-people-core.js';
+import { identityId } from '../src/workspace/person-identity-core.js';
+import { dashboardModel } from '../src/workspace/tables-dashboard-core.js';
+import { buildDataset } from '../src/workspace/easybase/easybase-data-core.js';
+import { createEasybaseCore } from '../src/workspace/easybase/easybase-views-core.js';
+import { emptyState } from '../src/workspace/easybase/easybase-state-core.js';
+import { SYNTHETIC_TODAY, syntheticJournal, syntheticWorkbooks } from './fixtures/easybase-synthetic.mjs';
+import { cargoAvailable, readBooks } from './helpers/easybase-reader.mjs';
+
+const forms = [
+  { id: 'a.xlsx|БР', kind: 'roster', label: 'a.xlsx · БР', columns: [
+    { id: 'k', label: 'ПІБ', key: true }, { id: 'p', label: 'Посада' }, { id: 'b', label: 'Дата народження' },
+  ] },
+  { id: 'b.xls|Рівень', kind: 'training', label: 'b.xls · Рівень', columns: [
+    { id: 'k', label: 'ПІБ', key: true }, { id: 'b', label: 'Дата народження' }, { id: 't', label: 'Загальний наліт' },
+  ] },
+];
+const rec = over => ({ vacant: false, fuel: false, section: '1 ланка', kindLabel: '', writable: true, rank: '', klass: '', marks: [], aircraft: [], ...over });
+const roster = (row, key, birth, extra = {}) => rec({ key, person: extra.person, formId: 'a.xlsx|БР', fileName: 'a.xlsx', sheet: 'БР', row, values: { k: key, p: 'льотчик', b: birth } });
+const training = (row, key, birth, person) => rec({ key, person, formId: 'b.xls|Рівень', fileName: 'b.xls', sheet: 'Рівень', row, writable: false, values: { k: key, b: birth, t: '100' } });
+
+// Два «Тестенко П. І.» з різними датами народження і третій запис Ф-21, що збігається з другим.
+const twins = [
+  roster(5, 'Тестенко Петро Іванович', '01.02.1990', { person: 'тестенко п і' }),
+  roster(6, 'Тестенко Павло Ігорович', '03.04.1992', { person: 'тестенко п і' }),
+  training(7, 'Тестенко П.І.', '03.04.1992', 'тестенко п і'),
+  roster(8, 'Пробний Олег Петрович', '', { person: 'пробний о п' }),
+  training(9, 'ПРОБНИЙ О.П.', '05.06.1991', 'пробний о п'),
+];
+
+test('peopleModel: типово — групування як сьогодні (прізвище + ініціали), id = key', () => {
+  const people = peopleModel(twins, forms);
+  assert.deepEqual(people.map(person => [person.id, person.key, person.entries.length]), [
+    ['пробний о п', 'пробний о п', 2],
+    ['тестенко п і', 'тестенко п і', 3],
+  ]);
+});
+
+test('peopleModel з identity: тезки з різними датами — дві картки, Ф-21 приєднано за датою', () => {
+  const people = peopleModel(twins, forms, { identity: identityId });
+  assert.equal(people.length, 3);
+  const byId = Object.fromEntries(people.map(person => [person.id, person]));
+  assert.deepEqual(Object.keys(byId).sort(), ['пробний о п', 'тестенко п і|1990-02-01', 'тестенко п і|1992-04-03']);
+  assert.deepEqual(byId['тестенко п і|1992-04-03'].entries.map(entry => entry.row), [6, 7], 'Ф-21 з датою 03.04.1992 — до Павла');
+  assert.deepEqual(byId['тестенко п і|1990-02-01'].entries.map(entry => entry.row), [5]);
+  assert.deepEqual(byId['пробний о п'].entries.map(entry => entry.row), [8, 9], 'особа розрахунку без дати бере запис Ф-21 з датою');
+  assert.ok(people.every(person => person.key === person.id.split('|')[0]), 'key — завжди personKey');
+});
+
+test('peopleModel з identity: Ф-21 без пари — окрема картка; два розрахунки з тим самим ПІБ і без дат — одна', () => {
+  const people = peopleModel([
+    roster(5, 'Зразковий Іван Петрович', '', { person: 'зразковий і п' }),
+    rec({ key: 'Зразковий Іван Петрович', person: 'зразковий і п', formId: 'c.xlsx|БР', fileName: 'c.xlsx', sheet: 'БР', row: 3, values: { k: 'Зразковий Іван Петрович' } }),
+    training(9, 'Умовний А.Б.', '07.08.1993', 'умовний а б'),
+    training(10, 'Умовний А.Б.', '', 'умовний а б'),
+  ], [...forms, { id: 'c.xlsx|БР', kind: 'roster', label: 'c', columns: [{ id: 'k', label: 'ПІБ', key: true }] }], { identity: identityId });
+  assert.deepEqual(people.map(person => [person.id, person.entries.length]), [
+    ['зразковий і п', 2],
+    ['умовний а б|1993-08-07', 2],
+  ]);
+});
+
+test('peopleModel з identity: збіг id групи дістає «#2»', () => {
+  const people = peopleModel([
+    roster(5, 'Тестенко Петро Іванович', '', { person: 'тестенко п і' }),
+    roster(6, 'Тестенко Павло Іванович', '', { person: 'тестенко п і' }),
+  ], forms, { identity: identityId });
+  assert.deepEqual(people.map(person => person.id).sort(), ['тестенко п і', 'тестенко п і#2'], 'Петро і Павло — різні люди');
+});
+
+test('attachSelfUpdates: помітка стає на картку єдиної особи з ключем', () => {
+  const marks = { 'пробний о п': 'Оновлює дані сама · 05.12.2026', 'немає такого': 'x' };
+  const plain = attachSelfUpdates(peopleModel(twins, forms), marks);
+  assert.equal(plain.people.find(person => person.id === 'пробний о п').selfUpdate, 'Оновлює дані сама · 05.12.2026');
+  assert.equal(plain.people.find(person => person.id === 'тестенко п і').selfUpdate, undefined);
+  assert.deepEqual(plain.ambiguous, []);
+  const identity = attachSelfUpdates(peopleModel(twins, forms, { identity: identityId }), marks);
+  assert.equal(identity.people.find(person => person.id === 'пробний о п').selfUpdate, 'Оновлює дані сама · 05.12.2026');
+});
+
+test('attachSelfUpdates: дві особи з одним ключем і різними датами — помітки немає, пара неоднозначна', () => {
+  const people = peopleModel(twins, forms, { identity: identityId });
+  const result = attachSelfUpdates(people, { 'тестенко п і': 'Оновлює дані сама · 05.12.2026' });
+  assert.ok(result.people.every(person => !person.selfUpdate));
+  assert.deepEqual(result.ambiguous, [{ key: 'тестенко п і', ids: ['тестенко п і|1990-02-01', 'тестенко п і|1992-04-03'] }]);
+  assert.equal(result.people.length, people.length);
+  assert.equal(attachSelfUpdates(people, {}).ambiguous.length, 0, 'без помітки немає й неоднозначності');
+});
+
+test('синтетична тека: «Льотний склад» з identity дорівнює kpi-people easyBASE', async t => {
+  if (!cargoAvailable()) {
+    t.skip('cargo toolchain not installed in this environment');
+    return;
+  }
+  const output = readBooks(await syntheticWorkbooks());
+  const dataset = buildDataset({ ...output, journal: syntheticJournal() }, { today: SYNTHETIC_TODAY });
+  const kpi = createEasybaseCore(dataset, { today: SYNTHETIC_TODAY }).viewFor('kpi-people', emptyState());
+  assert.equal(kpi.status, 'ok');
+  const books = output.files.map(file => ({
+    file,
+    summary: output.books.find(book => book.fileName === file.name),
+    views: output.views.filter(view => view.fileName === file.name),
+  }));
+  const model = dashboardModel(books);
+  const people = peopleModel(model.records, model.forms, { identity: identityId });
+  assert.equal(String(people.length), kpi.view.valueText.replace(/\s/gu, ''));
+  assert.equal(new Set(people.map(person => person.id)).size, people.length, 'id карток унікальні');
+});

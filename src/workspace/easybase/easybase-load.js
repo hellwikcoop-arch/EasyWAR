@@ -1,13 +1,14 @@
-// easyBASE: читання теки для набору даних (easybase-data-core.js). Один прохід: перелік файлів
-// (`table_repo_scan`) → для кожної книги Excel (.xlsx і .xls) огляд і всі аркуші із записами через
-// наявний `loadDashboardBooks` (tables-dashboard-core.js) → рядки заголовка аркушів ПММ
-// (`excel_form_check_extras`, з них рік звіту) → журнал внесеного по теці (`excel_form_folder_journal`).
-// Документи Word (.doc, .docx) лише перелічуються: їхні форми читач не читає. Помилка одного файла
-// лишається з цим файлом і не зупиняє інші. Файл, у якого ті самі «змінено» й розмір, що й
-// минулого разу, повторно не читається: береться попереднє прочитане; файл із помилкою читається
-// знову, а для аркушів, рядки заголовка яких минулого разу не прочиталися, їх просять ще раз.
+// easyBASE: читання теки для набору даних (easybase-data-core.js). Один прохід: книги теки через
+// спільне читання readFolderBooks (tables-folder-read.js: перелік `table_repo_scan`, для кожної книги
+// Excel (.xlsx і .xls) огляд і всі аркуші із записами, один кеш теки на документ разом з опитувачем
+// EasyFLY) → рядки заголовка аркушів ПММ (`excel_form_check_extras`, з них рік звіту) → журнал
+// внесеного по теці (`excel_form_folder_journal`). Документи Word (.doc, .docx) лише перелічуються:
+// їхні форми читач не читає. Помилка одного файла лишається з цим файлом і не зупиняє інші. Файл, у
+// якого ті самі «змінено» й розмір, що й минулого разу, повторно не читається: книгу дає спільний
+// кеш, рядки заголовка — попереднє прочитане (`prev`); файл із помилкою читається знову, а для
+// аркушів, рядки заголовка яких минулого разу не прочиталися, їх просять ще раз.
 // Лише читання: нічого не записує. Перевірка — tests/easybase-load.test.mjs (несправжній api).
-import { loadDashboardBooks } from '../tables-dashboard-core.js';
+import { readFolderBooks } from '../tables-folder-read.js';
 
 const JOURNAL_LIMIT = 500;
 const BOOK_FORMATS = new Set(['xlsx', 'xls']);
@@ -33,22 +34,22 @@ export function stale(prevScan, scan) {
 
 /**
  * Прочитати теку. `api` — tablesApi(invoke) (tables-core.js) або те саме за формою; `prev` —
- * попередній результат цієї функції для тієї самої теки (незмінені файли не читаються вдруге).
+ * попередній результат цієї функції для тієї самої теки (рядки заголовка незмінених книг не
+ * просяться вдруге; самі книги дає спільний кеш readFolderBooks).
  * `options.extras` — 'fuel' (типово: рядки заголовка лише аркушів ПММ), 'all' чи false;
- * `options.journalLimit` — скільки записів журналу (типово й щонайбільше 500).
+ * `options.journalLimit` — скільки записів журналу (типово й щонайбільше 500);
+ * `options.cache` — інший кеш теки (тести; типово спільний кеш документа).
  * → { folderId, scan, reads: [{ file, summary, views, extras, error, reused }],
  *     files, books, views, extras, errors: [{ fileName, sheet?, error }], journal, journalError }
  * — `files`/`books`/`views`/`extras`/`errors`/`journal` одразу йдуть у buildDataset.
+ * `reused` — книгу взято зі спільного кешу без огляду й читання.
  */
-export async function loadFolder(api, folderId, prev = null, { extras = 'fuel', journalLimit = JOURNAL_LIMIT } = {}) {
-  const scan = list(await api.scan(folderId)).filter(file => file && typeof file.name === 'string');
+export async function loadFolder(api, folderId, prev = null, { extras = 'fuel', journalLimit = JOURNAL_LIMIT, cache = null } = {}) {
+  const shared = await readFolderBooks(api, folderId, cache ? { cache } : {});
+  const scan = list(shared.scan).filter(file => file && typeof file.name === 'string');
+  const bookOf = new Map(list(shared.books).map(book => [book.file?.name, book]));
+  const fromCache = new Set(shared.reused);
   const previous = prev && prev.folderId === folderId ? list(prev.reads) : [];
-  // Історія файла easyBASE не потрібна: loadDashboardBooks отримує api без неї.
-  const reader = {
-    inspect: (...args) => api.inspect(...args),
-    read: (...args) => api.read(...args),
-    history: async () => null,
-  };
   const reads = [];
   const askExtras = async (read, sheet) => {
     try {
@@ -58,20 +59,22 @@ export async function loadFolder(api, folderId, prev = null, { extras = 'fuel', 
     }
   };
   for (const file of scan) {
-    const old = previous.find(item => sameFile(item.file, file) && !item.error);
+    const book = bookOf.get(file.name) ?? { file, views: [] };
+    const reused = fromCache.has(file.name);
+    if (!BOOK_FORMATS.has(file.format)) {
+      reads.push({ file, summary: null, views: [], extras: [], error: null, reused });
+      continue;
+    }
+    const read = { file, summary: book.summary ?? null, views: list(book.views), extras: [], extrasErrors: [], error: book.error ?? null, reused };
+    // Книга з кешу, яку минулого разу вже прочитано з тим самим ключем: рядки заголовка — звідти,
+    // а ті, що тоді не прочиталися, просимо ще раз.
+    const old = reused ? previous.find(item => sameFile(item.file, file) && !item.error) : null;
     if (old) {
-      const failed = list(old.extrasErrors);
-      const read = { ...old, file, extras: [...list(old.extras)], extrasErrors: [], reused: true };
-      for (const { sheet } of failed) await askExtras(read, sheet);
+      read.extras = [...list(old.extras)];
+      for (const { sheet } of list(old.extrasErrors)) await askExtras(read, sheet);
       reads.push(read);
       continue;
     }
-    if (!BOOK_FORMATS.has(file.format)) {
-      reads.push({ file, summary: null, views: [], extras: [], error: null, reused: false });
-      continue;
-    }
-    const [book] = await loadDashboardBooks(reader, folderId, [file]);
-    const read = { file, summary: book?.summary ?? null, views: list(book?.views), extras: [], extrasErrors: [], error: book?.error ?? null, reused: false };
     if (!read.error && extras) {
       for (const view of read.views) {
         const sheet = view?.layout?.sheet;

@@ -219,6 +219,7 @@ export function dashboardModel(books = [], { now = new Date() } = {}) {
     formsOut.push({
       id: formId,
       label: `${book.file?.name ?? ''} · ${layout.sheet}`,
+      kind: layout.kind ?? '',
       kindLabel: layout.kindLabel,
       columns: [...keyFields, ...(layout.fields ?? []).filter(field => !field.key && filled(field))]
         .map(field => ({ id: field.id, label: field.label, kind: field.kind, key: Boolean(field.key) })),
@@ -602,33 +603,9 @@ export function updatedText(date = new Date()) {
   return `оновлено ${pad(date.getDate())}.${pad(date.getMonth() + 1)}.${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-/**
- * Читає теку для дашборда тими самими командами, що й вкладка: кожна книга .xlsx/.xls —
- * огляд і всі аркуші з записами; .xlsx, у які можна писати, — ще й журнал записів. Помилка
- * одного файла не зупиняє решту: вона потрапляє в `error` цієї книги.
- */
-export async function loadDashboardBooks(api, folderId, files) {
-  const books = [];
-  for (const file of files ?? []) {
-    if (file.format !== 'xlsx' && file.format !== 'xls') {
-      books.push({ file, views: [] });
-      continue;
-    }
-    try {
-      const summary = await api.inspect(folderId, file.name);
-      const views = [];
-      for (const sheet of summary.sheets ?? []) {
-        if (!sheet.records) continue;
-        views.push(await api.read(folderId, file.name, sheet.name));
-      }
-      const history = file.writable ? await api.history(folderId, file.name).catch(() => null) : null;
-      books.push({ file, summary, views, history });
-    } catch (error) {
-      books.push({ file, views: [], error: String(error?.message ?? error ?? 'Помилка читання') });
-    }
-  }
-  return books;
-}
+// Читання теки для дашборда переїхало до tables-folder-read.js (спільний кеш теки для опитувача
+// EasyFLY і easyBASE). Повторний експорт лишається до P9, поки є старі місця виклику.
+export { loadDashboardBooks } from './tables-folder-read.js';
 
 const SECOND_ROW_LABEL = /\s*\(2-й рядок\)\s*$/;
 

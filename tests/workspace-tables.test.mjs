@@ -277,3 +277,44 @@ test('«Повернути з історії»: підпис копії, зап�
   assert.match(rust, /fn prepare_restore/);
   assert.match(await read('src-tauri/src/excel_forms/files.rs'), /pub fn history_copy_path/);
 });
+
+test('«Прибрати теку»: документ easyBASE і записи теки в знаках прибрано, інші теки не зачеплено', async () => {
+  const { forgetFolderData } = await import('../src/workspace/tables.js');
+  const data = new Map([
+    ['tables.easybase.folder-0001', '{"format":"easywar.easybase-folder"}'],
+    ['tables.easybase.folder-0002', '{"format":"easywar.easybase-folder"}'],
+    ['tables.emblems', JSON.stringify({ 'folder-0001': 'custom', 'folder-0002': 'znak-1' })],
+    ['tables.emblem-images', JSON.stringify({ 'folder-0001': 'data:image/png;base64,AAAA' })],
+  ]);
+  const calls = [];
+  const profile = {
+    available: true,
+    read: async key => { calls.push(['read', key]); return data.has(key) ? { key, value: data.get(key) } : null; },
+    write: async (key, value) => { calls.push(['write', key]); data.set(key, value); },
+    remove: async key => { calls.push(['remove', key]); return data.delete(key); },
+  };
+  await forgetFolderData(profile, 'folder-0001');
+  assert.deepEqual([...data.keys()].sort(), ['tables.easybase.folder-0002', 'tables.emblems']);
+  assert.deepEqual(JSON.parse(data.get('tables.emblems')), { 'folder-0002': 'znak-1' });
+  assert.ok(calls.some(call => call[0] === 'remove' && call[1] === 'tables.emblem-images'), 'порожній запис прибирається');
+  calls.length = 0;
+  await forgetFolderData(profile, 'folder-0003');
+  assert.deepEqual(calls.filter(call => call[0] !== 'read'), [['remove', 'tables.easybase.folder-0003']], 'теки немає в знаках — нічого не переписуємо');
+  const locked = { available: true, read: async () => { throw new Error('дані профілю заблоковані'); }, write: async () => { throw new Error('x'); }, remove: async () => { throw new Error('x'); } };
+  await forgetFolderData(locked, 'folder-0002');
+  await forgetFolderData({ available: false }, 'folder-0002');
+});
+
+test('вкладка: «Прибрати теку» чистить дані теки; ключ знака — tables.emblem-images; опитувач EasyFLY — через readFolderBooks і лише з activate()', async () => {
+  const tables = await read('src/workspace/tables.js');
+  assert.match(tables, /await api\.removeFolder\(removed\);\n\s*forgetFolder\(removed\);\n\s*await forgetFolderData\(profile, removed\);/);
+  assert.match(tables, /const EMBLEMS_KEY = 'tables\.emblems';/);
+  assert.match(tables, /const EMBLEM_IMAGES_KEY = 'tables\.emblem-images';/);
+  assert.doesNotMatch(tables, /'tables\.emblemImages'/);
+  assert.match(tables, /import \{ forgetFolderDocument \} from '\.\/easybase\/easybase-store\.js';/);
+  assert.match(tables, /import \{ forgetFolder, forgetFolderFile, loadDashboardBooks, readFolderBooks \} from '\.\/tables-folder-read\.js';/);
+  const poll = tables.slice(tables.indexOf('async function pollEasyfly('), tables.indexOf('function startEasyfly('));
+  assert.match(poll, /readFolderBooks\(api, folderId, \{ sort: sortRepoFiles \}\)/);
+  assert.equal((tables.match(/startEasyfly\(\);/g) ?? []).length, 1, 'один виклик startEasyfly');
+  assert.match(tables, /activate: async \(\) => \{ await run\(loadFolders\); startEasyfly\(\); \}/);
+});

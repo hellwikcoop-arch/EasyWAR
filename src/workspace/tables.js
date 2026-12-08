@@ -9,7 +9,8 @@
 // Усі виклики Tauri — через tablesApi (tables-core.js). DOM лише через createElement і textContent.
 import { findInvoke } from './workspace-host.js';
 import { createProfileStore } from './profile-store.js';
-import { loadDashboardBooks } from './tables-dashboard-core.js';
+import { forgetFolder, forgetFolderFile, loadDashboardBooks, readFolderBooks } from './tables-folder-read.js';
+import { forgetFolderDocument } from './easybase/easybase-store.js';
 import {
   APPLIED_KEY, CELL_BASELINE_KEY, POLL_MS, RESULT_WRITTEN, cellsForInbox, mergeApplied, mergeBaselineCells, normalizeApplied, planEasyflyWrites, selfUpdateMark, spansApplied, statusText, tableCellChanges, unsentCells,
 } from './tables-easyfly-core.js';
@@ -231,7 +232,10 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
       ? [
           el('span', { class: 'ws-lib-meta', text: 'Прибрати теку з EasyWAR? Файли в ній лишаться.' }),
           button('Прибрати', () => run(async () => {
-            await api.removeFolder(state.folderId);
+            const removed = state.folderId;
+            await api.removeFolder(removed);
+            forgetFolder(removed);
+            await forgetFolderData(profile, removed);
             state.confirmRemove = false;
             closeFile();
             await loadFolders();
@@ -440,6 +444,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
         button('Записати у файл', () => run(async () => {
           if (action === 'batch') {
             const outcome = await api.write(state.folderId, state.file.name, state.preview.request);
+            forgetFolderFile(state.folderId, state.file.name);
             await openSheet(state.sheet);
             state.bulk = { ...state.bulk, checked: new Set(), values: {}, one: '' };
             say(`Внесено масово, клітинок: ${outcome.cells.length}. Копія до запису: ${outcome.historyCopy}.`, 'ok');
@@ -449,6 +454,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
           const outcome = await api.write(state.folderId, state.file.name, action
             ? buildWriteRequest(state.view, state.record, [], action)
             : buildWriteRequest(state.view, state.record, changes));
+          forgetFolderFile(state.folderId, state.file.name);
           const { row } = state.record;
           const key = action ? null : state.record.isNew || state.record.vacant ? draftKey(state.view.layout, state.draft) || state.record.key : state.record.key;
           await openSheet(state.sheet);
@@ -513,6 +519,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
       el('div', { class: 'ws-lib-actions' },
         button('Повернути файл', () => run(async () => {
           const outcome = await api.write(state.folderId, state.file.name, request);
+          forgetFolderFile(state.folderId, state.file.name);
           state.restore = null;
           await openSheet(state.sheet);
           state.history = await api.history(state.folderId, state.file.name);
@@ -724,7 +731,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
       const baselines = await readJson(CELL_BASELINE_KEY);
       if (easyfly.founder !== false) {
         try {
-          books = await loadDashboardBooks(api, folderId, sortRepoFiles(await api.scan(folderId)));
+          books = (await readFolderBooks(api, folderId, { sort: sortRepoFiles })).books;
           cellChanges = tableCellChanges(books, baselines[folderId]);
         } catch {
           books = null; // Теку не прочитано: цього разу без змін клітинок.
@@ -748,7 +755,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
       let skipped = 0;
       let failed = 0;
       if (inbox.updates?.length) {
-        books ??= await loadDashboardBooks(api, folderId, sortRepoFiles(await api.scan(folderId)));
+        books ??= (await readFolderBooks(api, folderId, { sort: sortRepoFiles })).books;
         const plan = planEasyflyWrites(inbox.updates, books, applied);
         journal = journal.concat(plan.journal);
         skipped = plan.journal.length;
@@ -757,6 +764,7 @@ export function mountTables(root, { invoke = findInvoke(window), initial = null,
         for (const write of plan.writes) {
           try {
             await api.write(folderId, write.fileName, write.request);
+            forgetFolderFile(folderId, write.fileName);
             succeeded.push(write.id);
             journal = journal.concat(write.journal);
             written += write.journal.filter(entry => entry.result === RESULT_WRITTEN).length;
@@ -823,8 +831,10 @@ const QUEUE_LIMIT = 500;
 // Знак підрозділу в шапці дашборда: { [id теки]: id знака } у даних профілю (`tables.emblems`).
 const EMBLEMS_KEY = 'tables.emblems';
 const emblemStore = (profile, folderId) => folderValueStore(profile, folderId, EMBLEMS_KEY);
-// Власний знак бригади (картинка, зменшена до 256 px, data:-рядок): { [id теки]: рядок } (`tables.emblemImages`).
-const EMBLEM_IMAGES_KEY = 'tables.emblemImages';
+// Власний знак бригади (картинка, зменшена до 256 px, data:-рядок): { [id теки]: рядок } (`tables.emblem-images`).
+// Ключ даних профілю — лише малі літери (profile_data_set відхиляє великі), тож за старою назвою
+// «tables.emblemImages» нічого ніколи не збереглося і читати її не треба.
+const EMBLEM_IMAGES_KEY = 'tables.emblem-images';
 const emblemImageStore = (profile, folderId) => folderValueStore(profile, folderId, EMBLEM_IMAGES_KEY);
 function folderValueStore(profile, folderId, key) {
   if (!profile.available) return null;
@@ -839,4 +849,26 @@ function folderValueStore(profile, folderId, key) {
       await profile.write(key, JSON.stringify(all));
     },
   };
+}
+
+/**
+ * «Прибрати теку»: забути все, що профіль тримав для неї, — документ easyBASE
+ * (`tables.easybase.<id теки>`) і запис теки в `tables.emblems` та `tables.emblem-images`.
+ * Записує лише ті записи, де тека була; порожній запис прибирається. Помилки не зупиняють решту:
+ * саму теку з переліку вже прибрано, а файли на диску не змінюються.
+ */
+export async function forgetFolderData(profile, folderId) {
+  if (!profile?.available || !folderId) return;
+  await forgetFolderDocument(profile, folderId);
+  for (const key of [EMBLEMS_KEY, EMBLEM_IMAGES_KEY]) {
+    try {
+      const all = JSON.parse((await profile.read(key))?.value || '{}') || {};
+      if (!Object.hasOwn(all, folderId)) continue;
+      delete all[folderId];
+      if (Object.keys(all).length) await profile.write(key, JSON.stringify(all));
+      else await profile.remove(key);
+    } catch {
+      // Профіль закрито чи запис пошкоджено: тека вже прибрана, знак лишиться без власника.
+    }
+  }
 }
