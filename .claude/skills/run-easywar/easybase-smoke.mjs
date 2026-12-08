@@ -685,6 +685,11 @@ async function touchDrag(t, from, to, mid = null) {
   await cdp.detach();
   await t.page.waitForTimeout(120);
 }
+/** Видимість каталогу (бічної панелі чи шторки) і затемнення під нею: 'visible' / 'hidden' / 'none' (немає). */
+const layerFacts = t => t.page.evaluate(() => {
+  const vis = n => (n ? getComputedStyle(n).visibility : 'none');
+  return { dock: vis(document.querySelector('.eb-dock')), scrim: vis(document.querySelector('.eb-scrim')) };
+});
 const dragFacts = t => t.page.evaluate(() => ({
   ghost: document.querySelectorAll('.eb-ghost').length,
   drop: [...document.querySelectorAll('#eb-grid > .eb-drop')].map(n => `${n.getAttribute('data-w')}:${n.textContent}`),
@@ -859,6 +864,36 @@ async function constructorFull(t) {
     await mouseDrag(t, await centerOf(fk(t, `drag:${now[0]}`)), { x: 6, y: 6 });
     eq(await order(t), now, 'відпущений поза сіткою модуль на місці');
     eq(await toastText(t), 'Модуль залишився на місці: його відпущено поза сіткою.', 'повідомлення про відпускання поза сіткою');
+    await dropToast(t);
+  });
+
+  await step(t, 'конструктор: вікно перетнуло 1180 px посеред перетягування — шторка й затемнення не закривають сітку, на широкому каталог видно', async () => {
+    const now = await order(t);
+    const m = page.mouse;
+    eq(await page.locator('.eb-layout[data-dock="open"]').count(), 1, 'каталог поруч відкритий');
+    await alignTo(t, fk(t, `drag:${now[1]}`), 160);
+    const p = await centerOf(fk(t, `drag:${now[1]}`));
+    await m.move(p.x, p.y);
+    await m.down();
+    await m.move(p.x + 20, p.y + 30, { steps: 4 });
+    await m.move(p.x + 40, p.y + 60, { steps: 6 });
+    await page.waitForTimeout(200);
+    eq((await dragFacts(t)).ghost, 1, 'модуль піднято');
+    await page.setViewportSize({ width: 1024, height: t.vp.height });
+    await page.waitForTimeout(300);
+    eq(await layerFacts(t), { dock: 'hidden', scrim: 'hidden' }, 'на вузькому шторка каталогу й затемнення сховані, поки модуль несуть');
+    const over = await centerOf(card(t, now[3]));
+    await m.move(over.x, over.y, { steps: 6 });
+    await page.waitForTimeout(400);
+    eq((await dragFacts(t)).drop.length, 1, 'над сіткою — заглушка «Модуль стане тут»');
+    await page.setViewportSize(t.vp);
+    await page.waitForTimeout(300);
+    eq(await layerFacts(t), { dock: 'visible', scrim: 'none' }, 'знову широко: каталог поруч видно, затемнення немає');
+    await page.keyboard.press('Escape');
+    await m.up();
+    await toTop(t);
+    eq(await order(t), now, 'Escape скасовує перетягування');
+    eq(await layerFacts(t), { dock: 'visible', scrim: 'none' }, 'після скасування каталог поруч');
     await dropToast(t);
   });
 

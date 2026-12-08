@@ -683,6 +683,19 @@ test('дашборд easyBASE: конструктор — режим, «⠿» «
   }
 });
 
+test('дашборд easyBASE: вікно перетнуло 1180 px посеред перетягування — шторка й затемнення за шириною вікна', () => {
+  const slice = (from, to) => dash.slice(dash.indexOf(from), dash.indexOf(to));
+  const layers = slice('  function dragLayers() {', '  function moveGhost() {');
+  for (const text of ["const hide = narrow() ? 'hidden' : '';", 'if (dock) dock.style.visibility = hide;', 'if (scrim) scrim.style.visibility = hide;']) {
+    assert.ok(layers.includes(text), `dragLayers: немає ${text}`);
+  }
+  // Початок перетягування (і з сітки, і з каталогу) та кожна зміна розміру під час нього; зняття — усе видно знову.
+  assert.ok(slice('  function beginDrag() {', '  function dragLayers() {').includes('dragLayers();'));
+  assert.ok(dash.includes('const onResize = () => { requestAnimationFrame(placeMenu); syncScrim(); if (drag?.live) dragLayers(); };'));
+  const clear = slice('  function clearDrag() {', '  function endDrag(commit) {');
+  assert.ok(clear.includes("if (scrim) scrim.style.visibility = '';") && clear.includes("if (dock) dock.style.visibility = '';"));
+});
+
 test('дашборд easyBASE: оновлення у фоні не забирає фокус; «Оновити» користувачем — фокус на кнопці', () => {
   const slice = (from, to) => dash.slice(dash.indexOf(from), dash.indexOf(to));
   const fn = slice('  async function refresh({ byUser = false } = {}) {', '  function checkStale(');

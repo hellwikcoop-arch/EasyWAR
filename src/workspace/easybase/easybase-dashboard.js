@@ -1434,15 +1434,21 @@ export function mountEasybaseDashboard(root, {
       src.el.style.position = 'absolute';
       src.el.style.visibility = 'hidden';
       src.el.style.pointerEvents = 'none';
-    } else if (narrow()) {
-      // На вузькому екрані шторка каталогу закриває сітку: поки модуль несуть, вона відходить убік.
-      const dock = viewNode.querySelector('.eb-dock');
-      if (dock) dock.style.visibility = 'hidden';
-      if (scrim) scrim.style.visibility = 'hidden';
     }
+    dragLayers();
     moveGhost();
     say(liftText(src.title));
     drag.loop = requestAnimationFrame(dragLoop);
+  }
+  /**
+   * Поки модуль несуть: на вузькому екрані шторка каталогу й затемнення закривали б сітку — вони відходять
+   * убік; на широкому каталог стоїть поруч і видимий. Викликається й тоді, коли вікно перетнуло межу 1180 px.
+   */
+  function dragLayers() {
+    const hide = narrow() ? 'hidden' : '';
+    const dock = viewNode.querySelector('.eb-dock');
+    if (dock) dock.style.visibility = hide;
+    if (scrim) scrim.style.visibility = hide;
   }
   function moveGhost() {
     if (!drag?.ghost) return;
@@ -1517,6 +1523,8 @@ export function mountEasybaseDashboard(root, {
     d.ghost?.remove();
     document.body.style.userSelect = '';
     if (scrim) scrim.style.visibility = '';
+    const dock = viewNode.querySelector('.eb-dock');
+    if (dock) dock.style.visibility = '';
     return d;
   }
   function endDrag(commit) {
@@ -1645,7 +1653,8 @@ export function mountEasybaseDashboard(root, {
 
   const onFocus = () => { checkStale(); };
   const onScroll = () => requestAnimationFrame(placeMenu);
-  const onResize = () => { requestAnimationFrame(placeMenu); syncScrim(); };
+  // Вікно перетнуло межу 1180 px посеред перетягування: шторка й затемнення лишаються сховані на вузькому, каталог видно на широкому.
+  const onResize = () => { requestAnimationFrame(placeMenu); syncScrim(); if (drag?.live) dragLayers(); };
   const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)');
   const onReduced = () => render('motion');
   const onHide = () => { if (document.hidden) store.flush(); };
