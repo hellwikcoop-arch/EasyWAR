@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  isRelayShareText, relayCodeText, relayEnableResult, relaySummary, relaySwitch, relaySyncText, relayTransport,
+  isRelayShareText, lanRangesLine, lanStatusLine, pairCodeDigits, pairInviteView, pairJoinedHint, parseLanRanges, relayCodeText, rosterTree, relayEnableResult, relaySummary, relaySwitch, relaySyncText, relayTransport,
 } from '../src/workspace/collectives/secure-core.js';
 
 test('relaySummary: без налаштування — вимкнено', () => {
@@ -186,4 +186,165 @@ test('relaySwitch: учасник, якого сервер ще не знає, �
   assert.equal(sw.status, 'Обмін через сервер: увімкнено засновником');
   assert.match(sw.lastNote, /Сервер ще не знає вас/);
   assert.doesNotMatch(sw.lastNote, /не дозволяє/);
+});
+
+test('lanStatusLine: до пароля, нікого поруч, учасники поруч', () => {
+  assert.equal(lanStatusLine(null).state, 'idle');
+  assert.equal(lanStatusLine({ active: false, nearby: 3 }).state, 'idle');
+  const alone = lanStatusLine({ active: true, nearby: 0 });
+  assert.equal(alone.state, 'alone');
+  assert.match(alone.text, /сервер EasyWAR/);
+  assert.match(lanStatusLine({ active: true, nearby: 1 }).text, /поруч 1 застосунок учасника/);
+  assert.match(lanStatusLine({ active: true, nearby: 3 }).text, /поруч 3 застосунки учасників/);
+  const many = lanStatusLine({ active: true, nearby: 7 });
+  assert.equal(many.state, 'near');
+  assert.match(many.text, /поруч 7 застосунків учасників/);
+});
+
+test('rosterTree: засновник угорі, стан зв’язку кожного учасника й порядок', () => {
+  const detail = { outbox: 2, members: [
+    { fingerprint: 'F', name: 'Синтетик Власник', founder: true, me: false, role: 'leader' },
+    { fingerprint: 'A', name: 'Синтетик Перший', founder: false, me: false, role: 'user' },
+    { fingerprint: 'B', name: '', founder: false, me: false, role: 'junior_leader' },
+    { fingerprint: 'M', name: 'Синтетик Я', founder: false, me: true, role: 'user' },
+  ] };
+  const lan = { active: true, nearby: 2, nearbyMembers: ['B', 'F'] };
+  const tree = rosterTree(detail, lan, { url: 'https://x', builtin: true, lastSyncAt: null });
+  assert.equal(tree.founder.fingerprint, 'F');
+  assert.deepEqual(tree.founder.link, { state: 'near', text: 'Поруч у мережі' });
+  assert.deepEqual(tree.members.map(item => [item.fingerprint, item.link.state]),
+    [['M', 'me'], ['B', 'near'], ['A', 'relay']]);
+  assert.equal(tree.members[1].name, 'Учасник без імені');
+  assert.equal(tree.members[1].role, 'Молодший керівник');
+  assert.equal(tree.rail, true);
+  assert.deepEqual(tree.strip.map(cell => cell.value),
+    ['локальна мережа, поруч: 2; сервер EasyWAR', 'ще не було', '2']);
+  // Без сервера й без сусідів: «Не на зв’язку»; про мережу учасника застосунок не вигадує.
+  const off = rosterTree(detail, { active: true, nearby: 0, nearbyMembers: [] }, null);
+  assert.equal(off.members.find(item => item.fingerprint === 'A').link.text, 'Не на зв’язку');
+  assert.equal(off.strip[0].value, 'локальна мережа, поруч нікого; сервер вимкнено');
+  assert.equal(off.strip[1].value, '—');
+  assert.equal(rosterTree(detail, null, null).strip[0].value, 'локальна мережа — після пароля профілю; сервер вимкнено');
+});
+
+test('rosterTree: лінії до карток лише для одного ряду; порожній колектив не ламається', () => {
+  const many = { members: [{ fingerprint: 'F', founder: true, me: true }, ...Array.from({ length: 5 },
+    (_, index) => ({ fingerprint: `P${index}`, founder: false, me: false }))] };
+  assert.equal(rosterTree(many, null, null).rail, false);
+  assert.equal(rosterTree(many, null, null).founder.link.state, 'me');
+  const alone = rosterTree({ members: [{ fingerprint: 'F', founder: true, me: true }] }, null, null);
+  assert.equal(alone.rail, false);
+  assert.deepEqual(alone.members, []);
+  assert.deepEqual(rosterTree(null, null, null).founder, null);
+});
+
+test('картка «Колективи (LAN)»: дерево й рядок стану не говорять про сервер', () => {
+  const detail = { outbox: 1, members: [
+    { fingerprint: 'F', name: 'Синтетик Власник', founder: true, me: true, role: 'leader' },
+    { fingerprint: 'A', name: 'Синтетик Перший', founder: false, me: false, role: 'user' },
+    { fingerprint: 'B', name: 'Синтетик Другий', founder: false, me: false, role: 'user' },
+  ] };
+  const relayOn = { url: 'https://x', builtin: true, lastSyncAt: null };
+  const tree = rosterTree(detail, { active: true, nearby: 1, nearbyMembers: ['B'] }, relayOn, { lanOnly: true });
+  assert.deepEqual(tree.members.map(item => [item.fingerprint, item.link.text]), [['B', 'Поруч у мережі'], ['A', 'Не поруч']]);
+  assert.deepEqual(tree.strip, [
+    { label: 'Обмін', value: 'локальна мережа, поруч: 1' },
+    { label: 'У черзі на відправку', value: '1' },
+  ]);
+  assert.doesNotMatch(lanStatusLine({ active: true, nearby: 0 }, { lanOnly: true }).text, /сервер/);
+});
+
+test('адреси локальної мережі: розбір поля і підпис; перевірку діапазонів робить Rust', async () => {
+  assert.deepEqual(parseLanRanges(' 100.64.0.0/10,\n203.0.113.0/24 ; 100.64.0.0/10  \n'), ['100.64.0.0/10', '203.0.113.0/24']);
+  assert.deepEqual(parseLanRanges(''), []);
+  assert.deepEqual(parseLanRanges(null), []);
+  assert.equal(parseLanRanges(Array.from({ length: 80 }, (_, n) => `10.${n}.0.0/16`).join(' ')).length, 64);
+  const builtin = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/16'];
+  assert.match(lanRangesLine({ builtin, extra: [] }), /лише в приватних мережах: 10\.0\.0\.0\/8, .*Додаткових діапазонів немає\./);
+  assert.match(lanRangesLine({ builtin, extra: ['100.64.0.0/10'] }), /Додано вручну: 100\.64\.0\.0\/10\./);
+  assert.match(lanRangesLine(null), /Додаткових діапазонів немає/);
+
+  const read = async path => (await import('node:fs/promises')).readFile(new URL(`../${path}`, import.meta.url), 'utf8');
+  const app = await read('src/workspace/collectives/app.js');
+  assert.match(app, /section\('lan-ranges', 'Адреси локальної мережі'/);
+  assert.match(app, /lanRangesSave\(password, parseLanRanges\(extra\.value\)\)/, 'зберігає лише через Rust і з паролем');
+  // Межі тримає Rust: стандартні приватні, додаткові — не ширші за /8, і та сама перевірка
+  // стоїть і на маяку, і перед з'єднанням.
+  const relay = await read('src-tauri/src/pair_relay.rs');
+  assert.match(relay, /if !\(8\.\.=32\)\.contains\(&prefix\)/);
+  assert.match(relay, /ip\.is_private\(\)\s*\|\| ip\.is_link_local\(\)\s*\|\| ip\.is_loopback\(\)\s*\|\| extra\.iter\(\)\.any/);
+  assert.match(relay, /if !lan_address_allowed\(&address, extra\)/);
+  assert.match(await read('src-tauri/src/collective_lan.rs'), /lan_address_allowed\(&addr, &shared\.ranges\(\)\)/);
+  const lib = await read('src-tauri/src/lib.rs');
+  const save = lib.slice(lib.indexOf('async fn collective_lan_ranges_save('), lib.indexOf('async fn collective_detail('));
+  assert.match(save, /ensure_collectives_editor/);
+  assert.match(save, /collective_password_held\(/, 'зміна адрес — лише з паролем профілю');
+});
+
+test('вступ за кодом: розбір коду, «Впустити?» у запрошувача, підсумок у нового учасника; рішення — у Rust', async () => {
+  assert.equal(pairCodeDigits('482 731'), '482731');
+  assert.equal(pairCodeDigits(' 482-731 '), '482731');
+  assert.equal(pairCodeDigits('48273'), null);
+  assert.equal(pairCodeDigits('4827311'), null);
+  assert.equal(pairCodeDigits('48a731'), null);
+  assert.equal(pairCodeDigits(null), null);
+
+  assert.equal(pairInviteView(null, 0), null);
+  assert.equal(pairInviteView({ state: 'none' }, 0), null);
+  const waiting = pairInviteView({ state: 'waiting', code: '482 731', expiresAt: 1000 }, 1000 - 125);
+  assert.equal(waiting.code, '482 731');
+  assert.match(waiting.text, /Код діє ще 2:05/);
+  assert.match(waiting.hint, /одній локальній мережі/);
+  assert.match(waiting.hint, /вирішите, чи впускати/);
+  assert.equal(waiting.cancel, true);
+  assert.equal(waiting.decide, false);
+  assert.match(pairInviteView({ state: 'waiting', code: '1', expiresAt: 10, viaServer: true }, 0).hint, /через сервер EasyWAR/);
+  assert.match(pairInviteView({ state: 'waiting', code: '482 731', expiresAt: 10 }, 99).text, /минає/);
+  const ask = pairInviteView({ state: 'confirm', memberName: 'Синтетик', memberFingerprint: 'AAAAA-BBBBB' }, 0);
+  assert.equal(ask.decide, true);
+  assert.equal(ask.code, null);
+  assert.match(ask.text, /Код увів «Синтетик», відбиток AAAAA-BBBBB\. Впустити в колектив\?/);
+  assert.match(ask.hint, /Відхилити/);
+  assert.match(pairInviteView({ state: 'confirm', memberFingerprint: 'AAAAA-BBBBB' }, 0).text, /учасник без імені/);
+  assert.match(pairInviteView({ state: 'admitting', memberName: 'Синтетик' }, 0).text, /Впускаю «Синтетик»/);
+  const joined = pairInviteView({ state: 'joined', memberName: 'Синтетик', memberFingerprint: 'AAAAA-BBBBB' }, 0);
+  assert.match(joined.text, /Вступив «Синтетик», відбиток AAAAA-BBBBB/);
+  assert.equal(pairInviteView({ state: 'failed', message: 'Хтось увів не той код.' }, 0).text, 'Хтось увів не той код.');
+
+  assert.match(pairJoinedHint({ collective: { name: 'Група' }, via: 'lan', tablesReceived: true }), /«Група»: ви в колективі \(вступ у локальній мережі\)\. Таблиці колективу вже у вас\./);
+  assert.match(pairJoinedHint({ collective: { name: 'Група' }, via: 'server', tablesReceived: false }), /через сервер EasyWAR.*пакет оновлення/);
+
+  const read = async path => (await import('node:fs/promises')).readFile(new URL(`../${path}`, import.meta.url), 'utf8');
+  const app = await read('src/workspace/collectives/app.js');
+  assert.match(app, /passwordForm\('Запросити за кодом'/);
+  assert.match(app, /passwordForm\('Вступити за кодом'/);
+  assert.match(app, /button\('Впустити'\)/);
+  assert.match(app, /button\('Відхилити'\)/);
+  assert.match(app, /host\.collectives\.pairDecide\(yes\)/);
+  assert.match(app, /pairJoin\(password, code, pairName\.value\)/);
+  assert.match(app, /'Не поруч\? Запрошення текстом'/, 'три тексти лишаються запасним способом');
+  // Rust: запрошувач вирішує сам, ключі — лише після його згоди; через інтернет — лише вбудований
+  // ретранслятор EasyWAR (relay_accepted), інші сервери зустрічі закриті; обидві команди з паролем.
+  const pairing = await read('src-tauri/src/collective_pair.rs');
+  assert.match(pairing, /let allowed = \(self\.ask\)\(pending\)\.await;/);
+  assert.match(pairing, /serve_pair_only\(listener, rendezvous/);
+  assert.match(pairing, /PairServer::new_lan\(addr, &ranges\)/);
+  assert.match(pairing, /PairServer::new_relay\(&self\.base, &GatePolicy::CURRENT\)/);
+  assert.match(pairing, /base: crate::collective_sync::BUILTIN_RELAY_URL\.to_owned\(\)/);
+  assert.doesNotMatch(pairing, /PairServer::new\(/, 'загальний клієнт сервера зустрічі не використовується');
+  assert.match(await read('src-tauri/src/pair_relay.rs'), /http_client\(base, policy\.relay_accepted\)/);
+  const lib = await read('src-tauri/src/lib.rs');
+  for (const name of ['collective_pair_start', 'collective_pair_join']) {
+    const from = lib.indexOf(`async fn ${name}(`);
+    const body = lib.slice(from, lib.indexOf('#[tauri::command]', from));
+    assert.match(body, /ensure_collectives_editor/, name);
+    assert.match(body, /collective_password_held\(/, name);
+    // Картка LAN на сервер не ходить.
+    assert.match(body, /collectives_lan_only\(&handles\)/, name);
+  }
+  assert.match(await read('src-tauri/src/collective_lan.rs'), /pairs\.cancel_all\(\)/, 'вихід із профілю закриває запрошення');
+  const worker = await read('relay-worker/src/lib.rs');
+  assert.match(worker, /handle_request\(&mut self\.rendezvous\.borrow_mut\(\)/, 'Worker говорить тим самим протоколом');
+  assert.match(worker, /Rendezvous::with_limits\(RendezvousLimits::worker\(\)\)/);
+  assert.match(await read('relay-worker/wrangler.toml'), /class_name = "RelayPair"/);
 });

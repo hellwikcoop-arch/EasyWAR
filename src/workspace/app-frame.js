@@ -135,7 +135,7 @@ async function start() {
     showState(stubPanel(app, 'У РОЗРОБЦІ', `${app.title} поки недоступний`, 'Редактор ще не підключено. Поверніться до Офісу та оберіть інший застосунок.'));
     return;
   }
-  const graphics = ['collectives', 'easybase'].includes(app.id) ? '' : graphicsProblem(graphicsSupport());
+  const graphics = ['collectives', 'collectives-lan', 'easybase'].includes(app.id) ? '' : graphicsProblem(graphicsSupport());
   if (graphics) {
     showState(errorPanel(app, graphics));
     return;
@@ -165,10 +165,19 @@ async function start() {
     mounted = normalizeMounted(await entry.mount(container, host));
     // Оболонка питає перед закриттям, чи є незбережені зміни (крім host.setDirty) і повертає
     // фокус у застосунок після «Залишитися» (iframe редактора, якщо застосунок не взяв фокус сам).
+    // Застосунок із власним питанням (beforeClose, easyBASE: «Прийняти зміни?») питає сам, у сторінці.
     window.EW_WORKSPACE_APP = Object.freeze({
       isDirty: () => mounted.isDirty(),
+      beforeClose: mounted.beforeClose,
       focus: () => {
         if (mounted.focus()) return;
+        // Фокус уже на елементі всередині застосунку (кнопка, з якої питали): повернути його туди, а не на контейнер.
+        const active = document.activeElement;
+        if (active && active !== container && container.contains(active) && active.tagName !== 'IFRAME') {
+          try { window.focus(); } catch { /* вікно не приймає фокус */ }
+          active.focus({ preventScroll: true });
+          return;
+        }
         const frame = container.querySelector('iframe');
         try { frame?.contentWindow?.focus(); } catch { /* сторінку ще не завантажено */ }
         (frame ?? container).focus();

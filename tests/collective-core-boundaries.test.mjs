@@ -109,10 +109,9 @@ test('робочий застосунок не імпортує ядра C1', as
     }
   }
   await walk('src/');
-  // Єдиний дозволений споживач до C3b/C5 — демонстрація S1 (наказ JE 29.10.2026, Sync MVP): лише її
-  // ядро в пам'яті вікна, без мережі й команд Tauri (tests/collective-demo.test.mjs). Решта застосунку — ні.
-  const DEMO_CORE = 'src/workspace/collective-demo/collective-demo-core.js';
-  const consumers = files.filter(f => !C1_CORES.includes(f) && f !== DEMO_CORE);
+  // Демонстрацію S1 «Колектив (демо)», єдиного споживача цих ядер, прибрано 07.12.2026 (рішення власника:
+  // дві справжні картки «Колективів»). Застосунок їх не імпортує: обмін іде через Rust.
+  const consumers = files.filter(f => !C1_CORES.includes(f));
   for (const file of consumers) {
     const code = await readFile(new URL(file, root), 'utf8');
     for (const name of names) assert.equal(code.includes(name), false, `${file} імпортує ${name}`);

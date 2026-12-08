@@ -124,6 +124,8 @@ pub(crate) const COLLECTIVE_RELAY_ORIGIN_SQL: &str =
     include_str!("../migrations/0027_collective_relay_origin.sql");
 pub(crate) const COLLECTIVE_SHARE_SQL: &str =
     include_str!("../migrations/0028_collective_share.sql");
+pub(crate) const COLLECTIVE_LAN_CURSORS_SQL: &str =
+    include_str!("../migrations/0029_collective_lan_cursors.sql");
 
 pub fn migrations() -> Vec<Migration> {
     vec![
@@ -295,6 +297,12 @@ pub fn migrations() -> Vec<Migration> {
             sql: COLLECTIVE_SHARE_SQL,
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 29,
+            description: "add_collective_lan_cursors",
+            sql: COLLECTIVE_LAN_CURSORS_SQL,
+            kind: MigrationKind::Up,
+        },
     ]
 }
 
@@ -379,7 +387,7 @@ mod tests {
         assert_eq!(DATABASE_URL, "sqlite:easywar.db");
         assert!(include_str!("../tauri.conf.json").contains(DATABASE_URL));
         let registered = migrations();
-        assert_eq!(registered.len(), 28);
+        assert_eq!(registered.len(), 29);
         assert_eq!(registered[0].version, 1);
         assert_eq!(registered[0].description, "create_provenance_schema");
         assert_eq!(registered[1].version, 2);
@@ -458,7 +466,7 @@ mod tests {
                 .map(|migration| migration.sql)
                 .collect::<Vec<_>>()
         );
-        assert_eq!(super::latest_schema_version(), Some(28));
+        assert_eq!(super::latest_schema_version(), Some(29));
     }
 
     #[tokio::test]
@@ -470,9 +478,9 @@ mod tests {
             DatabaseStatusStore::new(pool.clone()).load().await.unwrap(),
             super::DatabaseStatus {
                 app_version: env!("CARGO_PKG_VERSION").to_owned(),
-                schema_version: 28,
-                supported_schema_version: 28,
-                migration_count: 28,
+                schema_version: 29,
+                supported_schema_version: 29,
+                migration_count: 29,
                 migration_state: DatabaseMigrationState::Current,
             }
         );

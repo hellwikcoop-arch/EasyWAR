@@ -15,16 +15,34 @@
 .eb-brand{flex:none;display:flex;align-items:center;gap:10px;margin-left:auto}
 .eb-back{flex:none}
 .ws-easybase.ws-home-main{padding-top:14px}
+/* Каталог поруч із сіткою: сторінка росте праворуч до 1600 px, лівий край стоїть на місці — сітка не стискається
+   (як .eb-wrap--wide у прототипі). */
+@media(min-width:1281px){.ws-easybase.ws-home-main:has(.eb-layout[data-dock="open"]){max-width:1600px;margin-left:max(32px,calc((100% - 1216px) / 2));margin-right:32px}}
 @media(max-width:1279px){.eb-bar-inner{margin-inline:32px}}
 .eb-mark{width:40px;height:40px;border-radius:9px}
 .eb-name{font:900 italic 26px/1 var(--sans);letter-spacing:-.01em;color:#e9ecef}
 .eb-name b{font-weight:900;color:var(--accent)}
+/* Телефон: вибір теки й кнопки — окремим рядком під «← Розділи» і Easy/BASE, а не поверх назви;
+   шапка у два рядки не липне до верху, щоб не забирати екран. */
+@media(max-width:700px){
+  .eb-bar{position:relative}
+  .eb-bar-inner{flex-wrap:wrap;margin-inline:16px;gap:8px 12px}
+  .eb-toolbar{order:3;flex:1 1 100%}
+  .eb-toolbar .ws-lib-toolbar{flex-wrap:wrap;gap:8px}
+  .eb-toolbar .ws-input{flex:1 1 100%;max-width:none}
+  .eb-mark{width:32px;height:32px}
+  .eb-name{font-size:21px}
+}
+/* Дотик (pointer:coarse): кнопки й вибір теки в шапці — щонайменше 44 px заввишки. */
+@media (pointer:coarse){.eb-bar .ws-btn,.eb-bar .ws-input{min-height:44px}}
+/* вузький телефон: поля 12 px, як у прототипі, — модулям лишається більше ширини */
+@media(max-width:520px){
+  .ws-easybase.ws-home-main{margin-inline:12px}
+  .eb-bar-inner{margin-inline:12px}
+}
 
 /* Вкладки теки: як пункти меню з лаймовим підкресленням. */
 .ws-easybase .ws-tables-mode{gap:22px;padding:0;border:0;border-bottom:1px solid var(--eb-line);border-radius:0;background:none;width:100%}
-.ws-easybase .ws-tables-mode .ws-btn{position:relative;min-height:44px;padding:6px 2px;border:0;border-radius:0;background:none;color:var(--muted);font-size:15px}
-.ws-easybase .ws-tables-mode .ws-btn[aria-pressed="true"]{background:none;color:var(--accent)}
-.ws-easybase .ws-tables-mode .ws-btn[aria-pressed="true"]::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:3px;border-radius:3px 3px 0 0;background:var(--accent);box-shadow:0 0 12px color-mix(in srgb,var(--accent) 60%,transparent)}
 
 /* Заголовок «Основні показники». */
 .ws-dash-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px;padding:6px 0 2px 18px;border-left:4px solid var(--accent)}
@@ -60,7 +78,6 @@
 .ws-easybase .ws-dash-kpi h3{font-size:13px;overflow-wrap:anywhere}
 .ws-easybase .ws-dash-kpi-body{flex-wrap:wrap;row-gap:6px}
 .ws-easybase .ws-dash-kpi-body .ws-dash-chip{order:3}
-.ws-easybase .ws-dash-donut-ok{stroke:var(--accent)}
 
 /* Знак бригади в кутиковій рамці перед «Основними показниками»: клік — вибір знака. */
 .ws-dash-head-main{display:flex;align-items:center;gap:16px;min-width:0}

@@ -81,6 +81,8 @@ pub struct FormLayout {
     /// Графа «№ з/п» (1 = A) у формах з особами: з неї починається кожен запис.
     pub number_column: Option<u32>,
     pub notes: Vec<String>,
+    /// Версія правил розпізнавання ([`super::READER_REVISION`]), якими прочитано аркуш.
+    pub reader_revision: u32,
 }
 
 pub(crate) fn normalize(text: &str) -> String {
@@ -102,6 +104,63 @@ fn int_like(text: &str) -> Option<i64> {
     (value.fract() == 0.0 && (1.0..10_000.0).contains(&value)).then_some(value as i64)
 }
 
+/// Номер «N/M» у графі «№» (номер у списку / номер у розділі): обидві частини — цілі
+/// 1..=10000 без інших знаків, третьої частини немає («1/2/2026» — не номер).
+pub(crate) fn n_m_parts(text: &str) -> Option<(i64, i64)> {
+    let part = |part: &str| -> Option<i64> {
+        let part = part.trim();
+        if part.is_empty() || part.len() > 5 || !part.chars().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        let value: i64 = part.parse().ok()?;
+        (1..=10_000).contains(&value).then_some(value)
+    };
+    let (first, second) = text.trim().split_once('/')?;
+    Some((part(first)?, part(second)?))
+}
+
+#[cfg(test)]
+thread_local! {
+    static LEGACY_NUMBER_RULE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Тести: розпізнати аркуш за правилом ревізії 1 (запис починає лише ціле число в «№»),
+/// щоб порівняти кадрування синтетичних книг до й після правила «N/M».
+#[cfg(test)]
+pub(crate) fn with_legacy_number_rule<T>(job: impl FnOnce() -> T) -> T {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            LEGACY_NUMBER_RULE.with(|flag| flag.set(false));
+        }
+    }
+    LEGACY_NUMBER_RULE.with(|flag| flag.set(true));
+    let _reset = Reset;
+    job()
+}
+
+/// Номер запису в рядку `row` форми з особами: N для цілого «N» у графі «№» і для «N/M»,
+/// але «N/M» — лише коли в рядку заповнена графа ключа (П.І.Б.) і там не підпис
+/// («Командир…»). Тож підсумок «3/4» без П.І.Б. записом не стає; рядок «N/M» з порожнім
+/// П.І.Б. теж лишається непрочитаним (вакантні посади пишуть «вакант»). Підпис у графі ключа —
+/// це завершальне слово цілим словом («Командир частини»); прізвище, що лише починається так
+/// («Штатський», «Командиренко»), підписом не є. Рядки після першого завершального рядка
+/// («Примітка», «Штат», «Командир»…) не скануються взагалі, тож «12/31» у підписах під
+/// таблицею номером не стає.
+fn record_number(grid: &SheetGrid, row: u32, num_col: u32, key_col: u32) -> Option<i64> {
+    let text = grid.text(row, num_col);
+    if let Some(number) = int_like(text) {
+        return Some(number);
+    }
+    #[cfg(test)]
+    if LEGACY_NUMBER_RULE.with(std::cell::Cell::get) {
+        return None;
+    }
+    let (number, _) = n_m_parts(text)?;
+    let key = grid.text(row, key_col);
+    (!key.trim().is_empty() && !is_signature(key)).then_some(number)
+}
+
 const TERMINATORS: [&str; 7] = [
     "примітка",
     "штат",
@@ -115,6 +174,18 @@ const TERMINATORS: [&str; 7] = [
 fn is_terminator(text: &str) -> bool {
     let normalized = normalize(text);
     !normalized.is_empty() && TERMINATORS.iter().any(|word| normalized.starts_with(word))
+}
+
+/// Підпис у графі ключа: завершальне слово, за яким немає літери чи апострофа («Командир
+/// частини», «Примітка: …»). Початок прізвища («Штатський Степан», «Командиренко К.К.») — не
+/// підпис.
+fn is_signature(text: &str) -> bool {
+    let normalized = normalize(text);
+    TERMINATORS.iter().any(|word| {
+        normalized
+            .strip_prefix(word)
+            .is_some_and(|rest| !rest.starts_with(|c: char| c.is_alphabetic() || c == '\''))
+    })
 }
 
 fn find_label(grid: &SheetGrid, predicate: impl Fn(&str) -> bool) -> Option<(u32, u32)> {
@@ -174,7 +245,9 @@ fn person_frame(
             header_last = row;
             break;
         }
-        if int_like(grid.text(row, num_col)).is_some() || is_section_row(grid, row, num_col) {
+        if record_number(grid, row, num_col, key_col).is_some()
+            || is_section_row(grid, row, num_col)
+        {
             break;
         }
         if !grid.row_filled_columns(row).is_empty() {
@@ -193,7 +266,9 @@ fn person_frame(
             .row_filled_columns(current)
             .first()
             .map_or("", |col| grid.text(current, *col));
-        if is_terminator(first) || is_terminator(leading) && int_like(first).is_none() {
+        if is_terminator(first)
+            || is_terminator(leading) && record_number(grid, current, num_col, key_col).is_none()
+        {
             boundaries.push(current);
             break;
         }
@@ -206,7 +281,7 @@ fn person_frame(
             } else {
                 category = Some(text);
             }
-        } else if int_like(first).is_some() {
+        } else if record_number(grid, current, num_col, key_col).is_some() {
             let section = [unit.clone(), category.clone()]
                 .into_iter()
                 .flatten()
@@ -461,9 +536,14 @@ pub fn detect(grid: &SheetGrid, print_last_row: Option<u32>) -> FormLayout {
             fingerprint: String::new(),
             formula_cells: grid.formulas.len(),
             number_column: None,
-            notes: vec![
-                "EasyWAR не знайшов шапки з графою «П.І.Б.» / «Прізвище» або «Військова частина»: аркуш доступний лише для перегляду.".to_owned(),
-            ],
+            notes: [
+                Some("EasyWAR не знайшов шапки з графою «П.І.Б.» / «Прізвище» або «Військова частина»: аркуш доступний лише для перегляду.".to_owned()),
+                hidden_note(grid),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
+            reader_revision: super::READER_REVISION,
         };
     };
 
@@ -576,6 +656,7 @@ pub fn detect(grid: &SheetGrid, print_last_row: Option<u32>) -> FormLayout {
             ));
         }
     }
+    notes.extend(hidden_note(grid));
     FormLayout {
         sheet: grid.name.clone(),
         kind: frame.kind,
@@ -589,15 +670,383 @@ pub fn detect(grid: &SheetGrid, print_last_row: Option<u32>) -> FormLayout {
         fields,
         records,
         notes,
+        reader_revision: super::READER_REVISION,
     }
+}
+
+/// Одна примітка про значення під об'єднаними клітинками, якщо вони є.
+fn hidden_note(grid: &SheetGrid) -> Option<String> {
+    let count = grid
+        .hidden
+        .values()
+        .filter(|cell| !cell.text.trim().is_empty())
+        .count();
+    (count > 0).then(|| {
+        format!(
+            "Під об'єднаними клітинками є приховані значення ({count}): Excel їх не показує, тож EasyWAR не бере їх у записи й не змінює."
+        )
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::excel_forms::synthetic::{fuel_workbook, roster_workbook, training_workbook};
-    use crate::excel_forms::workbook::read_sheet;
+    use crate::excel_forms::synthetic::{
+        fuel_workbook, roster_n_m_after_vacant_workbook, roster_n_m_workbook, roster_workbook,
+        training_hidden_workbook, training_n_m_first_workbook, training_workbook,
+    };
+    use crate::excel_forms::workbook::{read_sheet, sheet_names, GridCell};
     use crate::excel_forms::xlsx_patch::print_area_last_row;
+
+    /// Кадрування аркуша за правилами ревізії 1 (лише ціле «№», значення під об'єднаннями
+    /// видно) і ревізії 2.
+    fn frames(bytes: &[u8], sheet: &str) -> (FormLayout, FormLayout) {
+        let grid = read_sheet(bytes, sheet).unwrap();
+        let print = print_area_last_row(bytes, sheet);
+        let new = detect(&grid, print);
+        let mut legacy = grid.clone();
+        let hidden = std::mem::take(&mut legacy.hidden);
+        legacy.cells.extend(hidden);
+        let old = with_legacy_number_rule(|| detect(&legacy, print));
+        (old, new)
+    }
+
+    fn rows(layout: &FormLayout) -> Vec<(u32, u32)> {
+        layout
+            .records
+            .iter()
+            .map(|record| (record.row, record.rows))
+            .collect()
+    }
+
+    fn second_line_fields(layout: &FormLayout) -> Vec<&str> {
+        layout
+            .fields
+            .iter()
+            .filter(|field| field.row_offset == 1)
+            .map(|field| field.id.as_str())
+            .collect()
+    }
+
+    fn text_cell(text: &str) -> GridCell {
+        GridCell {
+            text: text.to_owned(),
+            kind: CellKind::Text,
+            number: None,
+        }
+    }
+
+    #[test]
+    fn n_m_number_starts_record() {
+        let (old, new) = frames(&roster_n_m_workbook(), "БР");
+        assert_eq!(rows(&new), vec![(8, 2), (10, 2), (12, 2)]);
+        let person = &new.records[1];
+        assert_eq!(person.key, "Умовний Устим Устимович");
+        assert_eq!(person.values["A"], "17/15");
+        assert_eq!(person.values["G"], "20");
+        assert!(!person.vacant);
+        assert_eq!(
+            person.section,
+            vec!["Перший підрозділ".to_owned(), "Штурмани".to_owned()]
+        );
+        // Ревізія 1 цю особу губила.
+        assert_eq!(rows(&old), vec![(8, 2), (12, 2)]);
+        assert!(old.records.iter().all(|record| record.key != person.key));
+    }
+
+    #[test]
+    fn n_m_after_one_row_vacant_stays_separate() {
+        let (old, new) = frames(&roster_n_m_after_vacant_workbook(), "БР");
+        assert_eq!(rows(&new), vec![(8, 2), (10, 1), (11, 2), (13, 2)]);
+        let vacant = &new.records[1];
+        assert!(vacant.vacant);
+        assert_eq!(vacant.rows, 1);
+        assert_eq!(new.records[2].key, "Умовна Олена Олегівна");
+        assert_eq!(new.records[2].values["A"], "17/15");
+        assert_eq!(
+            second_line_fields(&new),
+            vec!["H+1"],
+            "нових граф «+1» немає"
+        );
+        // Ревізія 1: вакансія забирала чужий рядок, і з'являлися графи «+1» на весь аркуш.
+        assert_eq!(rows(&old), vec![(8, 2), (10, 2), (13, 2)]);
+        assert_eq!(old.records[1].values["E+1"], "Умовна Олена Олегівна");
+        assert_eq!(
+            second_line_fields(&old),
+            vec!["A+1", "B+1", "D+1", "E+1", "G+1", "H+1"]
+        );
+    }
+
+    #[test]
+    fn n_m_first_record_under_header() {
+        let base = detect(&read_sheet(&training_workbook(), "ТрАЕ").unwrap(), None);
+        let (old, new) = frames(&training_n_m_first_workbook(), "ТрАЕ");
+        assert_eq!((new.header_first_row, new.header_last_row), (2, 4));
+        assert_eq!(rows(&new), vec![(8, 2), (10, 2)]);
+        assert_eq!(new.records[0].key, "ТЕСТЕНКО І.І.");
+        assert_eq!(new.records[0].values["A"], "1/2");
+        assert_eq!(new.fingerprint, base.fingerprint, "шапка та сама");
+        // Ревізія 1 зараховувала перший запис до шапки.
+        assert_eq!(old.header_last_row, 8);
+        assert_ne!(old.fingerprint, base.fingerprint);
+    }
+
+    #[test]
+    fn fuel_frame_unchanged() {
+        let bytes = fuel_workbook();
+        for sheet in sheet_names(&bytes).unwrap() {
+            let (old, new) = frames(&bytes, &sheet);
+            assert_eq!(old.records, new.records, "{sheet}");
+            assert_eq!(old.fields, new.fields, "{sheet}");
+            assert_eq!(old.fingerprint, new.fingerprint, "{sheet}");
+        }
+        // «N/M» у ключі ПММ нічого не важить: записи ПММ визначає графа частини.
+        let mut grid = read_sheet(&bytes, "Лист1").unwrap();
+        grid.cells.insert((9, 2), text_cell("12/3"));
+        let new = detect(&grid, None);
+        let old = with_legacy_number_rule(|| detect(&grid, None));
+        assert_eq!(old, new);
+        assert_eq!(new.records[2].key, "12/3 — Пункт-2");
+    }
+
+    #[test]
+    fn training_subtotal_3_of_4_is_not_a_record() {
+        let mut grid = read_sheet(&training_workbook(), "ТрАЕ").unwrap();
+        // Підсумок «3/4» без П.І.Б. перед приміткою.
+        grid.cells.insert((12, 1), text_cell("3/4"));
+        let layout = detect(&grid, None);
+        assert_eq!(rows(&layout), vec![(8, 2), (10, 2)]);
+        // Із заповненим П.І.Б. той самий рядок — запис (умова саме в ключі).
+        grid.cells.insert((12, 4), text_cell("ЗРАЗКОВИЙ З.З."));
+        assert_eq!(rows(&detect(&grid, None)), vec![(8, 2), (10, 2), (12, 2)]);
+    }
+
+    #[test]
+    fn footer_12_31_is_not_a_record() {
+        let bytes = roster_workbook();
+        let print = print_area_last_row(&bytes, "БР");
+        let base = detect(&read_sheet(&bytes, "БР").unwrap(), print);
+        // Після завершального рядка («Примітка…») аркуш не сканується.
+        let mut grid = read_sheet(&bytes, "БР").unwrap();
+        grid.cells.insert((18, 1), text_cell("12/31"));
+        grid.cells
+            .insert((18, 5), text_cell("Підписант Петро Петрович"));
+        assert_eq!(detect(&grid, print).records, base.records);
+        // Підпис у графі ключа («Командир…») не робить «12/31» номером і без примітки.
+        let mut grid = read_sheet(&bytes, "БР").unwrap();
+        grid.cells.insert((17, 1), text_cell("12/31"));
+        grid.cells
+            .insert((17, 5), text_cell("Командир частини (синтетичний підпис)"));
+        assert_eq!(rows(&detect(&grid, print)), rows(&base));
+    }
+
+    #[test]
+    fn n_m_person_with_terminator_like_surname_is_a_record() {
+        let bytes = roster_n_m_after_vacant_workbook();
+        // Прізвища, що лише починаються із завершального слова: це особа, а не підпис.
+        for surname in [
+            "Штатський Степан Степанович",
+            "Командиренко К.К.",
+            "Начальникова Н.Н.",
+            "Приміткін П.П.",
+            "Підготовленко П.П.",
+            "Штат'яненко Ш.Ш.",
+        ] {
+            let mut grid = read_sheet(&bytes, "БР").unwrap();
+            grid.cells.insert((11, 5), text_cell(surname));
+            let layout = detect(&grid, None);
+            assert_eq!(
+                rows(&layout),
+                vec![(8, 2), (10, 1), (11, 2), (13, 2)],
+                "{surname}"
+            );
+            assert_eq!(layout.records[2].key, surname);
+            assert!(layout.records[1].vacant && layout.records[1].rows == 1);
+            // Вакансія не поглинає чужий рядок: графи «2-й рядок» не з'являються.
+            assert_eq!(second_line_fields(&layout), vec!["H+1"], "{surname}");
+        }
+        // Підпис цілим словом і далі не робить «N/M» номером.
+        for signature in [
+            "Командир",
+            "Командир частини (синтетичний підпис)",
+            "Начальник штабу",
+            "Примітка: синтетична",
+            "Штат",
+            "Штат 25/18",
+            "Підготовлено 3",
+            "Мати підготовлених 5",
+        ] {
+            let mut grid = read_sheet(&bytes, "БР").unwrap();
+            grid.cells.insert((11, 5), text_cell(signature));
+            let layout = detect(&grid, None);
+            assert_eq!(rows(&layout), vec![(8, 2), (10, 2), (13, 2)], "{signature}");
+        }
+        // З цілим числом у «№» прізвище й так читалося.
+        let mut grid = read_sheet(&bytes, "БР").unwrap();
+        grid.cells.insert((11, 1), text_cell("3"));
+        grid.cells
+            .insert((11, 5), text_cell("Штатський Степан Степанович"));
+        assert_eq!(
+            rows(&detect(&grid, None)),
+            vec![(8, 2), (10, 1), (11, 2), (13, 2)]
+        );
+    }
+
+    #[test]
+    fn n_m_with_empty_key_is_not_a_record() {
+        let mut grid = read_sheet(&roster_n_m_workbook(), "БР").unwrap();
+        grid.cells.remove(&(10, 5));
+        let layout = detect(&grid, None);
+        assert_eq!(rows(&layout), vec![(8, 2), (12, 2)]);
+    }
+
+    #[test]
+    fn n_m_out_of_range_or_three_parts_is_not_a_record() {
+        let bytes = roster_n_m_workbook();
+        for text in [
+            "17/15/2026",
+            "1/2/2026",
+            "0/15",
+            "17/0",
+            "10001/2",
+            "17/10001",
+            "17/ab",
+            "/15",
+            "17/",
+            "1 7/15",
+            "-1/2",
+            "1.5/2",
+            "17\\15",
+        ] {
+            let mut grid = read_sheet(&bytes, "БР").unwrap();
+            grid.cells.insert((10, 1), text_cell(text));
+            assert_eq!(rows(&detect(&grid, None)), vec![(8, 2), (12, 2)], "{text}");
+        }
+        for text in ["10000/10000", " 17 / 15 ", "1/1"] {
+            let mut grid = read_sheet(&bytes, "БР").unwrap();
+            grid.cells.insert((10, 1), text_cell(text));
+            assert_eq!(
+                rows(&detect(&grid, None)),
+                vec![(8, 2), (10, 2), (12, 2)],
+                "{text}"
+            );
+        }
+        assert_eq!(n_m_parts("17/15"), Some((17, 15)));
+        assert_eq!(n_m_parts("17/15/1"), None);
+    }
+
+    /// Кожна синтетична книга, прочитана за правилами ревізій 1 і 2: записи й графи
+    /// однакові, крім названих випадків «N/M» і значень під об'єднаннями.
+    #[test]
+    fn n_m_rule_changes_only_intended_fixtures() {
+        for (name, bytes) in [
+            ("roster", roster_workbook()),
+            ("fuel", fuel_workbook()),
+            ("training", training_workbook()),
+        ] {
+            for sheet in sheet_names(&bytes).unwrap() {
+                let (old, new) = frames(&bytes, &sheet);
+                assert_eq!(old.records, new.records, "{name}/{sheet}");
+                assert_eq!(old.fields, new.fields, "{name}/{sheet}");
+                assert_eq!(old.fingerprint, new.fingerprint, "{name}/{sheet}");
+                assert_eq!(old.notes, new.notes, "{name}/{sheet}");
+                assert_eq!(
+                    (old.header_first_row, old.header_last_row),
+                    (new.header_first_row, new.header_last_row),
+                    "{name}/{sheet}"
+                );
+            }
+        }
+        let only_number_kind_differs = |old: &FormLayout, new: &FormLayout| {
+            for field in &new.fields {
+                let before = old.fields.iter().find(|f| f.id == field.id).unwrap();
+                if field.id == "A" {
+                    // У графі «№» тепер є текст «N/M».
+                    assert_eq!(
+                        (before.kind, field.kind),
+                        (FieldKind::Number, FieldKind::Text)
+                    );
+                    assert_eq!(
+                        FormField {
+                            kind: field.kind,
+                            ..before.clone()
+                        },
+                        *field
+                    );
+                } else {
+                    assert_eq!(before, field, "{}", field.id);
+                }
+            }
+        };
+
+        // «17/15» серед записів: додано один запис, решта без змін.
+        let (old, new) = frames(&roster_n_m_workbook(), "БР");
+        let kept: Vec<_> = new
+            .records
+            .iter()
+            .filter(|r| r.row != 10)
+            .cloned()
+            .collect();
+        assert_eq!(old.records, kept);
+        assert_eq!(old.fields.len(), new.fields.len());
+        only_number_kind_differs(&old, &new);
+        assert_eq!(old.fingerprint, new.fingerprint);
+
+        // «17/15» після однорядкової вакансії: вакансія — один рядок, зайві «+1» зникли.
+        let (old, new) = frames(&roster_n_m_after_vacant_workbook(), "БР");
+        for row in [8, 13] {
+            let pick = |layout: &FormLayout| {
+                layout
+                    .records
+                    .iter()
+                    .find(|r| r.row == row)
+                    .cloned()
+                    .unwrap()
+            };
+            assert_eq!(pick(&old), pick(&new), "запис у рядку {row}");
+        }
+        only_number_kind_differs(&old, &new);
+        assert_eq!(old.fingerprint, new.fingerprint);
+
+        // «1/2» одразу під шапкою: шапка не поглинає запис.
+        let base = detect(&read_sheet(&training_workbook(), "ТрАЕ").unwrap(), None);
+        let (_, new) = frames(&training_n_m_first_workbook(), "ТрАЕ");
+        assert_eq!(new.records[1], base.records[1]);
+        assert_eq!(new.fields.len(), base.fields.len());
+        only_number_kind_differs(&base, &new);
+
+        // Значення під об'єднаннями: фантомного запису немає, графи ті самі.
+        let (old, new) = frames(&training_hidden_workbook(), "ТрАЕ");
+        assert_eq!(rows(&old), vec![(8, 2), (10, 1), (11, 1)]);
+        assert_eq!(old.records[2].key, "ЗАЛИШКОВИЙ З.З.");
+        assert_eq!(rows(&new), vec![(8, 2), (10, 2)]);
+        assert_eq!(old.records[0], new.records[0]);
+        assert_eq!(old.fields, new.fields);
+        assert_eq!(old.fingerprint, new.fingerprint);
+        let hidden_notes: Vec<_> = new
+            .notes
+            .iter()
+            .filter(|note| note.contains("приховані значення"))
+            .collect();
+        assert_eq!(hidden_notes.len(), 1);
+        assert!(hidden_notes[0].contains("(3)"));
+        assert!(!old
+            .notes
+            .iter()
+            .any(|note| note.contains("приховані значення")));
+    }
+
+    #[test]
+    fn reader_revision_is_serialized() {
+        assert_eq!(crate::excel_forms::READER_REVISION, 2);
+        let bytes = roster_workbook();
+        for sheet in ["БР", "Лист1"] {
+            let layout = detect(&read_sheet(&bytes, sheet).unwrap(), None);
+            assert_eq!(layout.reader_revision, 2, "{sheet}");
+            let json = serde_json::to_value(&layout).unwrap();
+            assert_eq!(json["readerRevision"], 2, "{sheet}");
+        }
+    }
 
     #[test]
     fn detects_roster_sections_and_two_row_records() {

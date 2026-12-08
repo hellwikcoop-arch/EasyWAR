@@ -16,7 +16,12 @@ Durable Object на колектив і сховище SQLite (`src/sql_store.rs
   (див. `docs/RELAY_CLOUDFLARE.md`, «Відкритий режим»). Ризик: будь-хто, хто знає
   ідентифікатор колективу, може першим зареєструвати його; вміст лишається зашифрованим.
 - Помилка — статус 4xx/5xx (`NodeDenied::http_status`) і код (`NodeDenied::code`) у тілі,
-  як у `src-tauri/src/pair_relay.rs`. Інші шляхи, зокрема `/v1/pair/*`, — `404`.
+  як у `src-tauri/src/pair_relay.rs`. Інші шляхи — `404`.
+- `POST /v1/pair/<дія>` (`open`, `join`, `post`, `take`, `close`) — сервер зустрічі для вступу
+  до колективу за кодом (рішення власника 07.12.2026). Один Durable Object `RelayPair`, стан лише в
+  пам'яті, межі `RendezvousLimits::worker()`, `open`/`join` обмежені за адресою клієнта
+  (`config::PairLimiter`). Протокол — `collective_core::rendezvous::handle_request`. Див.
+  `docs/RELAY_CLOUDFLARE.md`, «Вступ за кодом».
 - Таблиці Durable Object: `journal`, `mailbox`, `meta` (див. заголовок `src/sql_store.rs`).
 - SQL API Durable Object синхронний, тож `NodeStore`/`MailboxStore` реалізовані прямо;
   запит обробляється без `await` між читанням і записом — Durable Object фіксує його однією

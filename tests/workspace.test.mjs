@@ -58,13 +58,14 @@ test('розділ «Офіс» має EasyGreen, EasyDoc, EasySlide, «Особ
   assert.deepEqual(WORKSPACE_SECTIONS[0].apps, ['easygreen', 'easydoc', 'easyslide']);
   assert.deepEqual(WORKSPACE_SECTIONS[1].apps, ['easybase']);
   assert.deepEqual(WORKSPACE_SECTIONS[2].apps, ['weather', 'sun']);
-  assert.deepEqual(WORKSPACE_SECTIONS[3].apps, ['collectives', 'collective-demo']);
+  assert.deepEqual(WORKSPACE_SECTIONS[3].apps, ['collectives', 'collectives-lan']);
   assert.deepEqual(WORKSPACE_SECTIONS[4].apps, ['easypay']);
   assert.deepEqual(WORKSPACE_SECTIONS[5].apps, ['easyfly']);
   assert.deepEqual(AVIATION_APPS.map(app => app.id), ['easyfly']);
   assert.deepEqual(PERSONAL_APPS.map(app => app.id), ['easypay']);
-  assert.deepEqual(COLLECTIVE_APPS.map(app => app.id), ['collectives', 'collective-demo']);
-  assert.deepEqual(WORKSPACE_APPS.map(app => app.id), ['easygreen', 'easydoc', 'easyslide', 'easybase', 'weather', 'sun', 'collectives', 'collective-demo', 'easypay', 'easyfly']);
+  assert.deepEqual(COLLECTIVE_APPS.map(app => app.id), ['collectives', 'collectives-lan']);
+  assert.deepEqual(COLLECTIVE_APPS.map(app => app.title), ['Колективи (WAN)', 'Колективи (LAN)']);
+  assert.deepEqual(WORKSPACE_APPS.map(app => app.id), ['easygreen', 'easydoc', 'easyslide', 'easybase', 'weather', 'sun', 'collectives', 'collectives-lan', 'easypay', 'easyfly']);
   assert.equal(appById('easybase').title, 'easyBASE');
   assert.equal(formatsLabel(appById('easybase')), 'XLSX · XLS · DOCX');
   assert.equal(opensInEditorWindow('easybase'), false, 'easyBASE — у головному вікні: йому потрібні команди таблиць');
@@ -131,6 +132,40 @@ test('результат mount: unmount/destroy та isDirty необов\'яз�
   assert.equal(normalizeMounted({ focus() { throw new Error('x'); } }).focus(), false);
 });
 
+test('результат mount: beforeClose — власне питання застосунку перед закриттям (easyBASE: «Прийняти зміни?»)', async () => {
+  assert.equal(normalizeMounted(undefined).beforeClose, null, 'без beforeClose питає смуга оболонки');
+  assert.equal(normalizeMounted({ beforeClose: 'так' }).beforeClose, null);
+  let self = null;
+  const app = { beforeClose() { self = this; return Promise.resolve(false); } };
+  assert.equal(await normalizeMounted(app).beforeClose(), false, '«Редагувати далі» — лишитися');
+  assert.equal(self, app);
+  assert.equal(await normalizeMounted({ beforeClose: () => 1 }).beforeClose(), true, 'не проміс — теж відповідь');
+  assert.equal(await normalizeMounted({ beforeClose: () => Promise.reject(new Error('x')) }).beforeClose(), null, 'збій — null');
+  assert.equal(await normalizeMounted({ beforeClose() { throw new Error('x'); } }).beforeClose(), null);
+});
+
+test('оболонка: закриття застосунку з незбереженим питає одне — діалог застосунку або власну смугу', async () => {
+  const shell = await read('src/workspace/workspace.js');
+  const frame = await read('src/workspace/app-frame.js');
+  assert.match(frame, /beforeClose: mounted\.beforeClose,/, 'iframe віддає питання застосунку оболонці');
+  const ask = shell.slice(shell.indexOf('function appCloseQuestion('), shell.indexOf('/** «← На стартову»'));
+  // host.setDirty (current.dirty) — смуга оболонки; інакше — beforeClose застосунку, якщо він є.
+  assert.match(ask, /if \(current\.dirty\) return null;/);
+  assert.match(ask, /frame\.contentWindow\?\.EW_WORKSPACE_APP\?\.beforeClose/);
+  assert.match(ask, /if \(!appIsDirty\(\)\) \{\n\s*closeApp\(\);/, 'без незбереженого — закрити одразу');
+  assert.match(ask, /if \(ask\) frame\.focus\(\);/, 'діалог застосунку отримує фокус');
+  assert.match(ask, /if \(leave === null\) return askInBar\(\);\n\s*answeredInApp = true;/, 'якщо питання не вдалося — смуга оболонки');
+  assert.match(ask, /Promise\.resolve\(ask\(\)\)\.then\(inApp, \(\) => askInBar\(\)\)/);
+  // Відповів застосунок («Редагувати далі», Escape) — фокус лишається там, куди його повернула сторінка; після смуги — у застосунок.
+  assert.match(ask, /if \(leave\) closeApp\(\);\n\s*else if \(!answeredInApp\) focusApp\(\);/);
+  // Запасний фокус iframe: елемент усередині застосунку, що вже має фокус, лишається, а не контейнер.
+  const focusFn = frame.slice(frame.indexOf('      focus: () => {'), frame.indexOf('    loading.step(2);'));
+  assert.match(focusFn, /if \(active && active !== container && container\.contains\(active\) && active\.tagName !== 'IFRAME'\) \{/);
+  assert.ok(focusFn.indexOf('active.focus({ preventScroll: true });') < focusFn.indexOf('(frame ?? container).focus();'));
+  const app = await read('src/workspace/easybase/app.js');
+  assert.match(app, /beforeClose: \(\) => mounted\.leave\(\)/, 'easyBASE питає «Прийняти зміни?» і при закритті оболонкою');
+});
+
 test('без WebGL2 і WebGPU редактор не запускається, а сторінка пояснює це українською', async () => {
   assert.equal(graphicsProblem({ webgl2: true, webgpu: false }), '');
   assert.equal(graphicsProblem({ webgl2: false, webgpu: true }), '');
@@ -140,7 +175,7 @@ test('без WebGL2 і WebGPU редактор не запускається, а
   assert.match(frame, /graphicsProblem\(graphicsSupport\(\)\)/, 'перевірка перед mount');
   assert.match(frame, /getContext\('webgl2'\)/);
   assert.match(frame, /focus: \(\) =>/, 'оболонка повертає фокус у застосунок');
-  assert.match(await read('src/workspace/workspace.js'), /else focusApp\(\);/, '«Залишитися» повертає фокус у застосунок');
+  assert.match(await read('src/workspace/workspace.js'), /else if \(!answeredInApp\) focusApp\(\);/, '«Залишитися» повертає фокус у застосунок');
 });
 
 test('розширення й параметри вікон збігаються з правилами Rust', () => {
@@ -531,6 +566,11 @@ test('host.collectives є лише в застосунку «Колективи�
     ['collective_create', { password: 'пароль-профілю', name: 'Група', memberName: 'Синтетик' }],
   ]);
   assert.equal(createHost({ appEntry: appById('collectives') }).collectives, null, 'без Tauri');
+  // «Колективи (LAN)»: ті самі команди колективів, але без сервера файлового середовища.
+  const lan = createHost({ appEntry: appById('collectives-lan'), invoke });
+  assert.equal(typeof lan.collectives.lanStatus, 'function');
+  assert.equal(lan.workspaceSync, null, 'картка LAN не має сервера файлового середовища');
+  assert.equal(typeof createHost({ appEntry: appById('collectives'), invoke }).workspaceSync.call, 'function');
   assert.equal(createHost({ appEntry: appById('easygreen'), invoke }).collectives, null, 'інший застосунок');
 });
 
@@ -560,6 +600,15 @@ test('host.collectives: команди обміну передають лише 
   await host.collectives.relayJoin('ABCDEFGHIJ', 'EWRELAY1.x');
   await host.collectives.relayDisable('ABCDEFGHIJ');
   await host.collectives.relayStatus('ABCDEFGHIJ');
+  await host.collectives.lanStatus('ABCDEFGHIJ');
+  await host.collectives.lanRanges();
+  await host.collectives.lanRangesSave('пароль-профілю', ['100.64.0.0/10', 7, null]);
+  await host.collectives.pairStart('пароль-профілю', 'ABCDEFGHIJ');
+  await host.collectives.pairStatus();
+  await host.collectives.pairDecide(true);
+  await host.collectives.pairDecide('так');
+  await host.collectives.pairCancel();
+  await host.collectives.pairJoin('пароль-профілю', '482731', 'Синтетик');
   await host.collectives.relaySync('пароль-профілю', 'ABCDEFGHIJ');
   await host.collectives.relayEnableBuiltin('пароль-профілю', 'ABCDEFGHIJ');
   assert.deepEqual(calls, [
@@ -585,6 +634,15 @@ test('host.collectives: команди обміну передають лише 
     ['collective_relay_join', { collective: 'ABCDEFGHIJ', text: 'EWRELAY1.x' }],
     ['collective_relay_disable', { collective: 'ABCDEFGHIJ' }],
     ['collective_relay_status', { collective: 'ABCDEFGHIJ' }],
+    ['collective_lan_status', { collective: 'ABCDEFGHIJ' }],
+    ['collective_lan_ranges', undefined],
+    ['collective_lan_ranges_save', { password: 'пароль-профілю', ranges: ['100.64.0.0/10', '7', ''] }],
+    ['collective_pair_start', { password: 'пароль-профілю', collective: 'ABCDEFGHIJ' }],
+    ['collective_pair_status', undefined],
+    ['collective_pair_decide', { allow: true }],
+    ['collective_pair_decide', { allow: false }],
+    ['collective_pair_cancel', undefined],
+    ['collective_pair_join', { password: 'пароль-профілю', code: '482731', memberName: 'Синтетик' }],
     ['collective_relay_sync', { password: 'пароль-профілю', collective: 'ABCDEFGHIJ' }],
     ['collective_relay_enable_builtin', { password: 'пароль-профілю', collective: 'ABCDEFGHIJ' }],
   ], 'явний вибір WAN — лише true; прапорець reviewed з JS не передається (SEC-003)');
@@ -638,7 +696,7 @@ test('EasyFLY, easyPay і easyBASE: плитки-зображення, фон «
 
 test('обкладинки карток: банери модулів Погода, Сонце і Місяць, easyPay, easyBASE, EasyFLY, Колективи (WAN, LAN)', async () => {
   const dom = await read('src/workspace/workspace-dom.js');
-  for (const id of ['easyfly', 'easypay', 'easybase', 'sun', 'weather', 'collectives', 'collective-demo']) {
+  for (const id of ['easyfly', 'easypay', 'easybase', 'sun', 'weather', 'collectives', 'collectives-lan']) {
     const key = id.includes('-') ? `'${id}'` : id;
     assert.ok(dom.includes(`${key}: new URL('./covers/${id}.webp', import.meta.url).href`), `${id}: обкладинка через import.meta.url`);
     const file = await readFile(new URL(`../src/workspace/covers/${id}.webp`, import.meta.url));
@@ -668,4 +726,18 @@ test('емблеми в редакторах і значках файлів: ш�
   const doc = await read('src/public/workspace/easydoc/index.html');
   assert.match(doc, /<img src="\.\/easydoc-mark\.svg" alt=""/);
   assert.equal(await read('src/public/workspace/easydoc/easydoc-mark.svg'), await read('src/brand-art/easydoc-mark.svg'), 'копія емблеми EasyDoc збігається з src/brand-art');
+});
+
+test('easyBASE: шапку оболонки сховано, у нього власна чорна шапка з «← Розділи»', async () => {
+  const shell = await read('src/workspace/workspace.js');
+  const open = shell.slice(shell.indexOf('function openApp('), shell.indexOf('function closeApp('));
+  assert.match(open, /view\.dataset\.app = app\.id;/);
+  assert.match(open, /if \(app\.id === 'easybase'\) frame\.focus\(\);\n\s*else back\.focus\(\);/);
+  const close = shell.slice(shell.indexOf('function closeApp('), shell.indexOf('function hideConfirm('));
+  assert.match(close, /delete view\.dataset\.app;/);
+  const css = await read('src/workspace/workspace.css');
+  assert.match(css, /\.ws-workspace\[data-app="easybase"\] \.ws-appbar\{display:none\}/);
+  const app = await read('src/workspace/easybase/app.js');
+  assert.match(app, /back\.textContent = '← Розділи';/);
+  assert.match(app, /EW_WORKSPACE\?\.requestClose/);
 });

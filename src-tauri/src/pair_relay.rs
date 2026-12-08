@@ -85,41 +85,8 @@ fn now_unix() -> i64 {
         .unwrap_or(0)
 }
 
-fn denied_code(denied: RendezvousDenied) -> &'static str {
-    match denied {
-        RendezvousDenied::Full => "full",
-        RendezvousDenied::RateLimited => "rate-limited",
-        RendezvousDenied::NoSuchSlot => "no-such-slot",
-        RendezvousDenied::AlreadyJoined => "already-joined",
-        RendezvousDenied::BadToken => "bad-token",
-        RendezvousDenied::TooLarge => "too-large",
-        RendezvousDenied::QueueFull => "queue-full",
-    }
-}
-
 fn denied_from_code(code: &str) -> Option<RendezvousDenied> {
-    [
-        RendezvousDenied::Full,
-        RendezvousDenied::RateLimited,
-        RendezvousDenied::NoSuchSlot,
-        RendezvousDenied::AlreadyJoined,
-        RendezvousDenied::BadToken,
-        RendezvousDenied::TooLarge,
-        RendezvousDenied::QueueFull,
-    ]
-    .into_iter()
-    .find(|denied| denied_code(*denied) == code)
-}
-
-fn denied_status(denied: RendezvousDenied) -> StatusCode {
-    match denied {
-        RendezvousDenied::Full | RendezvousDenied::QueueFull => StatusCode::SERVICE_UNAVAILABLE,
-        RendezvousDenied::RateLimited => StatusCode::TOO_MANY_REQUESTS,
-        RendezvousDenied::NoSuchSlot => StatusCode::NOT_FOUND,
-        RendezvousDenied::AlreadyJoined => StatusCode::CONFLICT,
-        RendezvousDenied::BadToken => StatusCode::FORBIDDEN,
-        RendezvousDenied::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
-    }
+    RendezvousDenied::from_code(code)
 }
 
 fn reply(status: StatusCode, body: Vec<u8>) -> Response<Full<Bytes>> {
@@ -128,66 +95,23 @@ fn reply(status: StatusCode, body: Vec<u8>) -> Response<Full<Bytes>> {
     response
 }
 
-/// Обробити один запит на стані сервера (без мережі — для тестів і `serve`).
+/// Обробити один запит на стані сервера (без мережі — для тестів і `serve`). Протокол — у
+/// [`crate::collective::rendezvous::handle_request`], спільний із Worker на Cloudflare.
 pub fn handle(
     state: &Mutex<Rendezvous>,
     action: &str,
     body: &[u8],
     now: i64,
 ) -> (StatusCode, Vec<u8>) {
-    let result = (|| -> Result<Result<Vec<u8>, RendezvousDenied>, ()> {
-        let mut server = state.lock().map_err(|_| ())?;
-        let mut r = Reader::new(body);
-        let outcome = match action {
-            "open" => {
-                r.finish().map_err(|_| ())?;
-                server.open(now).map(|(slot, token)| {
-                    let mut w = Writer::with_capacity(1 + ID_LEN);
-                    w.u8(slot).fixed(&token);
-                    w.finish()
-                })
-            }
-            "join" => {
-                let slot = r.u8().map_err(|_| ())?;
-                r.finish().map_err(|_| ())?;
-                server.join(slot, now).map(|token| token.to_vec())
-            }
-            "post" | "take" | "close" => {
-                let slot = r.u8().map_err(|_| ())?;
-                let token: SlotToken = r.fixed().map_err(|_| ())?;
-                match action {
-                    "post" => server.post(slot, &token, r.rest(), now).map(|_| Vec::new()),
-                    "take" => {
-                        r.finish().map_err(|_| ())?;
-                        server.take(slot, &token, now).map(|messages| {
-                            let mut w = Writer::with_capacity(
-                                messages.iter().map(|m| m.len() + 4).sum::<usize>() + 4,
-                            );
-                            w.u32(messages.len() as u32);
-                            for message in &messages {
-                                w.var(message);
-                            }
-                            w.finish()
-                        })
-                    }
-                    _ => {
-                        r.finish().map_err(|_| ())?;
-                        server.close(slot, &token, now).map(|_| Vec::new())
-                    }
-                }
-            }
-            _ => return Err(()),
-        };
-        Ok(outcome)
-    })();
-    match result {
-        Ok(Ok(body)) => (StatusCode::OK, body),
-        Ok(Err(denied)) => (
-            denied_status(denied),
-            denied_code(denied).as_bytes().to_vec(),
-        ),
-        Err(()) => (StatusCode::BAD_REQUEST, b"bad-request".to_vec()),
-    }
+    let Ok(mut server) = state.lock() else {
+        return (StatusCode::INTERNAL_SERVER_ERROR, b"storage".to_vec());
+    };
+    let (status, body) =
+        crate::collective::rendezvous::handle_request(&mut server, action, body, now);
+    (
+        StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_REQUEST),
+        body,
+    )
 }
 
 fn node_status(denied: NodeDenied) -> StatusCode {
@@ -213,8 +137,15 @@ pub fn handle_relay(
 /// Стан сервера: зустріч завжди, Relay — лише якщо оператор його налаштував.
 struct Hub {
     pair: Mutex<Rendezvous>,
+    /// `false` — вузол у застосунку учасника (локальна мережа): лише `/v1/relay/*`.
+    pair_enabled: bool,
     relay: Option<Arc<Mutex<RelayNode<FileNodeStore>>>>,
+    observer: Option<RelayObserver>,
 }
+
+/// Спостерігач вузла в застосунку: `(дія, тіло запиту, тіло відповіді)` після кожної успішної
+/// дії `/v1/relay/*`. Так застосунок знає, хто з учасників уже дочитав його вузол.
+pub type RelayObserver = Arc<dyn Fn(&str, &[u8], &[u8]) + Send + Sync>;
 
 async fn respond(
     hub: Arc<Hub>,
@@ -225,7 +156,7 @@ async fn respond(
         path.strip_prefix("/v1/pair/"),
         path.strip_prefix("/v1/relay/"),
     ) {
-        (Some(action), _) => Some((false, action.to_owned(), MAX_REQUEST_BODY)),
+        (Some(action), _) if hub.pair_enabled => Some((false, action.to_owned(), MAX_REQUEST_BODY)),
         (_, Some(action)) if hub.relay.is_some() => Some((true, action.to_owned(), MAX_RELAY_BODY)),
         _ => None,
     };
@@ -241,9 +172,16 @@ async fn respond(
     let (status, body) = match (relay, hub.relay.clone()) {
         // Черга пише знімок на диск: не тримати потік рушія.
         (true, Some(node)) => {
-            tokio::task::spawn_blocking(move || handle_relay(&node, &action, &body, now_unix()))
-                .await
-                .unwrap_or((StatusCode::INTERNAL_SERVER_ERROR, b"storage".to_vec()))
+            let observer = hub.observer.clone();
+            tokio::task::spawn_blocking(move || {
+                let (status, reply) = handle_relay(&node, &action, &body, now_unix());
+                if let (StatusCode::OK, Some(observer)) = (status, observer) {
+                    observer(&action, &body, &reply);
+                }
+                (status, reply)
+            })
+            .await
+            .unwrap_or((StatusCode::INTERNAL_SERVER_ERROR, b"storage".to_vec()))
         }
         _ => handle(&hub.pair, &action, &body, now_unix()),
     };
@@ -259,21 +197,153 @@ pub async fn serve(
 ) -> std::io::Result<()> {
     let state = Arc::new(Hub {
         pair: Mutex::new(Rendezvous::new()),
+        pair_enabled: true,
         relay: relay.map(|node| Arc::new(Mutex::new(node))),
+        observer: None,
     });
+    accept_loop(listener, state, usize::MAX, shutdown).await
+}
+
+/// Скільки з'єднань одночасно приймає вузол у локальній мережі.
+pub const LAN_MAX_CONNECTIONS: usize = 32;
+/// Скільки чекати відповіді вузла в локальній мережі.
+const LAN_CLIENT_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Вузол у застосунку учасника (обмін у локальній мережі): лише `/v1/relay/*` над спільним
+/// з застосунком вузлом, не більше [`LAN_MAX_CONNECTIONS`] з'єднань одночасно.
+pub async fn serve_relay_only(
+    listener: TcpListener,
+    node: Arc<Mutex<RelayNode<FileNodeStore>>>,
+    observer: Option<RelayObserver>,
+    shutdown: impl std::future::Future<Output = ()>,
+) -> std::io::Result<()> {
+    let state = Arc::new(Hub {
+        pair: Mutex::new(Rendezvous::new()),
+        pair_enabled: false,
+        relay: Some(node),
+        observer,
+    });
+    accept_loop(listener, state, LAN_MAX_CONNECTIONS, shutdown).await
+}
+
+/// Сервер зустрічі в застосунку того, хто запрошує за кодом у локальній мережі: лише
+/// `/v1/pair/*`, стан у пам'яті, не більше [`LAN_MAX_CONNECTIONS`] з'єднань, живе до
+/// `shutdown` (кінець запрошення).
+pub async fn serve_pair_only(
+    listener: TcpListener,
+    rendezvous: Rendezvous,
+    shutdown: impl std::future::Future<Output = ()>,
+) -> std::io::Result<()> {
+    let state = Arc::new(Hub {
+        pair: Mutex::new(rendezvous),
+        pair_enabled: true,
+        relay: None,
+        observer: None,
+    });
+    accept_loop(listener, state, LAN_MAX_CONNECTIONS, shutdown).await
+}
+
+async fn accept_loop(
+    listener: TcpListener,
+    state: Arc<Hub>,
+    max_connections: usize,
+    shutdown: impl std::future::Future<Output = ()>,
+) -> std::io::Result<()> {
+    let permits = Arc::new(tokio::sync::Semaphore::new(
+        max_connections.min(tokio::sync::Semaphore::MAX_PERMITS),
+    ));
     tokio::pin!(shutdown);
     loop {
         let (stream, _) = tokio::select! {
             accepted = listener.accept() => accepted?,
             () = &mut shutdown => return Ok(()),
         };
+        // Понад межу з'єднання закривається одразу.
+        let Ok(permit) = permits.clone().try_acquire_owned() else {
+            drop(stream);
+            continue;
+        };
         let state = state.clone();
         tokio::spawn(async move {
             let service = service_fn(move |request| respond(state.clone(), request));
-            let _ = http1::Builder::new()
-                .serve_connection(TokioIo::new(stream), service)
-                .await;
+            let _ = tokio::time::timeout(
+                Duration::from_secs(60),
+                http1::Builder::new().serve_connection(TokioIo::new(stream), service),
+            )
+            .await;
+            drop(permit);
         });
+    }
+}
+
+/// Стандартні діапазони локальної мережі (для показу в налаштуваннях).
+pub const LAN_BUILTIN_RANGES: [&str; 4] = [
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "169.254.0.0/16",
+];
+
+/// Скільки додаткових діапазонів можна задати.
+pub const LAN_MAX_EXTRA_RANGES: usize = 8;
+
+/// Додатковий діапазон адрес локальної мережі (IPv4, `адреса/маска`), який користувач додав
+/// у налаштуваннях (рішення власника 07.12.2026). Маска не коротша за /8: увесь інтернет
+/// одним рядком додати не можна.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LanRange {
+    base: u32,
+    prefix: u8,
+}
+
+impl LanRange {
+    /// Розібрати `a.b.c.d/n`. Адреса зводиться до початку діапазону.
+    pub fn parse(text: &str) -> Option<Self> {
+        let (address, prefix) = text.trim().split_once('/')?;
+        let address: std::net::Ipv4Addr = address.parse().ok()?;
+        if prefix.is_empty() || prefix.len() > 2 || !prefix.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let prefix: u8 = prefix.parse().ok()?;
+        if !(8..=32).contains(&prefix) {
+            return None;
+        }
+        let mask = u32::MAX << (32 - u32::from(prefix));
+        let base = u32::from(address) & mask;
+        let first = std::net::Ipv4Addr::from(base);
+        // Не мережі комп'ютерів: «цей вузол», loopback (він і так дозволений), групові та
+        // зарезервовані адреси.
+        if first.octets()[0] == 0 || first.is_loopback() || first.octets()[0] >= 224 {
+            return None;
+        }
+        Some(Self { base, prefix })
+    }
+
+    pub fn contains(&self, ip: std::net::Ipv4Addr) -> bool {
+        let mask = u32::MAX << (32 - u32::from(self.prefix));
+        u32::from(ip) & mask == self.base
+    }
+}
+
+impl std::fmt::Display for LanRange {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}/{}", std::net::Ipv4Addr::from(self.base), self.prefix)
+    }
+}
+
+/// Чи можна ходити на адресу в локальній мережі звичайним HTTP: приватні й локальні IPv4
+/// (10/8, 172.16/12, 192.168/16, 169.254/16), loopback і діапазони, які користувач сам додав
+/// у налаштуваннях (`extra`). Вміст і так наскрізно зашифрований і підписаний, а ключ вузла
+/// звіряється з підписаним маяком.
+pub fn lan_address_allowed(address: &SocketAddr, extra: &[LanRange]) -> bool {
+    match address.ip() {
+        std::net::IpAddr::V4(ip) => {
+            ip.is_private()
+                || ip.is_link_local()
+                || ip.is_loopback()
+                || extra.iter().any(|range| range.contains(ip))
+        }
+        std::net::IpAddr::V6(ip) => ip.is_loopback(),
     }
 }
 
@@ -442,6 +512,15 @@ impl PairServer {
         Ok(Self { base, client })
     }
 
+    /// Клієнт сервера зустрічі на ретрансляторі EasyWAR — лише для вступу за кодом із
+    /// підтвердженням запрошувача (рішення власника 07.12.2026). Перевіряє `relay_accepted`
+    /// (ретранслятор власника), а не загальний `wan_transport_accepted`: інші сервери
+    /// зустрічі в інтернеті й далі закриті. Адресу задає лише Rust (вбудована).
+    pub fn new_relay(base: &str, policy: &GatePolicy) -> Result<Self, PairClientError> {
+        let (base, client) = http_client(base, policy.relay_accepted)?;
+        Ok(Self { base, client })
+    }
+
     async fn call(&self, action: &str, body: Vec<u8>) -> Result<Vec<u8>, PairClientError> {
         let url = self
             .base
@@ -470,6 +549,25 @@ impl PairServer {
         Err(denied_from_code(code)
             .map(PairClientError::Denied)
             .unwrap_or(PairClientError::BadResponse))
+    }
+
+    /// Клієнт сервера зустрічі в локальній мережі (вступ за кодом поруч): `http://` лише на
+    /// адресу, дозволену [`lan_address_allowed`], без проксі, короткий час очікування.
+    pub fn new_lan(address: SocketAddr, extra: &[LanRange]) -> Result<Self, PairClientError> {
+        if !lan_address_allowed(&address, extra) {
+            return Err(PairClientError::InsecureAddress);
+        }
+        let base = reqwest::Url::parse(&format!("http://{address}/"))
+            .map_err(|_| PairClientError::InsecureAddress)?;
+        crate::install_tls_provider();
+        let client = reqwest::Client::builder()
+            .timeout(LAN_CLIENT_TIMEOUT)
+            .user_agent(USER_AGENT)
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|_| PairClientError::Unreachable)?;
+        Ok(Self { base, client })
     }
 
     pub async fn open(&self) -> Result<(u8, SlotToken), PairClientError> {
@@ -610,6 +708,34 @@ impl RelayClient {
         })
     }
 
+    /// Клієнт вузла іншого учасника в локальній мережі: `http://` лише на приватну адресу або
+    /// на діапазон, доданий у налаштуваннях ([`lan_address_allowed`]), без проксі, коротший
+    /// час очікування.
+    pub fn new_lan(
+        address: SocketAddr,
+        collective_id: CollectiveId,
+        extra: &[LanRange],
+    ) -> Result<Self, RelayClientError> {
+        if !lan_address_allowed(&address, extra) {
+            return Err(PairClientError::InsecureAddress.into());
+        }
+        let base = reqwest::Url::parse(&format!("http://{address}/"))
+            .map_err(|_| PairClientError::InsecureAddress)?;
+        crate::install_tls_provider();
+        let client = reqwest::Client::builder()
+            .timeout(LAN_CLIENT_TIMEOUT)
+            .user_agent(USER_AGENT)
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|_| PairClientError::Unreachable)?;
+        Ok(Self {
+            base,
+            client,
+            collective_id,
+        })
+    }
+
     async fn call(
         &self,
         action: &str,
@@ -689,6 +815,65 @@ impl RelayClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lan_range_accepts_networks_and_refuses_too_wide_or_odd_ones() {
+        let range = LanRange::parse(" 100.64.7.9/10 ").unwrap();
+        assert_eq!(range.to_string(), "100.64.0.0/10");
+        assert!(range.contains("100.127.255.254".parse().unwrap()));
+        assert!(!range.contains("100.128.0.1".parse().unwrap()));
+        assert_eq!(
+            LanRange::parse("203.0.113.7/32").unwrap().to_string(),
+            "203.0.113.7/32"
+        );
+        for bad in [
+            "",
+            "100.64.0.0",
+            "100.64.0.0/7",
+            "0.0.0.0/0",
+            "0.0.0.0/8",
+            "127.0.0.0/8",
+            "224.0.0.0/8",
+            "255.255.255.255/32",
+            "100.64.0.0/33",
+            "100.64.0.0/+8",
+            "100.64.0.0/010",
+            "fe80::/10",
+            "example.org/24",
+        ] {
+            assert!(LanRange::parse(bad).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn lan_addresses_are_private_by_default_and_wider_only_when_added() {
+        let addr = |text: &str| -> SocketAddr { text.parse().unwrap() };
+        for private in [
+            "10.1.2.3:80",
+            "172.16.0.1:80",
+            "192.168.1.5:80",
+            "169.254.1.1:80",
+            "127.0.0.1:80",
+            "[::1]:80",
+        ] {
+            assert!(lan_address_allowed(&addr(private), &[]), "{private}");
+        }
+        let cgnat = addr("100.64.3.4:4000");
+        for other in [
+            cgnat,
+            addr("192.0.2.2:80"),
+            addr("8.8.8.8:80"),
+            addr("[fe80::1]:80"),
+        ] {
+            assert!(!lan_address_allowed(&other, &[]), "{other}");
+        }
+        let extra = [LanRange::parse("100.64.0.0/10").unwrap()];
+        assert!(lan_address_allowed(&cgnat, &extra));
+        assert!(!lan_address_allowed(&addr("8.8.8.8:80"), &extra));
+        // Клієнт вузла сусіда перевіряє те саме ще раз перед з'єднанням.
+        assert!(RelayClient::new_lan(cgnat, [7; 16], &[]).is_err());
+        assert!(RelayClient::new_lan(cgnat, [7; 16], &extra).is_ok());
+    }
     use crate::collective::pairing::{PairCode, PairStart, Role};
     use std::collections::VecDeque;
 
@@ -779,7 +964,7 @@ mod tests {
             RendezvousDenied::TooLarge,
             RendezvousDenied::QueueFull,
         ] {
-            assert_eq!(denied_from_code(denied_code(denied)), Some(denied));
+            assert_eq!(denied_from_code(denied.code()), Some(denied));
         }
     }
 

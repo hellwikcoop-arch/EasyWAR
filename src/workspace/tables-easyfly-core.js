@@ -6,6 +6,10 @@
 // tests/workspace-tables-easyfly.test.mjs (лише синтетичні ПІБ).
 import { roleColumns } from './tables-people-core.js';
 import { personKey } from './tables-dashboard-core.js';
+import { personIdentity, sameName } from './person-identity-core.js';
+
+// sameName живе разом з рештою правил «хто є хто» (person-identity-core.js); тут лишається експорт.
+export { sameName };
 
 /** Ключ профілю: що вже внесено (пара «людина + що» → час рядка) і коли людина оновлювалась. */
 export const APPLIED_KEY = 'tables.easyfly.applied';
@@ -40,7 +44,7 @@ export function updateTargets(what) {
 
 /** Префікс «що» для зміни клітинки з таблиць ескадрильї (2в): «Графа: Посада». */
 export const CELL_PREFIX = 'Графа: ';
-/** Ключ профілю: знімок клітинок теки { [id теки]: { [файл|аркуш|людина|графа]: значення } }. */
+/** Ключ профілю: знімок клітинок теки { [id теки]: { format: 2, rev, cells: { [файл|аркуш|людина|графа]: значення }, spans } } (див. BASELINE_FORMAT). */
 export const CELL_BASELINE_KEY = 'tables.easyfly.cell-baseline';
 /** Не більше змін клітинок за одне опитування (як MAX_SHARE_CHANGES у Rust); решта — наступного разу. */
 export const MAX_CELL_CHANGES = 200;
@@ -57,13 +61,35 @@ export function cellLabel(what) {
   return value.startsWith(CELL_PREFIX) ? labelKey(value.slice(CELL_PREFIX.length)) : '';
 }
 
+/** Формат знімка клітинок у профілі: { format: 2, rev, cells, spans } (плоский словник — формат 1). */
+export const BASELINE_FORMAT = 2;
+
 /**
- * Знімок клітинок теки: кожна графа кожної людини (крім ключової й вакантних рядків).
- * → { [файл|аркуш|людина|графа]: { person, who, rank, label, value } }; у межах аркуша перший запис
- * людини перемагає.
+ * Ревізія читача, якою прочитано книги теки: найнижча `readerRevision` макетів прочитаних аркушів
+ * (src-tauri/src/excel_forms, READER_REVISION). Макет без неї — 1 (читач до появи ревізій); немає
+ * жодного макета — теж 1.
  */
-export function tableCellSnapshot(books) {
-  const out = {};
+export function readerRevisionOf(books) {
+  let rev = Infinity;
+  for (const book of books ?? []) {
+    for (const view of book?.views ?? []) {
+      const value = Number(view?.layout?.readerRevision);
+      rev = Math.min(rev, Number.isInteger(value) && value > 0 ? value : 1);
+    }
+  }
+  return Number.isFinite(rev) ? rev : 1;
+}
+
+// Ключ «осіб на аркуші»: файл, аркуш, людина — спільний початок ключів усіх її клітинок.
+const spanKey = (fileName, sheet, person) => [fileName, sheet, person].join('|');
+
+// Один прохід по теці: клітинки (перший запис людини на аркуші перемагає) і «підпис розмаху»
+// кожної людини на аркуші: «<рядків першого запису>×<кількість записів>». Підпис змінюється, коли
+// запис став на інші рядки (читач виправили чи користувач об'єднав чи розʼєднав клітинки), коли в
+// людини з'явився чи зник запис або першим став інший.
+function scanTables(books) {
+  const cells = {};
+  const spans = {};
   for (const book of books ?? []) {
     for (const view of book?.views ?? []) {
       const layout = view?.layout;
@@ -71,42 +97,90 @@ export function tableCellSnapshot(books) {
       const fields = (layout.fields ?? []).filter(field => !field.key && labelKey(field.label));
       const rankId = roleColumns(layout.fields ?? []).rank;
       const fileName = bookFileName(book, view);
+      const first = new Map();
+      const count = new Map();
       for (const record of layout.records) {
         if (record.vacant) continue;
         const person = personKey(record.key);
         if (!person) continue;
+        count.set(person, (count.get(person) ?? 0) + 1);
+        if (!first.has(person)) first.set(person, record);
+      }
+      for (const [person, record] of first) {
+        const span = spanKey(fileName, layout.sheet, person);
+        if (span in spans) continue;
+        spans[span] = `${Math.max(1, Number(record.rows) || 1)}×${count.get(person)}`;
         const rank = rankId ? text(record.values?.[rankId]) : '';
         for (const field of fields) {
           const key = cellKey(fileName, layout.sheet, person, field.label);
-          if (key in out) continue;
-          out[key] = {
-            person, who: text(record.key), rank, label: text(field.label),
+          if (key in cells) continue;
+          cells[key] = {
+            person, span, who: text(record.key), rank, label: text(field.label),
             value: text(record.values?.[field.id]).slice(0, MAX_CELL_CHARS),
           };
         }
       }
     }
   }
-  return out;
+  return { cells, spans };
 }
 
 /**
- * Змінені клітинки відносно знімка baseline ({ [людина|графа]: значення }). Без знімка (перший раз)
- * — лише запам'ятовуємо, нічого не шлемо, щоб не засипати бригаду всією таблицею. Нові люди й графи
- * теж лише запам'ятовуються; очищена клітинка не шлеться.
- * → { changes: [{ key, person, who, rank, label, before, after }], next: { [ключ]: значення } }.
+ * Знімок клітинок теки: кожна графа кожної людини (крім ключової й вакантних рядків).
+ * → { [файл|аркуш|людина|графа]: { person, span, who, rank, label, value } }; у межах аркуша перший
+ * запис людини перемагає.
+ */
+export function tableCellSnapshot(books) {
+  return scanTables(books).cells;
+}
+
+/** Підписи розмаху людей на аркушах: { [файл|аркуш|людина]: 'рядків×записів' }. */
+export function tableSpanSnapshot(books) {
+  return scanTables(books).spans;
+}
+
+// Знімок у профілі формату 2 (і лише він) придатний для порівняння; все інше — старий плоский
+// словник чи зіпсоване значення — приймається як «знімка немає».
+function currentBaseline(baseline) {
+  const known = baseline && typeof baseline === 'object' && !Array.isArray(baseline) ? baseline : null;
+  if (!known || known.format !== BASELINE_FORMAT || !Number.isInteger(known.rev)) return null;
+  const object = value => value && typeof value === 'object' && !Array.isArray(value);
+  return object(known.cells) && object(known.spans) ? known : null;
+}
+
+/**
+ * Змінені клітинки відносно знімка baseline (формат 2). Нічого не шлеться (`changes: []`,
+ * `rebased: true`), а `next` просто запам'ятовується, коли:
+ * - знімка немає (перший раз): щоб не засипати бригаду всією таблицею;
+ * - знімок старий плоский (до формату 2) чи зіпсований;
+ * - ревізія читача інша (baseline.rev ≠ ревізія поточного читання): читач став кадрувати наявні файли
+ *   інакше, тож різниця — не зміна у файлі.
+ * У межах однієї ревізії клітинки людини, чий підпис розмаху змінився (запис став на інші рядки,
+ * з'явився чи зник запис, першим став інший), так само лише запам'ятовуються. Нові люди й графи
+ * теж лише запам'ятовуються; очищена клітинка не шлеться. Ціна: справжня зміна, зроблена між
+ * останнім опитуванням до оновлення читача й першим після нього, не пересилається; наступна зміна
+ * тієї клітинки піде як звичайно.
+ * → { changes: [{ key, person, who, rank, label, before, after }], next: знімок формату 2, rebased }.
  */
 export function tableCellChanges(books, baseline) {
-  const snapshot = tableCellSnapshot(books);
-  const next = Object.fromEntries(Object.entries(snapshot).map(([key, cell]) => [key, cell.value]));
-  const known = baseline && typeof baseline === 'object' && !Array.isArray(baseline) ? baseline : null;
-  if (!known) return { changes: [], next };
+  const rev = readerRevisionOf(books);
+  const { cells: snapshot, spans } = scanTables(books);
+  const next = {
+    format: BASELINE_FORMAT,
+    rev,
+    cells: Object.fromEntries(Object.entries(snapshot).map(([key, cell]) => [key, cell.value])),
+    spans,
+  };
+  const known = currentBaseline(baseline);
+  if (!known || known.rev !== rev) return { changes: [], next, rebased: true };
+  const moved = new Set(Object.keys(spans).filter(span => known.spans[span] !== spans[span]));
   const changes = [];
   for (const [key, cell] of Object.entries(snapshot)) {
-    if (!(key in known) || !cell.value || String(known[key]) === cell.value) continue;
-    changes.push({ key, person: cell.person, who: cell.who, rank: cell.rank, label: cell.label, before: String(known[key]), after: cell.value });
+    if (moved.has(cell.span)) continue;
+    if (!(key in known.cells) || !cell.value || String(known.cells[key]) === cell.value) continue;
+    changes.push({ key, person: cell.person, who: cell.who, rank: cell.rank, label: cell.label, before: String(known.cells[key]), after: cell.value });
   }
-  return { changes, next };
+  return { changes, next, rebased: false };
 }
 
 /** Аргумент `cells` для collective_share_inbox: перші MAX_CELL_CHANGES змін без службового ключа. */
@@ -114,14 +188,25 @@ export function cellsForInbox(changes) {
   return (changes ?? []).slice(0, MAX_CELL_CHANGES).map(({ person, who, rank, label, before, after }) => ({ person, who, rank, label, before, after }));
 }
 
-/** Новий знімок: прийняті (перші taken) зміни запам'ятовуються, решта лишається старою — підуть наступного разу. */
-export function advanceCellBaseline(baseline, next, changes, taken) {
-  const out = { ...next };
+/**
+ * Клітинки, які в новому знімку мають лишитися старими: зміни після перших `taken` прийнятих
+ * сервером не пішли — вони підуть наступного разу. → { [ключ]: значення до зміни }.
+ */
+export function unsentCells(changes, taken) {
   const accepted = Math.max(0, Math.min(Number(taken) || 0, MAX_CELL_CHANGES));
-  (changes ?? []).forEach((change, index) => {
-    if (index >= accepted) out[change.key] = baseline?.[change.key];
-  });
-  return out;
+  return Object.fromEntries((changes ?? []).slice(accepted).map(change => [change.key, change.before]));
+}
+
+/**
+ * Знімок із перезаписаними клітинками `cells` ({ [ключ]: значення }); формат 2, ревізія й підписи
+ * розмаху лишаються. Так знімок отримує ще не надіслані клітинки (unsentCells) і те, що «Таблиці»
+ * внесли самі (`write.cells`). Знімок не формату 2 (старий плоский, порожній) повертається як є:
+ * з нього не зробити знімок із ревізією — наступне опитування все одно запам'ятає таблиці заново.
+ */
+export function mergeBaselineCells(baseline, cells) {
+  const known = currentBaseline(baseline);
+  if (!known) return baseline;
+  return { ...known, cells: { ...known.cells, ...cells } };
 }
 
 /** Клітинка медогляду з новою датою: міняється лише дата, решта тексту («амбул.») лишається. */
@@ -166,21 +251,6 @@ export function journalDate(date = new Date()) {
   return `${pad(date.getDate())}.${pad(date.getMonth() + 1)}.${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-// Слова ПІБ без крапок: «КАПУСТЯНИЙ Р.Г.» → ['капустяний', 'р', 'г'].
-const nameTokens = value => text(value).toLocaleLowerCase('uk').split(/[\s.]+/u).filter(Boolean);
-
-/** Два записи можуть бути однією людиною: ініціал збігається з першою літерою повного слова. */
-export function sameName(a, b) {
-  const left = nameTokens(a);
-  const right = nameTokens(b);
-  for (let index = 0; index < Math.min(left.length, right.length); index += 1) {
-    const x = left[index];
-    const y = right[index];
-    if (x.length === 1 || y.length === 1 ? x[0] !== y[0] : x !== y) return false;
-  }
-  return true;
-}
-
 /** Колектив у журналі; для пересланого (2в) — з ланцюжком: «Бригада — через Ескадрилья 1 (Тестенко)». */
 export function collectiveText(update) {
   const name = text(update?.collectiveName);
@@ -216,7 +286,8 @@ export function mergeApplied(base, extra) {
   return out;
 }
 
-// Записи осіб з усіх форм теки: людина (personKey) → [{ fileName, sheet, view, record, role, writable }].
+// Записи осіб з усіх форм теки: людина (personKey) → [{ fileName, sheet, view, record, role, writable,
+// first }]; first — перший запис людини на аркуші, той, що читає знімок клітинок (tableCellSnapshot).
 function personIndex(books) {
   const index = new Map();
   for (const book of books ?? []) {
@@ -224,6 +295,7 @@ function personIndex(books) {
       const layout = view?.layout;
       if (!layout?.records?.length || layout.kind === 'fuel') continue;
       const role = roleColumns(layout.fields ?? []);
+      const seen = new Set();
       for (const record of layout.records) {
         if (record.vacant) continue;
         const key = personKey(record.key);
@@ -236,7 +308,9 @@ function personIndex(books) {
           record,
           role,
           writable: Boolean(view.writable && book.file?.writable !== false),
+          first: !seen.has(key),
         });
+        seen.add(key);
       }
     }
   }
@@ -304,6 +378,9 @@ export function planEasyflyWrites(updates, books, applied, { now = new Date() } 
     const matches = (index.get(person) ?? []).filter(match => sameName(match.record.key, update.who));
     if (!matches.length) { softSkip(item, RESULT_NO_PERSON); continue; }
     if (matches.some(match => !sameName(match.record.key, matches[0].record.key))) { softSkip(item, RESULT_AMBIGUOUS); continue; }
+    // Однакові ПІБ, але різні дати народження — тезки: нікому з них автоматично не пишемо (§1.6).
+    const births = new Set(matches.map(match => personIdentity(match.record, match.role).birth).filter(Boolean));
+    if (births.size > 1) { softSkip(item, RESULT_AMBIGUOUS); continue; }
     // Графа: для показника EasyFLY — за роллю; для зміни клітинки (2в) — графа з тією ж назвою.
     const column = text(update.chain) ? cellLabel(update.what) : '';
     const origin = text(update.origin);
@@ -364,9 +441,11 @@ export function planEasyflyWrites(updates, books, applied, { now = new Date() } 
       }
       entry.changes = entry.changes.filter(change => change.fieldId !== fieldId).concat({ fieldId, value });
       write.journal.push(line(update, { before: old, after: value, file: target.fileName, result: RESULT_WRITTEN }));
-      // Те, що внесли самі, не має повернутися як «зміна клітинки» в знімку цієї теки.
+      // Те, що внесли самі, не має повернутися як «зміна клітинки» в знімку цієї теки. Знімок читає
+      // лише перший запис людини на аркуші: значення інших записів (напр. «N/M» того самого ПІБ) у нього
+      // не потрапляють, інакше вони підмінили б знімок і дали б хибну «зміну» після того, як усе внесено.
       const label = (target.view.layout.fields ?? []).find(field => field.id === fieldId)?.label;
-      if (labelKey(label)) write.cells[cellKey(target.fileName, target.sheet, personKey(target.record.key), label)] = value.slice(0, MAX_CELL_CHARS);
+      if (target.first && labelKey(label)) write.cells[cellKey(target.fileName, target.sheet, personKey(target.record.key), label)] = value.slice(0, MAX_CELL_CHARS);
       if (!touched.includes(id)) touched.push(id);
     }
     // Рядки «лише для перегляду» — один раз: разом із записом (якщо він є) або одразу.

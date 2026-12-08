@@ -47,7 +47,9 @@ const fixed = value => Number(value.toFixed(2));
 
 function truncate(text, maxWidth, size = FONT) {
   const value = String(text ?? '');
-  if (textWidth(value, size) <= maxWidth) return value;
+  // Допуск 0,5 px: ширина місця під підпис рахується тією ж textWidth, і похибка дробів (55,440000000000005 > 55,44)
+  // інакше обрізала найдовший підпис, під який це місце й виділено («Тестове …» замість «Тестове 1»).
+  if (textWidth(value, size) <= maxWidth + 0.5) return value;
   const keep = Math.max(1, Math.floor(maxWidth / (size * 0.56)) - 1);
   return `${value.slice(0, keep)}…`;
 }

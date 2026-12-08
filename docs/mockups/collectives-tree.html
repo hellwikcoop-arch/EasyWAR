@@ -1,0 +1,655 @@
+<!doctype html>
+<!--
+  Макет екрана «Колективи» («дерево складу»): зразок вигляду, НЕ код застосунку.
+  Згенеровано AnimatedWebs AI 07.12.2026 (generate_component, стиль library), далі правлено вручну:
+  з'єднувальні лінії, тексти згоди EasyFLY і запрошення, без Google Fonts.
+  Tailwind вантажиться з CDN, тому сторінка відкривається лише в браузері з інтернетом і в збірку
+  EasyWAR не входить (CSP застосунку її не пропустить). Усі імена й числа вигадані.
+-->
+<html lang="uk">
+<head>
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.1.13/dist/index.global.js"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Колективи — макет дерева складу</title>
+<link rel="icon" href="data:,">
+
+<style>
+:root{
+  --page:#0f1114;
+  --card:#171a1f;
+  --card-2:#1b1f25;
+  --line:#2a2f37;
+  --line-soft:rgba(255,255,255,.07);
+  --text:rgba(255,255,255,.92);
+  --muted:rgba(255,255,255,.60);
+  --faint:rgba(255,255,255,.40);
+  --accent:#4c8dff;
+  --green:#4ade80;
+  --grey:#8b93a1;
+}
+*{box-sizing:border-box}
+html{background:var(--page)}
+body{
+  margin:0;
+  background:
+    radial-gradient(1100px 560px at 50% -10%, rgba(76,141,255,.13), transparent 62%),
+    #0f1114;
+  color:var(--text);
+  font-family:system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;
+}
+::selection{background:rgba(76,141,255,.28);color:#fff}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+[hidden]{display:none!important}
+
+.card{
+  position:relative;
+  background:
+    linear-gradient(180deg, rgba(255,255,255,.028), transparent 42%),
+    var(--card);
+  border:1px solid var(--line);
+  border-radius:18px;
+  box-shadow:
+    0 24px 60px -30px rgba(0,0,0,.85),
+    inset 0 1px 0 rgba(255,255,255,.045);
+  transition:transform .35s cubic-bezier(.16,1,.3,1), border-color .35s ease, box-shadow .35s ease, background-color .35s ease;
+}
+@media (hover:hover){
+  .card:hover{
+    transform:translateY(-3px);
+    border-color:rgba(76,141,255,.28);
+    box-shadow:
+      0 30px 70px -28px rgba(0,0,0,.9),
+      0 0 0 1px rgba(76,141,255,.04),
+      inset 0 1px 0 rgba(255,255,255,.06);
+  }
+}
+
+.status-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.status-cell{padding:14px 18px;min-width:0}
+.status-cell + .status-cell{border-left:1px solid var(--line-soft)}
+.status-label{font-size:10px;line-height:1.2;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--faint)}
+.status-value{margin-top:5px;font-size:13px;line-height:1.35;color:rgba(255,255,255,.86);font-weight:500}
+
+.org-top{display:grid;grid-template-columns:1.4fr .6fr;gap:14px}
+.member-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.connector{height:34px;display:block;width:100%}
+.connector path{
+  fill:none;
+  stroke:rgba(255,255,255,.18);
+  stroke-width:1.25;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+  vector-effect:non-scaling-stroke;
+}
+
+.founder{
+  border-color:rgba(76,141,255,.24);
+  background:
+    radial-gradient(420px 120px at 12% 0%, rgba(76,141,255,.10), transparent 70%),
+    linear-gradient(180deg, rgba(255,255,255,.03), transparent 42%),
+    var(--card);
+}
+.badge{
+  display:inline-flex;align-items:center;height:22px;padding:0 8px;
+  border-radius:999px;border:1px solid rgba(76,141,255,.24);
+  background:rgba(76,141,255,.10);color:#9dc0ff;
+  font-size:9px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  white-space:nowrap;
+}
+.avatar{
+  display:inline-flex;align-items:center;justify-content:center;flex:none;
+  border-radius:999px;font-weight:700;letter-spacing:-.02em;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.28), 0 8px 20px -10px rgba(0,0,0,.8);
+}
+.avatar-founder{
+  width:46px;height:46px;font-size:14px;color:#f4f8ff;
+  background:linear-gradient(145deg,#6ba1ff 0%,#4c8dff 45%,#2f5fbf 100%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.38), 0 10px 24px -10px rgba(76,141,255,.65);
+}
+.avatar-member{width:38px;height:38px;font-size:12px;color:rgba(255,255,255,.88);background:#222831}
+.avatar-green{box-shadow:0 0 0 1px rgba(74,222,128,.38), inset 0 1px 0 rgba(255,255,255,.12)}
+.avatar-blue{box-shadow:0 0 0 1px rgba(76,141,255,.45), inset 0 1px 0 rgba(255,255,255,.12)}
+.avatar-grey{box-shadow:0 0 0 1px rgba(139,147,161,.30), inset 0 1px 0 rgba(255,255,255,.08);color:rgba(255,255,255,.55)}
+
+.chip{
+  display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;
+  border-radius:999px;border:1px solid transparent;
+  font-size:10.5px;line-height:1;font-weight:600;white-space:nowrap;
+}
+.chip::before{content:"";width:5px;height:5px;border-radius:999px;background:currentColor;flex:none}
+.chip-green{color:#86efac;background:rgba(74,222,128,.08);border-color:rgba(74,222,128,.18)}
+.chip-blue{color:#9dc0ff;background:rgba(76,141,255,.09);border-color:rgba(76,141,255,.20)}
+.chip-grey{color:rgba(255,255,255,.48);background:rgba(255,255,255,.04);border-color:rgba(255,255,255,.08)}
+
+.member-card{padding:14px;position:relative}
+.member-card:has([aria-expanded="true"]){z-index:20}
+.icon-btn{
+  width:30px;height:30px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;
+  color:var(--faint);background:transparent;border:1px solid transparent;transition:.2s ease;
+}
+.icon-btn:hover{color:var(--text);background:rgba(255,255,255,.05);border-color:var(--line-soft)}
+.menu{
+  position:absolute;right:12px;top:48px;z-index:30;width:238px;
+  padding:5px;border-radius:13px;border:1px solid var(--line);
+  background:#1b1f25;
+  box-shadow:0 24px 60px -18px rgba(0,0,0,.9), inset 0 1px 0 rgba(255,255,255,.05);
+  transform-origin:top right;
+}
+.menu:not([hidden]){animation:menuIn .16s ease-out both}
+.menu button{
+  width:100%;display:flex;align-items:center;gap:9px;text-align:left;
+  padding:9px 10px;border-radius:8px;color:rgba(255,255,255,.72);
+  font-size:12.5px;background:transparent;border:0;transition:.16s ease;
+}
+.menu button:hover{background:rgba(255,255,255,.055);color:var(--text)}
+.menu button.danger{color:rgba(255,255,255,.48)}
+.menu button.danger:hover{color:#ffb4b4;background:rgba(255,120,120,.06)}
+
+.invite{
+  width:100%;height:52px;display:flex;align-items:center;justify-content:center;gap:10px;
+  border:1px dashed rgba(255,255,255,.16);border-radius:16px;
+  background:rgba(255,255,255,.012);color:rgba(255,255,255,.58);
+  font-size:13px;font-weight:600;transition:.3s ease;
+}
+.invite:hover{border-color:rgba(76,141,255,.55);background:rgba(76,141,255,.055);color:#cfe0ff}
+.invite .plus{
+  width:24px;height:24px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;
+  background:rgba(76,141,255,.10);border:1px solid rgba(76,141,255,.20);color:#9dc0ff;
+}
+
+.panel{overflow:hidden}
+.panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px 12px}
+.panel-title{font-size:13.5px;font-weight:600;color:rgba(255,255,255,.88);letter-spacing:-.01em}
+.rows .row{
+  width:100%;display:flex;align-items:center;gap:10px;text-align:left;
+  padding:12px 16px;border:0;border-top:1px solid var(--line-soft);
+  background:transparent;color:rgba(255,255,255,.72);font-size:12.5px;
+  transition:background-color .2s ease,color .2s ease;
+}
+.rows .row:hover{background:rgba(255,255,255,.035);color:var(--text)}
+.rows .row .chev{margin-left:auto;color:rgba(255,255,255,.28);transition:transform .2s ease,color .2s ease}
+.rows .row:hover .chev{transform:translateX(2px);color:rgba(255,255,255,.55)}
+.count{margin-left:auto;color:rgba(255,255,255,.42);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.row-icon{width:26px;height:26px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;background:rgba(255,255,255,.035);border:1px solid var(--line-soft);color:rgba(255,255,255,.42);flex:none}
+
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  height:44px;padding:0 18px;border-radius:999px;border:1px solid transparent;
+  font-size:13px;font-weight:600;transition:transform .25s ease,background-color .25s ease,border-color .25s ease,box-shadow .25s ease;
+}
+.btn-primary{background:var(--accent);color:#07101f;box-shadow:0 10px 28px -12px rgba(76,141,255,.75),inset 0 1px 0 rgba(255,255,255,.35)}
+.btn-primary:hover{background:#6ba1ff;transform:translateY(-1px)}
+.btn-secondary{background:rgba(255,255,255,.04);border-color:var(--line);color:var(--text)}
+.btn-secondary:hover{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.14)}
+.btn:disabled{opacity:.6;cursor:wait;transform:none}
+
+dialog{
+  margin:auto;width:min(92vw,440px);padding:0;border:1px solid var(--line);border-radius:20px;
+  background:
+    linear-gradient(180deg, rgba(255,255,255,.035), transparent 40%),
+    #171a1f;
+  color:var(--text);
+  box-shadow:0 40px 100px -20px rgba(0,0,0,.95),inset 0 1px 0 rgba(255,255,255,.06);
+}
+dialog::backdrop{background:rgba(0,0,0,.66);backdrop-filter:blur(7px)}
+.field{display:block}
+.field span{display:block;margin-bottom:7px;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
+.field input{
+  width:100%;height:44px;border-radius:12px;border:1px solid var(--line);
+  background:#111418;color:var(--text);padding:0 12px;font:inherit;font-size:13px;
+  transition:border-color .2s ease,box-shadow .2s ease;
+}
+.field input::placeholder{color:rgba(255,255,255,.25)}
+.field input:focus{border-color:rgba(76,141,255,.65);box-shadow:0 0 0 3px rgba(76,141,255,.12);outline:none}
+
+.spinner{
+  width:14px;height:14px;border-radius:999px;border:2px solid rgba(255,255,255,.2);
+  border-top-color:#9dc0ff;display:inline-block;animation:spin .7s linear infinite;
+}
+#toast{
+  position:fixed;left:50%;bottom:24px;z-index:60;transform:translateX(-50%);
+  max-width:min(92vw,420px);padding:11px 16px;border-radius:999px;
+  border:1px solid rgba(76,141,255,.25);background:#1b1f25;color:rgba(255,255,255,.86);
+  font-size:12.5px;box-shadow:0 20px 50px -15px rgba(0,0,0,.9);
+  transition:opacity .25s ease,transform .25s ease;pointer-events:none;
+}
+
+@keyframes rise{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
+@keyframes draw{from{clip-path:inset(0 0 100% 0)}to{clip-path:inset(0)}}
+@keyframes menuIn{from{opacity:0;transform:translateY(-4px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+.app.animate-in .stagger{animation:rise .7s cubic-bezier(.16,1,.3,1) backwards;animation-delay:var(--d,0ms)}
+.app.animate-in .connector{animation:draw .7s .35s cubic-bezier(.16,1,.3,1) backwards}
+
+@media (max-width:767px){
+  .status-grid{grid-template-columns:1fr 1fr}
+  .status-cell:nth-child(3){border-left:0;border-top:1px solid var(--line-soft)}
+  .status-cell:nth-child(4){border-top:1px solid var(--line-soft)}
+  .org-top{grid-template-columns:1fr}
+  .connector{display:none}
+  .member-grid{grid-template-columns:1fr;margin-top:14px}
+}
+
+@media (prefers-reduced-motion:reduce){
+  .app.animate-in .stagger{animation:none!important}
+  .app.animate-in .connector{animation:none!important}
+  .card:hover{transform:none!important}
+  .menu:not([hidden]){animation:none!important}
+  *{transition-duration:.01ms!important;animation-duration:.01ms!important}
+}
+</style>
+</head>
+<body class="min-h-screen antialiased">
+<main class="min-h-screen w-full flex items-center justify-center px-5 py-8 sm:px-8">
+  <div id="app" class="app w-full max-w-[1120px]">
+
+    <header class="stagger mb-5 flex items-end justify-between gap-4" style="--d:30ms">
+      <div>
+        <h1 class="text-[40px] sm:text-[46px] leading-[.95] tracking-[-.045em] font-semibold text-white/90">Колективи</h1>
+        <p class="mt-2 text-[14px] leading-relaxed text-white/55">Склад, зв'язок і таблиці колективу</p>
+      </div>
+      <div class="hidden sm:flex items-center gap-2 pb-1">
+        <span class="w-1.5 h-1.5 rounded-full bg-[#4c8dff] shadow-[0_0_10px_rgba(76,141,255,.8)]"></span>
+        <span class="text-[11px] font-semibold tracking-[.14em] uppercase text-white/40">Макет · демо-дані</span>
+      </div>
+    </header>
+
+    <section class="card stagger status-grid" style="--d:90ms" aria-label="Стан колективу">
+      <div class="status-cell">
+        <div class="status-label">Колектив</div>
+        <div class="status-value">1 ескадрилья (демо)</div>
+      </div>
+      <div class="status-cell">
+        <div class="status-label">Обмін</div>
+        <div class="status-value">локальна мережа + сервер</div>
+      </div>
+      <div class="status-cell">
+        <div class="status-label">Синхронізовано</div>
+        <div class="status-value" id="syncValue">2 хв тому</div>
+      </div>
+      <div class="status-cell">
+        <div class="status-label">Учасники</div>
+        <div class="status-value">4</div>
+      </div>
+    </section>
+
+    <div class="org-top stagger mt-3.5" style="--d:150ms">
+      <article class="card founder p-4 sm:p-5" aria-label="Засновник колективу">
+        <div class="flex items-start gap-3.5">
+          <div class="avatar avatar-founder">ОК</div>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="badge">Засновник</span>
+              <span class="text-[11px] text-white/40">Ви</span>
+            </div>
+            <h2 class="mt-2 text-[19px] leading-tight tracking-[-.025em] font-semibold text-white/90">Орел-1</h2>
+            <p class="mt-1 text-[12px] text-white/45">Керує складом і підписує таблиці</p>
+          </div>
+        </div>
+      </article>
+
+      <aside class="card p-4" aria-label="Права засновника">
+        <div class="text-[10px] font-semibold tracking-[.14em] uppercase text-white/40 mb-3">Права</div>
+        <div class="space-y-2.5">
+          <div class="flex items-center gap-2.5 text-[12.5px] text-white/70">
+            <span class="w-5 h-5 rounded-md bg-[#4c8dff]/10 border border-[#4c8dff]/20 flex items-center justify-center text-[#9dc0ff]">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+            </span>
+            Впускає учасників
+          </div>
+          <div class="flex items-center gap-2.5 text-[12.5px] text-white/70">
+            <span class="w-5 h-5 rounded-md bg-[#4c8dff]/10 border border-[#4c8dff]/20 flex items-center justify-center text-[#9dc0ff]">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+            </span>
+            Підписує таблиці
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Лінії від середини картки засновника до середини кожної картки учасника (координати у частках ширини). -->
+    <svg class="connector stagger" style="--d:210ms" viewBox="0 0 1000 34" preserveAspectRatio="none" aria-hidden="true">
+      <path d="M346 0 V14 H162 V34"/>
+      <path d="M346 0 V14 H500 V34"/>
+      <path d="M346 0 V14 H838 V34"/>
+    </svg>
+
+    <section class="member-grid stagger" style="--d:270ms" aria-label="Учасники колективу">
+
+      <article class="card member-card" data-member="Сокіл-2">
+        <div class="flex items-start gap-3">
+          <div class="avatar avatar-member avatar-green">С2</div>
+          <div class="min-w-0 flex-1">
+            <h3 class="text-[14.5px] leading-tight font-semibold text-white/90">Сокіл-2</h3>
+            <p class="mt-0.5 text-[11.5px] text-white/40">Учасник</p>
+          </div>
+          <button class="icon-btn menu-trigger" type="button" aria-label="Меню учасника Сокіл-2" aria-expanded="false" aria-haspopup="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
+          </button>
+        </div>
+        <div class="mt-3.5">
+          <span class="chip chip-green">Поруч у мережі</span>
+          <p class="mt-3 text-[11px] text-white/35">Остання зміна — сьогодні, 04:12</p>
+        </div>
+        <div class="menu" hidden>
+          <button type="button" data-toast="Відбиток учасника Сокіл-2 показано">Показати відбиток</button>
+          <button type="button" data-toast="Сокіл-2 отримує дані колективу">Отримує дані колективу</button>
+          <button type="button" class="danger" data-toast="Демо: учасника не прибрано">Прибрати з колективу</button>
+        </div>
+      </article>
+
+      <article class="card member-card" data-member="Беркут-3">
+        <div class="flex items-start gap-3">
+          <div class="avatar avatar-member avatar-blue">Б3</div>
+          <div class="min-w-0 flex-1">
+            <h3 class="text-[14.5px] leading-tight font-semibold text-white/90">Беркут-3</h3>
+            <p class="mt-0.5 text-[11.5px] text-white/40">Учасник · отримує дані колективу</p>
+          </div>
+          <button class="icon-btn menu-trigger" type="button" aria-label="Меню учасника Беркут-3" aria-expanded="false" aria-haspopup="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
+          </button>
+        </div>
+        <div class="mt-3.5">
+          <span class="chip chip-blue">Через сервер</span>
+          <p class="mt-3 text-[11px] text-white/35">Остання зміна — сьогодні, 03:47</p>
+        </div>
+        <div class="menu" hidden>
+          <button type="button" data-toast="Відбиток учасника Беркут-3 показано">Показати відбиток</button>
+          <button type="button" data-toast="Беркут-3 більше не отримує дані колективу">Не отримує дані колективу</button>
+          <button type="button" class="danger" data-toast="Демо: учасника не прибрано">Прибрати з колективу</button>
+        </div>
+      </article>
+
+      <article class="card member-card" data-member="Яструб-4">
+        <div class="flex items-start gap-3">
+          <div class="avatar avatar-member avatar-grey">Я4</div>
+          <div class="min-w-0 flex-1">
+            <h3 class="text-[14.5px] leading-tight font-semibold text-white/90">Яструб-4</h3>
+            <p class="mt-0.5 text-[11.5px] text-white/40">Учасник</p>
+          </div>
+          <button class="icon-btn menu-trigger" type="button" aria-label="Меню учасника Яструб-4" aria-expanded="false" aria-haspopup="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
+          </button>
+        </div>
+        <div class="mt-3.5">
+          <span class="chip chip-grey">Не на зв'язку з 06.12</span>
+          <p class="mt-3 text-[11px] text-white/35">Остання зміна — 06.12, 21:40</p>
+        </div>
+        <div class="menu" hidden>
+          <button type="button" data-toast="Відбиток учасника Яструб-4 показано">Показати відбиток</button>
+          <button type="button" data-toast="Яструб-4 отримує дані колективу">Отримує дані колективу</button>
+          <button type="button" class="danger" data-toast="Демо: учасника не прибрано">Прибрати з колективу</button>
+        </div>
+      </article>
+
+    </section>
+
+    <div class="stagger mt-3.5" style="--d:330ms">
+      <button class="invite" id="inviteButton" type="button">
+        <span class="plus" aria-hidden="true">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        </span>
+        Запросити учасника
+      </button>
+    </div>
+
+    <div class="grid md:grid-cols-2 gap-3.5 mt-3.5 stagger" style="--d:390ms">
+
+      <section class="card panel" aria-labelledby="tablesTitle">
+        <div class="panel-head">
+          <h2 class="panel-title" id="tablesTitle">Таблиці колективу</h2>
+          <span class="text-[10px] font-semibold tracking-[.14em] uppercase text-white/35">3 таблиці</span>
+        </div>
+        <div class="rows">
+          <button class="row" type="button" data-toast="Таблицю «Облік» відкрито">
+            <span class="row-icon" aria-hidden="true">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg>
+            </span>
+            <span>Облік</span>
+            <span class="count">12 змін</span>
+          </button>
+          <button class="row" type="button" data-toast="Таблицю «Оновлення EasyFLY» відкрито">
+            <span class="row-icon" aria-hidden="true">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+            </span>
+            <span>Оновлення EasyFLY</span>
+            <span class="count">4 зміни</span>
+          </button>
+          <button class="row" type="button" data-toast="Таблицю «Одержувачі даних» відкрито">
+            <span class="row-icon" aria-hidden="true">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/></svg>
+            </span>
+            <span>Одержувачі даних</span>
+            <span class="count">2 зміни</span>
+          </button>
+        </div>
+      </section>
+
+      <section class="card panel" aria-labelledby="actionsTitle">
+        <div class="panel-head">
+          <h2 class="panel-title" id="actionsTitle">Швидкі дії</h2>
+          <span class="text-[10px] font-semibold tracking-[.14em] uppercase text-white/35">Колектив</span>
+        </div>
+        <div class="rows">
+          <button class="row" id="quickInvite" type="button">
+            <span class="row-icon" aria-hidden="true">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M20 8v6M17 11h6"/></svg>
+            </span>
+            <span>Запросити</span>
+            <svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+          <button class="row" id="refreshTables" type="button">
+            <span class="row-icon" aria-hidden="true">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+            </span>
+            <span>Оновити таблиці</span>
+            <svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+          <button class="row" id="consentButton" type="button">
+            <span class="row-icon" aria-hidden="true">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg>
+            </span>
+            <span>Згода EasyFLY</span>
+            <svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+          <button class="row" id="leaveButton" type="button">
+            <span class="row-icon" aria-hidden="true">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/></svg>
+            </span>
+            <span>Вийти з колективу</span>
+            <svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+        </div>
+      </section>
+
+    </div>
+  </div>
+</main>
+
+<dialog id="inviteDialog" aria-labelledby="inviteTitle">
+  <form id="inviteForm" class="p-5">
+    <div class="flex items-start justify-between gap-4">
+      <div>
+        <h2 class="text-[20px] tracking-[-.025em] font-semibold text-white/90" id="inviteTitle">Запросити учасника</h2>
+        <p class="mt-1 text-[12.5px] leading-relaxed text-white/50">EasyWAR створить запрошення до колективу «1 ескадрилья (демо)». Передайте його людині самі.</p>
+      </div>
+      <button class="icon-btn" type="button" data-close-dialog aria-label="Закрити">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <label class="field mt-5">
+      <span>Пароль профілю</span>
+      <input id="invitePassword" name="password" type="password" placeholder="Потрібен, щоб підписати запрошення" autocomplete="off" required>
+    </label>
+    <div class="mt-5 flex justify-end gap-2.5">
+      <button class="btn btn-secondary" type="button" data-close-dialog>Скасувати</button>
+      <button class="btn btn-primary" type="submit">Створити запрошення</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="consentDialog" aria-labelledby="consentTitle">
+  <div class="p-5">
+    <div class="flex items-start justify-between gap-4">
+      <div>
+        <h2 class="text-[20px] tracking-[-.025em] font-semibold text-white/90" id="consentTitle">Згода EasyFLY</h2>
+        <p class="mt-1.5 text-[13px] leading-relaxed text-white/55">Ділитися з цим колективом вашими даними EasyFLY: ЛЛК/ПМО, ВЛК, перевірки й наліт. Їх отримають засновник і ті, кого він позначив. Питаємо один раз; згоду можна відкликати.</p>
+      </div>
+      <button class="icon-btn" type="button" data-close-dialog aria-label="Закрити">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="mt-5 flex justify-end gap-2.5">
+      <button class="btn btn-secondary" type="button" data-close-dialog>Не зараз</button>
+      <button class="btn btn-primary" type="button" id="confirmConsent">Ділитися</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="leaveDialog" aria-labelledby="leaveTitle">
+  <div class="p-5">
+    <div class="flex items-start justify-between gap-4">
+      <div>
+        <h2 class="text-[20px] tracking-[-.025em] font-semibold text-white/90" id="leaveTitle">Вийти з колективу?</h2>
+        <p class="mt-1.5 text-[13px] leading-relaxed text-white/55">Ви втратите доступ до таблиць «Облік», «Оновлення EasyFLY» та «Одержувачі даних».</p>
+      </div>
+      <button class="icon-btn" type="button" data-close-dialog aria-label="Закрити">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="mt-5 flex justify-end gap-2.5">
+      <button class="btn btn-secondary" type="button" data-close-dialog>Залишитися</button>
+      <button class="btn btn-primary" type="button" id="confirmLeave">Вийти</button>
+    </div>
+  </div>
+</dialog>
+
+<div id="toast" role="status" aria-live="polite" style="opacity:0"></div>
+
+<script>
+(function(){
+  const app = document.getElementById('app');
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  if(!reduceMotion.matches) app.classList.add('animate-in');
+
+  const toast = document.getElementById('toast');
+  let toastTimer;
+  function showToast(message){
+    toast.textContent = message;
+    toast.style.opacity = '1';
+    toast.style.transform = 'translateX(-50%) translateY(0)';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){
+      toast.style.opacity = '0';
+      toast.style.transform = 'translateX(-50%) translateY(6px)';
+    }, 2600);
+  }
+
+  const triggers = Array.from(document.querySelectorAll('.menu-trigger'));
+  function closeMenus(except){
+    triggers.forEach(function(trigger){
+      if(trigger === except) return;
+      trigger.setAttribute('aria-expanded','false');
+      const menu = trigger.closest('.member-card').querySelector('.menu');
+      if(menu) menu.hidden = true;
+    });
+  }
+  triggers.forEach(function(trigger){
+    trigger.addEventListener('click', function(event){
+      event.stopPropagation();
+      const card = trigger.closest('.member-card');
+      const menu = card.querySelector('.menu');
+      const open = trigger.getAttribute('aria-expanded') === 'true';
+      closeMenus(trigger);
+      trigger.setAttribute('aria-expanded', String(!open));
+      menu.hidden = open;
+    });
+  });
+  document.addEventListener('click', function(event){
+    if(!event.target.closest('.member-card')) closeMenus();
+  });
+  document.addEventListener('keydown', function(event){
+    if(event.key === 'Escape') closeMenus();
+  });
+
+  document.querySelectorAll('[data-toast]').forEach(function(button){
+    button.addEventListener('click', function(){
+      showToast(button.getAttribute('data-toast'));
+      closeMenus();
+    });
+  });
+
+  const inviteDialog = document.getElementById('inviteDialog');
+  const consentDialog = document.getElementById('consentDialog');
+  const leaveDialog = document.getElementById('leaveDialog');
+  const invitePassword = document.getElementById('invitePassword');
+
+  function openInvite(){
+    closeMenus();
+    inviteDialog.showModal();
+    setTimeout(function(){ invitePassword.focus(); }, 30);
+  }
+  document.getElementById('inviteButton').addEventListener('click', openInvite);
+  document.getElementById('quickInvite').addEventListener('click', openInvite);
+
+  document.querySelectorAll('[data-close-dialog]').forEach(function(button){
+    button.addEventListener('click', function(){
+      const dialog = button.closest('dialog');
+      if(dialog) dialog.close();
+    });
+  });
+
+  document.getElementById('inviteForm').addEventListener('submit', function(event){
+    event.preventDefault();
+    inviteDialog.close();
+    invitePassword.value = '';
+    showToast('Демо: запрошення створено');
+  });
+
+  document.getElementById('consentButton').addEventListener('click', function(){
+    closeMenus();
+    consentDialog.showModal();
+  });
+  document.getElementById('confirmConsent').addEventListener('click', function(){
+    consentDialog.close();
+    showToast('Демо: згоду EasyFLY надано');
+  });
+
+  document.getElementById('leaveButton').addEventListener('click', function(){
+    closeMenus();
+    leaveDialog.showModal();
+  });
+  document.getElementById('confirmLeave').addEventListener('click', function(){
+    leaveDialog.close();
+    showToast('Демо: вихід з колективу скасовано');
+  });
+
+  const refreshButton = document.getElementById('refreshTables');
+  const syncValue = document.getElementById('syncValue');
+  refreshButton.addEventListener('click', function(){
+    if(refreshButton.disabled) return;
+    const original = refreshButton.innerHTML;
+    refreshButton.disabled = true;
+    refreshButton.innerHTML = '<span class="spinner" aria-hidden="true"></span><span>Оновлення…</span>';
+    setTimeout(function(){
+      refreshButton.disabled = false;
+      refreshButton.innerHTML = original;
+      syncValue.textContent = 'щойно';
+      showToast('Демо: таблиці оновлено');
+    }, 900);
+  });
+
+  [inviteDialog, consentDialog, leaveDialog].forEach(function(dialog){
+    dialog.addEventListener('click', function(event){
+      if(event.target === dialog) dialog.close();
+    });
+  });
+})();
+</script>
+</body>
+</html>

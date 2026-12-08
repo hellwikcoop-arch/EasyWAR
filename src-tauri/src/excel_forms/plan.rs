@@ -229,7 +229,7 @@ fn column_date_style(
 mod tests {
     use super::*;
     use crate::excel_forms::layout::detect;
-    use crate::excel_forms::synthetic::{fuel_workbook, roster_workbook};
+    use crate::excel_forms::synthetic::{fuel_workbook, roster_workbook, training_hidden_workbook};
     use crate::excel_forms::workbook::read_sheet;
     use crate::excel_forms::xlsx_patch::{patch_xlsx, sheet_raw_cells};
 
@@ -389,6 +389,48 @@ mod tests {
             &[change("G", "1")],
         );
         assert!(matches!(row8, Err(ExcelFormError::ProtectedCell(_))));
+    }
+
+    /// Значення під об'єднанням (F11 під F10:F11) не можна переписати навіть через графу
+    /// «F+1», що існує завдяки іншій особі.
+    #[test]
+    fn write_to_hidden_coordinate_refused() {
+        let bytes = training_hidden_workbook();
+        let grid = read_sheet(&bytes, "ТрАЕ").unwrap();
+        let raw = sheet_raw_cells(&bytes, "ТрАЕ").unwrap();
+        let layout = detect(&grid, None);
+        let record = layout.records.iter().find(|r| r.row == 10).unwrap();
+        assert_eq!(record.rows, 2);
+        assert!(layout.fields.iter().any(|field| field.id == "F+1"));
+        assert!(grid.hidden.contains_key(&(11, 6)));
+        let refused = plan_changes(
+            &layout,
+            &grid,
+            &raw,
+            10,
+            "ПРОБНИЙ П.П.",
+            &[change("F+1", "9")],
+        );
+        match refused {
+            Err(ExcelFormError::ProtectedCell(message)) => {
+                assert!(message.contains("F11"), "{message}");
+                assert!(message.contains("об'єднаної"), "{message}");
+            }
+            other => panic!("очікувалася відмова, а не {other:?}"),
+        }
+        // Видима клітинка того самого об'єднання (F10) пишеться як звичайно.
+        let (planned, _) = plan_changes(
+            &layout,
+            &grid,
+            &raw,
+            10,
+            "ПРОБНИЙ П.П.",
+            &[change("F", "21")],
+        )
+        .unwrap();
+        assert_eq!(planned.len(), 1);
+        assert_eq!(planned[0].reference, "F10");
+        assert_eq!(planned[0].before, "20");
     }
 
     #[test]

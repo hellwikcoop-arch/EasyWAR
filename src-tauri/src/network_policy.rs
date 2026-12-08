@@ -32,7 +32,8 @@ pub enum Purpose {
     },
     /// Публічне опитування DIMAP для шару карти. Назовні не йдуть дані таблиці.
     DimapLive,
-    /// Прямий обмін колективу в LAN (C6a). До C3b — завжди відхилено.
+    /// Прямий обмін колективу в LAN (C6a): дозволено рішенням власника 07.12.2026 для профілю
+    /// з паролем.
     CollectiveLan,
     /// Транспорт Base44 колективу (C4). До C3b і G01–G05 — завжди відхилено.
     CollectiveBase44,
@@ -84,7 +85,8 @@ impl Purpose {
         }
     }
 
-    /// Чи призначення належить майбутньому колективу (E8): до C3b відхиляється завжди.
+    /// Чи призначення належить колективу (E8). LAN дозволено для профілю з паролем; Base44 і
+    /// WAN-mesh відхиляються завжди.
     pub fn is_collective(self) -> bool {
         matches!(
             self,
@@ -220,10 +222,12 @@ pub fn network_policy(context: &NetworkContext<'_>, purpose: Purpose) -> Verdict
         {
             Some(Denied::ProfileWithoutPassword)
         }
-        // До C3b жоден транспорт колективу не дозволений, хай би які були налаштування.
-        Purpose::CollectiveLan | Purpose::CollectiveBase44 | Purpose::CollectivePeerWan => {
-            Some(Denied::StageNotAuthorized)
-        }
+        // Обмін у локальній мережі дозволено рішенням власника 07.12.2026 (`AGENTS.md`):
+        // профіль відкритий і має пароль; сам обмін починається лише після введення пароля
+        // в «Колективах» (`collective_lan.rs`).
+        Purpose::CollectiveLan => None,
+        // Base44 і WAN-mesh не дозволені, хай би які були налаштування.
+        Purpose::CollectiveBase44 | Purpose::CollectivePeerWan => Some(Denied::StageNotAuthorized),
     };
     match denied {
         Some(reason) => Verdict::Denied(reason),
@@ -349,7 +353,7 @@ mod tests {
     }
 
     #[test]
-    fn collective_transports_stay_denied_until_c3b() {
+    fn collective_lan_needs_a_password_and_cloud_transports_stay_denied() {
         let mut context = open_main();
         for purpose in [
             Purpose::CollectiveLan,
@@ -366,11 +370,13 @@ mod tests {
         context.profile_has_password = true;
         context.weather_online_enabled = true;
         context.auto_update_enabled = true;
-        for purpose in [
-            Purpose::CollectiveLan,
-            Purpose::CollectiveBase44,
-            Purpose::CollectivePeerWan,
-        ] {
+        // Рішення власника 07.12.2026: LAN для профілю з паролем дозволено.
+        assert_eq!(
+            network_policy(&context, Purpose::CollectiveLan),
+            Verdict::Allowed
+        );
+        assert!(Purpose::CollectiveLan.is_collective());
+        for purpose in [Purpose::CollectiveBase44, Purpose::CollectivePeerWan] {
             assert_eq!(
                 network_policy(&context, purpose),
                 Verdict::Denied(Denied::StageNotAuthorized),
