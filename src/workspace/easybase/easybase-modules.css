@@ -516,6 +516,11 @@
 .ws-easybase .eb-carousel-count{/* ds:caption */margin-left:auto;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .ws-easybase .eb-carousel-list{margin:0;padding:0;list-style:none;display:grid;gap:4px}
 .ws-easybase .eb-carousel-list li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:3px 4px 3px 10px;border-radius:8px;background:color-mix(in srgb,var(--muted) 7%,transparent);font-size:14px}
+/* слайди каруселі: «↑» «↓» «✕» у рядку; на картці в конструкторі — ще й «Модуль для каруселі» з «Додати» */
+.ws-easybase .eb-carousel-list .eb-slide-name{min-width:0;overflow-wrap:anywhere}
+.ws-easybase .eb-slide-tools{flex:none;display:inline-flex;align-items:center;gap:2px}
+.ws-easybase .eb-slides-add{display:flex;flex-wrap:wrap;align-items:end;gap:8px}
+.ws-easybase .eb-slides-add > .eb-field{flex:1 1 200px}
 @media (pointer:coarse){.ws-easybase .eb-carousel-dot{width:30px;height:30px}}
 /* ---------- states ---------- */
 .ws-easybase .eb-state{min-height:118px;display:grid;justify-items:center;align-content:center;gap:5px;padding:14px 10px;text-align:center;color:var(--muted)}

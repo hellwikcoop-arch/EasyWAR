@@ -12,9 +12,10 @@ import { COPY_LIMIT, LABELS, MSG, catalogFor } from '../src/workspace/easybase/e
 import { createEasybaseCore } from '../src/workspace/easybase/easybase-views-core.js';
 import { MINE_TO_MODULE as MINE } from '../src/workspace/tables-mine-core.js';
 import {
-  CAT_FILTERS, CONSTRUCTOR_SOON, MINE_TO_MODULE, PERIOD_CAPTION, PHONES_NOTE, TITLE, TURN,
-  addsText, canTable, cardBadges, catMatch, catPass, catalogMeta, catalogView, countdownText, decisionsChanged, filterText, focusTarget,
-  gridRows, menuModel, normWord, periodOptions, stateText, staleInstances, stemOf, subLine, titleParts,
+  CAT_FILTERS, CONSTRUCTOR_SOON, MINE_TO_MODULE, PERIOD_CAPTION, PERSONAL_EDIT, PERSONAL_TEXT, PHONES_NOTE, SLIDE_TEXT, TITLE, TURN,
+  addsText, artOptions, bannerSourceOptions, canTable, cardBadges, catMatch, catPass, catalogMeta, catalogView, countdownText, decisionsChanged,
+  filterText, focusTarget, gridRows, menuModel, normWord, periodOptions, personalFields, personalGroupLabel, slideAddGroups, slideAddedText,
+  slideEdgeText, slideKey, slideMovedText, slidePlan, slideRemovedText, stateText, staleInstances, stemOf, subLine, titleParts,
 } from '../src/workspace/easybase/easybase-dashboard-core.js';
 import {
   DRAG_THRESHOLD, DROP_PAUSE, EDGE_SCROLL, EDIT_TEXT, GRID_MARGIN, LEAVE, RESET, TALL_SHARE,
@@ -433,6 +434,125 @@ test('конструктор: тексти — смуга, «Прийняти з
   assert.equal(stayText('Кадри'), 'Модуль «Кадри» залишився на місці.');
 });
 
+test('персоналізація на картці: поля банера, напису й зображення по порядку; число банера — лише з даних', () => {
+  assert.deepEqual([...PERSONAL_EDIT], ['p-banner', 'p-text', 'p-image']);
+  assert.deepEqual(personalFields('p-text'), [
+    { type: 'text', key: 'heading', label: 'Заголовок', max: 80 },
+    { type: 'area', key: 'text', label: 'Текст', max: 280 },
+  ]);
+  assert.deepEqual(personalFields('p-banner'), [
+    { type: 'text', key: 'heading', label: 'Заголовок', max: 80 },
+    { type: 'area', key: 'text', label: 'Текст', max: 280 },
+    { type: 'source', key: 'source', label: 'Показник' },
+    { type: 'number', key: 'number', label: 'Число', hint: 'Число береться з даних. Вписати його вручну не можна.' },
+  ]);
+  assert.equal(MSG.bannerNumber, 'Число береться з даних. Вписати його вручну не можна.');
+  assert.deepEqual(personalFields('p-image'), [
+    { type: 'art', key: 'art', label: 'Зображення' },
+    { type: 'text', key: 'caption', label: 'Підпис', max: 80 },
+  ]);
+  for (const moduleId of ['p-carousel', 'p-smart', 'kpi-files', 'нема']) assert.deepEqual(personalFields(moduleId), [], moduleId);
+  assert.equal(personalGroupLabel('Банер'), 'Налаштування модуля «Банер»');
+  assert.equal(PERSONAL_TEXT.unavailable, ' — немає на цих таблицях');
+  // «Показник»: недоступний видно, але обрати не можна; поточний позначено.
+  const sources = core.bannerSources(plain);
+  const options = bannerSourceOptions(sources, sources[0].id);
+  assert.equal(options.length, sources.length);
+  assert.ok(options.length > 2);
+  for (const [i, option] of options.entries()) {
+    assert.equal(option.id, sources[i].id);
+    assert.equal(option.disabled, !sources[i].available);
+    assert.equal(option.label, sources[i].available ? sources[i].title : `${sources[i].title} — немає на цих таблицях`);
+    assert.equal(option.selected, i === 0);
+  }
+  assert.ok(options.some(option => option.disabled) && options.some(option => !option.disabled), 'на синтетичній теці є й доступні, й ні');
+  assert.deepEqual(bannerSourceOptions(null, 'x'), []);
+  // Зображення: три вбудовані малюнки, жодного завантаження.
+  assert.deepEqual(artOptions('grid'), [
+    { key: 'contour', label: 'Горизонталі', current: false }, { key: 'grid', label: 'Сітка', current: true }, { key: 'bars', label: 'Навскісні смуги', current: false },
+  ]);
+});
+
+test('персоналізація на картці: правки — частина змін конструктора; «Не приймати» повертає, «Прийняти» лишає; число не вписати', () => {
+  let state = core.place(plain, 'p-banner', 0);
+  state = core.place(state, 'p-text', 1);
+  state = core.place(state, 'p-image', 2);
+  const banner = idOf(state, 'p-banner');
+  const text = idOf(state, 'p-text');
+  const image = idOf(state, 'p-image');
+  const snap = takeSnapshot(state);
+  for (const [label, next] of [
+    ['заголовок банера', core.setSettings(state, banner, { heading: 'Наш банер' })],
+    ['текст напису', core.setSettings(state, text, { text: 'Дрібний текст' })],
+    ['зображення', core.setSettings(state, image, { art: 'bars' })],
+    ['підпис', core.setSettings(state, image, { caption: 'Підпис' })],
+  ]) assert.equal(isDirty(next, snap), true, label);
+  // Задовгий текст обрізається ядром до меж полів.
+  const long = core.setSettings(state, text, { heading: 'щ'.repeat(200), text: 'ю'.repeat(400) });
+  const settings = long.layout.instances.find(inst => inst.id === text).settings;
+  assert.deepEqual([settings.heading.length, settings.text.length], [80, 280]);
+  // Число банера не є налаштуванням: його не вписати.
+  const typed = core.setSettings(state, banner, { number: '999', valueText: '999' });
+  assert.equal(isDirty(typed, snap), false);
+  assert.equal(core.viewFor(banner, typed).view?.valueText, core.viewFor(banner, state).view?.valueText);
+  // Повернули текст як був — знову «не змінено».
+  const before = state.layout.instances.find(inst => inst.id === text).settings.heading ?? '';
+  assert.equal(isDirty(core.setSettings(core.setSettings(state, text, { heading: 'інше' }), text, { heading: before }), snap), false);
+  const edited = core.setSettings(state, banner, { heading: 'Наш банер', text: 'Дрібний текст' });
+  assert.equal(finishEdit(edited, snap, false).state.layout.instances.find(inst => inst.id === banner).settings.heading,
+    state.layout.instances.find(inst => inst.id === banner).settings.heading);
+  assert.equal(finishEdit(edited, snap, true).state.layout.instances.find(inst => inst.id === banner).settings.heading, 'Наш банер');
+  // Поки конструктор відкритий, у документ теки йде стан без правок.
+  assert.deepEqual(persistable(edited, snap).layout.instances, state.layout.instances);
+});
+
+test('карусель у конструкторі: «↑» «↓» і стрілки, краї, «✕», «Додати» з дашборда й каталогу; усе — зміни конструктора', () => {
+  assert.deepEqual([slideKey('ArrowUp'), slideKey('ArrowDown'), slideKey('ArrowLeft'), slideKey('Enter')], [-1, 1, 0, 0]);
+  assert.deepEqual(slidePlan(3, 1, -1), { from: 1, to: 0, n: 3, edge: null });
+  assert.deepEqual(slidePlan(3, 1, 1), { from: 1, to: 2, n: 3, edge: null });
+  assert.deepEqual(slidePlan(3, 0, -1), { from: 0, to: 0, n: 3, edge: 'first' });
+  assert.deepEqual(slidePlan(3, 2, 1), { from: 2, to: 2, n: 3, edge: 'last' });
+  assert.equal(slidePlan(3, 3, 1), null);
+  assert.equal(slidePlan(0, 0, 1), null);
+  assert.deepEqual([slideEdgeText('first'), slideEdgeText('last')], ['Модуль уже перший у каруселі.', 'Модуль уже останній у каруселі.']);
+  assert.equal(slideMovedText('Вислуга років', 0, 3), 'Модуль «Вислуга років» тепер 1-й з 3 у каруселі.');
+  assert.equal(slideRemovedText('Вислуга років'), 'Модуль «Вислуга років» прибрано з каруселі.');
+  assert.equal(slideAddedText('Вислуга років'), 'Модуль «Вислуга років» додано до каруселі.');
+  assert.deepEqual([SLIDE_TEXT.up, SLIDE_TEXT.down, SLIDE_TEXT.remove, SLIDE_TEXT.add, SLIDE_TEXT.onDash, SLIDE_TEXT.fromCat],
+    ['Вище', 'Нижче', 'Прибрати з каруселі', 'Додати', 'На дашборді', 'З каталогу']);
+  // Що можна додати: екземпляри (без каруселей і вже доданих), доступні модулі каталогу (без каруселі й уже доданих).
+  const carousel = idOf(plain, 'p-carousel');
+  const slides = core.slidesOf(plain, carousel);
+  assert.deepEqual(slides.map(slide => slide.ref), ['age', 'service', 'hours-unit']);
+  const catalog = catalogFor(dataset, plain);
+  const groups = slideAddGroups({ instances: plain.layout.instances, catalog, slides });
+  assert.deepEqual(groups.map(group => group.label), ['На дашборді', 'З каталогу']);
+  const dashRefs = groups[0].options.map(option => option.ref);
+  assert.deepEqual(dashRefs, plain.layout.instances.filter(inst => inst.moduleId !== 'p-carousel').map(inst => inst.id));
+  const catRefs = groups[1].options.map(option => option.ref);
+  assert.ok(!catRefs.includes('p-carousel') && !catRefs.some(ref => ['age', 'service', 'hours-unit'].includes(ref)));
+  assert.ok(catRefs.every(ref => catalog.find(entry => entry.id === ref)?.available));
+  // Копія модуля на дашборді підписана; додане зникає зі списку; нема чого — немає груп.
+  const copied = core.copy(plain, plain.layout.instances[0].id);
+  const copyId = copied.lastId;
+  const withCopy = slideAddGroups({ instances: copied.layout.instances, catalog, slides })[0].options;
+  assert.match(withCopy.find(option => option.ref === copyId).label, / · копія 2$/u);
+  const added = core.addSlide(plain, carousel, plain.layout.instances[0].id);
+  assert.ok(!slideAddGroups({ instances: added.layout.instances, catalog, slides: core.slidesOf(added, carousel) })[0].options
+    .some(option => option.ref === plain.layout.instances[0].id));
+  assert.deepEqual(slideAddGroups({ instances: [], catalog: [], slides: [] }), []);
+  // Кожна правка каруселі — «змінено»; «Не приймати» повертає порядок.
+  const snap = takeSnapshot(plain);
+  const moved = core.moveSlide(plain, carousel, 1, 0);
+  assert.deepEqual(core.slidesOf(moved, carousel).map(slide => slide.ref), ['service', 'age', 'hours-unit']);
+  for (const [label, next] of [['порядок', moved], ['прибрано', core.removeSlide(plain, carousel, 2)], ['додано', added],
+    ['з каталогу', core.addSlide(plain, carousel, catRefs[0])]]) assert.equal(isDirty(next, snap), true, label);
+  assert.deepEqual(core.slidesOf(finishEdit(moved, snap, false).state, carousel).map(slide => slide.ref), ['age', 'service', 'hours-unit']);
+  // Карусель у карусель і повтор — відмова.
+  assert.equal(core.addSlide(plain, carousel, carousel).notice?.tone, 'warn');
+  assert.equal(core.addSlide(plain, carousel, 'age').notice?.tone, 'warn');
+});
+
 /* ------------------------------------------------------------------ текстові контракти DOM-частини */
 
 const dash = read('src/workspace/easybase/easybase-dashboard.js');
@@ -533,6 +653,39 @@ test('дашборд easyBASE: конструктор — режим, «⠿» «
   // Крок: на краю лише повідомлення; переміщення озвучується в живій області.
   const nudgeFn = slice('  function nudge(id, dir, focusKey, title) {', '/* ------------------------------------------------------------------ перетягування');
   assert.ok(nudgeFn.includes('toast(edgeText(plan.edge))') && nudgeFn.includes('say(positionText(title || titleOf(id), plan.to, plan.n));'));
+});
+
+test('дашборд easyBASE: персоналізація й карусель на картці в конструкторі — поля, число лише для читання, «↑» «↓» «✕», «Додати»', () => {
+  const slice = (from, to) => dash.slice(dash.indexOf(from), dash.indexOf(to));
+  const card = slice('function buildCard(inst, jobs)', 'function linkStrip(');
+  assert.ok(card.includes('if (edit && ok && PERSONAL_EDIT.includes(inst.moduleId)) card.append(personalForm(inst, res, chart));'));
+  assert.ok(card.includes("if (edit && inst.moduleId === 'p-carousel' && !ui.loading) card.append(slideEditor(inst));"));
+  const form = slice('  function personalForm(inst, res, chart) {', '  function slideEditor(inst) {');
+  for (const text of ["class: 'eb-stack eb-personal', role: 'group', 'aria-label': personalGroupLabel(titleOf(id))",
+    'apply(core.setSettings(state, id, patch), { quiet: true })', 'drawChart(chart, instanceOf(id) ?? inst, fresh, false);',
+    "if (number) number.value = fresh.view?.valueText ?? '';", "maxlength: String(item.max), 'data-fk': `${item.key}:${id}`", "el('textarea', { ...props, rows: '2' })",
+    "input.addEventListener('input', () => quiet({ [item.key]: input.value }));", 'bannerSourceOptions(core.bannerSources(state), settings.source)',
+    'disabled: option.disabled, selected: option.selected', "apply(core.setSettings(state, id, { source: select.value }), { focus: `source:${id}` })",
+    "readonly: true, 'aria-readonly': 'true', 'aria-describedby': hintId", "'data-fk': `number:${id}`", "id: hintId, text: item.hint",
+    "'aria-label': item.label }, artOptions(settings.art)", '`art:${id}:${option.key}`', "{ 'aria-pressed': String(option.current) }"]) {
+    assert.ok(form.includes(text), `поля: немає ${text}`);
+  }
+  // Число банера ніде не записується з поля: на нього немає обробника введення.
+  assert.ok(!/number\.addEventListener/u.test(form));
+  const editor = slice('  function slideEditor(inst) {', '/* ------------------------------------------------------------------ карусель */');
+  for (const text of ["slideList(id, slides, 'cs:', keysId)", 'MSG.carouselEmpty', 'SLIDE_TEXT.keys', 'slideAddGroups({ instances: instances(), catalog: catalogFor(dataset, state), slides })',
+    "el('optgroup', { label: group.label }", "'data-fk': `cs-pick:${id}`", '`cs-add:${id}`', "apply(core.addSlide(state, id, select.value), { focus: `cs-pick:${id}`, say: slideAddedText(option.textContent) })",
+    'SLIDE_TEXT.nothing']) assert.ok(editor.includes(text), `редактор каруселі: немає ${text}`);
+  const list = slice('  function slideList(id, slides, prefix, keysId = null) {', '/* ------------------------------------------------------------------ вкладки й каталог */');
+  for (const text of ['slidePlan(n, i, dir)', 'toast(slideEdgeText(plan.edge))', 'core.moveSlide(state, id, rawIndex(slide.ref), rawIndex(slides[plan.to].ref))',
+    'say(slideMovedText(slide.title, plan.to, n));', 'const dir = slideKey(event.key);', 'onkeydown: keysId ?', "'↑', fkUp(i), () => move(-1, fkUp)",
+    "'↓', fkDown(i), () => move(1, fkDown)", "'✕', fkRemove(i)", 'core.removeSlide(state, id, rawIndex(slide.ref))', 'say: slideRemovedText(slide.title)',
+    "'aria-describedby': keysId && n > 1 ? keysId : null"]) assert.ok(list.includes(text), `список слайдів: немає ${text}`);
+  // У меню «⋯» стрілки ходять пунктами: там список без клавіш перестановки.
+  assert.ok(dash.includes('slideList(id, slides, `${p}slide:`)'));
+  const css = read('src/workspace/easybase/easybase-modules.css');
+  for (const rule of ['.ws-easybase .eb-slide-tools{', '.ws-easybase .eb-slides-add{', '.ws-easybase .eb-mod:has(> .eb-personal) > .eb-mod-body{flex:0 0 auto}',
+    '.ws-easybase .eb-input[readonly]{']) assert.ok(css.includes(rule), `CSS: немає ${rule}`);
 });
 
 test('дашборд easyBASE: застарілі дані — при поверненні у вікно й на такті опитувача, через table_repo_scan', () => {

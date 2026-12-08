@@ -2,10 +2,12 @@
 // періоду, станів і приміток; карта показників «Мого дашборда» на модулі (MINE_TO_MODULE) і куди
 // веде посилання `focus`; рядки сітки на 12 колонок; значки картки; модель меню «⋯» (усі пункти по
 // порядку); пошук у каталозі «Модулі» за основами слів (апостроф будь-якого написання — один) і
-// лічильники фільтрів; відлік каруселі; які модулі застаріли після зміни файлів теки.
+// лічильники фільтрів; відлік каруселі; які модулі застаріли після зміни файлів теки; поля персоналізації
+// на картці в конструкторі й редактор слайдів каруселі (тексти, порядок, що можна додати).
 // Без DOM, без «зараз» і випадковості. Перевірка — tests/easybase-dashboard.test.mjs.
 import { MINE_TO_MODULE } from '../tables-mine-core.js';
-import { COPY_LIMIT, LABELS, MSG, PERIOD_MODES, contextOf, instancesOf, moduleOf, sourceTables } from './easybase-catalog-core.js';
+import { ART_KINDS, COPY_LIMIT, LABELS, MSG, PERIOD_MODES, contextOf, instancesOf, moduleOf, sourceTables } from './easybase-catalog-core.js';
+import { TEXT_LIMITS } from './easybase-state-core.js';
 
 export { MINE_TO_MODULE };
 
@@ -271,3 +273,109 @@ export function staleInstances(dataset, state, changes) {
 
 /** Чи змінилися рішення (ролі, зв'язки, стовпці): тоді набір даних будується заново. */
 export const decisionsChanged = (a, b) => JSON.stringify(a?.decisions ?? null) !== JSON.stringify(b?.decisions ?? null);
+
+/* ------------------------------------------------------------------ персоналізація на картці й редактор каруселі */
+
+/** Модулі персоналізації, які в конструкторі редагуються просто на картці (як у прототипі). */
+export const PERSONAL_EDIT = Object.freeze(['p-banner', 'p-text', 'p-image']);
+/** Підписи полів персоналізації (прототип): «Заголовок», «Текст», «Показник», «Число», «Підпис», «Зображення». */
+export const PERSONAL_TEXT = Object.freeze({
+  heading: 'Заголовок', text: 'Текст', source: 'Показник', number: 'Число', caption: 'Підпис', art: 'Зображення',
+  unavailable: ' — немає на цих таблицях',
+});
+/** Назва групи полів на картці: «Налаштування модуля «Банер»». */
+export const personalGroupLabel = title => `Налаштування модуля ${quote(title)}`;
+
+/**
+ * Поля редактора на картці модуля персоналізації, по порядку: { type, key, label, max }. `type` — 'text'
+ * (рядок), 'area' (кілька рядків), 'source' (список «Показник»), 'number' (число банера: лише для читання,
+ * з підказкою `MSG.bannerNumber`), 'art' (вибір зображення). Банер — заголовок, текст, «Показник», число;
+ * напис — заголовок і текст; зображення — вибір і підпис. Межі довжини — з ядра стану. Інший модуль — [].
+ */
+export function personalFields(moduleId) {
+  const text = (key, type = 'text') => ({ type, key, label: PERSONAL_TEXT[key], max: TEXT_LIMITS[key] });
+  if (moduleId === 'p-text') return [text('heading'), text('text', 'area')];
+  if (moduleId === 'p-banner') {
+    return [text('heading'), text('text', 'area'), { type: 'source', key: 'source', label: PERSONAL_TEXT.source },
+      { type: 'number', key: 'number', label: PERSONAL_TEXT.number, hint: MSG.bannerNumber }];
+  }
+  if (moduleId === 'p-image') return [{ type: 'art', key: 'art', label: PERSONAL_TEXT.art }, text('caption')];
+  return [];
+}
+
+/**
+ * Пункти списку «Показник» банера з `core.bannerSources(state)`: { id, label, disabled, selected }.
+ * Показник, якого немає на цих таблицях, видно, але обрати не можна: «… — немає на цих таблицях».
+ */
+export function bannerSourceOptions(sources, current) {
+  return arr(sources).map(source => ({
+    id: source.id, label: `${source.title}${source.available ? '' : PERSONAL_TEXT.unavailable}`, disabled: !source.available, selected: source.id === current,
+  }));
+}
+
+/** Вибір зображення: три вбудовані малюнки, поточний позначено. */
+export const artOptions = current => ART_KINDS.map(art => ({ key: art, label: LABELS.arts[art] ?? art, current: art === current }));
+
+/** Тексти редактора слайдів каруселі на картці (конструктор). */
+export const SLIDE_TEXT = Object.freeze({
+  list: 'Модулі в каруселі',
+  up: 'Вище',
+  down: 'Нижче',
+  remove: 'Прибрати з каруселі',
+  add: 'Додати',
+  addLabel: 'Модуль для каруселі',
+  pick: 'Оберіть модуль…',
+  onDash: 'На дашборді',
+  fromCat: 'З каталогу',
+  keys: 'Стрілки вгору і вниз на кнопках рядка переставляють модуль.',
+  first: 'Модуль уже перший у каруселі.',
+  last: 'Модуль уже останній у каруселі.',
+  nothing: 'Додати більше нічого: усі доступні модулі вже в каруселі.',
+});
+export const slideMovedText = (title, to, n) => `Модуль ${quote(title)} тепер ${to + 1}-й з ${n} у каруселі.`;
+export const slideRemovedText = title => `Модуль ${quote(title)} прибрано з каруселі.`;
+export const slideAddedText = title => `Модуль ${quote(title)} додано до каруселі.`;
+
+/** Стрілка на кнопках рядка слайда: вгору −1, вниз 1, інша клавіша 0. */
+export function slideKey(key) {
+  if (key === 'ArrowUp') return -1;
+  if (key === 'ArrowDown') return 1;
+  return 0;
+}
+
+/**
+ * Крок слайда `index` у карусельці з `count` слайдів у напрямку `dir` (−1 / 1).
+ * → { from, to, n, edge } — `edge`: 'first' | 'last', якщо слайд уже на краю (тоді `to` = `from`); null — немає такого слайда.
+ */
+export function slidePlan(count, index, dir) {
+  const n = Number.isInteger(count) && count > 0 ? count : 0;
+  if (!Number.isInteger(index) || index < 0 || index >= n) return null;
+  const to = index + (dir < 0 ? -1 : 1);
+  if (to < 0) return { from: index, to: index, n, edge: 'first' };
+  if (to >= n) return { from: index, to: index, n, edge: 'last' };
+  return { from: index, to, n, edge: null };
+}
+export const slideEdgeText = edge => (edge === 'first' ? SLIDE_TEXT.first : SLIDE_TEXT.last);
+
+/**
+ * Що можна додати до каруселі: групи { label, options: [{ ref, label }] } — «На дашборді» (екземпляри
+ * модулів, крім каруселей; повтор модуля — «· копія 2») і «З каталогу» (доступні модулі каталогу, крім
+ * каруселі). Те, що вже в каруселі (`slides` — refs або { ref }), не пропонується; порожні групи не повертаються.
+ */
+export function slideAddGroups({ instances = [], catalog = [], slides = [] } = {}) {
+  const taken = new Set(arr(slides).map(item => (typeof item === 'string' ? item : item?.ref)));
+  const titles = new Map(arr(catalog).map(entry => [entry.id, entry.title]));
+  const seen = new Map();
+  const onDash = [];
+  for (const inst of arr(instances)) {
+    if (!inst || inst.moduleId === 'p-carousel' || !titles.has(inst.moduleId)) continue;
+    const k = (seen.get(inst.moduleId) ?? 0) + 1;
+    seen.set(inst.moduleId, k);
+    if (taken.has(inst.id)) continue;
+    const title = titles.get(inst.moduleId);
+    onDash.push({ ref: inst.id, label: k > 1 ? `${title}${DOT}копія ${k}` : title });
+  }
+  const fromCat = arr(catalog).filter(entry => entry.available && entry.id !== 'p-carousel' && !taken.has(entry.id))
+    .map(entry => ({ ref: entry.id, label: entry.title }));
+  return [{ label: SLIDE_TEXT.onDash, options: onDash }, { label: SLIDE_TEXT.fromCat, options: fromCat }].filter(group => group.options.length);
+}

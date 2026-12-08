@@ -1,15 +1,15 @@
 // easyBASE: дашборд теки з модулів (DOM). Перенесено з прототипу (proto/src/app.js) під правила
 // робочого середовища: шапка «Основні показники» зі знаком бригади, «Спільний період», фільтри
 // кліком, сітка карток на 12 колонок із меню «⋯», стани карток, карусель, каталог «Модулі»,
-// конструктор (перетягування мишею й пальцем, «←» «→», стрілки, «Прийняти зміни?») і «Льотний склад»
-// (easybase-hero.js). Дані: loadFolder (спільне читання теки) → buildDataset → createEasybaseCore;
+// конструктор (перетягування мишею й пальцем, «←» «→», стрілки, «Прийняти зміни?», поля персоналізації
+// й слайди каруселі просто на картці) і «Льотний склад» (easybase-hero.js). Дані: loadFolder (спільне читання теки) → buildDataset → createEasybaseCore;
 // розклад і рішення теки — easybase-store.js у даних профілю. Чиста логіка — easybase-dashboard-core.js
 // і easybase-edit-core.js (конструктор); графіки — easybase-charts.js. DOM лише через createElement і
 // textContent; нічого не надсилає в мережу й не пише у файли теки.
 // Перевірка — tests/easybase-dashboard.test.mjs.
 import * as charts from './easybase-charts.js';
 import { calendarMonths } from './easybase-charts-core.js';
-import { ART_KINDS, LABELS, catalogFor } from './easybase-catalog-core.js';
+import { LABELS, MSG, catalogFor } from './easybase-catalog-core.js';
 import { buildDataset } from './easybase-data-core.js';
 import { changedFiles, loadFolder } from './easybase-load.js';
 import { createEasybaseStore } from './easybase-store.js';
@@ -17,9 +17,11 @@ import { createEasybaseCore } from './easybase-views-core.js';
 import { createEmblem, el } from './easybase-emblem.js';
 import { createPeople, peopleData } from './easybase-hero.js';
 import {
-  CAT_FILTERS, CONSTRUCTOR_SOON, EMPTY_DASHBOARD, MOTION_TEXT, NO_FILTERS, PERIOD_CAPTION, PERIOD_HINT, PHONES_NOTE, TITLE, TURN,
-  addsText, canTable, cardBadges, catalogMeta, catalogView, countdownText, decisionsChanged, filterText, focusTarget, gridRows,
-  menuModel, periodOptions, stateText, staleInstances, subLine, titleParts,
+  CAT_FILTERS, CONSTRUCTOR_SOON, EMPTY_DASHBOARD, MOTION_TEXT, NO_FILTERS, PERIOD_CAPTION, PERIOD_HINT, PERSONAL_EDIT, PHONES_NOTE,
+  SLIDE_TEXT, TITLE, TURN, addsText, artOptions, bannerSourceOptions, canTable, cardBadges, catalogMeta, catalogView, countdownText,
+  decisionsChanged, filterText, focusTarget, gridRows, menuModel, periodOptions, personalFields, personalGroupLabel, slideAddGroups,
+  slideAddedText, slideEdgeText, slideKey, slideMovedText, slidePlan, slideRemovedText, stateText, staleInstances,
+  subLine, titleParts,
 } from './easybase-dashboard-core.js';
 import {
   DRAG_THRESHOLD, DROP_PAUSE, EDIT_TEXT, LEAVE, RESET, dropSlot, edgeScroll, edgeText, finishEdit as finishSnapshot, handleLabel, isDirty,
@@ -56,8 +58,9 @@ function badge(kind, text, ico, full = '') {
   return node;
 }
 
-function field(label, control) {
-  return el('label', { class: 'eb-field' }, el('span', { text: label }), control);
+/** Підписане поле; `col` — підпис над полем (поля персоналізації на картці). */
+function field(label, control, col = false) {
+  return el('label', { class: col ? 'eb-field eb-field--col' : 'eb-field' }, el('span', { text: label }), control);
 }
 
 /**
@@ -689,7 +692,10 @@ export function mountEasybaseDashboard(root, {
       const chart = el('div', { class: 'eb-chart', 'data-chart': id });
       body.append(chart);
       jobs.push(() => drawChart(chart, inst, res, asTable));
+      if (edit && ok && PERSONAL_EDIT.includes(inst.moduleId)) card.append(personalForm(inst, res, chart));
     }
+    // Карусель редагується на картці навіть порожня: інакше в неї нічого не додати, крім меню модулів.
+    if (edit && inst.moduleId === 'p-carousel' && !ui.loading) card.append(slideEditor(inst));
     if (ui.loading) body.append(el('div', { class: 'eb-mod-wait', text: stateText('loading') }));
 
     if (stale && !ui.loading) {
@@ -767,6 +773,76 @@ export function mountEasybaseDashboard(root, {
       return;
     }
     charts.renderState(chart, res.status, { title: meta.statusText || stateText(res.status), text: meta.hint || '' });
+  }
+
+  /* ------------------------------------------------------------------ персоналізація на картці (конструктор) */
+
+  /**
+   * Поля модуля персоналізації просто на картці, як у прототипі: заголовок і текст (банер, напис), «Показник»
+   * і число лише для читання (банер), вибір зображення й підпис (зображення). Текст міняється тихо — без
+   * перемальовування, тож курсор лишається в полі; записується з рештою конструктора після «Прийняти».
+   */
+  function personalForm(inst, res, chart) {
+    const id = inst.id;
+    const settings = inst.settings ?? {};
+    const box = el('div', { class: 'eb-stack eb-personal', role: 'group', 'aria-label': personalGroupLabel(titleOf(id)) });
+    let number = null;
+    const quiet = patch => {
+      if (!apply(core.setSettings(state, id, patch), { quiet: true })) return;
+      const fresh = core.viewFor(id, state);
+      drawChart(chart, instanceOf(id) ?? inst, fresh, false);
+      if (number) number.value = fresh.view?.valueText ?? '';
+    };
+    for (const item of personalFields(inst.moduleId)) {
+      if (item.type === 'text' || item.type === 'area') {
+        const props = { class: 'eb-input', maxlength: String(item.max), 'data-fk': `${item.key}:${id}` };
+        const input = item.type === 'area' ? el('textarea', { ...props, rows: '2' }) : el('input', { ...props, type: 'text' });
+        input.value = typeof settings[item.key] === 'string' ? settings[item.key] : '';
+        input.addEventListener('input', () => quiet({ [item.key]: input.value }));
+        box.append(field(item.label, input, true));
+      } else if (item.type === 'source') {
+        const select = el('select', { class: 'eb-input eb-select', 'data-fk': `source:${id}` },
+          bannerSourceOptions(core.bannerSources(state), settings.source)
+            .map(option => el('option', { value: option.id, text: option.label, disabled: option.disabled, selected: option.selected })));
+        select.addEventListener('change', () => apply(core.setSettings(state, id, { source: select.value }), { focus: `source:${id}` }));
+        box.append(field(item.label, select, true));
+      } else if (item.type === 'number') {
+        // Число банера — лише з даних: поле тільки для читання, підказка пояснює чому.
+        const hintId = `eb-number-hint-${id}`;
+        number = el('input', { class: 'eb-input', type: 'text', readonly: true, 'aria-readonly': 'true', 'aria-describedby': hintId,
+          'data-fk': `number:${id}`, value: res.view?.valueText ?? '' });
+        box.append(field(item.label, number, true), el('p', { class: 'eb-note eb-note--sm', id: hintId, text: item.hint }));
+      } else if (item.type === 'art') {
+        box.append(el('div', { class: 'eb-seg eb-seg--sm', role: 'group', 'aria-label': item.label }, artOptions(settings.art).map(option =>
+          button('eb-seg-btn', option.label, `art:${id}:${option.key}`, () => apply(core.setSettings(state, id, { art: option.key }),
+            { focus: `art:${id}:${option.key}` }), { 'aria-pressed': String(option.current) }))));
+      }
+    }
+    return box;
+  }
+
+  /**
+   * Слайди каруселі просто на картці: «↑» «↓» (і стрілки вгору-вниз на кнопках рядка) переставляють, «✕»
+   * прибирає, «Модуль для каруселі» з «Додати» — модуль з дашборда чи з каталогу. Усе — частина змін конструктора.
+   */
+  function slideEditor(inst) {
+    const id = inst.id;
+    const slides = core.slidesOf(state, id) ?? [];
+    const keysId = `eb-slide-keys-${id}`;
+    const box = el('div', { class: 'eb-stack eb-personal eb-slides', role: 'group', 'aria-label': personalGroupLabel(titleOf(id)) });
+    box.append(slides.length ? slideList(id, slides, 'cs:', keysId) : el('p', { class: 'eb-note eb-note--sm', text: MSG.carouselEmpty }));
+    if (slides.length > 1) box.append(el('p', { class: 'eb-note eb-note--sm', id: keysId, text: SLIDE_TEXT.keys }));
+    const groups = slideAddGroups({ instances: instances(), catalog: catalogFor(dataset, state), slides });
+    if (!groups.length) { box.append(el('p', { class: 'eb-note eb-note--sm', text: SLIDE_TEXT.nothing })); return box; }
+    const select = el('select', { class: 'eb-input eb-select', 'data-fk': `cs-pick:${id}` }, el('option', { value: '', text: SLIDE_TEXT.pick }),
+      groups.map(group => el('optgroup', { label: group.label }, group.options.map(option => el('option', { value: option.ref, text: option.label })))));
+    const add = button('eb-btn eb-btn--sm', SLIDE_TEXT.add, `cs-add:${id}`, () => {
+      const option = select.selectedOptions[0];
+      if (!select.value || !option) { select.focus(); return; }
+      apply(core.addSlide(state, id, select.value), { focus: `cs-pick:${id}`, say: slideAddedText(option.textContent) });
+    });
+    box.append(el('div', { class: 'eb-slides-add' }, field(SLIDE_TEXT.addLabel, select, true), add));
+    return box;
   }
 
   /* ------------------------------------------------------------------ карусель */
@@ -978,8 +1054,7 @@ export function mountEasybaseDashboard(root, {
         }[part.id];
         menuOptions(menuGroup(box, part.label), part.options, `${p}${part.id}`, pick);
       } else if (part.type === 'art') {
-        menuOptions(menuGroup(box, part.label), ART_KINDS.map(art => ({ key: art, label: LABELS.arts[art] ?? art, current: inst.settings?.art === art })),
-          `${p}art`, art => apply(core.setSettings(state, id, { art })));
+        menuOptions(menuGroup(box, part.label), artOptions(inst.settings?.art), `${p}art`, art => apply(core.setSettings(state, id, { art })));
       } else if (part.type === 'swatches') {
         const group = menuGroup(box, part.label);
         group.append(el('div', { class: 'eb-swatches', role: 'radiogroup', 'aria-label': 'Колір модуля' }, part.options.map(option => button('eb-swatch', null,
@@ -1047,14 +1122,47 @@ export function mountEasybaseDashboard(root, {
     }
     group.append(el('p', { class: 'eb-menu-note', text: part.text }));
   }
-  function slideList(id, slides, prefix) {
-    return el('ul', { class: 'eb-carousel-list', 'aria-label': 'Модулі в каруселі' }, slides.map((slide, i) => el('li', {},
-      el('span', { text: `${i + 1}. ${slide.title}` }),
-      button('eb-iconbtn', '✕', `${prefix}${id}:${i}`, () => {
-        ui.slide[id] = 0;
-        apply(core.removeSlide(state, id, i), { focus: slides.length > 1 ? `${prefix}${id}:${Math.min(i, slides.length - 2)}` : `menu:${id}`,
-          say: `Модуль ${quote(slide.title)} прибрано з каруселі.` });
-      }, { 'aria-label': `Прибрати з каруселі: ${slide.title}`, title: 'Прибрати з каруселі' }))));
+  /**
+   * Список слайдів каруселі: «↑» «↓» переставляють, «✕» прибирає (у меню «⋯» і на картці в конструкторі).
+   * `keysId` — лише на картці: тоді стрілки вгору-вниз на кнопках рядка теж переставляють (у меню стрілки ходять пунктами).
+   */
+  function slideList(id, slides, prefix, keysId = null) {
+    const n = slides.length;
+    // Індекс у документі теки: список слайдів ядра пропускає невідомі модулі.
+    const rawIndex = ref => (state.layout.carousel?.[id]?.slides ?? []).indexOf(ref);
+    const empty = prefix === 'cs:' ? `cs-pick:${id}` : `menu:${id}`;
+    // Ключі фокуса кнопок рядка: після перестановки фокус — на тій самій кнопці рядка, що переїхав.
+    const fkUp = i => `${prefix}up:${id}:${i}`;
+    const fkDown = i => `${prefix}down:${id}:${i}`;
+    const fkRemove = i => `${prefix}${id}:${i}`;
+    return el('ul', { class: 'eb-carousel-list', 'aria-label': SLIDE_TEXT.list }, slides.map((slide, i) => {
+      const move = (dir, fkOf) => {
+        const plan = slidePlan(n, i, dir);
+        if (!plan) return;
+        if (plan.edge) { toast(slideEdgeText(plan.edge)); return; }
+        ui.slide[id] = plan.to;
+        apply(core.moveSlide(state, id, rawIndex(slide.ref), rawIndex(slides[plan.to].ref)), { focus: fkOf(plan.to) });
+        say(slideMovedText(slide.title, plan.to, n));
+      };
+      const more = (label, fkOf) => ({
+        'aria-label': `${label}: ${slide.title}`, title: label, 'aria-describedby': keysId && n > 1 ? keysId : null,
+        onkeydown: keysId ? event => {
+          const dir = slideKey(event.key);
+          if (!dir) return;
+          event.preventDefault();
+          move(dir, fkOf);
+        } : null,
+      });
+      return el('li', {},
+        el('span', { class: 'eb-slide-name', text: `${i + 1}. ${slide.title}` }),
+        el('span', { class: 'eb-slide-tools' },
+          button('eb-iconbtn', '↑', fkUp(i), () => move(-1, fkUp), more(SLIDE_TEXT.up, fkUp)),
+          button('eb-iconbtn', '↓', fkDown(i), () => move(1, fkDown), more(SLIDE_TEXT.down, fkDown)),
+          button('eb-iconbtn', '✕', fkRemove(i), () => {
+            ui.slide[id] = 0;
+            apply(core.removeSlide(state, id, rawIndex(slide.ref)), { focus: n > 1 ? fkRemove(Math.min(i, n - 2)) : empty, say: slideRemovedText(slide.title) });
+          }, more(SLIDE_TEXT.remove, fkRemove))));
+    }));
   }
 
   /* ------------------------------------------------------------------ вкладки й каталог */
