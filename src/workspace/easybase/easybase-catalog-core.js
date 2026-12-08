@@ -612,6 +612,19 @@ export function addedColumnsOf(dataset, module, place) {
 
 /* ------------------------------------------------------------------ картки каталогу */
 
+/**
+ * Файли теки з помилкою читання, що могли дати модулю дані: аркуші того самого виду форм або книга,
+ * яку не вдалося навіть відкрити (вид невідомий). Таке саме правило, як у стані «Не вдалося прочитати».
+ */
+export function unreadFilesOf(ctx, module) {
+  if (!arr(module?.kinds).length) return [];
+  return arr(ctx?.dataset?.files).filter(file => {
+    if (!file?.error && !arr(file?.errors).length) return false;
+    const kinds = unique(arr(file.sheets).map(sheet => sheet?.kind).filter(kind => typeof kind === 'string' && kind !== 'unknown'));
+    return !kinds.length || kinds.some(kind => module.kinds.includes(kind));
+  });
+}
+
 /** Звідки модуль бере дані — назви файлів теки (дві таблиці одного виду — «обидві таблиці»). */
 export function tableLabelOf(ctx, module) {
   if (module.id === 'journal') return 'Журнал записів EasyWAR';
@@ -626,6 +639,9 @@ export function tableLabelOf(ctx, module) {
       return doc ? doc.name : 'Таблиця ГКП (у теці немає)';
     }
     if (!module.kinds.length) return 'Усі таблиці теки';
+    // Файл у теці є, але не прочитався: так і сказано, а не «у теці немає».
+    const unread = unreadFilesOf(ctx, module);
+    if (unread.length) return `${joinAnd(unread.map(file => fileBase(file.name)))} (не прочитано)`;
     return `${joinAnd(module.kinds.map(kind => KIND_LABELS[kind] ?? kind))} (у теці немає)`;
   }
   const parts = [];

@@ -19,6 +19,17 @@
 .eb-mark{width:40px;height:40px;border-radius:9px}
 .eb-name{font:900 italic 26px/1 var(--sans);letter-spacing:-.01em;color:#e9ecef}
 .eb-name b{font-weight:900;color:var(--accent)}
+/* Телефон: вибір теки й кнопки — окремим рядком під «← Розділи» і Easy/BASE, а не поверх назви;
+   шапка у два рядки не липне до верху, щоб не забирати екран. */
+@media(max-width:700px){
+  .eb-bar{position:relative}
+  .eb-bar-inner{flex-wrap:wrap;margin-inline:16px;gap:8px 12px}
+  .eb-toolbar{order:3;flex:1 1 100%}
+  .eb-toolbar .ws-lib-toolbar{flex-wrap:wrap;gap:8px}
+  .eb-toolbar .ws-input{flex:1 1 100%;max-width:none}
+  .eb-mark{width:32px;height:32px}
+  .eb-name{font-size:21px}
+}
 
 /* Вкладки теки: як пункти меню з лаймовим підкресленням. */
 .ws-easybase .ws-tables-mode{gap:22px;padding:0;border:0;border-bottom:1px solid var(--eb-line);border-radius:0;background:none;width:100%}

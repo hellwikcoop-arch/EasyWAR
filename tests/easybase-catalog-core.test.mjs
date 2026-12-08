@@ -547,6 +547,31 @@ test('синтетична тека без Ф-21 і ПММ: «Бракує ст�
   assert.deepEqual([items.fleet.mainBlocked, items['fuel-norm'].suggestedPlace], [C.MSG.noMainTable, 'own']);
 });
 
+test('книга ПММ у теці є, але не прочиталася: джерело модулів — «(не прочитано)», а не «у теці немає»', async t => {
+  const output = await readFolder(t);
+  if (!output) return;
+  const pmm = SYNTHETIC_FILES.pmm;
+  const broken = {
+    ...output,
+    books: output.books.filter(book => book.fileName !== pmm),
+    views: output.views.filter(view => view.fileName !== pmm),
+    extras: (output.extras ?? []).filter(item => item.fileName !== pmm),
+    errors: [{ fileName: pmm, error: 'Не вдалося прочитати книгу: файл пошкоджено.' }],
+  };
+  const dataset = build(broken);
+  const items = byId(C.catalogFor(dataset, {}));
+  for (const id of ['kpi-fuel', 'fuel-left', 'fuel-dynamics']) {
+    assert.equal(items[id].tableLabel, 'Додаток по ПММ (не прочитано)', id);
+    assert.equal(items[id].available, false, id);
+  }
+  assert.deepEqual(C.unreadFilesOf({ dataset }, C.CATALOG.find(module => module.id === 'kpi-fuel')).map(file => file.name), [pmm]);
+  // Модулі, яким книга ПММ не потрібна, свого джерела не міняють.
+  assert.equal(items.records.tableLabel, 'Бойовий розрахунок (обидві таблиці)');
+  assert.equal(items.meteo.tableLabel, 'Д-03 Рівень підготовки (Ф-21)');
+  // Без книги взагалі — як і було: «у теці немає».
+  assert.deepEqual(C.unreadFilesOf({ dataset: build(output) }, C.CATALOG.find(module => module.id === 'kpi-fuel')), []);
+});
+
 test('синтетична тека з ПММ лише за рік: модулі пального — за «Періодом звіту», динаміка — з приміткою', async t => {
   const output = await readFolder(t, { fuel: 2 }, { drop: [SYNTHETIC_FILES.pmm] });
   if (!output) return;

@@ -1036,7 +1036,8 @@ export function mountEasybaseDashboard(root, {
     ui.loading = true;
     ui.error = '';
     ui.today = localToday();
-    render('refresh');
+    // Перше читання починає сама сторінка: фокус не забираємо. «Оновити» — фокус лишається на кнопці.
+    render(first ? undefined : 'refresh');
     say('Читаю таблиці…');
     let done = false;
     try {
