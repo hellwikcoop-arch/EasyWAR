@@ -662,37 +662,89 @@ test('весь доступний період: одна давня відпус
   assert.ok(data.range.outliers.every(item => !['llkDue', 'pmoDue', 'due'].includes(item.field)), 'строків у переліку немає');
 });
 
-test('весь доступний період: менше 4 дат подій — відокремлених не шукаємо', () => {
-  const roster = rangeRoster([['Тестенко Іван Петрович', { H: '09.02.2016' }]]);
+const NAMES = ['Тестенко Іван Петрович', 'Пробний Петро Іванович', 'Зразковий Олег Петрович', 'Прикладенко Андрій Олегович',
+  'Умовний Сергій Андрійович', 'Макетенко Микола Сергійович'];
+const dmy = iso => iso.split('-').reverse().join('.');
+const dayAfter = (iso, days) => new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
+/** «Журнал польотів»: рядок на кожну дату — скільки завгодно дат подій (джерело 'flights'). */
+const flightLog = dates => view('Журнал польотів.xlsx', 'Журнал', 'unknown',
+  [field('A', '№ з/п'), field('B', 'П.І.Б.', { key: true }), field('C', 'Дата польоту'), field('D', 'Наліт за політ, год')],
+  dates.map((iso, index) => ({ row: 4 + index, rows: 1, key: NAMES[0], section: [], vacant: false,
+    values: { A: String(index + 1), B: NAMES[0], C: dmy(iso), D: '1' } })));
+/** Польоти щомісяця з 10.01.2026 (останній — не пізніше за сьогодні, 07.12.2026). */
+const monthly = count => Array.from({ length: count }, (_, index) => addMonths('2026-01-10', index));
+const rangeOf = (views, journal = []) => buildDataset({ ...raw(views), journal }, { today: TODAY }).range;
+const reasons = range => range.outliers.map(item => [item.date, item.field, item.reason]);
+
+test('весь доступний період: менше 4 різних дат подій — відокремлених не шукаємо, хоч би записів і було більше', () => {
+  const roster = rangeRoster([[NAMES[0], { H: '09.02.2016' }]]);
   const data = buildDataset({ ...raw([roster]), journal: writes(['2026-11-30', '2026-12-02']) }, { today: TODAY });
   assert.deepEqual(data.range, { from: '2016-02-09', to: '2026-12-02', outside: 0, outliers: [] });
+  // Правка рецензії: пороги рахують різні календарні дати. Відпустка й три польоти одного дня — лише 2 дати, тож нічого
+  // не відрізано (раніше період стискався до одного дня 30.11.2026, а відпустку позначало «далеко від решти дат»).
+  const sameDay = buildDataset(raw([rangeRoster([[NAMES[0], { H: '01.02.2024' }]]), flightLog(['2026-11-30', '2026-11-30', '2026-11-30'])]), { today: TODAY });
+  assert.equal(sameDay.moduleRows.flights.length, 3);
+  assert.deepEqual(sameDay.range, { from: '2024-02-01', to: '2026-11-30', outside: 0, outliers: [] });
 });
 
-test('весь доступний період: з кожного кінця — до max(2, 1 %) відокремлених дат; лишається щонайменше 2', () => {
-  // Дві давні дати (кожна понад рік від наступної) і одна завчасна наприкінці — усі три «далеко від решти дат».
-  const roster = rangeRoster([['Тестенко Іван Петрович', { G: '01.03.2014', H: '09.02.2016' }]]);
-  const many = buildDataset({ ...raw([roster]), journal: writes(['2026-10-01', '2026-11-30', '2026-12-02', '2029-06-01']) }, { today: TODAY });
-  assert.deepEqual([many.range.from, many.range.to], ['2026-10-01', '2026-12-02']);
-  assert.deepEqual(many.range.outliers.map(item => [item.date, item.field, item.reason]),
-    [['2014-03-01', 'parachute', 'isolated'], ['2016-02-09', 'leave', 'isolated'], ['2029-06-01', 'time', 'isolated']]);
+test('весь доступний період: з кожного кінця — до max(2, 1 %) відокремлених дат подій', () => {
+  // Дві давні дати (кожна понад рік від наступної) і одна завчасна наприкінці (політ 2029 року, пізніше за сьогодні) —
+  // усі три «далеко від решти дат»: дев'ять польотів 2026 року — щонайменше втричі більше, ніж відрізано.
+  const roster = rangeRoster([[NAMES[0], { G: '01.03.2014', H: '09.02.2016' }]]);
+  const many = rangeOf([roster, flightLog([...monthly(9), '2029-06-01'])]);
+  assert.deepEqual([many.from, many.to], ['2026-01-10', '2026-09-10']);
+  assert.deepEqual(reasons(many), [['2014-03-01', 'parachute', 'isolated'], ['2016-02-09', 'leave', 'isolated'], ['2029-06-01', 'date', 'isolated']]);
   // Відпустка з тривалістю — дві близькі дати (початок і кінець): відрізано обидві як одну групу.
-  const leave = rangeRoster([['Тестенко Іван Петрович', { H: '09.02.2016, 21 діб' }]]);
-  const pair = buildDataset({ ...raw([leave]), journal: writes(['2026-10-01', '2026-11-30', '2026-12-02']) }, { today: TODAY });
-  assert.deepEqual(pair.range.outliers.map(item => [item.date, item.field, item.reason]), [['2016-02-09', 'leave', 'isolated'], ['2016-02-29', 'leaveEnd', 'isolated']]);
-  assert.deepEqual([pair.range.from, pair.range.to], ['2026-10-01', '2026-12-02']);
-  // Три давні дати за 6 дат подій: можна відрізати лише дві — найраніші; третя лишається початком періоду.
-  const three = rangeRoster([['Тестенко Іван Петрович', { G: '01.03.2012', H: '01.03.2014' }], ['Пробний Петро Іванович', { H: '01.03.2016' }]]);
-  const capped = buildDataset({ ...raw([three]), journal: writes(['2026-10-01', '2026-11-30', '2026-12-02']) }, { today: TODAY });
-  assert.deepEqual(capped.range.outliers.map(item => item.date), ['2012-03-01', '2014-03-01']);
-  assert.equal(capped.range.from, '2016-03-01');
-  // 4 дати подій, усі за роки одна від одної: відрізано дві з початку, з кінця вже не можна — лишається 2.
-  const sparse = buildDataset({ ...raw([three]), journal: writes(['2022-05-01']) }, { today: TODAY });
-  assert.deepEqual([sparse.range.from, sparse.range.to, sparse.range.outside], ['2016-03-01', '2022-05-01', 2]);
+  const pair = rangeOf([rangeRoster([[NAMES[0], { H: '09.02.2016, 21 діб' }]]), flightLog(monthly(6))]);
+  assert.deepEqual(reasons(pair), [['2016-02-09', 'leave', 'isolated'], ['2016-02-29', 'leaveEnd', 'isolated']]);
+  assert.deepEqual([pair.from, pair.to], ['2026-01-10', '2026-06-10']);
+  // Три давні дати за 9 дат подій: з одного кінця можна відрізати лише дві — найраніші; третя лишається початком періоду.
+  const three = rangeRoster([[NAMES[0], { G: '01.03.2012', H: '01.03.2014' }], [NAMES[1], { H: '01.03.2016' }]]);
+  const capped = rangeOf([three, flightLog(monthly(6))]);
+  assert.deepEqual(capped.outliers.map(item => item.date), ['2012-03-01', '2014-03-01']);
+  assert.equal(capped.from, '2016-03-01');
   // 1 %: за 300 дат подій межа — 3 відокремлені дати з кінця, за 299 — 2.
-  const daily = count => writes(Array.from({ length: count }, (_, i) => `2026-${String(1 + Math.floor(i / 28)).padStart(2, '0')}-${String(1 + (i % 28)).padStart(2, '0')}`));
-  const share = count => buildDataset({ ...raw([three]), journal: daily(count) }, { today: TODAY }).range;
+  const daily = count => flightLog(Array.from({ length: count }, (_, index) => dayAfter('2026-01-01', index)));
+  const share = count => rangeOf([three, daily(count)]);
   assert.deepEqual([share(297).from, share(297).outside], ['2026-01-01', 3], '300 дат подій: відрізано всі три давні');
   assert.deepEqual([share(296).from, share(296).outside], ['2016-03-01', 2], '299 дат подій: лише дві');
+  // Лишається щонайменше 2 різні дати: 300 польотів одного дня й три давні дати — третю давню не відрізано.
+  const oneDay = rangeOf([three, flightLog(Array.from({ length: 300 }, () => '2026-11-30'))]);
+  assert.deepEqual([oneDay.from, oneDay.to, oneDay.outside], ['2016-03-01', '2026-11-30', 2]);
+});
+
+test('весь доступний період: мала група проти малої — не «далеко від решти»; лишається втричі більше дат, ніж відрізано', () => {
+  // Правка рецензії: група з двох дат 2023 року проти двох (трьох) 2025 року — це половина (дві п'ятих) даних, а не
+  // відокремлені дати; нічого не відрізано (раніше період починався з 01.06.2025).
+  const jumps = dates => rangeRoster(dates.map((date, index) => [NAMES[index], { G: date }]));
+  const twoTwo = rangeOf([jumps(['01.03.2023', '15.03.2023', '01.06.2025', '20.06.2025'])]);
+  assert.deepEqual(twoTwo, { from: '2023-03-01', to: '2025-06-20', outside: 0, outliers: [] });
+  const twoThree = rangeOf([jumps(['01.03.2023', '15.03.2023', '01.06.2025', '20.06.2025', '10.07.2025'])]);
+  assert.deepEqual(twoThree, { from: '2023-03-01', to: '2025-07-10', outside: 0, outliers: [] });
+  // Одна дата проти трьох — утричі більше: давню відрізано.
+  const oneThree = rangeOf([jumps(['01.03.2021', '01.06.2025', '20.06.2025', '10.07.2025'])]);
+  assert.deepEqual([oneThree.from, reasons(oneThree)], ['2025-06-01', [['2021-03-01', 'parachute', 'isolated']]]);
+  // Чотири дати, усі за роки одна від одної: відрізано одну з початку — далі лишилося б менше ніж утричі більше.
+  const sparse = rangeOf([rangeRoster([[NAMES[0], { G: '01.03.2012', H: '01.03.2014' }], [NAMES[1], { H: '01.03.2016' }]]), flightLog(['2022-05-01'])]);
+  assert.deepEqual([sparse.from, sparse.to, sparse.outside], ['2014-03-01', '2022-05-01', 1]);
+  // Відпустка до 366 діб: її кінець тримає початок у тій самій групі (365 днів між ними), без тривалості — початок відрізано.
+  const long = rangeOf([rangeRoster([[NAMES[0], { H: '01.03.2025, 366 діб' }]]), flightLog(monthly(9).slice(3))]);
+  assert.deepEqual(long, { from: '2025-03-01', to: '2026-09-10', outside: 0, outliers: [] });
+  const bare = rangeOf([rangeRoster([[NAMES[0], { H: '01.03.2025' }]]), flightLog(monthly(9).slice(3))]);
+  assert.deepEqual([bare.from, reasons(bare)], ['2026-04-10', [['2025-03-01', 'leave', 'isolated']]]);
+});
+
+test('весь доступний період: з кінця відрізано лише дати, пізніші за сьогодні; записи журналу змін — ніколи', () => {
+  // Правка рецензії: п'ять стрибків 2024 року й два записи EasyWAR цього тижня — записи журналу (час запису, а не набрана
+  // вручну дата) лишаються в періоді, тож він доходить до сьогодні (раніше їх відрізало як «далеко від решти дат»).
+  const jumps = rangeRoster(NAMES.slice(0, 5).map((name, index) => [name, { G: ['01.03.2024', '10.04.2024', '20.05.2024', '01.06.2024', '10.07.2024'][index] }]));
+  assert.deepEqual(rangeOf([jumps], writes(['2026-12-05', '2026-12-07'])), { from: '2024-03-01', to: '2026-12-07', outside: 0, outliers: [] });
+  // Відпустка, що почалася цього місяця (не пізніше за сьогодні), — справжні останні дані, не «далеко від решти».
+  const current = rangeRoster([...NAMES.slice(0, 5).map((name, index) => [name, { G: ['01.03.2024', '10.04.2024', '20.05.2024', '01.06.2024', '10.07.2024'][index] }]),
+    [NAMES[5], { H: '01.12.2026' }]]);
+  assert.deepEqual(rangeOf([current]), { from: '2024-03-01', to: '2026-12-01', outside: 0, outliers: [] });
+  // Давній запис журналу на початку теж лишається.
+  assert.deepEqual(rangeOf([flightLog(monthly(6))], writes(['2022-05-01'])), { from: '2022-05-01', to: '2026-06-10', outside: 0, outliers: [] });
 });
 
 test('дата народження з пробілом чи переносом — та сама дата для особи: інша дата — інша особа', () => {

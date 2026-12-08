@@ -26,7 +26,7 @@ import {
 import {
   cleanFilter, cleanPeriod, createStateCore, defaultLayout, defaultState, filterValueLabel, medicalWindow, sizesFor,
 } from './easybase-state-core.js';
-import { FILE_STATES, LINK_UNIT, LLK_MONTHS, PMO_MONTHS } from './easybase-data-core.js';
+import { FILE_STATES, LINK_UNIT, LLK_MONTHS, PMO_MONTHS, RANGE_FUTURE_MONTHS, RANGE_PAST_MONTHS } from './easybase-data-core.js';
 import { carries, roleLabel } from './easybase-roles-core.js';
 import { KLASSES, RANK_CODES, rankWords } from './easybase-text-core.js';
 import {
@@ -65,11 +65,6 @@ const n0 = value => (isNum(value) ? value : 0);
 const clamp01 = value => Math.max(0, Math.min(1, value));
 const round1 = value => Math.round(value * 10) / 10;
 const between = (iso, from, to) => iso >= from && iso <= to;
-/**
- * Строк (ЛЛК, ПМО, строк перевірки) у періоді. «Весь доступний період» строки не задають (рішення власника
- * «Обріж»), тож там діє лише нижня межа — майбутні строки не губляться; в інших періодах — обидві межі.
- */
-const dueIn = (iso, period) => (period.mode === 'all' ? iso >= period.from : between(iso, period.from, period.to));
 const clone = value => structuredClone(value);
 const plus = value => (value ? '+' : '');
 const NO_FORMS = 'Форм не прочитано.';
@@ -137,6 +132,13 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
   const rowsIn = key => arr(MODULE_ROWS[key]).filter(isObject);
   const asOfText = `станом на ${date(today)}`;
   const NO_REPORT_DATE = 'без дати звіту';
+  /**
+   * Строк (ЛЛК, ПМО, строк перевірки) у періоді. «Весь доступний період» строки не задають (рішення власника
+   * «Обріж»), тож там строк обмежує лише вікно −15 років … +3 роки від сьогодні (те саме, що для дат подій):
+   * ні прострочені строки до початку періоду, ні майбутні після його кінця не губляться. В інших періодах — межі періоду.
+   */
+  const DUE_WINDOW = { from: addMonths(today, -RANGE_PAST_MONTHS), to: addMonths(today, RANGE_FUTURE_MONTHS) };
+  const dueIn = (iso, period) => (period.mode === 'all' ? between(iso, DUE_WINDOW.from, DUE_WINDOW.to) : between(iso, period.from, period.to));
 
   /* --- що читається за поточного стану (одне обчислення на рішення теки) --- */
   let ctxMemo = { key: null, value: null };
@@ -651,7 +653,8 @@ export function createEasybaseCore(dataset, { today = dataset?.today } = {}) {
     const kindOf = new Map(env.c.tables.map(table => [table.id, table.kind]));
     const events = JOURNAL.filter(item => isIso(item.date) && between(item.date, env.period.from, env.period.to))
       .slice().sort((a, b) => (a.time < b.time ? 1 : a.time > b.time ? -1 : 0));
-    if (!events.length) return none(env.period.mode === 'all' ? MSG.noJournal : MSG.noJournalPeriod, sub);
+    // «Ще не було» — лише коли журнал порожній; записи поза періодом (і поза «Весь доступний період») — «за цей період».
+    if (!events.length) return none(env.period.mode === 'all' && !JOURNAL.length ? MSG.noJournal : MSG.noJournalPeriod, sub);
     const rows = events.map(item => ({
       primary: kindOf.get(item.table) === 'fuel' && /^[А-ЯA-Z]\d{3,4}(?![\d])/u.test(item.key) ? `в/ч ${item.key}` : textOr(item.key),
       secondary: [item.fileName, item.sheet].filter(Boolean).concat([`клітинок ${num(item.cells)}`]).join(DOT),

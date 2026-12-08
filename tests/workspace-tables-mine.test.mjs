@@ -79,6 +79,19 @@ test('«станом на» — остання дата даних, не піз�
   assert.equal(asOfText({ range: { to: '2026-10-01' } }, '2026-12-07'), 'станом на 01.10.2026');
   assert.equal(asOfText(null, '2026-12-07'), 'станом на 07.12.2026');
   assert.equal(asOfText(null, ''), '');
+  // Правка рецензії: строки ЛЛК і ПМО (тут до 20.11.2027) кінця періоду не задають, тож «станом на» — дата останньої
+  // події теки (стрибок 01.10.2026), а не сьогодні, як виходило, коли строк ЛЛК розтягував період у майбутнє.
+  const field = (id, label, extra = {}) => ({ id, column: 1, columnLetter: id, rowOffset: 0, label, kind: 'text', key: false, editable: true, ...extra });
+  const roster = {
+    fileName: 'Навчальний розрахунок.xlsx', digest: 'синтетичний', writable: true, readOnlyReason: null,
+    layout: { sheet: 'БР', kind: 'roster', kindLabel: 'Бойовий розрахунок', headerFirstRow: 2, headerLastRow: 3, notes: [],
+      fields: [field('D', 'П.І.Б.', { key: true }), field('E', 'Дата народження', { kind: 'date' }), field('G', 'Стрибки з парашутом'), field('J', 'ЛЛК', { kind: 'date' })],
+      records: [{ row: 5, rows: 1, key: 'Тестенко Іван Петрович', section: ['Навчальна ланка'], vacant: false,
+        values: { D: 'Тестенко Іван Петрович', E: '01.02.1990', G: '01.10.2026', J: '20.11.2026' } }] },
+  };
+  const dataset = buildDataset({ files: [], books: [], views: [roster], extras: [], errors: [] }, { today: '2026-12-07' });
+  assert.equal(dataset.people[0].llkDue, '2027-11-20');
+  assert.equal(asOfText(dataset, '2026-12-07'), 'станом на 01.10.2026');
   assert.equal(folderSummary({ files: [{ id: 'а' }, { id: 'б', error: 'Книга пошкоджена' }], tables: [{}, {}, {}] }), 'таблиць 2 · форм 3 · не прочитано 1');
   assert.equal(folderSummary(null), '');
 });

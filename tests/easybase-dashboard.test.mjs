@@ -57,7 +57,8 @@ test('«Весь доступний період»: примітка «Не вр
     'Не враховано 4 дати — вони далеко від решти даних.',
     'Не враховано 5 дат — вони далеко від решти даних.',
     'Не враховано 11 дат — вони далеко від решти даних.',
-    'Не враховано 21 дату — вона далеко від решти даних.',
+    // 21 дата — «дату», але займенник відсилає до всіх 21 дат: «вони» (правка рецензії).
+    'Не враховано 21 дату — вони далеко від решти даних.',
     'Не враховано 22 дати — вони далеко від решти даних.',
     'Не враховано 25 дат — вони далеко від решти даних.',
   ]);
@@ -71,16 +72,23 @@ test('«Весь доступний період»: примітка «Не вр
 });
 
 test('«Весь доступний період»: рядки переліку — дата, що це, де (особа; таблиця й рядок), чому', () => {
-  // Справжній набір даних: давній запис журналу змін — «далеко від решти дат», запис через 4 роки — поза вікном.
+  // Справжній набір даних: давній політ — «далеко від решти дат»; записи журналу змін 16 років тому й через 4 роки — поза
+  // вікном (записи журналу «далеко від решти дат» не бувають: це час запису EasyWAR, а не набрана вручну дата).
   const journal = [
-    { id: 1, fileName: MODULE_SHEET_FILES.roster, sheet: 'БР', recordKey: 'Тестенко Іван Петрович', cells: '["E5"]', writtenAt: '2012-05-01T08:00:00Z' },
+    { id: 1, fileName: MODULE_SHEET_FILES.roster, sheet: 'БР', recordKey: 'Тестенко Іван Петрович', cells: '["E5"]', writtenAt: '2010-05-01T08:00:00Z' },
     { id: 2, fileName: MODULE_SHEET_FILES.roster, sheet: 'БР', recordKey: 'Тестенко Іван Петрович', cells: '["E5"]', writtenAt: '2026-12-01T08:00:00Z' },
     { id: 3, fileName: 'Інша книга.xlsx', sheet: 'Аркуш', recordKey: 'Тестенко Іван Петрович', cells: '["A1"]', writtenAt: '2031-02-01T08:00:00Z' },
   ];
-  const withJournal = buildDataset({ files: [], books: [], views: moduleSheetViews(), extras: [], errors: [], journal }, { today: TODAY });
+  const views = moduleSheetViews();
+  views.find(item => item.fileName === MODULE_SHEET_FILES.flights).layout.records.push({
+    row: 6, rows: 1, key: 'Тестенко Іван Петрович', section: [], vacant: false, values: { A: '3', B: 'Тестенко Іван Петрович', C: '01.05.2012', D: '1' },
+  });
+  const withJournal = buildDataset({ files: [], books: [], views, extras: [], errors: [], journal }, { today: TODAY });
   assert.deepEqual(outlierRows(withJournal), [
-    { key: 'journal:w1:time', date: '2012-05-01', dateText: '01.05.2012', what: 'Журнал змін', where: 'Навчальний розрахунок',
-      reason: 'isolated', reasonText: 'далеко від решти дат' },
+    { key: 'journal:w1:time', date: '2010-05-01', dateText: '01.05.2010', what: 'Журнал змін', where: 'Навчальний розрахунок',
+      reason: 'window', reasonText: 'поза межами −15 років … +3 роки' },
+    { key: 'flights:журнал польотів.xlsx|журнал|r6:date', date: '2012-05-01', dateText: '01.05.2012', what: 'Дата польоту',
+      where: 'Журнал польотів, рядок 6', reason: 'isolated', reasonText: 'далеко від решти дат' },
     { key: 'journal:w3:time', date: '2031-02-01', dateText: '01.02.2031', what: 'Журнал змін', where: 'Інша книга · Аркуш',
       reason: 'window', reasonText: 'поза межами −15 років … +3 роки' },
   ]);

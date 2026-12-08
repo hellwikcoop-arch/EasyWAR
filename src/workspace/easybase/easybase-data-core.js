@@ -75,11 +75,18 @@ export const PMO_MONTHS = 6;
 /**
  * «Весь доступний період» (R13; рішення власника «Обріж») — від найранішої до найпізнішої
  * дати подій теки (ПММ, журнал змін, стрибок, відпустка, політ, перевірка):
- * - строки (ЛЛК + 12 міс., ПМО, строк перевірки) — не події: меж не задають і в переліку їх немає;
+ * - строки (ЛЛК + 12 міс., ПМО, строк перевірки) — не події: меж не задають і в переліку їх немає
+ *   (модулі строків у «Весь доступний період» показують усі строки у вікні нижче, див. easybase-views-core.js);
  * - дати поза вікном −15 років … +3 роки від сьогодні меж не задають (`reason: 'window'`);
- * - відокремлені дати з кожного кінця відрізано (`reason: 'isolated'`): найбільша група крайніх дат,
- *   між якою й рештою понад `RANGE_GAP_DAYS` днів, якщо в ній не більше max(2, 1 % дат подій у вікні);
- *   лишається щонайменше 2 дати, а за менш ніж 4 дат подій нічого не відрізано.
+ * - відокремлені групи дат з кожного кінця відрізано (`reason: 'isolated'`). «Дата події» — кожна дата
+ *   кожного запису (одна особа може мати три: стрибок, початок і кінець відпустки); група — дати подій,
+ *   сусідні з яких не далі `RANGE_GAP_DAYS` днів одна від одної (початок і кінець відпустки до 366 діб —
+ *   завжди одна група). Крайню групу відрізано, лише якщо: різних календарних дат у вікні щонайменше 4;
+ *   з цього кінця разом із нею відрізано не більше max(2, 1 % дат подій у вікні); лишається щонайменше
+ *   2 різні календарні дати і щонайменше втричі більше дат подій, ніж відрізано з обох кінців (мала
+ *   група проти малої — не «далеко від решти»); у ній немає записів журналу змін (час запису EasyWAR, а не
+ *   набрана вручну дата). З кінця відрізано лише дати, пізніші за сьогодні: сьогоднішні й минулі останні
+ *   дані — справжні, тож поточний тиждень завжди в періоді.
  * Відрізані дати не зникають: їх названо в `range.outliers` (дата, джерело, запис, поле, причина) —
  * для примітки «Не враховано дат» біля періоду і «Перевірки заповнення».
  */
@@ -89,8 +96,12 @@ export const RANGE_GAP_DAYS = 365;
 /** Відокремлених дат з одного кінця — не більше max(RANGE_ISOLATED_MAX, частка від дат подій у вікні). */
 const RANGE_ISOLATED_MAX = 2;
 const RANGE_ISOLATED_SHARE = 0.01;
-/** Менше дат подій — відокремлених не шукаємо. */
+/** Менше різних дат подій — відокремлених не шукаємо. */
 const RANGE_ISOLATED_MIN_EVENTS = 4;
+/** Лишається щонайменше 2 різні дати подій. */
+const RANGE_KEEP_DATES = 2;
+/** Дат подій лишається щонайменше втричі більше, ніж відрізано. */
+const RANGE_KEEP_RATIO = 3;
 /** Зв'язок «Військова частина» (ПММ) ↔ «Підрозділ»: його id у `decisions.links` (LINK_UNIT прототипу). */
 export const LINK_UNIT = 'unit-unitCode';
 
@@ -132,6 +143,43 @@ function ageOn(birth, on) {
   return y - by - (m < bm || (m === bm && d < bd) ? 1 : 0);
 }
 const monthEnd = month => `${month}-${pad(lastDay(Number(month.slice(0, 4)), Number(month.slice(5, 7))))}`;
+
+/**
+ * Відокремлені дати «Весь доступний період»: скільки дат подій з початку (`head`) і з кінця (`tail`) списку
+ * `inside` (дати подій у вікні за зростанням: { date, source, id, field }) — «далеко від решти дат».
+ * Правила — у коментарі до RANGE_PAST_MONTHS.
+ */
+function isolatedEnds(inside, today) {
+  const distinct = list => new Set(list.map(stamp => stamp.date)).size;
+  if (distinct(inside) < RANGE_ISOLATED_MIN_EVENTS) return { head: 0, tail: 0 };
+  // Групи: розрив понад RANGE_GAP_DAYS між сусідніми датами ділить їх. Відпустка триває не більше 366 діб (leaveOf),
+  // тож її початок і кінець — не далі 365 днів один від одного і завжди в одній групі.
+  const groups = [[]];
+  inside.forEach((stamp, index) => {
+    if (index && daysBetween(inside[index - 1].date, stamp.date) > RANGE_GAP_DAYS) groups.push([]);
+    groups[groups.length - 1].push(stamp);
+  });
+  const limit = Math.max(RANGE_ISOLATED_MAX, Math.floor(inside.length * RANGE_ISOLATED_SHARE));
+  let first = 0;
+  let last = groups.length;
+  let head = 0;
+  let tail = 0;
+  const droppable = (group, dropped, rest) => {
+    const kept = rest.flat();
+    return !group.some(stamp => stamp.source === 'journal') && dropped + group.length <= limit
+      && distinct(kept) >= RANGE_KEEP_DATES && kept.length >= RANGE_KEEP_RATIO * (head + tail + group.length);
+  };
+  while (last - first > 1 && droppable(groups[first], head, groups.slice(first + 1, last))) {
+    head += groups[first].length;
+    first += 1;
+  }
+  while (last - first > 1 && groups[last - 1].every(stamp => stamp.date > today)
+    && droppable(groups[last - 1], tail, groups.slice(first, last - 1))) {
+    tail += groups[last - 1].length;
+    last -= 1;
+  }
+  return { head, tail };
+}
 
 const MONTH_STEMS = ['січ', 'лют', 'берез', 'квіт', 'трав', 'черв', 'лип', 'серп', 'верес', 'жовт', 'листоп', 'груд'];
 const MONTH_WORD = new RegExp(`(?:^|[^\\p{L}])(${MONTH_STEMS.join('|')})\\p{L}*\\s+(20\\d\\d)(?!\\d)`, 'u');
@@ -995,15 +1043,8 @@ export function buildDataset(raw = {}, { today = '', decisions = null, folder = 
     ...moduleRows.checks.map(row => ({ date: row.date, source: 'checks', id: row.id, field: 'date' })),
   ].filter(stamp => isIso(stamp.date)).sort(byStamp);
   const inside = stamps.filter(stamp => stamp.date >= from && stamp.date <= to);
-  // Відокремлені дати з обох кінців: найбільша група крайніх дат за межею понад RANGE_GAP_DAYS днів від решти.
-  const limit = Math.max(RANGE_ISOLATED_MAX, Math.floor(inside.length * RANGE_ISOLATED_SHARE));
-  const gapBefore = index => daysBetween(inside[index - 1].date, inside[index].date) > RANGE_GAP_DAYS;
-  let head = 0;
-  let tail = 0;
-  if (inside.length >= RANGE_ISOLATED_MIN_EVENTS) {
-    for (let k = Math.min(limit, inside.length - 2); k >= 1 && !head; k -= 1) if (gapBefore(k)) head = k;
-    for (let k = Math.min(limit, inside.length - head - 2); k >= 1 && !tail; k -= 1) if (gapBefore(inside.length - k)) tail = k;
-  }
+  // Відокремлені групи дат з обох кінців (правила — у коментарі до RANGE_PAST_MONTHS).
+  const { head, tail } = isolatedEnds(inside, today);
   const kept = inside.slice(head, inside.length - tail);
   // Не враховані дати названо (R13): дата, джерело, запис, поле й причина — поза вікном чи далеко від решти.
   const outliers = [

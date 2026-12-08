@@ -8,7 +8,7 @@
 import { MINE_TO_MODULE } from '../tables-mine-core.js';
 import { ART_KINDS, COPY_LIMIT, LABELS, MSG, PERIOD_MODES, contextOf, instancesOf, moduleOf, sourceTables } from './easybase-catalog-core.js';
 import { TEXT_LIMITS } from './easybase-state-core.js';
-import { count as countWords, date as dayText, isIso, plural } from './easybase-format-core.js';
+import { count as countWords, date as dayText, isIso } from './easybase-format-core.js';
 
 export { MINE_TO_MODULE };
 
@@ -54,8 +54,11 @@ export const OUTLIER_WHAT = Object.freeze({
 /** Чому дату не враховано. */
 export const OUTLIER_REASONS = Object.freeze({ isolated: 'далеко від решти дат', window: 'поза межами −15 років … +3 роки' });
 
-/** Примітка під «Весь доступний період»: «Не враховано 1 дату — вона далеко від решти даних.» */
-export const outlierNote = n => `Не враховано ${countWords(n, ['дату', 'дати', 'дат'])} — ${plural(n, ['вона', 'вони', 'вони'])} далеко від решти даних.`;
+/**
+ * Примітка під «Весь доступний період»: «Не враховано 1 дату — вона далеко від решти даних.», «… 2 дати — вони …»,
+ * «… 21 дату — вони …» (займенник відсилає до всіх дат, тож «вона» — лише для однієї).
+ */
+export const outlierNote = n => `Не враховано ${countWords(n, ['дату', 'дати', 'дат'])} — ${n === 1 ? 'вона' : 'вони'} далеко від решти даних.`;
 
 /**
  * Рядки переліку не врахованих дат з `dataset.range.outliers` (у тому самому порядку): дата «дд.мм.рррр»,
