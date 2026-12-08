@@ -86,9 +86,9 @@ test('easybase-modules.css: кожен селектор у межах .ws-easyba
   assert.doesNotMatch(stripComments(CSS), /(^|[}\s])\.eb-bar\b/, 'шапка .eb-bar лишається в easybase.css');
 });
 
-test('easybase-modules.css: межі 1440 / 1180 / 1024×700 / 700 / 390, зменшений рух і перемикач руху', () => {
+test('easybase-modules.css: межі 1340 / 1180 / 1024×700 / 700 / 390, зменшений рух і перемикач руху', () => {
   for (const media of [
-    '@media (min-width:1181px) and (max-width:1440px)',
+    '@media (min-width:1181px) and (max-width:1340px)',
     '@media (max-width:1180px)',
     '@media (max-width:1024px),(max-height:700px)',
     '@media (max-width:700px)',
@@ -98,7 +98,10 @@ test('easybase-modules.css: межі 1440 / 1180 / 1024×700 / 700 / 390, зме
   assert.ok(CSS.includes(':root[data-motion="off"] .ws-easybase *'));
   assert.ok(CSS.includes('.ws-easybase[data-motion="off"] *'));
   const widths = [...stripComments(CSS).matchAll(/@media[^{]*\((?:max|min)-width:(\d+)px\)/g)].map(m => Number(m[1]));
-  assert.deepEqual([...new Set(widths)].sort((a, b) => a - b), [390, 700, 1024, 1180, 1181, 1440], 'інших меж немає');
+  assert.deepEqual([...new Set(widths)].sort((a, b) => a - b), [390, 700, 1024, 1180, 1181, 1340], 'інших меж немає');
+  // каталог поруч: сторінка росте праворуч (прототип .eb-wrap--wide), а не стискає сітку — це правило рамки сторінки
+  assert.match(read('src/workspace/easybase/easybase.css'),
+    /@media\(min-width:1281px\)\{\.ws-easybase\.ws-home-main:has\(\.eb-layout\[data-dock="open"\]\)\{max-width:1600px;/);
   assert.match(CSS, /\.ws-easybase \.eb-chart\{[^}]*container:ebchart \/ inline-size/);
 });
 
@@ -112,6 +115,22 @@ test('easybase-modules.css: дизайн-система — нулі в пере
   assert.ok(CSS.includes('--eb-bad:var(--tp-status-critical,#FF7474)'));
   assert.doesNotMatch(stripComments(CSS), /background:var\(--eb-panel\)/, 'робочі панелі непрозорі');
   for (const accent of ['lime', 'blue', 'teal', 'violet', 'silver']) assert.ok(CSS.includes(`.ws-easybase [data-accent="${accent}"]{--eb-accent:`), accent);
+});
+
+test('розкладка за прототипом: відступи, значки, таблиця-модуль, телефон, «Ще стовпці праворуч →»', () => {
+  const css = stripComments(CSS);
+  // скидання відступів h1–h4/p дашборда з нульовою специфічністю (прототип: .eb-page h1…p{margin:0})
+  assert.ok(css.includes(':where(.ws-easybase .eb-dash) :where(h1,h2,h3,h4,p){margin:0}'));
+  assert.match(css, /\.ws-easybase \.eb-badge\{white-space:nowrap\}/);
+  assert.match(css, /\.ws-easybase \.eb-badge-text\{min-width:0;overflow:hidden;text-overflow:ellipsis\}/);
+  assert.ok(css.includes('.ws-easybase .eb-mod[data-kind="table"] .eb-table th,.ws-easybase .eb-mod[data-kind="table"] .eb-table td{padding-left:6px;padding-right:6px}'));
+  assert.ok(css.includes('.ws-easybase .eb-mod[data-kind="table"] .eb-table--wide th,.ws-easybase .eb-mod[data-kind="table"] .eb-table--wide td{max-width:18ch}'));
+  assert.ok(css.includes('.ws-easybase .eb-period-select{display:block;flex:1 1 100%;max-width:none}'), 'телефон: список періодів на весь рядок');
+  assert.match(read('src/workspace/easybase/easybase.css'), /@media\(max-width:520px\)\{\s*\.ws-easybase\.ws-home-main\{margin-inline:12px\}/);
+  assert.match(DOM, /export const MORE_COLUMNS = 'Ще стовпці праворуч →';/);
+  assert.match(DOM, /hint\.setAttribute\('aria-hidden', 'true'\);/);
+  assert.match(DOM, /hint\.toggleAttribute\('data-on', more\);/);
+  assert.ok(css.includes('.ws-easybase .eb-table-more[data-on]{visibility:visible}'));
 });
 
 test('easybase-modules.css: стилі є для класів, які ставить easybase-charts.js', () => {

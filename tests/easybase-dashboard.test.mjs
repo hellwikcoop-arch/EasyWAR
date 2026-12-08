@@ -80,6 +80,9 @@ test('картка: рядок під назвою, значки по поряд
   assert.deepEqual(kinds({ periodBound: true, ownPeriod: true, ignoredTexts: ['Фільтр не діє'], copiesUsed: 2 }), ['ownperiod', 'ignored', 'copies']);
   assert.equal(cardBadges({ periodBound: true, copiesUsed: 3 }).at(-1).text, `копій 3 з ${COPY_LIMIT}`);
   assert.equal(cardBadges({ periodBound: true, ownPeriod: true })[0].text, MSG.ownPeriod);
+  // вузька картка (2 з 12): «Без періоду» в один рядок, повний текст — для підказки й читача екрана
+  assert.deepEqual(cardBadges({ periodBound: false }, { narrow: true }), [{ kind: 'noperiod', text: 'Без періоду', full: 'Не залежить від періоду' }]);
+  assert.equal(cardBadges({ periodBound: false }, { narrow: false })[0].full, undefined);
   assert.equal(canTable({ status: 'ok', view: { kind: 'bars' } }), true);
   assert.equal(canTable({ status: 'ok', view: { kind: 'table' } }), false);
   assert.equal(canTable({ status: 'ok', view: { kind: 'kpi' } }), false);

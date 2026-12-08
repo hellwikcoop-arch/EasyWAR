@@ -41,10 +41,13 @@ function button(cls, text, fk, onClick, more = {}) {
   return node;
 }
 
-function badge(kind, text, ico) {
-  const node = el('span', { class: `eb-badge eb-badge--${kind}` });
+// Текст значка — в окремому span: так задовгий значок обрізається трикрапкою в один рядок.
+// Скорочений значок (full) показує коротке слово, а повний текст лишає в підказці й для читача екрана.
+function badge(kind, text, ico, full = '') {
+  const node = el('span', { class: `eb-badge eb-badge--${kind}`, title: full || null });
   if (ico) node.append(charts.icon(ico));
-  node.append(document.createTextNode(text));
+  if (full && full !== text) node.append(el('span', { class: 'eb-badge-text', 'aria-hidden': 'true', text }), el('span', { class: 'eb-sr', text: full }));
+  else node.append(el('span', { class: 'eb-badge-text', text }));
   return node;
 }
 
@@ -559,7 +562,7 @@ export function mountEasybaseDashboard(root, {
       button('eb-iconbtn eb-mod-menu-btn', '⋯', `menu:${id}`, () => toggleMenu(id),
         { 'aria-label': `Меню модуля ${quote(title)}`, title: 'Меню модуля', 'aria-haspopup': 'dialog', 'aria-expanded': String(menu?.id === id) }));
     card.append(el('header', { class: 'eb-mod-head' }, el('div', { class: 'eb-mod-titles' }, h3, el('p', { class: 'eb-mod-sub', text: subLine(meta) })), tools));
-    card.append(el('div', { class: 'eb-badges' }, cardBadges(meta).map(item => badge(item.kind, item.text, item.icon))));
+    card.append(el('div', { class: 'eb-badges' }, cardBadges(meta, { narrow: inst.w <= 2 }).map(item => badge(item.kind, item.text, item.icon, item.full))));
 
     const views = meta.views ?? [];
     const table = canTable(res);

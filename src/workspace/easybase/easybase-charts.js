@@ -392,11 +392,25 @@ function tableNode(columns, rows, o = {}) {
   scrollCue(wrap);
   return wrap;
 }
-/** Таблиця, ширша за свій блок, тьмяніє праворуч, поки там сховані стовпці (накладна смуга прокрутки підказки не дає). */
+export const MORE_COLUMNS = 'Ще стовпці праворуч →';
+/**
+ * Таблиця, ширша за свій блок, тьмяніє праворуч, поки там сховані стовпці (накладна смуга прокрутки
+ * підказки не дає), а під нею — рядок «Ще стовпці праворуч →». Рядок з'являється, коли таблиця вперше
+ * не вмістилась, і далі лише гасне (data-on), щоб гортання вбік не сіпало сторінку. Читачеві екрана
+ * він не потрібен (aria-hidden): таблицю й так можна пройти стовпець за стовпцем.
+ */
 export function scrollCue(wrap) {
   const sync = () => {
-    if (wrap.scrollWidth - wrap.clientWidth - wrap.scrollLeft > 2) wrap.setAttribute('data-more', 'right');
+    const more = wrap.scrollWidth - wrap.clientWidth - wrap.scrollLeft > 2;
+    if (more) wrap.setAttribute('data-more', 'right');
     else wrap.removeAttribute('data-more');
+    let hint = wrap.nextElementSibling?.classList.contains('eb-table-more') ? wrap.nextElementSibling : null;
+    if (!hint && more && wrap.parentNode) {
+      hint = t('p', 'eb-table-more', MORE_COLUMNS);
+      hint.setAttribute('aria-hidden', 'true');
+      wrap.after(hint);
+    }
+    if (hint) hint.toggleAttribute('data-on', more);
   };
   wrap.addEventListener('scroll', sync, { passive: true });
   if (typeof ResizeObserver === 'function') new ResizeObserver(sync).observe(wrap);

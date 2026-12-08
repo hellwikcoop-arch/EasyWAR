@@ -91,9 +91,11 @@ export function titleParts(title) {
 
 /**
  * Значки картки по порядку: рівень, тип (живий / статичний / …), «Не залежить від періоду»,
- * «Свій період», «Фільтр не діє: немає стовпця «…»», «копій N з 4». → [{ kind, text, icon? }].
+ * «Свій період», «Фільтр не діє: немає стовпця «…»», «копій N з 4». → [{ kind, text, full?, icon? }].
+ * У вузькій картці (ширина 2 з 12) «Не залежить від періоду» коротшає до «Без періоду»; повний текст —
+ * у full (підказка й читач екрана), щоб значок не ламався на два рядки.
  */
-export function cardBadges(meta) {
+export function cardBadges(meta, { narrow = false } = {}) {
   const out = [];
   if (meta?.levelLabel) out.push({ kind: 'level', text: meta.levelLabel });
   let fixed = false;
@@ -101,7 +103,9 @@ export function cardBadges(meta) {
     if (text === LABELS.typeBadges.fixed) fixed = true;
     out.push({ kind: text === LABELS.typeBadges.live ? 'live' : text === LABELS.typeBadges.fixed ? 'static' : 'type', text });
   }
-  if (!meta?.periodBound && !fixed) out.push({ kind: 'noperiod', text: MSG.notPeriod });
+  if (!meta?.periodBound && !fixed) {
+    out.push(narrow ? { kind: 'noperiod', text: MSG.notPeriodShort, full: MSG.notPeriod } : { kind: 'noperiod', text: MSG.notPeriod });
+  }
   if (meta?.ownPeriod) out.push({ kind: 'ownperiod', text: MSG.ownPeriod });
   for (const text of arr(meta?.ignoredTexts)) out.push({ kind: 'ignored', text, icon: 'warn' });
   if (meta?.copiesUsed > 1) out.push({ kind: 'copies', text: `копій ${meta.copiesUsed} з ${COPY_LIMIT}` });

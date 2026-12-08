@@ -15,6 +15,9 @@
 .eb-brand{flex:none;display:flex;align-items:center;gap:10px;margin-left:auto}
 .eb-back{flex:none}
 .ws-easybase.ws-home-main{padding-top:14px}
+/* Каталог поруч із сіткою: сторінка росте праворуч до 1600 px, лівий край стоїть на місці — сітка не стискається
+   (як .eb-wrap--wide у прототипі). */
+@media(min-width:1281px){.ws-easybase.ws-home-main:has(.eb-layout[data-dock="open"]){max-width:1600px;margin-left:max(32px,calc((100% - 1216px) / 2));margin-right:32px}}
 @media(max-width:1279px){.eb-bar-inner{margin-inline:32px}}
 .eb-mark{width:40px;height:40px;border-radius:9px}
 .eb-name{font:900 italic 26px/1 var(--sans);letter-spacing:-.01em;color:#e9ecef}
@@ -29,6 +32,11 @@
   .eb-toolbar .ws-input{flex:1 1 100%;max-width:none}
   .eb-mark{width:32px;height:32px}
   .eb-name{font-size:21px}
+}
+/* вузький телефон: поля 12 px, як у прототипі, — модулям лишається більше ширини */
+@media(max-width:520px){
+  .ws-easybase.ws-home-main{margin-inline:12px}
+  .eb-bar-inner{margin-inline:12px}
 }
 
 /* Вкладки теки: як пункти меню з лаймовим підкресленням. */

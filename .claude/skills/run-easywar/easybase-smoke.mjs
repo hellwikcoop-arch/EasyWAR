@@ -274,6 +274,35 @@ async function start(t) {
   eq((await mockInfo(t)).unknown, [], 'команди, яких макет не знає');
   await privacy(t, 'дашборд');
   await noSideScroll(t, 'дашборд');
+  await layout(t);
+}
+
+/** Розкладка за прототипом: відступи заголовків, значки в один рядок, таблиця на 1440, телефон. */
+async function layout(t) {
+  const m = await t.page.evaluate(() => {
+    const cs = n => getComputedStyle(n);
+    const i20 = document.querySelector('.eb-mod[data-id="i20"] .eb-table-wrap');
+    const period = document.querySelector('.eb-period');
+    const select = document.querySelector('.eb-period-select');
+    return {
+      margins: [...document.querySelectorAll('.eb-head-title, .eb-head-sub, #eb-grid .eb-mod-title, #eb-grid .eb-mod-sub')]
+        .filter(n => n.getClientRects().length).map(n => `${cs(n).marginTop}/${cs(n).marginBottom}`),
+      tallBadges: [...document.querySelectorAll('#eb-grid .eb-badge')].filter(b => b.offsetHeight > 24).map(b => `${b.closest('.eb-mod').dataset.id}:${b.textContent}`),
+      shortBadge: [...document.querySelectorAll('#eb-grid .eb-mod[data-w="2"] .eb-badge--noperiod')].map(b => `${b.title}|${b.querySelector('.eb-sr')?.textContent}`)[0] ?? '',
+      i20: i20 ? { sw: i20.scrollWidth, cw: i20.clientWidth, hint: Boolean(i20.parentNode.querySelector('.eb-table-more[data-on]')) } : null,
+      gutter: Math.round(document.querySelector('#eb-grid').getBoundingClientRect().left),
+      select: select && cs(select).display !== 'none' ? Math.round(select.getBoundingClientRect().width) : 0,
+      periodInner: Math.round(period.clientWidth - parseFloat(cs(period).paddingLeft) - parseFloat(cs(period).paddingRight)),
+    };
+  });
+  // Типові відступи браузера в h3/p дашборда не діють (як у прототипі): знизу нуль, згори — лише власні 2–4 px підрядків.
+  ok(m.margins.every(v => /^(0|2|4)px\/0px$/.test(v)), `відступи заголовків і підрядків: ${[...new Set(m.margins)].join(', ')}`);
+  eq(m.tallBadges, [], 'значки модулів — в один рядок');
+  eq(m.shortBadge, 'Не залежить від періоду|Не залежить від періоду', 'вузька картка: «Без періоду», повний текст у підказці й для читача екрана');
+  if (t.vp.width === 1440) ok(m.i20.sw <= m.i20.cw + 1, `«База даних» на 1440 вміщається без прокрутки (${m.i20.sw} > ${m.i20.cw})`);
+  if (m.i20.sw > m.i20.cw + 2) eq(m.i20.hint, true, 'таблиця ширша за картку: під нею «Ще стовпці праворуч →»');
+  if (phone(t)) ok(m.select >= m.periodInner - 1, `список періодів на весь рядок (${m.select} з ${m.periodInner})`);
+  if (t.vp.width <= 520) eq(m.gutter, 12, 'поля сторінки на телефоні — 12 px');
 }
 
 async function periods(t, { shots = false } = {}) {
@@ -381,6 +410,14 @@ async function catalog(t, { shots = false } = {}) {
   });
   // Модальна шторка на вузькому екрані — діалог і для читача екрана; на широкому — бічна панель.
   eq(await dockRole(), narrow(t) ? 'dialog|true|Каталог модулів' : 'complementary||Каталог модулів', 'роль каталогу');
+  if (t.vp.width >= 1341) {
+    // Каталог поруч: сторінка росте праворуч, тож KPI лишаються по три в ряду, а не по два.
+    const rows = await page.evaluate(() => {
+      const tops = [...document.querySelectorAll('#eb-grid > .eb-mod[data-kind="kpi"]')].map(n => Math.round(n.getBoundingClientRect().top));
+      return tops.filter(top => top === tops[0]).length;
+    });
+    eq(rows, 3, 'каталог поруч: KPI по три в ряду');
+  }
   if (narrow(t)) {
     eq(await page.locator('.eb-scrim').count(), 1, 'вузький екран: каталог висувною панеллю з тінню');
     eq(await focusKey(t), 'cat-close', 'фокус на «Закрити каталог»');
@@ -452,6 +489,8 @@ async function catalog(t, { shots = false } = {}) {
 async function emblemKeys(t) {
   const { page } = t;
   if (!(await fk(t, 'emblem').count())) { t.notes.push('знак бригади не вибирається: дані профілю закриті'); return; }
+  // на телефоні рамку знака сховано, щоб перший модуль був на першому екрані (як у прототипі)
+  if (!(await fk(t, 'emblem').isVisible())) { eq(phone(t), true, 'знак бригади сховано лише на телефоні'); return; }
   await fk(t, 'emblem').focus();
   await page.keyboard.press('Enter');
   await until(t, () => Boolean(document.activeElement?.closest?.('.ws-dash-badge-menu')), null, 'фокус у меню знака');
